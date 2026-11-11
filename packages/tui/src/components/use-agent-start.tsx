@@ -26,10 +26,13 @@ export function useAgentStart(
   const desk = riker.desk;
   const { pathChoices } = useRepos(dialogs);
 
+  // Starting puts the task on the Canvas but leaves the keys with the rail:
+  // a focused Canvas with a live terminal is attached, and attaching stays
+  // its own move (enter).
   function showTask(taskId: number) {
     if (riker.mode() === ViewMode.chat) {
       riker.selectTask(taskId);
-      setActivePane("canvas");
+      setActivePane("rail");
     }
   }
 

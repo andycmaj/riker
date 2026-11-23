@@ -508,13 +508,25 @@ let running = false;
 
 // Task events since the last look. The first look starts at the newest
 // event: history writes nothing. One at a time, in order; a watcher call
-// in the middle holds the rest until it is back.
+// in the middle holds the rest until it is back. With both features off
+// everywhere it writes nothing, and forgets its cursor once: what happens
+// while off is never written up, and turning one on is a first look again.
 export async function journalTick(config: RikerConfig): Promise<number> {
   if (running) {
     return 0;
   }
   running = true;
   try {
+    if (
+      !config.journal.enabled &&
+      !config.story.enabled &&
+      !store.anyDigestSwitchOn()
+    ) {
+      if (store.kvGet(CURSOR) !== null) {
+        store.kvDelete(CURSOR);
+      }
+      return 0;
+    }
     const cursor = store.kvGet(CURSOR);
     if (cursor === null) {
       store.kvSet(CURSOR, String(store.lastTaskEventId()));

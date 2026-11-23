@@ -2318,6 +2318,10 @@ export function kvSet(key: string, value: string): void {
     .run(key, value);
 }
 
+export function kvDelete(key: string): void {
+  db().query("DELETE FROM kv WHERE key = ?").run(key);
+}
+
 // ── task actions an event ran ───────────────────────────────────────────
 
 // True for the first claim of (task, action, event); false ever after.
@@ -2916,6 +2920,15 @@ export function digestsForSession(sessionId: string): DigestRow[] {
   return all<DigestRow>(
     "SELECT * FROM digests WHERE session_id = ? ORDER BY id DESC",
     sessionId,
+  );
+}
+
+// Some project or task has its journal or story turned on by hand.
+export function anyDigestSwitchOn(): boolean {
+  return (
+    one<{ x: number }>(
+      "SELECT 1 AS x WHERE EXISTS (SELECT 1 FROM projects WHERE journal = 1 OR story = 1) OR EXISTS (SELECT 1 FROM tasks WHERE story = 1)",
+    ) !== null
   );
 }
 

@@ -1,0 +1,21 @@
+diff --git a/packages/tui/src/components/agent-terminal.tsx b/packages/tui/src/components/agent-terminal.tsx
+index f31c68a..0e16e7c 100644
+--- a/packages/tui/src/components/agent-terminal.tsx
++++ b/packages/tui/src/components/agent-terminal.tsx
+@@ -87,6 +87,7 @@ export function TerminalHost(props: {
+   const theme = useTheme();
+   const state = () => terminals.get(props.id);
+   const running = () => state()?.running ?? false;
++  const takesKeys = () => running() || props.attached();
+ 
+   useKeyPassthrough(
+     "terminal",
+@@ -94,7 +95,7 @@ export function TerminalHost(props: {
+       const bytes = encodeKey(event);
+       if (bytes) terminals.write(props.id, bytes);
+     },
+-    { target: props.pane, enabled: () => running() && props.attached() },
++    { target: props.pane, enabled: takesKeys },
+   );
+ 
+   createEffect(() => {

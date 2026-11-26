@@ -1,0 +1,16 @@
+{
+  "id": "pr34",
+  "pr": 34,
+  "title": "README and Pages: first-officer tagline, link the architecture walkthrough (RIKER-0236)",
+  "merge": "5a6f43d546f0614ece57dd83dabf3286bf9b19ea",
+  "base": "69b01d3a57f31380897cc0b463b6af0c8851a564",
+  "chars": 5534,
+  "files": 5,
+  "bug": {
+    "file": "packages/tui/src/site.ts",
+    "line": 71,
+    "what": "nextPage indexes SITE_PAGES at i + 1 with no wrap or bounds check, so for the last page it returns undefined even though the return type says SitePage.",
+    "text": "return SITE_PAGES[i + 1];"
+  },
+  "plantedBy": "haiku"
+}

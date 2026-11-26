@@ -114,6 +114,9 @@ export interface ActionSpec {
   // A key of its own on the rail and table (read at start).
   key?: string;
   model?: string;
+  // The guide's numbered diff characters per call (its batches); the
+  // library's default when left out. The evals compare budgets.
+  batchChars?: number;
   on?: ActionTrigger[];
 }
 
@@ -259,6 +262,7 @@ export function registeredActions(
       output: merged.output ?? ActionOutput.turn,
       key: merged.key,
       model: merged.model,
+      ...(typeof merged.batchChars === "number" && merged.batchChars > 0 ? { batchChars: merged.batchChars } : {}),
       on: triggers(name, merged.on),
     });
   }

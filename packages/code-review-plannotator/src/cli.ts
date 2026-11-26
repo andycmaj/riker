@@ -11,15 +11,14 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { claudeAsk } from "./ask";
 import { BATCH_CHARS } from "./batches";
-import {
-  freePort,
-  postComments,
-  saveGuide,
-  snapshot,
-  writeFindings,
-} from "./guide";
+import { freePort, postComments, saveGuide } from "./guide";
 import { setGuideLog } from "./log";
-import { review } from "./review";
+import { review, USAGE_FILE, usageOf, writeReview } from "./review";
+
+if (process.argv[2] === "eval") {
+  const { evalMain } = await import("./eval/cli");
+  process.exit(await evalMain(process.argv.slice(3)));
+}
 
 const USAGE = `usage: code-review-plannotator review [options]
 
@@ -34,6 +33,8 @@ const USAGE = `usage: code-review-plannotator review [options]
   --no-plannotator      write the files only; no Plannotator import
   --open                then open \`plannotator review\` with the findings as comments
   --quiet               no warnings on stderr
+
+code-review-plannotator eval --help: the evals (batch sizes x models)
 `;
 
 function fail(message: string): never {
@@ -106,20 +107,12 @@ if ("error" in ran) {
 }
 
 let id = "";
-if (values["no-plannotator"]) {
-  mkdirSync(out, { recursive: true });
-  writeFileSync(
-    join(out, "guide.json"),
-    `${JSON.stringify(snapshot(ran.guide, ran.patch), null, 2)}\n`,
-  );
-  writeFindings(out, {
-    id,
-    title: ran.guide.title,
-    base: ran.patch.base,
-    head: ran.patch.head,
-    findings: ran.findings,
-  });
-} else {
+const usage = usageOf(ran, claude, {
+  model: values.model,
+  batchChars: batchChars ?? BATCH_CHARS,
+});
+if (values["no-plannotator"]) writeReview(out, ran, usage);
+else {
   const saved = await saveGuide({
     guide: ran.answered,
     cwd,
@@ -127,34 +120,12 @@ if (values["no-plannotator"]) {
     patch: ran.patch,
     pr: values.pr,
   });
-  if ("error" in saved) {
-    fail(saved.error);
-  }
+  if ("error" in saved) fail(saved.error);
   id = saved.id;
+  writeFileSync(join(out, USAGE_FILE), `${JSON.stringify(usage, null, 2)}\n`);
 }
 
 const total = claude.total();
-writeFileSync(
-  join(out, "usage.json"),
-  `${JSON.stringify(
-    {
-      model: values.model ?? null,
-      batchChars: batchChars ?? BATCH_CHARS,
-      base: ran.patch.base,
-      mergeBase: ran.patch.mergeBase,
-      batches: ran.plan.batches.map((b) => b.map((f) => f.file)),
-      lockfiles: ran.plan.lockfiles,
-      tooLarge: ran.plan.tooLarge,
-      findings: ran.findings.length,
-      gaps: ran.gaps,
-      denied: ran.denied,
-      total,
-      calls: claude.calls,
-    },
-    null,
-    2,
-  )}\n`,
-);
 
 const chapters = ran.guide.sections.map((s) => s.title).join("; ");
 process.stdout.write(

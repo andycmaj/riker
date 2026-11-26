@@ -2,7 +2,11 @@
 // handed in: the patch against the base, its batches, the calls, and the
 // guide fitted to the patch. Saving it (Plannotator, files) is the caller's.
 
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { ClaudeAsk } from "./ask";
 import {
+  BATCH_CHARS,
   branchCommits,
   commitLog,
   planBatches,
@@ -11,6 +15,8 @@ import {
 import {
   fitGuide,
   patchFor,
+  snapshot,
+  writeFindings,
   type Finding,
   type Guide,
   type Patch,
@@ -91,4 +97,53 @@ export async function review(
     denied: ran.denied,
     calls: ran.calls,
   };
+}
+
+export const USAGE_FILE = "usage.json";
+export const GUIDE_FILE = "guide.json";
+
+// What a run cost and how it was cut, for comparing runs (usage.json).
+export function usageOf(
+  ran: Review,
+  claude: Pick<ClaudeAsk, "calls" | "total">,
+  opts: { model?: string; batchChars?: number },
+): Record<string, unknown> {
+  return {
+    model: opts.model ?? null,
+    models: [...new Set(claude.calls.flatMap((c) => c.models))],
+    batchChars: opts.batchChars ?? BATCH_CHARS,
+    base: ran.patch.base,
+    mergeBase: ran.patch.mergeBase,
+    batches: ran.plan.batches.map((b) => b.map((f) => f.file)),
+    lockfiles: ran.plan.lockfiles,
+    tooLarge: ran.plan.tooLarge,
+    findings: ran.findings.length,
+    gaps: ran.gaps,
+    denied: ran.denied,
+    total: claude.total(),
+    calls: claude.calls,
+  };
+}
+
+function writeJson(dir: string, file: string, value: unknown): void {
+  writeFileSync(join(dir, file), `${JSON.stringify(value, null, 2)}\n`);
+}
+
+// A review's files with no Plannotator: its snapshot (guide.json), its
+// findings and, when given, its usage.
+export function writeReview(
+  dir: string,
+  ran: Review,
+  usage?: Record<string, unknown>,
+  id = "",
+): void {
+  mkdirSync(dir, { recursive: true });
+  writeJson(dir, GUIDE_FILE, snapshot(ran.guide, ran.patch));
+  writeFindings(dir, {
+    id,
+    title: ran.guide.title,
+    base: ran.patch.base,
+    findings: ran.findings,
+  });
+  if (usage) writeJson(dir, USAGE_FILE, usage);
 }

@@ -71,6 +71,7 @@ and when it runs by itself. So:
 | `key`        | optional direct key on the rail and table                               |
 | `on`         | events that run it by itself (see Triggers)                             |
 | `model`      | default `brain.agentModel`                                              |
+| `batchChars` | the guide's numbered diff characters per call (default 100k); `bun run eval:review` compares budgets |
 | `title`      | picker label; default the skill's `description`                         |
 
 ## How an action runs (`via`)

@@ -1,0 +1,16 @@
+{
+  "id": "pr42",
+  "pr": 42,
+  "title": "perf: cheaper quiet Slack and GitHub polls (RIKER-0184)",
+  "merge": "9aae6eb016ab7b284ed468d14a81c46acfcf265e",
+  "base": "b2ebe1fb43608c53b048520318f285418c0f8998",
+  "chars": 48986,
+  "files": 13,
+  "bug": {
+    "file": "packages/slack/src/token.ts",
+    "line": 368,
+    "what": "In poll(), passing `new Map(this.names)` hands pollSlack a copy, so names it looks up via users.info are written to the copy and discarded, and the transport's cache never grows, so every poll re-fetches names it already knows (the cache should pass `this.names` directly).",
+    "text": "names: new Map(this.names),"
+  },
+  "plantedBy": "haiku"
+}

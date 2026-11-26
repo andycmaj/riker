@@ -1,0 +1,16 @@
+{
+  "id": "pr30",
+  "pr": 30,
+  "title": "ctrl+o goes back from anywhere, also inside tmux (RIKER-0223)",
+  "merge": "0aeba68a0bdbf84ca8175e5c2a1523dd9f7396ba",
+  "base": "e8fceb101d0157b6eb1a4c887b8b2be1a59a9224",
+  "chars": 105757,
+  "files": 10,
+  "bug": {
+    "file": "packages/tui/src/components/agent-terminal.tsx",
+    "line": 81,
+    "what": "The new isAgent helper compares onJump with `=== undefined`, which is inverted, so agents (which have onJump) are treated as non-agents and ctrl+e is sent to the agent instead of toggling the rail, while the editor/ghdash toggle the rail instead of receiving the key.",
+    "text": "const isAgent = () => props.onJump === undefined;"
+  },
+  "plantedBy": "haiku"
+}

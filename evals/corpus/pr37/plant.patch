@@ -1,0 +1,23 @@
+diff --git a/packages/github/src/review-context.ts b/packages/github/src/review-context.ts
+index 31c68ac..90df82b 100644
+--- a/packages/github/src/review-context.ts
++++ b/packages/github/src/review-context.ts
+@@ -49,6 +49,7 @@ const QUERY = `query($owner: String!, $name: String!, $number: Int!) {
+ const BODY_MAX = 4000;
+ const ISSUE_MAX = 1500;
+ const COMMENT_MAX = 400;
++const THREADS_MAX = 30;
+ 
+ const cut = (text: string, max: number) => {
+   const t = text.trim();
+@@ -92,7 +93,9 @@ export function readReviewContext(pr: PrRef, data: ReviewContextData): ReviewCon
+       "Linked from the description but not read (outside GitHub; nothing grants reading them here):",
+       ...outside.map((u) => `- ${u}`),
+     );
+-  const threads = node.reviewThreads.nodes.filter((t) => t.comments.nodes.length);
++  const threads = node.reviewThreads.nodes
++    .slice(0, THREADS_MAX)
++    .filter((t) => t.comments.nodes.length);
+   if (threads.length)
+     lines.push(
+       "Review threads already on it (do not repeat what they say):",

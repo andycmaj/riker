@@ -290,7 +290,12 @@ export function startAction(
     if ("error" in patch) {
       return fail(`${spec.name}: ${patch.error}`);
     }
-    plan = { patch, batches: planBatches(patch, task.worktree ?? cwd) };
+    plan = {
+      patch,
+      batches: planBatches(patch, task.worktree ?? cwd, {
+        budget: spec.batchChars,
+      }),
+    };
   }
   const turn = actionTurn(task, spec, event);
   log.info("action start", {
@@ -459,10 +464,11 @@ async function run(
   const timing = log.time("action done", { task: task.id, action: spec.name });
   try {
     if (shape.plan) {
-      const fresh = await freshen(task, shape, shape.plan, steps, turn);
+      const fresh = await freshen(task, spec, shape, shape.plan, steps, turn);
       stopIfCancelled(shape.signal);
       const { plan, context } = await reviewScope(
         task,
+        spec,
         shape,
         fresh.plan,
         steps,
@@ -558,6 +564,7 @@ async function run(
 // read reviews the worktree as it is, and says so.
 async function freshen(
   task: TaskRow,
+  spec: ActionSpec,
   shape: RunShape,
   plan: { patch: Patch; batches: BatchPlan },
   steps: string[],
@@ -588,7 +595,13 @@ async function freshen(
   if (!synced.moved && patch.mergeBase === plan.patch.mergeBase) {
     return { plan, synced };
   }
-  return { plan: { patch, batches: planBatches(patch, cwd) }, synced };
+  return {
+    plan: {
+      patch,
+      batches: planBatches(patch, cwd, { budget: spec.batchChars }),
+    },
+    synced,
+  };
 }
 
 // A PR asked of the owner: its words and threads join every call's prompt,
@@ -597,6 +610,7 @@ async function freshen(
 // context failing to read never stops the review.
 async function reviewScope(
   task: TaskRow,
+  spec: ActionSpec,
   shape: RunShape,
   plan: { patch: Patch; batches: BatchPlan },
   steps: string[],
@@ -637,7 +651,10 @@ async function reviewScope(
   const next =
     "error" in delta
       ? null
-      : { patch: delta, batches: planBatches(delta, cwd) };
+      : {
+          patch: delta,
+          batches: planBatches(delta, cwd, { budget: spec.batchChars }),
+        };
   if (!next || next.batches.batches.length === 0) {
     say(`whole PR: nothing to review since your last review (${short})`);
     return { plan, context: read.text };

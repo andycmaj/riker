@@ -1,0 +1,14 @@
+diff --git a/packages/tui/src/components/ui.tsx b/packages/tui/src/components/ui.tsx
+index 9495167..843dcf1 100644
+--- a/packages/tui/src/components/ui.tsx
++++ b/packages/tui/src/components/ui.tsx
+@@ -157,3 +157,9 @@ export function ModeToggle<M extends string>(props: {
+     </box>
+   );
+ }
++
++// The mode the switch key moves to from `active`, wrapping back to the first.
++export function nextMode<M extends string>(modes: readonly M[], active: M): M {
++  const i = modes.indexOf(active);
++  return i === modes.length ? modes[0] : modes[i + 1];
++}

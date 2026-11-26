@@ -63,7 +63,12 @@ other way (a new package gets a line in its `ALLOWED`).
   `claudeAsk` is one on a fresh read-only `claude -p` that keeps each
   call's cost and tokens; `bun packages/code-review-plannotator/src/cli.ts
   review [--model] [--batch-chars] [--no-plannotator] [--open]` writes
-  guide.json, guide-findings.json and usage.json (what evals compare).
+  guide.json, guide-findings.json and usage.json. Its evals (`src/eval/`,
+  `bun run eval:review corpus|run|report`, `evals/README.md`) run frozen
+  cases (a merged PR plus one planted bug) at each model and batch budget
+  under a dollar cap, score each cell by the line window and a haiku
+  judge, and commit everything under `evals/`; the guide takes the
+  winning budget as `actions.guide.batchChars`.
 - **`@riker/fixtures`**: the demo day, the offline GitHub sim and a fake
   claude.
 - **`@riker/tui`**: the UI (`index.tsx`, app, components, context, terminal,

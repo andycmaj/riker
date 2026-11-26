@@ -1,0 +1,214 @@
+// code-review-plannotator eval: make the corpus, run the matrix (cases x
+// models x batch budgets), and report it. Everything lands under --evals
+// (the repo's evals/ by default), to be committed and read there.
+
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { claudeAsk } from "../ask";
+import { BATCH_CHARS } from "../batches";
+import {
+  caseId,
+  listCases,
+  listMerges,
+  pickMerges,
+  PLANT_SCHEMA,
+  PLANT_SYSTEM,
+  plantCase,
+  plantTarget,
+  readCase,
+  writeCase,
+} from "./corpus";
+import { CellStatus, planMatrix, readMatrix, runDir, runMatrix, saveMatrix, type Matrix } from "./matrix";
+import { writeReport } from "./report";
+
+const USAGE = `usage: code-review-plannotator eval <corpus|run|report> [options]
+
+  corpus                plant a bug in each picked PR and freeze it as a case
+    --prs <n,n,...>     these PR numbers (default: --count spread over size)
+    --count <n>         how many PRs to pick (default: 8)
+    --ref <ref>         whose first-parent merges to read (default: origin/main)
+    --plant-model <m>   the model that plants (default: haiku)
+    --force             plant again over a case that exists
+
+  run                   every case x model x batch budget, then judge and report
+    --name <name>       the run's directory under runs/; an existing one goes on
+                        where it stopped (default: today's date and time)
+    --cases <id,...>    these cases (default: every case in the corpus)
+    --models <m,...>    (default: sonnet,opus)
+    --batch-chars <n,...>  (default: 25000,50000,${BATCH_CHARS})
+    --max-usd <n>       start no cell past this spend (default: 10)
+    --jobs <n>          cells at a time within a case (default: 2)
+    --judge-model <m>   the judge (default: haiku)
+    --no-judge          score by the line window only
+    --dry-run           plan and estimate; spend nothing
+
+  report <run-dir>      rebuild report.md and report.json from a run's files
+
+  --repo <dir>          the git repo the cases come from (default: .)
+  --evals <dir>         where corpus/ and runs/ live (default: <repo>/evals)
+  --claude <bin>        the claude binary (default: claude on PATH)
+`;
+
+const list = (v: string | undefined, fallback: string[]) =>
+  v ? v.split(",").map((s) => s.trim()).filter(Boolean) : fallback;
+
+function stamp(): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
+}
+
+function planLines(m: Matrix): string[] {
+  const est = m.cells.reduce((n, c) => n + (c.status === CellStatus.same ? 0 : c.estimateUsd), 0);
+  return [
+    ...m.cells.map(
+      (c) =>
+        `${c.case.padEnd(8)} ${c.key.padEnd(14)} ${String(c.batches).padStart(2)} batch ${String(Math.round(c.chars / 1000)).padStart(4)}k chars  ${
+          c.sameAs ? `= ${c.sameAs}` : `~$${c.estimateUsd.toFixed(2)}`
+        }`,
+    ),
+    `${m.cells.filter((c) => !c.sameAs).length} cells to run (${m.cells.filter((c) => c.sameAs).length} the same as another), rough estimate $${est.toFixed(2)}, cap $${m.maxUsd}`,
+  ];
+}
+
+export async function evalMain(argv: string[]): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      repo: { type: "string" },
+      evals: { type: "string" },
+      claude: { type: "string" },
+      prs: { type: "string" },
+      count: { type: "string" },
+      ref: { type: "string" },
+      "plant-model": { type: "string" },
+      force: { type: "boolean" },
+      name: { type: "string" },
+      cases: { type: "string" },
+      models: { type: "string" },
+      "batch-chars": { type: "string" },
+      "max-usd": { type: "string" },
+      jobs: { type: "string" },
+      "judge-model": { type: "string" },
+      "no-judge": { type: "boolean" },
+      "dry-run": { type: "boolean" },
+      help: { type: "boolean", short: "h" },
+    },
+  });
+  const say = (line: string) => process.stderr.write(`${line}\n`);
+  const [command, arg] = positionals;
+  if (values.help || !command) {
+    process.stdout.write(USAGE);
+    return values.help ? 0 : 1;
+  }
+  const repo = resolve(values.repo ?? ".");
+  const evals = resolve(values.evals ?? join(repo, "evals"));
+
+  if (command === "corpus") {
+    const model = values["plant-model"] ?? "haiku";
+    const merges = listMerges(repo, values.ref ?? "origin/main");
+    const wanted = values.prs ? list(values.prs, []).map(Number) : null;
+    const picked = wanted
+      ? merges.filter((m) => m.pr !== null && wanted.includes(m.pr))
+      : pickMerges(
+          merges.filter((m) => plantTarget(repo, m) !== null),
+          Number(values.count ?? 8),
+        );
+    if (wanted && picked.length !== wanted.length) say(`not merged on ${values.ref ?? "origin/main"}: ${wanted.filter((n) => !picked.some((m) => m.pr === n)).join(", ")}`);
+    const planter = claudeAsk({ cwd: repo, model, claude: values.claude, system: PLANT_SYSTEM, allow: [], schema: PLANT_SCHEMA });
+    let failed = 0;
+    for (const merge of picked) {
+      const id = caseId(merge);
+      if (!values.force && readCase(evals, id)) {
+        say(`${id}: kept (--force plants again)`);
+        continue;
+      }
+      say(`${id}: planting (${Math.round(merge.chars / 1000)}k chars, ${merge.files} files)...`);
+      const made = await plantCase({ repo, merge, ask: planter.json, model });
+      if ("error" in made) {
+        failed++;
+        say(`${id}: ${made.error}`);
+        continue;
+      }
+      writeCase(evals, made.case, made.patch);
+      say(`${id}: ${made.case.bug.file}:${made.case.bug.line}: ${made.case.bug.what}`);
+    }
+    say(`planting cost $${planter.total().costUsd.toFixed(4)}; ${listCases(evals).length} cases in ${join(evals, "corpus")}`);
+    return failed ? 1 : 0;
+  }
+
+  if (command === "run") {
+    const name = values.name ?? stamp();
+    const maxUsd = Number(values["max-usd"] ?? 10);
+    if (!(maxUsd > 0)) {
+      say("--max-usd wants a positive number");
+      return 1;
+    }
+    const budgets = list(values["batch-chars"], ["25000", "50000", String(BATCH_CHARS)]).map(Number);
+    if (budgets.some((b) => !(b > 0))) {
+      say("--batch-chars wants positive numbers");
+      return 1;
+    }
+    const existing = existsSync(join(runDir(evals, name), "matrix.json"));
+    let m: Matrix;
+    if (existing) {
+      m = readMatrix(runDir(evals, name));
+      m.maxUsd = maxUsd;
+      say(`${name}: going on where it stopped ($${m.spentUsd.toFixed(3)} spent)`);
+    } else {
+      const cases = list(values.cases, listCases(evals).map((c) => c.id));
+      if (!cases.length) {
+        say(`no cases in ${join(evals, "corpus")}: run \`eval corpus\` first`);
+        return 1;
+      }
+      m = planMatrix({
+        repo,
+        evals,
+        name,
+        cases,
+        models: list(values.models, ["sonnet", "opus"]),
+        batchChars: budgets,
+        maxUsd,
+        judgeModel: values["no-judge"] ? null : (values["judge-model"] ?? "haiku"),
+      });
+    }
+    for (const line of planLines(m)) say(line);
+    if (values["dry-run"]) return 0;
+    await runMatrix(
+      {
+        repo,
+        evals,
+        name,
+        cases: m.cases,
+        models: m.models,
+        batchChars: m.batchChars,
+        maxUsd,
+        judgeModel: m.judgeModel,
+        jobs: Number(values.jobs ?? 2),
+        claude: values.claude,
+        log: say,
+      },
+      m,
+    );
+    saveMatrix(evals, m);
+    process.stdout.write(writeReport(evals, runDir(evals, name)));
+    say(`spent $${m.spentUsd.toFixed(3)}; files in ${runDir(evals, name)}`);
+    return 0;
+  }
+
+  if (command === "report") {
+    const dir = resolve(arg ?? "");
+    if (!arg || !existsSync(join(dir, "matrix.json"))) {
+      say("report wants a run's directory (evals/runs/<name>)");
+      return 1;
+    }
+    // A run's directory is <evals>/runs/<name>.
+    process.stdout.write(writeReport(values.evals ? evals : resolve(dir, "../.."), dir));
+    return 0;
+  }
+
+  process.stdout.write(USAGE);
+  return 1;
+}

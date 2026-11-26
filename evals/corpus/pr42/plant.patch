@@ -1,0 +1,21 @@
+diff --git a/packages/slack/src/token.ts b/packages/slack/src/token.ts
+index 86789f3..c2e5a7f 100644
+--- a/packages/slack/src/token.ts
++++ b/packages/slack/src/token.ts
+@@ -358,7 +358,15 @@ export class TokenTransport implements SlackTransport {
+     if (!this.token) throw new Error("no Slack token");
+     const api = (this.api ??= slackApi(this.token));
+     this.who ??= await whoAmI(api);
+-    return pollSlack({ ...ctx, api, maxDms: 25, who: this.who, names: this.names });
++    // Bound the cache: a long run would otherwise keep every name it ever saw.
++    if (this.names.size > 5000) this.names.clear();
++    return pollSlack({
++      ...ctx,
++      api,
++      maxDms: 25,
++      who: this.who,
++      names: new Map(this.names),
++    });
+   }
+ 
+   send(action: SlackReply): Promise<string> {

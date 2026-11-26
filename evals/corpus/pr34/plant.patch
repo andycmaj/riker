@@ -1,0 +1,17 @@
+diff --git a/packages/tui/src/site.ts b/packages/tui/src/site.ts
+index dbcf379..8a718ba 100644
+--- a/packages/tui/src/site.ts
++++ b/packages/tui/src/site.ts
+@@ -65,6 +65,12 @@ export function withNav(html: string, current: string): string {
+   return html.slice(0, end) + "\n" + siteNav(current) + html.slice(end);
+ }
+ 
++// The page after `current` in SITE_PAGES.
++export function nextPage(current: string): SitePage {
++  const i = SITE_PAGES.findIndex((p) => p.file === current);
++  return SITE_PAGES[i + 1];
++}
++
+ // The index borrows architecture.html's tokens and fonts so it matches.
+ function indexPage(): string {
+   const arch = readFileSync(join(DOCS_DIR, "architecture.html"), "utf8");

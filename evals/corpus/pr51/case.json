@@ -1,0 +1,16 @@
+{
+  "id": "pr51",
+  "pr": 51,
+  "title": "Board tab 6, Docs: every link and doc in one list; links may be files on disk",
+  "merge": "1e0333ea8a5653b52d023f6d0c3b2cbfa8229ab7",
+  "base": "3e03d5c8e45132949ea5febfce689b0fcd8c88e3",
+  "chars": 219658,
+  "files": 25,
+  "bug": {
+    "file": "packages/tui/src/components/docs-tab.tsx",
+    "line": 396,
+    "what": "The \"+N more\" label uses hidden() + 1, so it overstates the number of owners not shown by one (for 5 owners it says +3 more when 2 are hidden).",
+    "text": "<text fg={theme.textMuted}>{`+${hidden() + 1} more`}</text>"
+  },
+  "plantedBy": "haiku"
+}

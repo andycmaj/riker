@@ -1,0 +1,16 @@
+{
+  "id": "pr40",
+  "pr": 40,
+  "title": "GitHub calls go through one client that reads rate-limit headers",
+  "merge": "9a695e0b71c842a5e02aa069206fb1b56fdf6db2",
+  "base": "b6568face38f23fb1923583933507c18afb3d531",
+  "chars": 70079,
+  "files": 13,
+  "bug": {
+    "file": "packages/github/src/client.ts",
+    "line": 239,
+    "what": "The new isPaused compares with `>` instead of `<`, so it reports a budget as paused only after its pause has already expired and reports it free while it is still held.",
+    "text": "return p !== null && this.now() > p.until;"
+  },
+  "plantedBy": "haiku"
+}

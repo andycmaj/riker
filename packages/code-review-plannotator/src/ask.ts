@@ -16,13 +16,19 @@ export interface CallUsage {
   cacheWriteTokens: number;
   denied: string[];
   isError: boolean;
+  // The model ids that answered (claude resolves an alias like `opus`).
+  models: string[];
 }
 
 export interface ClaudeAsk {
   ask: GuideAsk;
   // Every call so far, in the order they finished.
   calls: CallUsage[];
-  total(): Omit<CallUsage, "label" | "denied" | "isError"> & { calls: number };
+  total(): Omit<CallUsage, "label" | "denied" | "isError" | "models"> & {
+    calls: number;
+  };
+  // The JSON a call with a `schema` answered (claude's structured output).
+  json(prompt: string, label: string): Promise<unknown>;
 }
 
 export interface ClaudeAskOptions {
@@ -33,8 +39,10 @@ export interface ClaudeAskOptions {
   claude?: string;
   // The system prompt appended to claude's; the skill's instructions by default.
   system?: string;
-  // Allow rules; the skill's `allowed-tools` by default.
+  // Allow rules; the skill's `allowed-tools` by default. Empty: no tools.
   allow?: string[];
+  // A JSON schema the answer must meet, read back with `json()`.
+  schema?: Record<string, unknown>;
 }
 
 interface ResultEvent {
@@ -51,6 +59,8 @@ interface ResultEvent {
     tool_name?: string;
     tool_input?: Record<string, unknown>;
   }[];
+  modelUsage?: Record<string, unknown>;
+  structured_output?: unknown;
 }
 
 const DENIED_INPUT_CHARS = 200;
@@ -73,12 +83,12 @@ export function claudeArgs(opts: ClaudeAskOptions): string[] {
     ...(opts.model ? ["--model", opts.model] : []),
     "--append-system-prompt",
     opts.system ?? skillBody(),
+    ...(opts.schema ? ["--json-schema", JSON.stringify(opts.schema)] : []),
     "--tools",
     toolNames(allow).join(","),
-    "--permission-mode",
-    "dontAsk",
-    "--allowedTools",
-    ...allow,
+    ...(allow.length
+      ? ["--permission-mode", "dontAsk", "--allowedTools", ...allow]
+      : []),
   ];
 }
 
@@ -97,7 +107,7 @@ export function claudeAsk(opts: ClaudeAskOptions): ClaudeAsk {
   const bin = opts.claude ?? Bun.which("claude") ?? "claude";
   const args = claudeArgs(opts);
   const calls: CallUsage[] = [];
-  const ask: GuideAsk = async (prompt, label) => {
+  const call = async (prompt: string, label: string): Promise<ResultEvent> => {
     const started = performance.now();
     // The prompt goes on stdin: a batch's diffs run to 100k characters.
     const proc = Bun.spawn([bin, ...args], {
@@ -126,7 +136,7 @@ export function claudeAsk(opts: ClaudeAskOptions): ClaudeAsk {
       );
     }
     const u = event.usage ?? {};
-    const call: CallUsage = {
+    const usage: CallUsage = {
       label,
       ms: Math.round(performance.now() - started),
       costUsd: event.total_cost_usd ?? 0,
@@ -136,15 +146,31 @@ export function claudeAsk(opts: ClaudeAskOptions): ClaudeAsk {
       cacheWriteTokens: u.cache_creation_input_tokens ?? 0,
       denied: deniedCalls(event),
       isError: event.is_error === true,
+      models: Object.keys(event.modelUsage ?? {}),
     };
-    calls.push(call);
-    if (call.isError) {
+    calls.push(usage);
+    if (usage.isError)
       throw new Error(event.result || `claude failed (${label})`);
+    return event;
+  };
+  const ask: GuideAsk = async (prompt, label) => {
+    const event = await call(prompt, label);
+    return { text: event.result ?? "", denied: deniedCalls(event) };
+  };
+  const json = async (prompt: string, label: string): Promise<unknown> => {
+    const event = await call(prompt, label);
+    if (event.structured_output !== undefined) return event.structured_output;
+    try {
+      return JSON.parse(event.result ?? "");
+    } catch {
+      throw new Error(
+        `no JSON from ${label}: ${(event.result ?? "").slice(0, 200)}`,
+      );
     }
-    return { text: event.result ?? "", denied: call.denied };
   };
   return {
     ask,
+    json,
     calls,
     total() {
       return calls.reduce(

@@ -1,0 +1,47 @@
+{
+  "id": "",
+  "title": "Go to hides done and dropped work behind an Open | All toggle; ? help puts the rail legend first",
+  "base": "233a33cdd65a4e610237b7519884662537a03c84",
+  "findings": [
+    {
+      "file": "packages/tui/src/components/modals.tsx",
+      "note": {
+        "lineStart": 422,
+        "lineEnd": 424,
+        "text": "Risk: `ModeToggle` adds two rows below the list (its `paddingTop={1}` plus its text line). The scrollbox's removed `paddingBottom` was inside `maxHeight`, so it gave none of that back. Chrome grew by only one, so on a short terminal the frame can run one row past the bottom. Bump `SEARCH_CHROME_ROWS` to 12, or drop the toggle's top padding."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/ui.tsx",
+      "note": {
+        "lineStart": 162,
+        "lineEnd": 165,
+        "text": "Bug: `nextMode` never wraps. `indexOf` returns at most `length - 1`, so `i === modes.length` is never true, and from the last mode `modes[i + 1]` is `undefined`. An unknown `active` (index -1) returns `modes[0]` only by accident. Use `modes[(i + 1) % modes.length]`. Nothing calls it yet, so either fix it and add a test, or remove it."
+      }
+    },
+    {
+      "file": "packages/tui/test/reopen-dropped.test.tsx",
+      "note": {
+        "lineStart": 94,
+        "lineEnd": 97,
+        "text": "Test: the query `badge printer d` also has the extra word `d`, so `Nothing matches` may come from that word failing to match, not from the Open filter hiding the dropped task. Assert the hidden case with `badge printer` alone, then type ` d` separately and check that the toggle still reads Open."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/focus-help.tsx",
+      "note": {
+        "lineStart": 84,
+        "lineEnd": 84,
+        "text": "Risk: the width has no floor and no cap. On a narrow terminal it drops well below the old 66 columns, and the 4-column left and right padding take up more of it, so long descriptions wrap more than before. On a very wide terminal the lines stretch. Consider `Math.max(66, ...)` limited to the terminal width, plus an upper cap."
+      }
+    },
+    {
+      "file": "packages/tui/test/help-modal.test.tsx",
+      "note": {
+        "lineStart": 42,
+        "lineEnd": 45,
+        "text": "Test: the width is only checked at 160 columns. A narrow terminal, where 80% may fall below the card's minimum or the text may wrap, is not covered. Add a second width, such as 80, if the help is meant to scale down too."
+      }
+    }
+  ]
+}

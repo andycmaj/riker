@@ -1,0 +1,47 @@
+{
+  "id": "",
+  "title": "Route every gh call through one rate-limit-aware client",
+  "base": "b6568face38f23fb1923583933507c18afb3d531",
+  "findings": [
+    {
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 237,
+        "lineEnd": 240,
+        "text": "Bug: `isPaused` is always false. `gate.pause()` already returns null once `until` has passed, so `now() > p.until` can never hold when `p` is non-null. It should be `p !== null`, or just `return this.gate().pause(budget) !== null`. Nothing in this diff calls it, but a status line using it would never show a pause."
+      }
+    },
+    {
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 282,
+        "lineEnd": 289,
+        "text": "Risk: `gate.observe` clears the secondary strikes only when the response carries all three rate-limit headers. A successful `gh pr ...` call goes through `cli` with no headers, so it never resets the doubling. Strikes can then outlive a working call in that budget."
+      }
+    },
+    {
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 131,
+        "lineEnd": 132,
+        "text": "Test: the 403-with-no-signal branch is covered by the permission test only. There is no test for a 429 with no headers and no words, which falls through to the 'unknown' primary and then calls `rate_limit`."
+      }
+    },
+    {
+      "file": "packages/github/src/send.ts",
+      "note": {
+        "lineStart": 47,
+        "lineEnd": 51,
+        "text": "Risk: in the `merge` close, the comment goes out on the REST budget and the merge then runs on the GraphQL budget. If GraphQL is rate limited or paused between the two, Send fails after the comment is posted. Pressing Send again posts the comment twice. Check the GraphQL pause before the comment, or tell the owner that the comment already went."
+      }
+    },
+    {
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 111,
+        "lineEnd": 112,
+        "text": "Nit: after the reset, the fake still answers 403 with remaining 0. The test only shows that gh was called again. It does not show the pause cleared and a good call succeeded. Add a success answer after the reset."
+      }
+    }
+  ]
+}

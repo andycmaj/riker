@@ -1,0 +1,49 @@
+{
+  "model": "sonnet",
+  "models": [
+    "claude-haiku-5-5",
+    "claude-sonnet-5-5"
+  ],
+  "batchChars": 25000,
+  "base": "1e0333ea8a5653b52d023f6d0c3b2cbfa8229ab7",
+  "mergeBase": "1e0333ea8a5653b52d023f6d0c3b2cbfa8229ab7",
+  "batches": [
+    [
+      "packages/tui/src/components/agent-terminal.tsx",
+      "packages/tui/src/context/terminals.tsx",
+      "packages/tui/src/terminal/viewport-terminal.ts",
+      "packages/tui/test/veil-detached.test.tsx"
+    ]
+  ],
+  "lockfiles": [],
+  "tooLarge": [],
+  "findings": 3,
+  "gaps": [],
+  "denied": [],
+  "total": {
+    "calls": 1,
+    "ms": 14435,
+    "costUsd": 0.053040199999999996,
+    "inputTokens": 4,
+    "outputTokens": 1748,
+    "cacheReadTokens": 23229,
+    "cacheWriteTokens": 8138
+  },
+  "calls": [
+    {
+      "label": "guide",
+      "ms": 14435,
+      "costUsd": 0.053040199999999996,
+      "inputTokens": 4,
+      "outputTokens": 1748,
+      "cacheReadTokens": 23229,
+      "cacheWriteTokens": 8138,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    }
+  ]
+}

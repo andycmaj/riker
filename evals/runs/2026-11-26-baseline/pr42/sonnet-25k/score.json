@@ -1,0 +1,25 @@
+{
+  "findings": 6,
+  "unpinned": 0,
+  "bug": {
+    "near": [
+      0
+    ],
+    "judged": [
+      0
+    ],
+    "found": true,
+    "pinned": true
+  },
+  "notes": [
+    {
+      "i": 0,
+      "note": {
+        "lineStart": 368,
+        "lineEnd": 368,
+        "text": "Bug: `new Map(this.names)` hands `pollSlack` a copy, so names it looks up are never stored back in `this.names`. The cross-poll cache stays empty, and the 5000-entry bound above it does nothing. Pass `this.names` itself, or copy the new entries back after the poll."
+      },
+      "pinned": true
+    }
+  ]
+}

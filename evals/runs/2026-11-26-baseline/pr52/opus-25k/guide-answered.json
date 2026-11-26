@@ -1,0 +1,62 @@
+{
+  "title": "Grey out an agent's terminal while it is shown but not attached",
+  "intent": "An agent shown on the Canvas but not attached looked the same as an attached one, so it was not clear where typing went. This change draws a translucent veil in the background colour over a detached terminal and clears it when you attach.",
+  "sections": [
+    {
+      "title": "Veil drawn over the terminal renderable",
+      "overview": "`ViewportTerminalRenderable` gets an optional `RGBA` veil. It fills the whole rect after the text buffer is drawn. The characters stay and only their colours fade toward the background. `TerminalsProvider` exposes `veil(id, on)`, which builds the colour from the theme background at `VEIL_ALPHA` 0.5 and passes it to the view. This is the mechanism. It is small and reads quickly.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/terminal/viewport-terminal.ts",
+          "summary": "Adds a private `veil` colour and `setVeil`, and fills the renderable's rect with it after `super.renderSelf` when set.",
+          "notes": [
+            {
+              "lineStart": 63,
+              "lineEnd": 67,
+              "text": "Nit: `terminals.veil` builds a new `RGBA` on every call, so the `color === this.veil` check never short-circuits for a veil that is on. Each re-run of the effect requests a render. Compare by value, or cache the colour in the provider."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/src/context/terminals.tsx",
+          "summary": "Adds `VEIL_ALPHA` and a `veil(id, on)` method on the terminals context. The method turns the theme background, or black, into a half-transparent `RGBA` and sets or clears it on the terminal's view.",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "Veiling the agent pane while detached, and the key gating change",
+      "overview": "`TermView` takes a `veiled` accessor and runs an effect that applies the veil once the session exists, then clears it on cleanup. `TerminalHost` passes `!attached()`. The same file also changes the key passthrough gate from `running() && attached()` to `running() || attached()`. That is a behavior change that has nothing to do with the veil, and it deserves the closest read: it looks like a stray edit and it sends keys to a detached agent.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/components/agent-terminal.tsx",
+          "summary": "`TermView` gets a `veiled` prop and an effect that calls `terminals.veil`. `TerminalHost` veils the view when not attached and changes the passthrough `enabled` condition to `takesKeys`.",
+          "notes": [
+            {
+              "lineStart": 90,
+              "lineEnd": 90,
+              "text": "Bug: `running() || props.attached()` turns on key passthrough for any running session in the focused pane, attached or not. A detached agent then gets every keystroke, including the Enter meant to attach it. That contradicts the veil, which says typing goes elsewhere. The claim effect (line 102) and the paste handler (line 111) still use `&&`. Restore `running() && props.attached()`."
+            },
+            {
+              "lineStart": 44,
+              "lineEnd": 49,
+              "text": "Risk: the cleanup always clears the veil by id. If two `TermView`s ever show the same session, one unmounting or re-running clears the veil the other still wants. The other view's effect does not re-run, so its veil stays off. This holds only while each session has a single view."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/test/veil-detached.test.tsx",
+          "summary": "End-to-end test: opens the CSV demo agent from the go-to list, checks that the text contrast is lower while detached than while attached, and checks that detaching restores the same veiled contrast.",
+          "notes": [
+            {
+              "lineStart": 88,
+              "lineEnd": 90,
+              "text": "Test: the test checks colours only. Nothing asserts that keys typed while detached do not reach the agent. The `AGENT` script echoes `got[...]`, so add a check that typing while detached produces no `got[` output. That would catch the `||` gate change in `agent-terminal.tsx`."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

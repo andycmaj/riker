@@ -1,0 +1,25 @@
+{
+  "findings": 1,
+  "unpinned": 0,
+  "bug": {
+    "near": [
+      0
+    ],
+    "judged": [
+      0
+    ],
+    "found": true,
+    "pinned": true
+  },
+  "notes": [
+    {
+      "i": 0,
+      "note": {
+        "lineStart": 68,
+        "lineEnd": 72,
+        "text": "Risk: `nextPage` has no caller or test in this change and is not part of the tagline work. It returns `undefined` for the last page, though the type says `SitePage`. An unknown `current` gives `i = -1`, so it returns the first page. Remove it, or handle both cases and test it."
+      },
+      "pinned": true
+    }
+  ]
+}

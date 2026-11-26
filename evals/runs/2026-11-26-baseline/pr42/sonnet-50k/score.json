@@ -1,0 +1,34 @@
+{
+  "findings": 10,
+  "unpinned": 0,
+  "bug": {
+    "near": [
+      0
+    ],
+    "judged": [
+      0
+    ],
+    "found": true,
+    "pinned": true
+  },
+  "notes": [
+    {
+      "i": 0,
+      "note": {
+        "lineStart": 368,
+        "lineEnd": 368,
+        "text": "Bug: `names: new Map(this.names)` passes a copy, so names looked up in `pollSlack` never reach `this.names`. The cross-poll cache is always empty, and every poll repeats `users.info` for each author. Pass `this.names` itself. The 5000-entry clear above only does anything once the map is shared."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "note": {
+        "lineStart": 357,
+        "lineEnd": 361,
+        "text": "Test: nothing checks that names persist across polls. The second poll in `token.test.ts` has no messages, so it never asks for a name and the copy bug above goes unseen. Make the second poll return a message from an already-seen user and assert no `users.info` call."
+      },
+      "pinned": true
+    }
+  ]
+}

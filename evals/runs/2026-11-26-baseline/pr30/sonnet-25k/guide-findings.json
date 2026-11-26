@@ -1,0 +1,31 @@
+{
+  "id": "",
+  "title": "ctrl+o goes back from anywhere, also inside tmux",
+  "base": "e8fceb101d0157b6eb1a4c887b8b2be1a59a9224",
+  "findings": [
+    {
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 81,
+        "lineEnd": 81,
+        "text": "Bug: `isAgent` is inverted. An agent is the terminal that has `onJump` (the other handlers treat `!props.onJump` as the non-agent terminal). Use `props.onJump !== undefined`."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 150,
+        "lineEnd": 150,
+        "text": "Bug: because `isAgent` is inverted, `!isAgent()` is now true for the agent. ctrl+e is written to the agent instead of toggling the rail, and in the editor ctrl+e toggles the sidebar. This breaks the existing terminal-jump ctrl+e behavior. Fix `isAgent`, or restore `!props.onJump`."
+      }
+    },
+    {
+      "file": "packages/tui/test/keymap.test.ts",
+      "note": {
+        "lineStart": 232,
+        "lineEnd": 233,
+        "text": "Nit: the test title still says only ctrl+[ is back. Mention ctrl+o."
+      }
+    }
+  ]
+}

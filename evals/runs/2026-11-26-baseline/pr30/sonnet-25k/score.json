@@ -1,0 +1,35 @@
+{
+  "findings": 3,
+  "unpinned": 0,
+  "bug": {
+    "near": [
+      0
+    ],
+    "judged": [
+      0,
+      1
+    ],
+    "found": true,
+    "pinned": true
+  },
+  "notes": [
+    {
+      "i": 0,
+      "note": {
+        "lineStart": 81,
+        "lineEnd": 81,
+        "text": "Bug: `isAgent` is inverted. An agent is the terminal that has `onJump` (the other handlers treat `!props.onJump` as the non-agent terminal). Use `props.onJump !== undefined`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "note": {
+        "lineStart": 150,
+        "lineEnd": 150,
+        "text": "Bug: because `isAgent` is inverted, `!isAgent()` is now true for the agent. ctrl+e is written to the agent instead of toggling the rail, and in the editor ctrl+e toggles the sidebar. This breaks the existing terminal-jump ctrl+e behavior. Fix `isAgent`, or restore `!props.onJump`."
+      },
+      "pinned": true
+    }
+  ]
+}

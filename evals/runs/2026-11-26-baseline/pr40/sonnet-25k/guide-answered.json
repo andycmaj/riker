@@ -1,0 +1,134 @@
+{
+  "title": "One GitHub client with a shared rate-limit gate",
+  "intent": "Every gh call now goes through one `GithubClient` that reads rate-limit headers, so all callers share one gate and pause when GitHub limits them. This replaces several separate gh spawn helpers.",
+  "sections": [
+    {
+      "title": "Shared client and rate-limit gate",
+      "overview": "`GithubClient` is the new single door for gh calls. It parses `gh api -i` status and headers, refuses calls into a paused budget, and turns a limited response into a persisted pause and a `GhThrottled` error. The gate gains a secondary limit with jittered backoff, a REST reserve, `limited()` and `observe()`. This is the chapter to read closest: the parsing and the pause rules decide all behavior elsewhere.",
+      "diffs": [
+        {
+          "file": "packages/github/src/client.ts",
+          "summary": "Adds `GithubClient`, the single entry point for every gh call. It reads rate-limit status and headers from `gh api -i`, refuses calls into a paused budget, and turns a limited response into a persisted pause and a `GhThrottled` error.",
+          "notes": [
+            {
+              "lineStart": 237,
+              "lineEnd": 240,
+              "text": "Bug: `isPaused` is inverted. `gate.pause()` returns a pause only while `p.until > now` and deletes it otherwise, so `now > p.until` is never true and this always returns false. A status line will never show a paused budget. Use `p !== null`, and add a test."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/src/gate.ts",
+          "summary": "Adds the secondary rate limit with its own pause reason and exponential, jittered backoff. Adds a REST reserve and a `limited()` entry point that turns a refused call into a pause. Adds `observe()`, which reads remaining budget from headers.",
+          "notes": [
+            {
+              "lineStart": 118,
+              "lineEnd": 118,
+              "text": "Risk: a primary limit pauses for at least 60s from now, even when the reset is 5s away. This wastes some time but is safe. If `resetAt` is already in the past, the 60s floor hides that the budget is already back."
+            },
+            {
+              "lineStart": 127,
+              "lineEnd": 127,
+              "text": "Risk: on the first strike with `retry-after`, the wait is exactly `asked` with no jitter. On later strikes it is `max(asked, backoff)`. This is fine, but a very large `retry-after` is not capped by `BACKOFF_CAP_MS`. A bad header could stall the budget for a long time."
+            },
+            {
+              "lineStart": 136,
+              "lineEnd": 141,
+              "text": "Test: `observe` clears the secondary strikes on every call, including a call that only reports headers. It also returns null, with no pause, when `resetAt <= now`. Check that the client calls `observe` only for successful calls. If it also calls it for refused ones, the doubling backoff resets each time. I saw no gate-level test for `limited` or `observe` in this batch."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/test/client.test.ts",
+          "summary": "Adds tests for the new `GithubClient`. They cover `gh api -i` parsing, primary and secondary rate limits, the REST reserve, `githubSend` while throttled, and the full poll with only `gh` faked.",
+          "notes": [
+            {
+              "lineStart": 356,
+              "lineEnd": 364,
+              "text": "Test: the title says notifications wait for the reset, but the test only checks the status line text. It never checks that the second poll skips the `notifications` call. Record the call count after the first poll and assert it does not grow after the second."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Callers moved onto the client",
+      "overview": "Each place that spawned gh itself now takes the shared client or a runner built from it: connector, polling, PR status, review context and send. Their `api`, `fetch` and runner arguments are now required, so check that every caller passes one. Send going through the gate while the owner's Send still works is the behavior to confirm.",
+      "diffs": [
+        {
+          "file": "packages/github/src/connector.ts",
+          "summary": "The connector now takes its GitHub calls and its rate-limit gate from a shared `GithubClient`. The `api` and `prs` options stay as seams that replace a whole call. `pauseWords` and the status logic now know about the secondary limit and the REST reserve.",
+          "notes": [
+            {
+              "lineStart": 142,
+              "lineEnd": 147,
+              "text": "Risk: when a seam (`opts.api` or `opts.prs`) is used, the call never goes through the client. If the client's gate has a pause for the budget (for example one a Send hit), `githubLimited` returns early and skips the `rate_limit` lookup and `holdGithub`. A seam-driven rate limit can then be treated as already handled with no pause set. This is fine in production, where the client does the pausing. A test with a seam and a stale pause could be misled."
+            },
+            {
+              "lineStart": 253,
+              "lineEnd": 253,
+              "text": "Test: the state rule changed. A secondary pause on GraphQL now marks the connector `error`, and only a reserve pause stays `ok`. I saw no connector-level test for the secondary case or for the REST reserve wording in `pauseWords`."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/src/send.ts",
+          "summary": "Removes the local `gh` spawn helper. Sends now go through the shared `GithubClient` with the owner flag, and any failure is wrapped as a `SendError`."
+        },
+        {
+          "file": "packages/github/src/draft.ts",
+          "summary": "`githubComment` becomes a factory that takes the client, so Send goes through the shared client and its gate.",
+          "notes": [
+            {
+              "lineStart": 22,
+              "lineEnd": 22,
+              "text": "Nit: `githubComment` is still exported from the package index, but it now has to be called with a client. Any outside caller that passed it as a value will fail to type-check. In this repo, the in-repo callers (`index.ts` and `draft.test.ts`) are updated."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/src/pr-status.ts",
+          "summary": "Replaces the spawning `ghPrBatch` with `prBatchVia(client)`. `refreshPrStatus` and `refreshPrStatuses` now require their `fetch` argument.",
+          "notes": [
+            {
+              "lineStart": 248,
+              "lineEnd": 254,
+              "text": "Risk: the old code accepted a partial answer when `gh` exited non-zero but still printed data, and it read an answer with no `data` when the exit code was 0. Whether the client's `graphql` keeps that behavior is not visible here. If it throws on a GraphQL `errors` array, one deleted or private PR will fail the whole batch. Confirm this in `client.ts` and with a test."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/src/ingest.ts",
+          "summary": "Removes the `gh api` spawn helper, and `pollGithub` now requires its `api` argument."
+        },
+        {
+          "file": "packages/github/src/review-context.ts",
+          "summary": "Removes the local `gh api graphql` spawn helper. `githubReviews` now requires its GraphQL runner as an argument, and the only non-test caller passes one from the shared client."
+        },
+        {
+          "file": "packages/github/test/draft.test.ts",
+          "summary": "`githubComment` is now built from a `GithubClient`, so the test builds it with `new GithubClient()`."
+        }
+      ]
+    },
+    {
+      "title": "Plugin wiring and docs",
+      "overview": "The plugin builds one client and hands it to the connector, the draft kind and the review source, so all share one gate. The docs describe the new file and the extended gate rules.",
+      "diffs": [
+        {
+          "file": "packages/github/src/index.ts",
+          "summary": "The plugin builds one `GithubClient` and passes it to the connector, the draft kind and the review source. All of them then share one gate. It also exposes the client and a `run` seam."
+        },
+        {
+          "file": "AGENTS.md",
+          "summary": "Adds `client.ts` to the `@riker/github` file list. Describes the single gh door and the extended gate rules: secondary limits, `REST_RESERVE`, and the owner's Send still going through."
+        },
+        {
+          "file": "docs/architecture.html",
+          "summary": "Updates the architecture page for the new `client.ts`: the connectors node, the package blurb and the file tree. Also refreshes the footer stamp and the gate description."
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

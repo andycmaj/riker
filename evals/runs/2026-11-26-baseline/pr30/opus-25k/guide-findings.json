@@ -1,0 +1,23 @@
+{
+  "id": "",
+  "title": "ctrl+o goes back from anywhere, including inside tmux",
+  "base": "e8fceb101d0157b6eb1a4c887b8b2be1a59a9224",
+  "findings": [
+    {
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 81,
+        "lineEnd": 81,
+        "text": "Bug: `isAgent` is inverted. An agent is the terminal that has `onJump` (see line 146 and the `!props.onJump` checks at lines 127-142), so this should be `props.onJump !== undefined`. As written, `ctrl+e` on an attached agent sends `\\x05` to the agent instead of toggling the rail. In the editor, `ctrl+e` toggles the rail instead of reaching the program. `terminal-jump.test.tsx` (\"ctrl+e in a terminal with no window of its own goes to it as typed\") should catch this."
+      }
+    },
+    {
+      "file": "docs/keyboard.html",
+      "note": {
+        "lineStart": 217,
+        "lineEnd": 218,
+        "text": "Bug: no back row is ever `offHere` now, because each one keeps `^o` after `^[` is filtered out. `lookup` still matches a pressed `^[` against the unfiltered `r.keys`, so in tmux mode pressing ctrl+[ reports \"back from anywhere\" and drops the old \"Inside tmux this key arrives as Esc\" note. Fix: in tmux mode, check `keysHere(r.keys)` inside `lookup`, or add the Esc note whenever the pressed key is `KITTY_ONLY`."
+      }
+    }
+  ]
+}

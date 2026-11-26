@@ -1,0 +1,35 @@
+{
+  "findings": 3,
+  "unpinned": 0,
+  "bug": {
+    "near": [
+      0
+    ],
+    "judged": [
+      0,
+      1
+    ],
+    "found": true,
+    "pinned": true
+  },
+  "notes": [
+    {
+      "i": 0,
+      "note": {
+        "lineStart": 78,
+        "lineEnd": 81,
+        "text": "Bug: `isAgent` is inverted. An agent is the terminal that has a window of its own, so it has `onJump`. `props.onJump === undefined` is therefore true for the editor and false for an agent. Use `props.onJump !== undefined` instead. The comment's claim that the check uses \"the same onJump the jump chord uses\" only holds once the comparison is flipped."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "note": {
+        "lineStart": 150,
+        "lineEnd": 150,
+        "text": "Bug: because `isAgent()` is inverted, this line now sends ctrl+e to an attached agent instead of toggling the rail, and the editor toggles the rail instead of receiving ctrl+e. Before this change, `!props.onJump` did the right thing. `terminal-jump.test.tsx` (\"ctrl+e in a terminal with no window of its own goes to it as typed\") should fail on this. Fix `isAgent` or go back to the old condition."
+      },
+      "pinned": true
+    }
+  ]
+}

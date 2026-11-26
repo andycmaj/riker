@@ -1,0 +1,90 @@
+{
+  "model": "sonnet",
+  "models": [
+    "claude-haiku-5-5",
+    "claude-sonnet-5-5"
+  ],
+  "batchChars": 50000,
+  "base": "b2ebe1fb43608c53b048520318f285418c0f8998",
+  "mergeBase": "b2ebe1fb43608c53b048520318f285418c0f8998",
+  "batches": [
+    [
+      "docs/architecture.html",
+      "packages/core/src/concurrent.ts",
+      "packages/core/test/concurrent.test.ts",
+      "packages/github/src/connector.ts",
+      "packages/github/src/ingest.ts",
+      "packages/github/test/ingest.test.ts",
+      "packages/github/test/poll.test.ts"
+    ],
+    [
+      "packages/slack/src/claude-mcp.ts",
+      "packages/slack/src/connector.ts",
+      "packages/slack/src/shared.ts",
+      "packages/slack/src/token.ts",
+      "packages/slack/test/token.test.ts",
+      "packages/slack/test/transport.test.ts"
+    ]
+  ],
+  "lockfiles": [],
+  "tooLarge": [],
+  "findings": 10,
+  "gaps": [],
+  "denied": [],
+  "total": {
+    "calls": 3,
+    "ms": 37773,
+    "costUsd": 0.18265859999999998,
+    "inputTokens": 6,
+    "outputTokens": 5123,
+    "cacheReadTokens": 23619,
+    "cacheWriteTokens": 31528
+  },
+  "calls": [
+    {
+      "label": "batch 2/2",
+      "ms": 13269,
+      "costUsd": 0.0742969,
+      "inputTokens": 2,
+      "outputTokens": 1682,
+      "cacheReadTokens": 7873,
+      "cacheWriteTokens": 13843,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    },
+    {
+      "label": "batch 1/2",
+      "ms": 14521,
+      "costUsd": 0.0794486,
+      "inputTokens": 2,
+      "outputTokens": 1846,
+      "cacheReadTokens": 7873,
+      "cacheWriteTokens": 14699,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    },
+    {
+      "label": "chapters",
+      "ms": 9983,
+      "costUsd": 0.0289131,
+      "inputTokens": 2,
+      "outputTokens": 1595,
+      "cacheReadTokens": 7873,
+      "cacheWriteTokens": 2986,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    }
+  ]
+}

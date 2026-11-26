@@ -1,0 +1,43 @@
+{
+  "findings": 6,
+  "unpinned": 0,
+  "bug": {
+    "near": [
+      0
+    ],
+    "judged": [
+      0
+    ],
+    "found": true,
+    "pinned": true
+  },
+  "notes": [
+    {
+      "i": 0,
+      "note": {
+        "lineStart": 237,
+        "lineEnd": 240,
+        "text": "Bug: `isPaused` is inverted. `gate.pause` already returns null once `until` has passed, so `now() > p.until` is never true and this always returns false. It has no callers yet. Return `this.gate().pause(budget) !== null`, or delete it."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "note": {
+        "lineStart": 274,
+        "lineEnd": 274,
+        "text": "Risk: owner calls get past a pause whose `why` is `reserve`. If an owner call then gets a real primary limit, `gate.limited` holds until the same `resetAt`. `hold` keeps the existing pause when `had.until >= until`, so `why` stays `reserve`, and later owner calls keep reaching gh and keep getting 403s. See the note on `gate.ts`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "note": {
+        "lineStart": 314,
+        "lineEnd": 318,
+        "text": "Nit: for GraphQL, the body of the settle query is `{ data: { rateLimit: { remaining, resetAt } } }`, not `{ resources: ... }`. So this fallback never finds anything for GraphQL, and when the headers are missing the call falls through to the 15-minute guess. Read `data.rateLimit` when the budget is `graphql`."
+      },
+      "pinned": true
+    }
+  ]
+}

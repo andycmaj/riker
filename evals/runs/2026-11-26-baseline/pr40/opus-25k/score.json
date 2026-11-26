@@ -1,0 +1,61 @@
+{
+  "findings": 11,
+  "unpinned": 0,
+  "bug": {
+    "near": [
+      0
+    ],
+    "judged": [
+      0
+    ],
+    "found": true,
+    "pinned": true
+  },
+  "notes": [
+    {
+      "i": 0,
+      "note": {
+        "lineStart": 237,
+        "lineEnd": 240,
+        "text": "Bug: `isPaused` always returns false. `gate.pause()` only returns a pause while `p.until > now`, so `this.now() > p.until` can never be true. Change it to `return this.gate().pause(budget) !== null;`. Nothing calls it yet, so no test catches it."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "note": {
+        "lineStart": 314,
+        "lineEnd": 318,
+        "text": "Risk: for the GraphQL budget, the fallback reads the body as a REST `rate_limit` answer (`resources.graphql`). The `{ rateLimit { remaining resetAt } }` query returns `data.rateLimit` with an ISO `resetAt`, so this branch always finds nothing and falls back to the 15 minute guess. Parse `data.rateLimit` when `budget` is GraphQL."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "note": {
+        "lineStart": 191,
+        "lineEnd": 205,
+        "text": "Risk: if `gate()` runs before the store is open, every `kvGet` throws, the catch swallows the error, and the gate is still cached. Saved pauses are then never loaded for the rest of the process. Only cache the gate once the store read has worked, or fail loudly."
+      },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "note": {
+        "lineStart": 226,
+        "lineEnd": 230,
+        "text": "Risk: `saved` calls `store.kvSet` without a guard. A store write failure inside `call` (from `limited` or the reserve path) replaces the `GhThrottled` or the good response with a store error, so callers' rate-limit handling never runs. Catch and log the write failure, as the read side already does."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "note": {
+        "lineStart": 259,
+        "lineEnd": 260,
+        "text": "Nit: `graphql` parses `res.body` without the `|| \"null\"` guard that `api` uses. An empty 2xx body throws a bare `SyntaxError` with no context."
+      },
+      "pinned": true
+    }
+  ]
+}

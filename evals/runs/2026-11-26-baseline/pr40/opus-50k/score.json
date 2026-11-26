@@ -1,0 +1,43 @@
+{
+  "findings": 7,
+  "unpinned": 0,
+  "bug": {
+    "near": [
+      0
+    ],
+    "judged": [
+      0
+    ],
+    "found": true,
+    "pinned": true
+  },
+  "notes": [
+    {
+      "i": 0,
+      "note": {
+        "lineStart": 237,
+        "lineEnd": 240,
+        "text": "Bug: `isPaused` can never return true. `gate.pause()` only returns a pause whose `until` is still in the future, so `this.now() > p.until` is always false. It should be `p !== null` (or `this.now() < p.until`). Nothing calls it yet, but a status line built on it would always say \"not paused\"."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "note": {
+        "lineStart": 314,
+        "lineEnd": 318,
+        "text": "Bug: The body fallback only fits REST. For `GhBudget.graphql` the query is `{ rateLimit { remaining resetAt } }`, which answers `{data:{rateLimit:{...}}}` with `resetAt` as an ISO string, not `resources[budget].reset`. So when the GraphQL headers are missing, the fallback always gives null and drops to the fixed 15 minute pause. Read `data.rateLimit` for GraphQL."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "note": {
+        "lineStart": 271,
+        "lineEnd": 274,
+        "text": "Test: The owner bypass of a reserve pause, and its refusal for a rate-limit or secondary pause, is the main contract of `call`. Check that `client.test.ts` covers both branches, including a secondary pause refusing an owner call."
+      },
+      "pinned": true
+    }
+  ]
+}

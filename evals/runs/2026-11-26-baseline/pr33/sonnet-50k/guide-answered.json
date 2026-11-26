@@ -1,0 +1,81 @@
+{
+  "title": "Go to hides done work until tab shows it; wider ? help",
+  "intent": "The go-to list was cluttered by done and dropped work, so it now hides them by default. A tab toggle (Open | All) shows them, and the choice is kept for the session. The ? help is also made wider, with the rail's colors moved above the keys.",
+  "sections": [
+    {
+      "title": "Go-to list filters done work behind a toggle",
+      "overview": "`goToList` takes a `showDone` flag. When it is off, closed docs are dropped before searching, recents included. When it is on, typing finds closed work and a bare list ends with up to 50 closed rows, last closed first. This is the logic to read closely, especially the dedupe between recent rows and closed rows. The tests cover the hidden, typed, bare and recent cases.",
+      "diffs": [
+        {
+          "file": "packages/core/src/search.ts",
+          "summary": "Adds a `showDone` parameter to `goToList`, a `CLOSED_SHOWN` cap and a `hitOf` helper. Closed rows are filtered out unless asked for, and are appended after the rail on a bare list.",
+          "notes": []
+        },
+        {
+          "file": "packages/core/src/store.ts",
+          "summary": "Comment-only change to `closedTasks`, matching the new toggle behavior.",
+          "notes": []
+        },
+        {
+          "file": "packages/core/test/search.test.ts",
+          "summary": "Reworks the done/dropped test for the hidden-by-default behavior and adds a test for the bare list with done shown, covering order and recent dedupe.",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "Open | All toggle in the go-to modal",
+      "overview": "The go-to modal gets a `tab` binding that flips a session-wide `searchShowsDone` signal. It also gets a reusable `ModeToggle` footer. Row tag width grows to fit task refs, and the list's bottom padding is replaced by the toggle row. The integration test drives it through the TUI. Note the unused `nextMode` helper in `ui.tsx`.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/components/modals.tsx",
+          "summary": "Adds the tab binding and command, passes `searchShowsDone` into `goToList`, renders `ModeToggle`, widens the tag column to 10 and adjusts the chrome row count.",
+          "notes": []
+        },
+        {
+          "file": "packages/tui/src/components/ui.tsx",
+          "summary": "Adds a generic `ModeToggle` component and a `nextMode` helper.",
+          "notes": [
+            {
+              "lineStart": 162,
+              "lineEnd": 165,
+              "text": "Bug: `nextMode` wraps on `i === modes.length`, which `indexOf` never returns. At the last mode it returns `modes[length]`, which is `undefined`. It should compare against `modes.length - 1`. The helper is also unused and untested, so fix it or drop it."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/src/context/riker.tsx",
+          "summary": "Adds the `searchShowsDone` signal and setter to the context, defaulting to false.",
+          "notes": []
+        },
+        {
+          "file": "packages/tui/test/reopen-dropped.test.tsx",
+          "summary": "Updates the reopen test to press tab before searching. Adds a test that done work is hidden by default and that the toggle choice persists across opens.",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "Wider ? help with the legend first",
+      "overview": "The help modal is now 80% of the terminal width instead of a fixed 66. `FocusHelp` gains a `header` slot, and the rail legend moves from the footer into it. Only the closing note stays in the footer.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/components/focus-help.tsx",
+          "summary": "Sizes the modal to 80% of the terminal width and adds an optional `header` rendered above the key groups.",
+          "notes": []
+        },
+        {
+          "file": "packages/tui/src/components/shell.tsx",
+          "summary": "Passes `RailLegend` as the help header in chat mode and reduces the footer to the closing note.",
+          "notes": []
+        },
+        {
+          "file": "packages/tui/test/help-modal.test.tsx",
+          "summary": "New tests check that the help frame is at least 80% of the width and that the rail's colors appear before the keys.",
+          "notes": []
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

@@ -1,0 +1,124 @@
+{
+  "model": "opus",
+  "models": [
+    "claude-haiku-5-5",
+    "claude-opus-5-5"
+  ],
+  "batchChars": 25000,
+  "base": "b2ebe1fb43608c53b048520318f285418c0f8998",
+  "mergeBase": "b2ebe1fb43608c53b048520318f285418c0f8998",
+  "batches": [
+    [
+      "docs/architecture.html",
+      "packages/core/src/concurrent.ts",
+      "packages/core/test/concurrent.test.ts",
+      "packages/github/src/connector.ts",
+      "packages/github/src/ingest.ts"
+    ],
+    [
+      "packages/github/test/ingest.test.ts",
+      "packages/github/test/poll.test.ts"
+    ],
+    [
+      "packages/slack/src/claude-mcp.ts",
+      "packages/slack/src/connector.ts",
+      "packages/slack/src/shared.ts",
+      "packages/slack/src/token.ts"
+    ],
+    [
+      "packages/slack/test/token.test.ts",
+      "packages/slack/test/transport.test.ts"
+    ]
+  ],
+  "lockfiles": [],
+  "tooLarge": [],
+  "findings": 10,
+  "gaps": [],
+  "denied": [],
+  "total": {
+    "calls": 5,
+    "ms": 97233,
+    "costUsd": 0.6662394,
+    "inputTokens": 24,
+    "outputTokens": 9780,
+    "cacheReadTokens": 162755,
+    "cacheWriteTokens": 54333
+  },
+  "calls": [
+    {
+      "label": "batch 1/4",
+      "ms": 20099,
+      "costUsd": 0.16217410000000002,
+      "inputTokens": 4,
+      "outputTokens": 2021,
+      "cacheReadTokens": 28365,
+      "cacheWriteTokens": 14361,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 2/4",
+      "ms": 21712,
+      "costUsd": 0.1308857,
+      "inputTokens": 6,
+      "outputTokens": 2005,
+      "cacheReadTokens": 37631,
+      "cacheWriteTokens": 10354,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 3/4",
+      "ms": 22788,
+      "costUsd": 0.158828,
+      "inputTokens": 6,
+      "outputTokens": 2236,
+      "cacheReadTokens": 46459,
+      "cacheWriteTokens": 12979,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 4/4",
+      "ms": 15386,
+      "costUsd": 0.1433864,
+      "inputTokens": 6,
+      "outputTokens": 1381,
+      "cacheReadTokens": 42351,
+      "cacheWriteTokens": 13343,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "chapters",
+      "ms": 17248,
+      "costUsd": 0.0709652,
+      "inputTokens": 2,
+      "outputTokens": 2137,
+      "cacheReadTokens": 7949,
+      "cacheWriteTokens": 3296,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    }
+  ]
+}

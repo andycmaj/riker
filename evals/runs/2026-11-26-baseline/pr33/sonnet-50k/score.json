@@ -1,0 +1,25 @@
+{
+  "findings": 1,
+  "unpinned": 0,
+  "bug": {
+    "near": [
+      0
+    ],
+    "judged": [
+      0
+    ],
+    "found": true,
+    "pinned": true
+  },
+  "notes": [
+    {
+      "i": 0,
+      "note": {
+        "lineStart": 162,
+        "lineEnd": 165,
+        "text": "Bug: `nextMode` wraps on `i === modes.length`, which `indexOf` never returns. At the last mode it returns `modes[length]`, which is `undefined`. It should compare against `modes.length - 1`. The helper is also unused and untested, so fix it or drop it."
+      },
+      "pinned": true
+    }
+  ]
+}

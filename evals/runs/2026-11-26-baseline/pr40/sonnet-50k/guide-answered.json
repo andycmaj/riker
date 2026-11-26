@@ -1,0 +1,122 @@
+{
+  "title": "Route all GitHub calls through one rate-limit-aware client",
+  "intent": "Every gh call now goes through a single GithubClient that reads rate-limit headers and pauses the budget through the gate. This stops the plugin from running into primary and secondary limits and keeps pauses across restarts.",
+  "sections": [
+    {
+      "title": "GithubClient and rate-limit detection",
+      "overview": "`client.ts` is the new single door to gh. It parses `gh api -i` output, detects primary and secondary limits, pauses the budget, and persists pauses in the store. `gate.ts` adds the REST reserve, the secondary-limit pause with jittered backoff, and `observe()`. This is the chapter that deserves the closest read, especially the header parsing and the pause logic.",
+      "diffs": [
+        {
+          "file": "packages/github/src/client.ts",
+          "summary": "Adds GithubClient, the single door to gh. It parses `gh api -i` status and headers, detects primary and secondary rate limits, pauses the budget through the gate, and persists pauses in the store.",
+          "notes": [
+            {
+              "lineStart": 237,
+              "lineEnd": 240,
+              "text": "Bug: `gate.pause()` only returns a pause whose `until` is still in the future, so `this.now() > p.until` is never true and `isPaused` always returns false. The comparison should be dropped, or flipped to `<`. Nothing in this diff calls it, but any status line that does will never show a pause."
+            },
+            {
+              "lineStart": 131,
+              "lineEnd": 132,
+              "text": "Risk: a 429 with no rate-limit words, no `remaining: 0` and no retry-after passes this check and is treated as a limit, which is intended. A 403 whose headers show `remaining > 0` and have no retry-after is dropped as a permission error. A secondary limit that GitHub words differently, such as 'exceeded a secondary rate limit' without the exact phrase, would then be missed. Test: add cases for 403 with `remaining > 0` and different wording."
+            },
+            {
+              "lineStart": 291,
+              "lineEnd": 295,
+              "text": "Risk: for `gh api graphql` that prints a 200 answer but exits 1, the call is treated as OK, which is intended. A non-2xx response that is not a limit throws only `stderr`. gh api prints the error body to stdout with `-i`, and `stderr` is often just 'gh: Not Found (HTTP 404)', so that is fine. If stderr is empty the message loses the body. Consider including a short slice of `res.body`."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/src/gate.ts",
+          "summary": "Adds a REST reserve, a secondary-limit pause reason with doubling jittered backoff, `limited()` to turn a GhLimit into a pause, and `observe()` to pause under the reserve from response headers.",
+          "notes": [
+            {
+              "lineStart": 136,
+              "lineEnd": 141,
+              "text": "Risk: `observe` clears the secondary strikes on any call with rate headers, including a call made while the budget was still in a secondary pause the owner bypassed. It is also only called when both `remaining` and `reset` headers are present. Calls through `cli()` never reach it, so a successful `gh pr merge` never resets the strikes."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/test/client.test.ts",
+          "summary": "New tests for `GithubClient`, covering `gh api -i` parsing, primary and secondary rate limits, the reserve, Send behavior and the poll through a faked `gh`. Pause state is checked across a restart and per budget (REST and GraphQL)."
+        }
+      ]
+    },
+    {
+      "title": "Callers use the shared client",
+      "overview": "Ingest, PR status, review reading and Send drop their own gh spawns and take an injected function backed by the client. Send passes `owner: true`, so it may spend the reserve but cannot pass a rate limit. Callers that relied on the removed defaults must now pass one.",
+      "diffs": [
+        {
+          "file": "packages/github/src/send.ts",
+          "summary": "Send now goes through the client with `owner: true`, so it may spend the reserve but not pass a rate limit. Errors are wrapped as `SendError`.",
+          "notes": [
+            {
+              "lineStart": 50,
+              "lineEnd": 50,
+              "text": "Risk: in the merge case the comment is posted before the merge. If the merge is then throttled or fails, the user's retry posts the comment again. The old code had the same ordering. Rate-limit pauses make this failure more likely, so consider checking the pause before the comment."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/src/draft.ts",
+          "summary": "`githubComment` becomes a factory that takes the client, so Send goes through the shared client and its rate-limit gate."
+        },
+        {
+          "file": "packages/github/src/pr-status.ts",
+          "summary": "Replaces `ghPrBatch` with `prBatchVia(client)`. The `fetch` default is removed, so callers must pass one.",
+          "notes": [
+            {
+              "lineStart": 250,
+              "lineEnd": 252,
+              "text": "Test: the old code returned the batch when `answer.data` existed even if gh exited 1. The new path relies on `client.graphql` treating a 200 as OK. A batch answer that has only `errors` and no `data` (for example, one deleted PR with no data) now goes to `readPrBatch`, where the old code threw. Check that `readPrBatch` handles a missing `data`."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/src/ingest.ts",
+          "summary": "Removes the direct `ghApi` spawn. `pollGithub` now requires an injected `api`."
+        },
+        {
+          "file": "packages/github/src/review-context.ts",
+          "summary": "Removes the local `ghGraphql` spawn. `githubReviews` now requires a `run` function."
+        },
+        {
+          "file": "packages/github/test/draft.test.ts",
+          "summary": "Updates the draft test to build `githubComment` with a `GithubClient`, matching the new factory signature."
+        }
+      ]
+    },
+    {
+      "title": "Wiring and docs",
+      "overview": "The connector and plugin build one client and share it. Gate creation and pause persistence move into the client. The docs describe the new rule.",
+      "diffs": [
+        {
+          "file": "packages/github/src/connector.ts",
+          "summary": "Routes the connector's API and PR-status calls through the shared GithubClient, and moves gate creation and pause persistence into the client. Pause wording now covers secondary limits and the REST reserve.",
+          "notes": [
+            {
+              "lineStart": 142,
+              "lineEnd": 147,
+              "text": "Nit: the comment wraps awkwardly mid-sentence. Also, `githubLimited` returns early whenever the budget has any pause, including a short reserve pause. A rate limit seen through a seam would then skip the `rate_limit` lookup. This is only reachable with injected seams, so it is low risk."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/src/index.ts",
+          "summary": "The plugin builds one GithubClient and shares it with the connector, the draft sender and the review reader. The client is exposed on the plugin object."
+        },
+        {
+          "file": "AGENTS.md",
+          "summary": "Adds `client.ts` as the one door to gh in the package list. Describes the new rule that every gh call reads rate-limit headers and throws `GhThrottled` while its budget is paused. Rewrites the gate paragraph for primary and secondary limits and the REST and GraphQL reserves."
+        },
+        {
+          "file": "docs/architecture.html",
+          "summary": "Updates the architecture page for the new gh client. It adds `client.ts` to the connectors node, the package list and the file tree, rewrites the gate rules, and refreshes the footer stamp."
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

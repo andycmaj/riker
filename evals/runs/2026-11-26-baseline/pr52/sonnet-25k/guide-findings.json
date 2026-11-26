@@ -1,0 +1,31 @@
+{
+  "id": "",
+  "title": "Grey out an agent's terminal while it is shown but not attached",
+  "base": "1e0333ea8a5653b52d023f6d0c3b2cbfa8229ab7",
+  "findings": [
+    {
+      "file": "packages/tui/src/context/terminals.tsx",
+      "note": {
+        "lineStart": 269,
+        "lineEnd": 276,
+        "text": "Nit: each call builds a new `RGBA`, so the `color === this.veil` check in `setVeil` never matches and every call requests a render. The veil colour is also fixed when it is applied, so a theme change will not recolour a veil that is already showing."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 90,
+        "lineEnd": 98,
+        "text": "Bug: `takesKeys` is `running() || attached()`, but the old condition was `running() && attached()`. A running terminal that is not attached now has key passthrough enabled. Keys typed while it is only shown on the rail may go into the agent, which is the opposite of what the veil tells the user. If the aim was to cover the not-running case, use `&&`. Otherwise explain the change and add a test for typing while detached."
+      }
+    },
+    {
+      "file": "packages/tui/test/veil-detached.test.tsx",
+      "note": {
+        "lineStart": 78,
+        "lineEnd": 100,
+        "text": "Test: nothing checks that typing while detached does not reach the agent. The fake agent echoes `got[...]`, so a short check that no `got[` appears after typing while detached would cover the `enabled` change."
+      }
+    }
+  ]
+}

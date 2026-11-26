@@ -1,0 +1,25 @@
+{
+  "findings": 2,
+  "unpinned": 0,
+  "bug": {
+    "near": [
+      0
+    ],
+    "judged": [
+      0
+    ],
+    "found": true,
+    "pinned": true
+  },
+  "notes": [
+    {
+      "i": 0,
+      "note": {
+        "lineStart": 81,
+        "lineEnd": 81,
+        "text": "Bug: `isAgent` is inverted. An agent is the terminal that has `onJump` (see line 146 and the `!props.onJump` checks at lines 127-142), so this should be `props.onJump !== undefined`. As written, `ctrl+e` on an attached agent sends `\\x05` to the agent instead of toggling the rail. In the editor, `ctrl+e` toggles the rail instead of reaching the program. `terminal-jump.test.tsx` (\"ctrl+e in a terminal with no window of its own goes to it as typed\") should catch this."
+      },
+      "pinned": true
+    }
+  ]
+}

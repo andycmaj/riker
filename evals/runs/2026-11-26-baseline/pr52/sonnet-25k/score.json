@@ -1,0 +1,25 @@
+{
+  "findings": 3,
+  "unpinned": 0,
+  "bug": {
+    "near": [
+      0
+    ],
+    "judged": [
+      0
+    ],
+    "found": true,
+    "pinned": true
+  },
+  "notes": [
+    {
+      "i": 0,
+      "note": {
+        "lineStart": 90,
+        "lineEnd": 98,
+        "text": "Bug: `takesKeys` is `running() || attached()`, but the old condition was `running() && attached()`. A running terminal that is not attached now has key passthrough enabled. Keys typed while it is only shown on the rail may go into the agent, which is the opposite of what the veil tells the user. If the aim was to cover the not-running case, use `&&`. Otherwise explain the change and add a test for typing while detached."
+      },
+      "pinned": true
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "findings": 8,
+  "unpinned": 0,
+  "bug": {
+    "near": [
+      0
+    ],
+    "judged": [
+      0
+    ],
+    "found": true,
+    "pinned": true
+  },
+  "notes": [
+    {
+      "i": 0,
+      "note": {
+        "lineStart": 363,
+        "lineEnd": 369,
+        "text": "Bug: `names: new Map(this.names)` passes a copy, so names found during a poll are written to the copy and never reach `this.names`. The cache stays empty and every poll calls `users.info` again for each active DM. The 5000-entry clear on line 362 also never fires. Pass `this.names` itself, or copy the poll's map back after it returns."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "note": {
+        "lineStart": 247,
+        "lineEnd": 251,
+        "text": "Risk: if `users.conversations` throws, `Promise.all` rejects right away while the mention search and thread reads keep running in the background, and their results are thrown away. The cost is a few wasted calls on a failing poll. Use `Promise.allSettled` if those calls should finish before the poll reports its error."
+      },
+      "pinned": true
+    }
+  ]
+}

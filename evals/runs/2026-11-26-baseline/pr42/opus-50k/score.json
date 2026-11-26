@@ -1,0 +1,34 @@
+{
+  "findings": 8,
+  "unpinned": 0,
+  "bug": {
+    "near": [
+      0
+    ],
+    "judged": [
+      0
+    ],
+    "found": true,
+    "pinned": true
+  },
+  "notes": [
+    {
+      "i": 0,
+      "note": {
+        "lineStart": 368,
+        "lineEnd": 368,
+        "text": "Bug: `pollSlack` gets a copy, `new Map(this.names)`, so names it looks up are added to the copy and never reach `this.names`. The name cache stays empty for the whole process, every poll calls `users.info` again for every author, and the 5000-entry limit on line 362 never applies. Pass `this.names` itself, or copy the returned names back after the poll."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "note": {
+        "lineStart": 360,
+        "lineEnd": 360,
+        "text": "Risk: `this.who` is cached for the life of the process. If the token is later reissued for a different user, `me` stays wrong until restart. This is fine only if the token cannot change while the process runs. Otherwise, clear `who` when `auth.test` or a read fails with an auth error."
+      },
+      "pinned": true
+    }
+  ]
+}

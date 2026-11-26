@@ -1,0 +1,25 @@
+{
+  "findings": 9,
+  "unpinned": 0,
+  "bug": {
+    "near": [
+      0
+    ],
+    "judged": [
+      0
+    ],
+    "found": true,
+    "pinned": true
+  },
+  "notes": [
+    {
+      "i": 0,
+      "note": {
+        "lineStart": 237,
+        "lineEnd": 240,
+        "text": "Bug: `isPaused` is inverted. `gate.pause()` returns a pause only while `p.until > now` and deletes it otherwise, so `now > p.until` is never true and this always returns false. A status line will never show a paused budget. Use `p !== null`, and add a test."
+      },
+      "pinned": true
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "findings": 12,
+  "unpinned": 0,
+  "bug": {
+    "near": [
+      0
+    ],
+    "judged": [],
+    "found": false,
+    "pinned": false
+  },
+  "notes": [
+    {
+      "i": 0,
+      "note": {
+        "lineStart": 96,
+        "lineEnd": 98,
+        "text": "Risk: `reviewThreads(first: 50)` takes the oldest threads, and resolved ones fill the 30-thread cap before open ones. On a long PR the open threads the guide is meant not to repeat may be cut. Sort open threads first before slicing, or filter out resolved ones."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "note": {
+        "lineStart": 71,
+        "lineEnd": 74,
+        "text": "Risk: `lastReviewed` counts comment-only reviews. After a drive-by comment, the guide's \"changes since your last review\" will skip everything pushed before that comment, including changes never actually reviewed. Check this is the intent; the test pins it."
+      },
+      "pinned": true
+    }
+  ]
+}

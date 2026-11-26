@@ -1,0 +1,34 @@
+{
+  "findings": 4,
+  "unpinned": 0,
+  "bug": {
+    "near": [
+      0
+    ],
+    "judged": [
+      0
+    ],
+    "found": true,
+    "pinned": true
+  },
+  "notes": [
+    {
+      "i": 0,
+      "note": {
+        "lineStart": 90,
+        "lineEnd": 90,
+        "text": "Bug: `running() || props.attached()` turns on key passthrough for any running session in the focused pane, attached or not. A detached agent then gets every keystroke, including the Enter meant to attach it. That contradicts the veil, which says typing goes elsewhere. The claim effect (line 102) and the paste handler (line 111) still use `&&`. Restore `running() && props.attached()`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "note": {
+        "lineStart": 44,
+        "lineEnd": 49,
+        "text": "Risk: the cleanup always clears the veil by id. If two `TermView`s ever show the same session, one unmounting or re-running clears the veil the other still wants. The other view's effect does not re-run, so its veil stays off. This holds only while each session has a single view."
+      },
+      "pinned": true
+    }
+  ]
+}

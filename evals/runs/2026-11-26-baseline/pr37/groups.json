@@ -1,0 +1,169 @@
+{
+  "by": "haiku",
+  "groups": [
+    [
+      "sonnet-50k#0"
+    ],
+    [
+      "sonnet-50k#1"
+    ],
+    [
+      "sonnet-50k#2"
+    ],
+    [
+      "sonnet-50k#3"
+    ],
+    [
+      "sonnet-50k#4"
+    ],
+    [
+      "sonnet-50k#5"
+    ],
+    [
+      "sonnet-50k#6"
+    ],
+    [
+      "sonnet-50k#7"
+    ],
+    [
+      "sonnet-50k#8"
+    ],
+    [
+      "sonnet-50k#9"
+    ],
+    [
+      "sonnet-50k#10"
+    ],
+    [
+      "sonnet-50k#11"
+    ]
+  ],
+  "overlap": {
+    "sonnet-50k": {
+      "issues": 12,
+      "unique": 12
+    }
+  },
+  "findings": [
+    {
+      "id": "sonnet-50k#0",
+      "cell": "sonnet-50k",
+      "file": "packages/triage/src/triage.ts",
+      "note": {
+        "lineStart": 1011,
+        "lineEnd": 1017,
+        "text": "Risk: `attach` runs first and the thread link and task link run in a separate `store.batch`. If the batch throws, the message is attached but the new thread is never linked, so later messages in that thread will not route to the task. Put both steps in one batch, or link first."
+      }
+    },
+    {
+      "id": "sonnet-50k#1",
+      "cell": "sonnet-50k",
+      "file": "packages/core/src/store.ts",
+      "note": {
+        "lineStart": 859,
+        "lineEnd": 860,
+        "text": "Nit: the old one-line comment is still above the new comment, so the function has two overlapping descriptions. Delete line 859."
+      }
+    },
+    {
+      "id": "sonnet-50k#2",
+      "cell": "sonnet-50k",
+      "file": "packages/github/src/review-context.ts",
+      "note": {
+        "lineStart": 96,
+        "lineEnd": 98,
+        "text": "Risk: `reviewThreads(first: 50)` takes the oldest threads, and resolved ones fill the 30-thread cap before open ones. On a long PR the open threads the guide is meant not to repeat may be cut. Sort open threads first before slicing, or filter out resolved ones."
+      }
+    },
+    {
+      "id": "sonnet-50k#3",
+      "cell": "sonnet-50k",
+      "file": "packages/github/src/review-context.ts",
+      "note": {
+        "lineStart": 71,
+        "lineEnd": 74,
+        "text": "Risk: `lastReviewed` counts comment-only reviews. After a drive-by comment, the guide's \"changes since your last review\" will skip everything pushed before that comment, including changes never actually reviewed. Check this is the intent; the test pins it."
+      }
+    },
+    {
+      "id": "sonnet-50k#4",
+      "cell": "sonnet-50k",
+      "file": "packages/core/src/desk.ts",
+      "note": {
+        "lineStart": 427,
+        "lineEnd": 427,
+        "text": "Nit: the toast text reads `${ref}: s starts its agent with them`. The stray `s` makes it garbled. Reword it, for example `Your review notes are on ${ref}; it starts its agent with them`."
+      }
+    },
+    {
+      "id": "sonnet-50k#5",
+      "cell": "sonnet-50k",
+      "file": "packages/fixtures/src/gen/run.ts",
+      "note": {
+        "lineStart": 99,
+        "lineEnd": 106,
+        "text": "Bug: with `--plant`, `changes.next` in the follow-up case calls haiku and pushes a planted change, but `next.planted` is dropped and never added to `state.planted`. The spend is wasted, and the bug is missing from the known-answer list. Record `next.planted` here with the PR number, or use a non-planting source for follow-ups."
+      }
+    },
+    {
+      "id": "sonnet-50k#6",
+      "cell": "sonnet-50k",
+      "file": "packages/fixtures/src/gen/cli.ts",
+      "note": {
+        "lineStart": 206,
+        "lineEnd": 206,
+        "text": "Risk: `tick` catches errors per move, but `target.list()` runs outside that guard. One network or rate-limit error there rejects `tick` and ends the whole `stream` loop, and the background process dies with only a log line. Wrap the tick in try/catch, log the error and keep looping."
+      }
+    },
+    {
+      "id": "sonnet-50k#7",
+      "cell": "sonnet-50k",
+      "file": "packages/fixtures/src/gen/github-target.ts",
+      "note": {
+        "lineStart": 103,
+        "lineEnd": 103,
+        "text": "Risk: a deletion entry (`sha: null`) for a path that is not in `base_tree` makes the trees API return 422. The lab `main` drifts from the donor as PRs merge, so replayed deletions can hit this, and `open` fails every time that commit is picked. Skip deletions of paths absent from the base tree."
+      }
+    },
+    {
+      "id": "sonnet-50k#8",
+      "cell": "sonnet-50k",
+      "file": "packages/fixtures/src/gen/donor.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 33,
+        "text": "Risk: `--name-status` output is C-quoted for non-ASCII paths under the default `core.quotePath`. The quoted `path` then breaks `git show sha:path` and would be sent to GitHub as a literal path with quotes. Pass `-z` or `-c core.quotePath=false`, or skip such commits."
+      }
+    },
+    {
+      "id": "sonnet-50k#9",
+      "cell": "sonnet-50k",
+      "file": "packages/fixtures/src/gen/plant.ts",
+      "note": {
+        "lineStart": 56,
+        "lineEnd": 57,
+        "text": "Risk: `bugLine` is the model's own claim and nothing checks it against `content`. A wrong line makes the known-answer corpus wrong, which defeats the point of planting. Check that the line is in range and that the content differs from the original, or compute the line from a diff."
+      }
+    },
+    {
+      "id": "sonnet-50k#10",
+      "cell": "sonnet-50k",
+      "file": "packages/fixtures/src/sim/events.ts",
+      "note": {
+        "lineStart": 291,
+        "lineEnd": 298,
+        "text": "Nit: `close` does not check the PR's state. Running it on a merged PR (for example `sim:do close`) flips `merged` to `closed`, and `rerequest` likewise reopens the ask on a closed or merged PR. Return early, or say so in the log line, when the PR is not open."
+      }
+    },
+    {
+      "id": "sonnet-50k#11",
+      "cell": "sonnet-50k",
+      "file": "packages/fixtures/test/gen.test.ts",
+      "note": {
+        "lineStart": 63,
+        "lineEnd": 63,
+        "text": "Nit: these tests order events with `Bun.sleep(5)` and timestamps. If the sim's clock or the `updatedAt` precision is coarse, they can flake. A fixed injected clock would be steadier."
+      }
+    }
+  ]
+}

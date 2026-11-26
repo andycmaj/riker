@@ -1,0 +1,25 @@
+{
+  "findings": 4,
+  "unpinned": 0,
+  "bug": {
+    "near": [
+      0
+    ],
+    "judged": [
+      0
+    ],
+    "found": true,
+    "pinned": true
+  },
+  "notes": [
+    {
+      "i": 0,
+      "note": {
+        "lineStart": 162,
+        "lineEnd": 165,
+        "text": "Bug: `i === modes.length` is never true, since indexOf returns at most length-1. From the last mode, `modes[i + 1]` is `undefined` instead of wrapping to the first. Use `i === modes.length - 1`. A missing mode (-1) also falls through to `modes[0]`, which is fine. Add a test."
+      },
+      "pinned": true
+    }
+  ]
+}

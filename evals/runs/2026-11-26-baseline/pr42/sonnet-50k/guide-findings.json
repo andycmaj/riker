@@ -1,0 +1,87 @@
+{
+  "id": "",
+  "title": "Cheaper quiet Slack and GitHub polls",
+  "base": "b2ebe1fb43608c53b048520318f285418c0f8998",
+  "findings": [
+    {
+      "file": "packages/core/test/concurrent.test.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 27,
+        "text": "Nit: `expect(run).rejects.toThrow(...)` is not awaited, so a failed assertion may go unreported. Use `await expect(run).rejects.toThrow(...)`. The next line's `run.catch` then isn't needed."
+      }
+    },
+    {
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 368,
+        "lineEnd": 368,
+        "text": "Bug: `names: new Map(this.names)` passes a copy, so names looked up in `pollSlack` never reach `this.names`. The cross-poll cache is always empty, and every poll repeats `users.info` for each author. Pass `this.names` itself. The 5000-entry clear above only does anything once the map is shared."
+      }
+    },
+    {
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 357,
+        "lineEnd": 361,
+        "text": "Test: nothing checks that names persist across polls. The second poll in `token.test.ts` has no messages, so it never asks for a name and the copy bug above goes unseen. Make the second poll return a message from an already-seen user and assert no `users.info` call."
+      }
+    },
+    {
+      "file": "packages/slack/test/token.test.ts",
+      "note": {
+        "lineStart": 76,
+        "lineEnd": 77,
+        "text": "Test: this asserts `users.info` once per author in the first poll only. It never covers the cache claimed in the test name, 'names asked once a process'."
+      }
+    },
+    {
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 206,
+        "lineEnd": 207,
+        "text": "Risk: if both reads reject, only the notifications error is rethrown and the PR status error is dropped. A GraphQL rate limit raised at the same time as a REST failure would never reach the pause logic. Check both rejections, or handle the GraphQL limit before rethrowing."
+      }
+    },
+    {
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 167,
+        "lineEnd": 167,
+        "text": "Risk: the login is cached for the process and never refreshed. If the owner switches `gh auth` accounts while Riker runs, `me` stays stale, so review-request and self-authored checks use the wrong user until restart. Accepted if documented, otherwise reset it on failure."
+      }
+    },
+    {
+      "file": "packages/github/test/ingest.test.ts",
+      "note": {
+        "lineStart": 121,
+        "lineEnd": 121,
+        "text": "Nit: `expect(most).toBe(4)` depends on timer scheduling with 0 to 2 ms sleeps. It can come out lower on a loaded machine and fail without a real bug. A hold-and-release gate would make it deterministic."
+      }
+    },
+    {
+      "file": "packages/github/test/poll.test.ts",
+      "note": {
+        "lineStart": 274,
+        "lineEnd": 279,
+        "text": "Nit: the test uses fixed `Bun.sleep(5)` waits to let both reads start and to check that `finished` is still false. That can flake on a slow runner. Waiting on the `events` array would be steadier."
+      }
+    },
+    {
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 215,
+        "lineEnd": 245,
+        "text": "Risk: `calls` is only reset after a `result` event. If a turn is aborted, times out or the process dies before a result, the count leaks into the next turn, because the counter lives for the whole process stream. Reset it when a new user turn is sent, or when the proc restarts."
+      }
+    },
+    {
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 587,
+        "lineEnd": 587,
+        "text": "Nit: `rounds: turn.rounds ?? -1` puts a magic sentinel into the perf line when `num_turns` is missing. Leave `rounds` out of `stats` in that case."
+      }
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "findings": 10,
+  "unpinned": 0,
+  "bug": {
+    "near": [
+      0
+    ],
+    "judged": [
+      0
+    ],
+    "found": true,
+    "pinned": true
+  },
+  "notes": [
+    {
+      "i": 0,
+      "note": {
+        "lineStart": 368,
+        "lineEnd": 368,
+        "text": "Bug: `pollSlack` gets a copy of the cache, `new Map(this.names)`, and `nameOf` writes new names only into that copy. `this.names` never gains an entry, so every poll repeats the same `users.info` calls, the opposite of what the comment on line 340 says. Pass `this.names` itself (the size bound on line 362 already limits it), or copy the returned names back after the poll."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "note": {
+        "lineStart": 360,
+        "lineEnd": 360,
+        "text": "Nit: once `this.who` is set, it is never refreshed for the life of the transport. If the token is revoked or re-issued for another user, `me` and `team` stay stale until restart. That is acceptable, but clearing `who` when a poll fails with an auth error would make it recover."
+      },
+      "pinned": true
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "id": "",
+  "title": "Go to hides done and dropped work behind an Open | All toggle; ? help is wider and shows the rail's colors first",
+  "base": "233a33cdd65a4e610237b7519884662537a03c84",
+  "findings": [
+    {
+      "file": "packages/tui/src/components/modals.tsx",
+      "note": {
+        "lineStart": 424,
+        "lineEnd": 424,
+        "text": "Risk: `ModeToggle` takes two rows (`paddingTop={1}` plus its text line), but `SEARCH_CHROME_ROWS` only grew by one. The removed `paddingBottom` was inside `maxHeight={listRows}`, so it gave no row back. On a short terminal the frame can still run one row off the bottom. Use 12, or drop the toggle's top padding."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/ui.tsx",
+      "note": {
+        "lineStart": 162,
+        "lineEnd": 165,
+        "text": "Bug: `i === modes.length` is never true, because `indexOf` returns at most `length - 1`. From the last mode, `nextMode` returns `undefined` instead of wrapping. Use `modes[(i + 1) % modes.length]`. Nothing calls it yet, so either fix it and add a test, or drop it."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/focus-help.tsx",
+      "note": {
+        "lineStart": 84,
+        "lineEnd": 84,
+        "text": "Risk: with no lower bound, an 80-column terminal gets a 64-column card, and a 60-column terminal gets 48 columns. Both are narrower than the old fixed 66, so descriptions wrap more on the small screens this change meant to help. Use `Math.max(66, ...)`, capped at the terminal width."
+      }
+    }
+  ]
+}

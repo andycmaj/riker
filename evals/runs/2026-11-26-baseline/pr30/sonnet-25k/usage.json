@@ -1,0 +1,104 @@
+{
+  "model": "sonnet",
+  "models": [
+    "claude-haiku-5-5",
+    "claude-sonnet-5-5"
+  ],
+  "batchChars": 25000,
+  "base": "e8fceb101d0157b6eb1a4c887b8b2be1a59a9224",
+  "mergeBase": "e8fceb101d0157b6eb1a4c887b8b2be1a59a9224",
+  "batches": [
+    [
+      "AGENTS.md"
+    ],
+    [
+      "docs/keyboard.html"
+    ],
+    [
+      "packages/tui/src/commands.ts",
+      "packages/tui/src/keymap.ts",
+      "packages/tui/src/components/agent-terminal.tsx",
+      "packages/tui/src/components/shell.tsx",
+      "packages/tui/test/go-back-anywhere.test.tsx",
+      "packages/tui/test/keymap.test.ts",
+      "packages/tui/test/keys-doc.test.ts",
+      "packages/tui/test/terminal-jump.test.tsx"
+    ]
+  ],
+  "lockfiles": [],
+  "tooLarge": [],
+  "findings": 3,
+  "gaps": [],
+  "denied": [],
+  "total": {
+    "calls": 4,
+    "ms": 27314,
+    "costUsd": 0.29529599999999995,
+    "inputTokens": 8,
+    "outputTokens": 3610,
+    "cacheReadTokens": 31492,
+    "cacheWriteTokens": 62516
+  },
+  "calls": [
+    {
+      "label": "batch 1/3",
+      "ms": 3134,
+      "costUsd": 0.0166637,
+      "inputTokens": 2,
+      "outputTokens": 227,
+      "cacheReadTokens": 7873,
+      "cacheWriteTokens": 3335,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    },
+    {
+      "label": "batch 2/3",
+      "ms": 5174,
+      "costUsd": 0.1929463,
+      "inputTokens": 2,
+      "outputTokens": 417,
+      "cacheReadTokens": 7873,
+      "cacheWriteTokens": 45867,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    },
+    {
+      "label": "batch 3/3",
+      "ms": 11234,
+      "costUsd": 0.059503799999999996,
+      "inputTokens": 2,
+      "outputTokens": 1603,
+      "cacheReadTokens": 7873,
+      "cacheWriteTokens": 10428,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    },
+    {
+      "label": "chapters",
+      "ms": 7772,
+      "costUsd": 0.0261822,
+      "inputTokens": 2,
+      "outputTokens": 1363,
+      "cacheReadTokens": 7873,
+      "cacheWriteTokens": 2886,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    }
+  ]
+}

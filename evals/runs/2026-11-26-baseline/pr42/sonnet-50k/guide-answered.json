@@ -1,0 +1,153 @@
+{
+  "title": "Cheaper quiet Slack and GitHub polls",
+  "intent": "Quiet polls cost too many API calls and model rounds. This change runs reads in parallel with a cap, caches values that do not change, and trims the Slack reader's model rounds.",
+  "sections": [
+    {
+      "title": "Bounded concurrency helper",
+      "overview": "Adds `mapLimit`, a small helper that runs async work with a cap on calls in flight and keeps input order. Both connectors build on it, so its error and ordering behavior is worth a quick read.",
+      "diffs": [
+        {
+          "file": "packages/core/src/concurrent.ts",
+          "summary": "Adds `mapLimit`, which runs an async function over a list with a cap on calls in flight. Results keep input order, and the first error stops new work."
+        },
+        {
+          "file": "packages/core/test/concurrent.test.ts",
+          "summary": "Tests `mapLimit` for ordering, the concurrency cap, stopping after the first error, and an empty input.",
+          "notes": [
+            {
+              "lineStart": 27,
+              "lineEnd": 27,
+              "text": "Nit: `expect(run).rejects.toThrow(...)` is not awaited, so a failed assertion may go unreported. Use `await expect(run).rejects.toThrow(...)`. The next line's `run.catch` then isn't needed."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Slack token transport: concurrent reads and caching",
+      "overview": "The heart of the Slack change. History reads, mention search and thread reply reads now run concurrently (at most 6), `auth.test` is cached, and quiet DMs skip name lookups. The API can be injected, which lets the new test count calls per method. Read `token.ts` closely.",
+      "diffs": [
+        {
+          "file": "packages/slack/src/token.ts",
+          "summary": "Runs the conversation history reads, the mention search and the thread reply reads concurrently, at most 6 at a time. Caches the `auth.test` result in `TokenTransport`, skips name lookups for quiet DMs, and lets the API be injected for tests.",
+          "notes": [
+            {
+              "lineStart": 368,
+              "lineEnd": 368,
+              "text": "Bug: `names: new Map(this.names)` passes a copy, so names looked up in `pollSlack` never reach `this.names`. The cross-poll cache is always empty, and every poll repeats `users.info` for each author. Pass `this.names` itself. The 5000-entry clear above only does anything once the map is shared."
+            },
+            {
+              "lineStart": 357,
+              "lineEnd": 361,
+              "text": "Test: nothing checks that names persist across polls. The second poll in `token.test.ts` has no messages, so it never asks for a name and the copy bug above goes unseen. Make the second poll return a message from an already-seen user and assert no `users.info` call."
+            }
+          ]
+        },
+        {
+          "file": "packages/slack/test/token.test.ts",
+          "summary": "New test that counts Slack calls per method and the peak concurrency across two polls of a large workspace.",
+          "notes": [
+            {
+              "lineStart": 76,
+              "lineEnd": 77,
+              "text": "Test: this asserts `users.info` once per author in the first poll only. It never covers the cache claimed in the test name, 'names asked once a process'."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "GitHub poll: parallel reads and cached login",
+      "overview": "Notifications and PR status are read side by side, notification details are read four at a time, and the gh login is cached for the process. This removes repeated `user` calls on quiet polls. Check that a failure in one branch does not hide the other.",
+      "diffs": [
+        {
+          "file": "packages/github/src/connector.ts",
+          "summary": "Reads notifications and PR status side by side with `Promise.allSettled`. Caches the gh login for the life of the process and moves the notification ingest into its own method.",
+          "notes": [
+            {
+              "lineStart": 206,
+              "lineEnd": 207,
+              "text": "Risk: if both reads reject, only the notifications error is rethrown and the PR status error is dropped. A GraphQL rate limit raised at the same time as a REST failure would never reach the pause logic. Check both rejections, or handle the GraphQL limit before rethrowing."
+            },
+            {
+              "lineStart": 167,
+              "lineEnd": 167,
+              "text": "Risk: the login is cached for the process and never refreshed. If the owner switches `gh auth` accounts while Riker runs, `me` stays stale, so review-request and self-authored checks use the wrong user until restart. Accepted if documented, otherwise reset it on failure."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/src/ingest.ts",
+          "summary": "Reads notification details four at a time through `mapLimit`. Pulls the per-notification work into `notificationMessage`, and accepts a login so the connector can skip the `user` call."
+        },
+        {
+          "file": "packages/github/test/ingest.test.ts",
+          "summary": "Tests that 12 notifications are read with at most 4 calls in flight, that the passed login skips the `user` call, and that messages stay in oldest-first order.",
+          "notes": [
+            {
+              "lineStart": 121,
+              "lineEnd": 121,
+              "text": "Nit: `expect(most).toBe(4)` depends on timer scheduling with 0 to 2 ms sleeps. It can come out lower on a loaded machine and fail without a real bug. A hold-and-release gate would make it deterministic."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/test/poll.test.ts",
+          "summary": "Tests the call count of a quiet poll, including the login asked once per process, and that notifications and PR status run side by side with the poll waiting for both.",
+          "notes": [
+            {
+              "lineStart": 274,
+              "lineEnd": 279,
+              "text": "Nit: the test uses fixed `Bun.sleep(5)` waits to let both reads start and to check that `finished` is still false. That can flake on a slow runner. Waiting on the `events` array would be steadier."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Slack reader: fewer model rounds and poll stats",
+      "overview": "The Claude-backed Slack transport now counts model rounds and Slack tool calls per turn, reports them as poll stats in the perf line, and asks the model for one parallel round of lookups. The prompt wording change affects behavior and is not visible in the types.",
+      "diffs": [
+        {
+          "file": "packages/slack/src/claude-mcp.ts",
+          "summary": "Counts model rounds and Slack tool calls per turn and returns them as poll stats. It also rewrites the reader prompt to ask for one parallel round of lookups.",
+          "notes": [
+            {
+              "lineStart": 215,
+              "lineEnd": 245,
+              "text": "Risk: `calls` is only reset after a `result` event. If a turn is aborted, times out or the process dies before a result, the count leaks into the next turn, because the counter lives for the whole process stream. Reset it when a new user turn is sent, or when the proc restarts."
+            },
+            {
+              "lineStart": 587,
+              "lineEnd": 587,
+              "text": "Nit: `rounds: turn.rounds ?? -1` puts a magic sentinel into the perf line when `num_turns` is missing. Leave `rounds` out of `stats` in that case."
+            }
+          ]
+        },
+        {
+          "file": "packages/slack/src/shared.ts",
+          "summary": "Adds an optional `stats` field to the poll result."
+        },
+        {
+          "file": "packages/slack/src/connector.ts",
+          "summary": "Spreads the transport's poll stats into the perf line."
+        },
+        {
+          "file": "packages/slack/test/transport.test.ts",
+          "summary": "Extends the fake `claude` process to script model rounds. Adds tests for the round and call stats and for the new reader prompt wording."
+        }
+      ]
+    },
+    {
+      "title": "Docs",
+      "overview": "Architecture page updated to list the new core file.",
+      "diffs": [
+        {
+          "file": "docs/architecture.html",
+          "summary": "Adds concurrent.ts to the core file list and mentions it in the footer stamp."
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

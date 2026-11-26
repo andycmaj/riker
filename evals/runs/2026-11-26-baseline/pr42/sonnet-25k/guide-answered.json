@@ -1,0 +1,129 @@
+{
+  "title": "Cheaper quiet Slack and GitHub polls",
+  "intent": "Quiet polls were making too many API calls and model rounds. This change runs independent reads in parallel with caps, caches stable lookups across polls, and reports poll stats.",
+  "sections": [
+    {
+      "title": "Slack token transport: parallel reads and caching",
+      "overview": "The token transport now runs history, mention search and thread reads in parallel with a limit of 6. It skips name lookups for quiet DMs and caches `auth.test` and the name map across polls. This is the largest behavior change, so read `token.ts` closely for ordering and cache invalidation. The test uses a fake Slack to count calls per method.",
+      "diffs": [
+        {
+          "file": "packages/slack/src/token.ts",
+          "summary": "Runs the history, mention search and thread reads in parallel with a concurrency limit of 6. It skips name lookups for quiet DMs. `TokenTransport` now caches `auth.test` and the name map across polls.",
+          "notes": [
+            {
+              "lineStart": 368,
+              "lineEnd": 368,
+              "text": "Bug: `new Map(this.names)` hands `pollSlack` a copy, so names it looks up are never stored back in `this.names`. The cross-poll cache stays empty, and the 5000-entry bound above it does nothing. Pass `this.names` itself, or copy the new entries back after the poll."
+            }
+          ]
+        },
+        {
+          "file": "packages/slack/test/token.test.ts",
+          "summary": "Adds a test that runs a token poll against a fake Slack with 40 DMs, 5 watched channels and 10 tracked threads. It checks the call counts per method, the cap on concurrent calls, the order of messages, and that `auth.test` and `users.info` are asked only once per process."
+        }
+      ]
+    },
+    {
+      "title": "GitHub poll: concurrent detail reads and cached login",
+      "overview": "The notifications poll and PR status refresh now run together. Each notification's detail reads run four at a time through `mapLimit`, and the gh login is kept for the process. Check that message order stays oldest first when reads finish out of order.",
+      "diffs": [
+        {
+          "file": "packages/github/src/ingest.ts",
+          "summary": "Moves each notification's detail and PR reads into `notificationMessage` and runs them four at a time through `mapLimit`. Also adds `ghLogin` and lets `pollGithub` take a known login."
+        },
+        {
+          "file": "packages/github/src/connector.ts",
+          "summary": "Runs the notifications poll and the PR status refresh at the same time, and keeps the gh login for the process instead of asking every poll.",
+          "notes": [
+            {
+              "lineStart": 206,
+              "lineEnd": 207,
+              "text": "Risk: if notifications reject, the PR refresh result is dropped. A `limited` flag or low budget it reported never reaches `githubLimited` or `holdGithub`, so the next poll may hit GraphQL's limit again. Before this change a notification error meant the refresh never ran. Handle `read` first, or apply its limit state before rethrowing."
+            },
+            {
+              "lineStart": 167,
+              "lineEnd": 167,
+              "text": "Nit: the cached `login` is never cleared. If the owner switches `gh` accounts while Riker runs, review-request matching uses the old login until restart."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/test/ingest.test.ts",
+          "summary": "Adds a test that 12 notifications get their details read at most 4 at a time, with messages still ordered oldest first even when the reads finish out of order.",
+          "notes": [
+            {
+              "lineStart": 121,
+              "lineEnd": 121,
+              "text": "Nit: `expect(most).toBe(4)` only holds if the sleeps (0 to 2 ms) overlap enough to fill all four slots. A slow or busy runner can make this flaky. `toBeLessThanOrEqual(4)` plus `toBeGreaterThan(1)` would still prove the cap and the parallelism."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/test/poll.test.ts",
+          "summary": "Adds tests for poll cost: login fetched once per process, one notifications call, PRs batched 25 per GraphQL query. Also checks that notifications and GraphQL run in parallel and the poll waits for both.",
+          "notes": [
+            {
+              "lineStart": 274,
+              "lineEnd": 279,
+              "text": "Nit: the test relies on fixed `Bun.sleep(5)` waits to decide that both calls were issued and that the poll is not finished. This can be flaky on a loaded machine. Awaiting a promise resolved inside the fakes would be steadier. The `finished` check is a negative assertion, so it passes even if the poll were merely slow."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Shared `mapLimit` helper",
+      "overview": "A small concurrency helper in core, used by the GitHub ingest. It keeps result order and stops starting new calls after the first error.",
+      "diffs": [
+        {
+          "file": "packages/core/src/concurrent.ts",
+          "summary": "Adds `mapLimit`, which runs async calls with a fixed concurrency, keeps result order, and stops starting new calls after the first error."
+        },
+        {
+          "file": "packages/core/test/concurrent.test.ts",
+          "summary": "Tests `mapLimit` for result order, the concurrency cap, stopping after an error, and empty input.",
+          "notes": [
+            {
+              "lineStart": 27,
+              "lineEnd": 27,
+              "text": "Nit: `expect(run).rejects.toThrow(...)` is not awaited, so a failed assertion may surface late or not at all. Use `await expect(run).rejects.toThrow(\"rate limited\")`."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Slack model transport: round stats and parallel prompt",
+      "overview": "The model-based Slack reader now counts rounds and Slack tool calls per turn and returns them as poll stats. The read prompt asks for all lookups in one parallel step. The connector passes the stats to the perf line.",
+      "diffs": [
+        {
+          "file": "packages/slack/src/claude-mcp.ts",
+          "summary": "Counts model rounds and Slack tool calls per turn and returns them as poll stats. It also rewrites the read prompt to ask for all lookups in one parallel step."
+        },
+        {
+          "file": "packages/slack/src/shared.ts",
+          "summary": "Adds an optional `stats` record to `SlackPollResult`."
+        },
+        {
+          "file": "packages/slack/src/connector.ts",
+          "summary": "Spreads the transport's poll stats into the perf line's `done` call."
+        },
+        {
+          "file": "packages/slack/test/transport.test.ts",
+          "summary": "Extends the fake `claude -p` so it can script model steps per turn. Adds tests that a poll reports `stats` (rounds and Slack calls), and that the reader prompt asks for one parallel round of lookups and no search for my own messages."
+        }
+      ]
+    },
+    {
+      "title": "Docs",
+      "overview": "Architecture page lists the new core file.",
+      "diffs": [
+        {
+          "file": "docs/architecture.html",
+          "summary": "Adds a `concurrent.ts` row to the core file list and mentions it in the footer stamp."
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

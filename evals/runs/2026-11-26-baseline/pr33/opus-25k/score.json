@@ -1,0 +1,25 @@
+{
+  "findings": 5,
+  "unpinned": 0,
+  "bug": {
+    "near": [
+      0
+    ],
+    "judged": [
+      0
+    ],
+    "found": true,
+    "pinned": true
+  },
+  "notes": [
+    {
+      "i": 0,
+      "note": {
+        "lineStart": 162,
+        "lineEnd": 165,
+        "text": "Bug: `nextMode` never wraps. `indexOf` returns at most `length - 1`, so `i === modes.length` is never true, and from the last mode `modes[i + 1]` is `undefined`. An unknown `active` (index -1) returns `modes[0]` only by accident. Use `modes[(i + 1) % modes.length]`. Nothing calls it yet, so either fix it and add a test, or remove it."
+      },
+      "pinned": true
+    }
+  ]
+}

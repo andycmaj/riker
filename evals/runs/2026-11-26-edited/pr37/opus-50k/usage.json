@@ -1,0 +1,169 @@
+{
+  "model": "opus",
+  "models": [
+    "claude-haiku-5-5",
+    "claude-opus-5-5"
+  ],
+  "batchChars": 50000,
+  "base": "3d18241c4afe160b24fadc59f69dd922db0e152c",
+  "mergeBase": "3d18241c4afe160b24fadc59f69dd922db0e152c",
+  "batches": [
+    [
+      "AGENTS.md",
+      "package.json",
+      "docs/architecture.html",
+      "docs/code-reviews-design.md"
+    ],
+    [
+      "packages/core/src/desk.ts",
+      "packages/core/src/engine.ts",
+      "packages/core/src/guide-turn.ts",
+      "packages/core/src/plugins.ts",
+      "packages/core/src/rail.ts",
+      "packages/core/src/read-model.ts",
+      "packages/core/src/run-action.ts",
+      "packages/core/src/store.ts",
+      "packages/core/src/types.ts",
+      "packages/core/test/guide-action.test.ts",
+      "packages/core/test/guide-checkout.test.ts",
+      "packages/core/test/rail.test.ts"
+    ],
+    [
+      "packages/fixtures/src/gen/cli.ts",
+      "packages/fixtures/src/gen/donor.ts",
+      "packages/fixtures/src/gen/github-target.ts",
+      "packages/fixtures/src/gen/plan.ts",
+      "packages/fixtures/src/gen/plant.ts",
+      "packages/fixtures/src/gen/run.ts"
+    ],
+    [
+      "packages/fixtures/src/gen/sim-target.ts",
+      "packages/fixtures/src/gen/target.ts",
+      "packages/fixtures/src/sim/do.ts",
+      "packages/fixtures/src/sim/events.ts",
+      "packages/fixtures/src/sim/github.ts",
+      "packages/fixtures/src/sim/index.ts",
+      "packages/fixtures/test/gen-plan.test.ts",
+      "packages/fixtures/test/gen.test.ts",
+      "packages/github/src/index.ts",
+      "packages/github/src/review-context.ts",
+      "packages/github/test/review-context.test.ts"
+    ],
+    [
+      "packages/triage/src/triage.ts",
+      "packages/triage/test/triage-runs.test.ts",
+      "packages/triage/test/triage.test.ts",
+      "packages/tui/src/components/actions.tsx"
+    ]
+  ],
+  "lockfiles": [],
+  "tooLarge": [],
+  "findings": 24,
+  "gaps": [],
+  "denied": [
+    "Bash bun test packages/github/test/review-context.test.ts packages/fixtures/test/gen.test.ts packages/fixtures/test/gen-plan.test.ts 2>&1 | tail -30"
+  ],
+  "total": {
+    "calls": 6,
+    "ms": 256821,
+    "costUsd": 1.8119421000000002,
+    "inputTokens": 50,
+    "outputTokens": 26742,
+    "cacheReadTokens": 578306,
+    "cacheWriteTokens": 144018
+  },
+  "calls": [
+    {
+      "label": "batch 1/5",
+      "ms": 32971,
+      "costUsd": 0.2727137,
+      "inputTokens": 14,
+      "outputTokens": 3102,
+      "cacheReadTokens": 144777,
+      "cacheWriteTokens": 22567,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 2/5",
+      "ms": 41327,
+      "costUsd": 0.3431894999999999,
+      "inputTokens": 6,
+      "outputTokens": 4359,
+      "cacheReadTokens": 67915,
+      "cacheWriteTokens": 30029,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 3/5",
+      "ms": 65935,
+      "costUsd": 0.3991422,
+      "inputTokens": 6,
+      "outputTokens": 6592,
+      "cacheReadTokens": 68760,
+      "cacheWriteTokens": 31427,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 5/5",
+      "ms": 39337,
+      "costUsd": 0.27122949999999996,
+      "inputTokens": 10,
+      "outputTokens": 3850,
+      "cacheReadTokens": 101687,
+      "cacheWriteTokens": 21604,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 4/5",
+      "ms": 46616,
+      "costUsd": 0.3988805000000001,
+      "inputTokens": 12,
+      "outputTokens": 4856,
+      "cacheReadTokens": 187218,
+      "cacheWriteTokens": 32761,
+      "denied": [
+        "Bash bun test packages/github/test/review-context.test.ts packages/fixtures/test/gen.test.ts packages/fixtures/test/gen-plan.test.ts 2>&1 | tail -30"
+      ],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "chapters",
+      "ms": 30635,
+      "costUsd": 0.1267867,
+      "inputTokens": 2,
+      "outputTokens": 3983,
+      "cacheReadTokens": 7949,
+      "cacheWriteTokens": 5630,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    }
+  ]
+}

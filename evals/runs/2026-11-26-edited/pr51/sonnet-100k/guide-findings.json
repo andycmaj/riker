@@ -1,0 +1,63 @@
+{
+  "id": "",
+  "title": "Board Docs tab: one list of every link and doc, with file links and a shared list view",
+  "base": "3e03d5c8e45132949ea5febfce689b0fcd8c88e3",
+  "findings": [
+    {
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 285,
+        "lineEnd": 285,
+        "text": "Bug: this keeps the oldest owner time (`owner.at < row.at`), but `DocRow.at` is documented as the newest owner's and rows are sorted newest first. Flip it to `>`. As written, the first test in `documents.test.ts` expects `2026-11-06` and would get `2026-11-04`."
+      }
+    },
+    {
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 279,
+        "lineEnd": 284,
+        "text": "Risk: when one task holds two links to the same address with different spellings, the second is dropped as a twin. Removing the first leaves the second stored link in the database, and it then shows up as a new row. Keep one owner per stored link, or merge only when the stored values match."
+      }
+    },
+    {
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 226,
+        "lineEnd": 228,
+        "text": "Risk: file: URLs in an inbound message become Docs rows that `o` opens in $EDITOR. The store query for messages only matches `%http%`, so most are filtered out, but `https://x/?u=file:///...` style text still passes. Consider reading only http(s) from messages, which anyone can send, and keeping file: for notes and links."
+      }
+    },
+    {
+      "file": "packages/core/src/store.ts",
+      "note": {
+        "lineStart": 481,
+        "lineEnd": 481,
+        "text": "Nit: the notes query matches `file:` but the messages query does not, while `urlsIn` extracts file: links from both. Make them agree."
+      }
+    },
+    {
+      "file": "packages/core/src/read-model.ts",
+      "note": {
+        "lineStart": 133,
+        "lineEnd": 136,
+        "text": "Risk: the read also stats the brain docs, which no table tracks. An edited brain doc's mtime and its row order stay stale until one of the listed tables changes."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/wins-tab.tsx",
+      "note": {
+        "lineStart": 187,
+        "lineEnd": 187,
+        "text": "Bug: the old check was `wins.length < MAX_WINS` and is now `<=`. With a full set of Wins pinned today it shows \"0 more can be pinned: z on a rail row\". Restore `<`."
+      }
+    },
+    {
+      "file": "docs/architecture.html",
+      "note": {
+        "lineStart": 492,
+        "lineEnd": 492,
+        "text": "Nit: the stamp says it was checked against main at 3e03d5c, but that is the base of this PR, not the commit with these changes. The hash will be stale once merged; stamp it at the merge or leave the hash out."
+      }
+    }
+  ]
+}

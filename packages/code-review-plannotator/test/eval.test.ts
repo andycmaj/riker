@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   addedLines,
@@ -19,7 +19,7 @@ import {
   type EvalCase,
   type Merge,
 } from "../src/eval/corpus";
-import { CellStatus, cellDir, planMatrix, readMatrix, rejudgeMatrix, runDir, runMatrix, SCORE_FILE } from "../src/eval/matrix";
+import { CellStatus, cellDir, planMatrix, readMatrix, redact, redactDir, rejudgeMatrix, runDir, runMatrix, SCORE_FILE } from "../src/eval/matrix";
 import { writeReport } from "../src/eval/report";
 import { bugJudgePrompt, normalScore, overlap, parseGroups, scoreCell, windowGroups, type CellFinding, type CellScore } from "../src/eval/score";
 import type { Guide } from "../src/guide";
@@ -319,6 +319,21 @@ describe("scoring", () => {
     const groups = parseGroups({ groups: [["a#0", "b#0", "a#0", "nope"]] }, all)!;
     expect(groups).toEqual([["a#0", "b#0"], ["b#1"]]);
     expect(overlap(groups, all)).toEqual({ a: { issues: 1, unique: 0 }, b: { issues: 2, unique: 1 } });
+  });
+});
+
+describe("what a run commits", () => {
+  test("the home and temp directories are written as ~ and <tmp>, files rewritten in place", () => {
+    const text = '{"denied":["Bash grep -r x /Users/me/src/riker/node_modules","Read /private/var/t/crp-eval-1/a.ts","Read /var/t/crp-eval-1/b.ts"]}';
+    expect(redact(text, "/Users/me", "/var/t/")).toBe(
+      '{"denied":["Bash grep -r x ~/src/riker/node_modules","Read <tmp>/crp-eval-1/a.ts","Read <tmp>/crp-eval-1/b.ts"]}',
+    );
+    const dir = mkdtempSync(join(tmpdir(), "crp-redact-"));
+    writeFileSync(join(dir, "usage.json"), JSON.stringify({ at: join(homedir(), "x") }));
+    writeFileSync(join(dir, "plant.patch"), homedir());
+    redactDir(dir);
+    expect(readFileSync(join(dir, "usage.json"), "utf8")).toBe('{"at":"~/x"}');
+    expect(readFileSync(join(dir, "plant.patch"), "utf8")).toBe(homedir());
   });
 });
 

@@ -1,0 +1,144 @@
+{
+  "findings": 10,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/core/src/links.ts",
+      "note": {
+        "lineStart": 18,
+        "lineEnd": 18,
+        "text": "Risk: any absolute path is now a valid link, and the agent can attach one through `move link`. Opening it in `$EDITOR` shows the file's contents to the owner, including files that were never meant to be shown, such as dotfiles with secrets. Consider restricting agent-attached paths, for example to the task's working directory or RIKER_HOME."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 285,
+        "lineEnd": 285,
+        "text": "Bug: `row.at` is documented as the newest owner's time (line 72), but this keeps the smallest `at`, so it ends up as the oldest owner's. The default sort is `b.at.localeCompare(a.at)`, so a link that was re-attached recently still sorts as old. Use `owner.at > row.at`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 86,
+        "lineEnd": 86,
+        "text": "Nit: the character class excludes `(` and `)`, so a URL with parentheses in it (a Wikipedia-style path, a Notion title) is cut at the first one. The row then points at the wrong address. Consider allowing balanced parentheses."
+      },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/core/test/documents.test.ts",
+      "note": {
+        "lineStart": 261,
+        "lineEnd": 261,
+        "text": "Nit: sorting ISO strings with default `sort()` then comparing works only if every `at` has the same format. Brain docs are excluded here, but `new Date().toISOString()` and fixed `Z` strings mix. It holds today, but it breaks if any `at` has a different precision or offset."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "file": "packages/tui/src/components/wins-tab.tsx",
+      "note": {
+        "lineStart": 187,
+        "lineEnd": 189,
+        "text": "Bug: the old check was `wins.length < MAX_WINS`. It is now `<=`, so with 5 Wins pinned today the heading says \"0 more can be pinned\". Change it back to `<`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 5,
+      "file": "packages/tui/src/components/docs-tab.tsx",
+      "note": {
+        "lineStart": 60,
+        "lineEnd": 61,
+        "text": "Nit: the comment says newest group first, but the comparator only moves the `null` (No project) group to the front. The other groups keep the order they first appeared in. Fix the comment, or put `null` last if that was the intent."
+      },
+      "pinned": true
+    },
+    {
+      "i": 6,
+      "file": "packages/tui/src/components/docs-tab.tsx",
+      "note": {
+        "lineStart": 132,
+        "lineEnd": 140,
+        "text": "Risk: `attach` does not check whether the task already holds this address, so attaching twice may add a duplicate link. It also reads `r.owners[0]` without a guard. Check that `desk.link` de-duplicates, or skip the call when the task is already an owner."
+      },
+      "pinned": true
+    },
+    {
+      "i": 7,
+      "file": "packages/tui/src/components/docs-tab.tsx",
+      "note": {
+        "lineStart": 358,
+        "lineEnd": 361,
+        "text": "Nit: `stamp` prints \"Invalid Date\" and an odd time string if `o.at` is not a parseable ISO string. A guard that returns the raw string would avoid that."
+      },
+      "pinned": true
+    },
+    {
+      "i": 8,
+      "file": "packages/tui/test/board-docs.test.tsx",
+      "note": {
+        "lineStart": 25,
+        "lineEnd": 29,
+        "text": "Risk: `process.env.RIKER_HOME` is set but never restored in `afterEach`, and `store` state from `createTask` in the third test lives in that temp home. Restore the old env value so later test files in the same process do not point at a deleted directory."
+      },
+      "pinned": true
+    },
+    {
+      "i": 9,
+      "file": "packages/tui/test/board-docs.test.tsx",
+      "note": {
+        "lineStart": 131,
+        "lineEnd": 132,
+        "text": "Nit: the loop of 5 `f` presses assumes a fixed number of kinds to wrap back to PR. If a kind is added the test will pass or fail by accident. Derive the count from the kind list, or assert the intermediate kinds."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/tui/src/components/docs-tab.tsx",
+      "line": 61,
+      "near": [
+        5
+      ],
+      "judged": [
+        5
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/core/src/documents.ts",
+      "line": 285,
+      "near": [
+        1
+      ],
+      "judged": [
+        1
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/tui/src/components/wins-tab.tsx",
+      "line": 187,
+      "near": [
+        4
+      ],
+      "judged": [
+        4
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ]
+}

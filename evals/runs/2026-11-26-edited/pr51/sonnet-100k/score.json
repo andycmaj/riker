@@ -1,0 +1,111 @@
+{
+  "findings": 7,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 285,
+        "lineEnd": 285,
+        "text": "Bug: this keeps the oldest owner time (`owner.at < row.at`), but `DocRow.at` is documented as the newest owner's and rows are sorted newest first. Flip it to `>`. As written, the first test in `documents.test.ts` expects `2026-11-06` and would get `2026-11-04`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 279,
+        "lineEnd": 284,
+        "text": "Risk: when one task holds two links to the same address with different spellings, the second is dropped as a twin. Removing the first leaves the second stored link in the database, and it then shows up as a new row. Keep one owner per stored link, or merge only when the stored values match."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 226,
+        "lineEnd": 228,
+        "text": "Risk: file: URLs in an inbound message become Docs rows that `o` opens in $EDITOR. The store query for messages only matches `%http%`, so most are filtered out, but `https://x/?u=file:///...` style text still passes. Consider reading only http(s) from messages, which anyone can send, and keeping file: for notes and links."
+      },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/core/src/store.ts",
+      "note": {
+        "lineStart": 481,
+        "lineEnd": 481,
+        "text": "Nit: the notes query matches `file:` but the messages query does not, while `urlsIn` extracts file: links from both. Make them agree."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "file": "packages/core/src/read-model.ts",
+      "note": {
+        "lineStart": 133,
+        "lineEnd": 136,
+        "text": "Risk: the read also stats the brain docs, which no table tracks. An edited brain doc's mtime and its row order stay stale until one of the listed tables changes."
+      },
+      "pinned": true
+    },
+    {
+      "i": 5,
+      "file": "packages/tui/src/components/wins-tab.tsx",
+      "note": {
+        "lineStart": 187,
+        "lineEnd": 187,
+        "text": "Bug: the old check was `wins.length < MAX_WINS` and is now `<=`. With a full set of Wins pinned today it shows \"0 more can be pinned: z on a rail row\". Restore `<`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 6,
+      "file": "docs/architecture.html",
+      "note": {
+        "lineStart": 492,
+        "lineEnd": 492,
+        "text": "Nit: the stamp says it was checked against main at 3e03d5c, but that is the base of this PR, not the commit with these changes. The hash will be stale once merged; stamp it at the merge or leave the hash out."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/tui/src/components/docs-tab.tsx",
+      "line": 61,
+      "near": [],
+      "judged": [],
+      "found": false,
+      "pinned": false
+    },
+    {
+      "file": "packages/core/src/documents.ts",
+      "line": 285,
+      "near": [
+        0,
+        1
+      ],
+      "judged": [
+        0
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/tui/src/components/wins-tab.tsx",
+      "line": 187,
+      "near": [
+        5
+      ],
+      "judged": [
+        5
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ]
+}

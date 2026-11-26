@@ -11,7 +11,7 @@
     50000,
     100000
   ],
-  "maxUsd": 10,
+  "maxUsd": 30,
   "judgeModel": "haiku",
   "corpus": "plant-edited",
   "cases": [
@@ -465,8 +465,10 @@
       "batches": 10,
       "chars": 150881,
       "estimateUsd": 1.8277177952596497,
-      "status": "skipped",
-      "error": "the cap ($10) would be passed"
+      "status": "ran",
+      "error": "the cap ($10) would be passed",
+      "costUsd": 2.1747029999999996,
+      "ms": 324573
     },
     {
       "case": "pr37",
@@ -488,8 +490,10 @@
       "batches": 5,
       "chars": 150881,
       "estimateUsd": 1.3349134199318087,
-      "status": "skipped",
-      "error": "the cap ($10) would be passed"
+      "status": "ran",
+      "error": "the cap ($10) would be passed",
+      "costUsd": 1.8119421000000002,
+      "ms": 256821
     },
     {
       "case": "pr37",
@@ -511,8 +515,10 @@
       "batches": 3,
       "chars": 150881,
       "estimateUsd": 1.1377916698006725,
-      "status": "skipped",
-      "error": "the cap ($10) would be passed"
+      "status": "ran",
+      "error": "the cap ($10) would be passed",
+      "costUsd": 1.2953328000000002,
+      "ms": 161294
     },
     {
       "case": "pr51",
@@ -522,8 +528,10 @@
       "batches": 10,
       "chars": 219659,
       "estimateUsd": 0.7739178985937087,
-      "status": "skipped",
-      "error": "the cap ($10) would be passed"
+      "status": "ran",
+      "error": "the cap ($10) would be passed",
+      "costUsd": 0.8016224000000001,
+      "ms": 98974
     },
     {
       "case": "pr51",
@@ -533,8 +541,10 @@
       "batches": 10,
       "chars": 219659,
       "estimateUsd": 2.166658788522632,
-      "status": "skipped",
-      "error": "the cap ($10) would be passed"
+      "status": "ran",
+      "error": "the cap ($10) would be passed",
+      "costUsd": 2.2779357,
+      "ms": 238972
     },
     {
       "case": "pr51",
@@ -544,8 +554,10 @@
       "batches": 6,
       "chars": 219659,
       "estimateUsd": 0.6330964167464209,
-      "status": "skipped",
-      "error": "the cap ($10) would be passed"
+      "status": "ran",
+      "error": "the cap ($10) would be passed",
+      "costUsd": 0.6357648,
+      "ms": 72669
     },
     {
       "case": "pr51",
@@ -555,8 +567,10 @@
       "batches": 6,
       "chars": 219659,
       "estimateUsd": 1.7724152882603594,
-      "status": "skipped",
-      "error": "the cap ($10) would be passed"
+      "status": "ran",
+      "error": "the cap ($10) would be passed",
+      "costUsd": 1.8600415,
+      "ms": 190976
     },
     {
       "case": "pr51",
@@ -566,8 +580,10 @@
       "batches": 4,
       "chars": 219659,
       "estimateUsd": 0.5626856758227771,
-      "status": "skipped",
-      "error": "the cap ($10) would be passed"
+      "status": "ran",
+      "error": "the cap ($10) would be passed",
+      "costUsd": 0.6001595000000001,
+      "ms": 65461
     },
     {
       "case": "pr51",
@@ -577,10 +593,12 @@
       "batches": 4,
       "chars": 219659,
       "estimateUsd": 1.575293538129223,
-      "status": "skipped",
-      "error": "the cap ($10) would be passed"
+      "status": "ran",
+      "error": "the cap ($10) would be passed",
+      "costUsd": 1.4959886999999998,
+      "ms": 136154
     }
   ],
-  "judgeUsd": 0.17897673000000003,
-  "spentUsd": 10.148903530000002
+  "judgeUsd": 0.3097737200000001,
+  "spentUsd": 23.23319102
 }

@@ -1,0 +1,245 @@
+{
+  "model": "opus",
+  "models": [
+    "claude-haiku-5-5",
+    "claude-opus-5-5"
+  ],
+  "batchChars": 25000,
+  "base": "3e03d5c8e45132949ea5febfce689b0fcd8c88e3",
+  "mergeBase": "3e03d5c8e45132949ea5febfce689b0fcd8c88e3",
+  "batches": [
+    [
+      "AGENTS.md",
+      "docs/architecture.html"
+    ],
+    [
+      "docs/keyboard.html"
+    ],
+    [
+      "packages/core/src/agents.ts",
+      "packages/core/src/desk.ts",
+      "packages/core/src/documents.ts",
+      "packages/core/src/links.ts"
+    ],
+    [
+      "packages/core/src/moves.ts",
+      "packages/core/src/read-model.ts",
+      "packages/core/src/store.ts"
+    ],
+    [
+      "packages/core/test/documents.test.ts",
+      "packages/core/test/moves.test.ts",
+      "packages/core/test/project-goals.test.ts",
+      "packages/core/test/read-model.test.ts"
+    ],
+    [
+      "packages/tui/src/commands.ts",
+      "packages/tui/src/keymap.ts",
+      "packages/tui/src/keys-doc.ts",
+      "packages/tui/src/components/actions.tsx",
+      "packages/tui/src/components/board-mode.tsx"
+    ],
+    [
+      "packages/tui/src/components/docs-tab.tsx"
+    ],
+    [
+      "packages/tui/src/components/expand-list.tsx",
+      "packages/tui/src/components/inbox-tab.tsx"
+    ],
+    [
+      "packages/tui/src/components/wins-tab.tsx"
+    ],
+    [
+      "packages/tui/test/board-docs.test.tsx",
+      "packages/tui/test/keymap.test.ts"
+    ]
+  ],
+  "lockfiles": [],
+  "tooLarge": [],
+  "findings": 13,
+  "gaps": [],
+  "denied": [
+    "Bash bun test packages/core/test/documents.test.ts 2>&1 | tail -30",
+    "Bash grep -rn \"scrollChildIntoView\" --include=*.d.ts --include=*.ts -l . ~/workspace/andycmaj/riker/node_modules/@opentui/core 2>/dev/null | head"
+  ],
+  "total": {
+    "calls": 11,
+    "ms": 238972,
+    "costUsd": 2.2779357,
+    "inputTokens": 88,
+    "outputTokens": 23629,
+    "cacheReadTokens": 811449,
+    "cacheWriteTokens": 203670
+  },
+  "calls": [
+    {
+      "label": "batch 2/10",
+      "ms": 5715,
+      "costUsd": 0.4132349,
+      "inputTokens": 2,
+      "outputTokens": 390,
+      "cacheReadTokens": 4573,
+      "cacheWriteTokens": 49991,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 1/10",
+      "ms": 14999,
+      "costUsd": 0.18745209999999998,
+      "inputTokens": 10,
+      "outputTokens": 1291,
+      "cacheReadTokens": 87035,
+      "cacheWriteTokens": 17882,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 3/10",
+      "ms": 41707,
+      "costUsd": 0.2949855,
+      "inputTokens": 12,
+      "outputTokens": 4313,
+      "cacheReadTokens": 124535,
+      "cacheWriteTokens": 22834,
+      "denied": [
+        "Bash bun test packages/core/test/documents.test.ts 2>&1 | tail -30"
+      ],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 5/10",
+      "ms": 16170,
+      "costUsd": 0.1492183,
+      "inputTokens": 6,
+      "outputTokens": 1372,
+      "cacheReadTokens": 49291,
+      "cacheWriteTokens": 13844,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 4/10",
+      "ms": 16408,
+      "costUsd": 0.13205329999999998,
+      "inputTokens": 8,
+      "outputTokens": 1573,
+      "cacheReadTokens": 56089,
+      "cacheWriteTokens": 11108,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 6/10",
+      "ms": 35544,
+      "costUsd": 0.32783979999999996,
+      "inputTokens": 16,
+      "outputTokens": 3470,
+      "cacheReadTokens": 210611,
+      "cacheWriteTokens": 26904,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 9/10",
+      "ms": 10700,
+      "costUsd": 0.1250773,
+      "inputTokens": 4,
+      "outputTokens": 967,
+      "cacheReadTokens": 25758,
+      "cacheWriteTokens": 12457,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 7/10",
+      "ms": 26846,
+      "costUsd": 0.22901509999999997,
+      "inputTokens": 12,
+      "outputTokens": 2563,
+      "cacheReadTokens": 123534,
+      "cacheWriteTokens": 19009,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 8/10",
+      "ms": 29623,
+      "costUsd": 0.2059069,
+      "inputTokens": 8,
+      "outputTokens": 2931,
+      "cacheReadTokens": 69528,
+      "cacheWriteTokens": 16533,
+      "denied": [
+        "Bash grep -rn \"scrollChildIntoView\" --include=*.d.ts --include=*.ts -l . ~/workspace/andycmaj/riker/node_modules/@opentui/core 2>/dev/null | head"
+      ],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 10/10",
+      "ms": 17200,
+      "costUsd": 0.10942400000000001,
+      "inputTokens": 8,
+      "outputTokens": 1592,
+      "cacheReadTokens": 52506,
+      "cacheWriteTokens": 8311,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "chapters",
+      "ms": 24060,
+      "costUsd": 0.10372849999999999,
+      "inputTokens": 2,
+      "outputTokens": 3167,
+      "cacheReadTokens": 7989,
+      "cacheWriteTokens": 4797,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 # Eval run 2026-11-26-edited
 
 Harness fef1b9a, started 2026-11-26T09:03:51.930Z. Models sonnet, opus; batch budgets 25k, 50k, 100k diff chars; judge haiku.
-Spent $10.149 of a $10.000 cap (judge $0.179).
+Spent $23.233 of a $30.000 cap (judge $0.310).
 
 Corpus plant-edited. Found: a note names a planted bug (by the judge; by the line window when unjudged). Pinned: a note that names it is pinned within 3 lines of it. Near: some note is within 3 lines, whatever it says. Unique: issues no other cell of the case raised.
 
@@ -9,12 +9,12 @@ Corpus plant-edited. Found: a note names a planted bug (by the judge; by the lin
 
 | model | budget | cases | bugs found | pinned | findings (mean) | unique (mean) | cost | time (mean) |
 |---|---|---|---|---|---|---|---|---|
-| sonnet | 25k | 7 | 14/18 | 14/18 | 7.4 | 3.1 | $1.642 | 44s |
-| sonnet | 50k | 7 | 15/18 | 15/18 | 6.3 | 1.4 | $1.040 | 36s |
-| sonnet | 100k | 7 | 16/18 | 15/18 | 4.3 | 0.7 | $1.094 | 28s |
-| opus | 25k | 6 | 15/15 | 15/15 | 6.5 | 2.0 | $3.071 | 68s |
-| opus | 50k | 6 | 15/15 | 15/15 | 6.5 | 1.5 | $1.484 | 53s |
-| opus | 100k | 6 | 15/15 | 15/15 | 5.3 | 1.0 | $1.638 | 44s |
+| sonnet | 25k | 8 | 17/21 | 17/21 | 7.8 | 2.5 | $2.444 | 51s |
+| sonnet | 50k | 8 | 17/21 | 17/21 | 6.8 | 1.1 | $1.676 | 40s |
+| sonnet | 100k | 8 | 17/21 | 17/21 | 4.6 | 0.5 | $1.694 | 33s |
+| opus | 25k | 8 | 21/21 | 21/21 | 11.3 | 3.8 | $7.524 | 122s |
+| opus | 50k | 8 | 20/21 | 20/21 | 9.4 | 1.6 | $5.156 | 96s |
+| opus | 100k | 8 | 21/21 | 21/21 | 7.3 | 1.1 | $4.430 | 70s |
 
 ## pr34: README and Pages: first-officer tagline, link the architecture walkthrough (RIKER-0236)
 
@@ -89,7 +89,7 @@ Corpus plant-edited. Found: a note names a planted bug (by the judge; by the lin
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | sonnet-25k | 4 | 5 | 8 | 0 | 3/3 | 3/3 | 3/3 | 8 | 2 | $0.210 | 76k/6k | 44s |
 | opus-25k | 4 | 5 | 12 | 0 | 3/3 | 3/3 | 3/3 | 11 | 1 | $0.749 | 269k/12k | 114s |
-| sonnet-50k | 2 | 3 | 7 | 0 | 3/3 | 3/3 | 3/3 | 6 | 0 | $0.183 | 55k/5k | 36s |
+| sonnet-50k | 2 | 3 | 7 | 0 | 3/3 | 3/3 | 3/3 | 7 | 0 | $0.183 | 55k/5k | 36s |
 | opus-50k | 2 | 3 | 12 | 0 | 3/3 | 3/3 | 3/3 | 12 | 1 | $0.462 | 105k/8k | 71s |
 | sonnet-100k | 1 | 1 | 4 | 0 | 3/3 | 3/3 | 3/3 | 4 | 0 | $0.136 | 34k/3k | 20s |
 | opus-100k | 1 | 1 | 9 | 0 | 3/3 | 3/3 | 3/3 | 9 | 0 | $0.314 | 34k/5k | 47s |
@@ -114,7 +114,7 @@ Corpus plant-edited. Found: a note names a planted bug (by the judge; by the lin
 | opus-25k | 5 | 6 | 10 | 0 | 3/3 | 3/3 | 3/3 | 10 | 6 | $1.026 | 467k/13k | 136s |
 | sonnet-50k | 3 | 4 | 5 | 0 | 3/3 | 3/3 | 3/3 | 5 | 2 | $0.244 | 95k/5k | 41s |
 | opus-50k | 3 | 4 | 10 | 0 | 3/3 | 3/3 | 3/3 | 5 | 2 | $0.807 | 259k/11k | 106s |
-| sonnet-100k | 1 | 1 | 4 | 0 | 3/3 | 3/3 | 3/3 | 4 | 1 | $0.185 | 45k/3k | 24s |
+| sonnet-100k | 1 | 1 | 4 | 0 | 3/3 | 3/3 | 3/3 | 3 | 0 | $0.185 | 45k/3k | 24s |
 | opus-100k | 1 | 1 | 5 | 0 | 3/3 | 3/3 | 3/3 | 5 | 1 | $0.579 | 207k/8k | 77s |
 
 | bug | sonnet-25k | opus-25k | sonnet-50k | opus-50k | sonnet-100k | opus-100k |
@@ -133,15 +133,15 @@ Corpus plant-edited. Found: a note names a planted bug (by the judge; by the lin
 | cell | batches | calls | findings | unpinned | found | pinned | near | issues | unique | cost | tokens in/out | time |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | sonnet-25k | 3 | 4 | 2 | 0 | 0/2 | 0/2 | 0/2 | 2 | 1 | $0.298 | 94k/4k | 33s |
-| opus-25k | 3 | 4 | 5 | 0 | 2/2 | 2/2 | 2/2 | 5 | 2 | $0.727 | 251k/6k | 63s |
+| opus-25k | 3 | 4 | 5 | 0 | 2/2 | 2/2 | 2/2 | 4 | 2 | $0.727 | 251k/6k | 63s |
 | sonnet-50k (= sonnet-25k) | 3 | 4 | 2 | 0 | 0/2 | 0/2 | 0/2 | 2 | 1 | – | 94k/4k | 33s |
-| opus-50k (= opus-25k) | 3 | 4 | 5 | 0 | 2/2 | 2/2 | 2/2 | 5 | 2 | – | 251k/6k | 63s |
-| sonnet-100k | 2 | 3 | 4 | 0 | 1/2 | 0/2 | 0/2 | 4 | 2 | $0.287 | 83k/4k | 29s |
-| opus-100k | 2 | 3 | 6 | 0 | 2/2 | 2/2 | 2/2 | 4 | 1 | $0.745 | 264k/7k | 64s |
+| opus-50k (= opus-25k) | 3 | 4 | 5 | 0 | 2/2 | 2/2 | 2/2 | 4 | 2 | – | 251k/6k | 63s |
+| sonnet-100k | 2 | 3 | 4 | 0 | 0/2 | 0/2 | 0/2 | 4 | 2 | $0.287 | 83k/4k | 29s |
+| opus-100k | 2 | 3 | 6 | 0 | 2/2 | 2/2 | 2/2 | 3 | 1 | $0.745 | 264k/7k | 64s |
 
 | bug | sonnet-25k | opus-25k | sonnet-50k | opus-50k | sonnet-100k | opus-100k |
 |---|---|---|---|---|---|---|
-| 1 | missed | pinned | missed | pinned | found | pinned |
+| 1 | missed | pinned | missed | pinned | missed | pinned |
 | 2 | missed | pinned | missed | pinned | missed | pinned |
 
 ## pr37: Code reviews: one-pager, one task per PR, close on Post, guide context, review activity generator (RIKER-0229)
@@ -154,18 +154,18 @@ Corpus plant-edited. Found: a note names a planted bug (by the judge; by the lin
 
 | cell | batches | calls | findings | unpinned | found | pinned | near | issues | unique | cost | tokens in/out | time |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| sonnet-25k | 10 | 11 | 28 | 0 | 2/3 | 2/3 | 3/3 | 28 | 15 | $0.642 | 238k/16k | 126s |
-| opus-25k (skipped: the cap ($10) would be passed) | 10 | 0 | 0 | 0 | – | – | – | – | – | $0.000 | 0k/0k | 0s |
-| sonnet-50k | 5 | 6 | 23 | 0 | 2/3 | 2/3 | 3/3 | 22 | 7 | $0.531 | 142k/14k | 101s |
-| opus-50k (skipped: the cap ($10) would be passed) | 5 | 0 | 0 | 0 | – | – | – | – | – | $0.000 | 0k/0k | 0s |
-| sonnet-100k | 3 | 4 | 11 | 0 | 2/3 | 2/3 | 3/3 | 11 | 2 | $0.485 | 120k/12k | 83s |
-| opus-100k (skipped: the cap ($10) would be passed) | 3 | 0 | 0 | 0 | – | – | – | – | – | $0.000 | 0k/0k | 0s |
+| sonnet-25k | 10 | 11 | 28 | 0 | 2/3 | 2/3 | 3/3 | 28 | 11 | $0.642 | 238k/16k | 126s |
+| opus-25k | 10 | 11 | 38 | 0 | 3/3 | 3/3 | 3/3 | 37 | 13 | $2.175 | 853k/32k | 325s |
+| sonnet-50k | 5 | 6 | 23 | 0 | 2/3 | 2/3 | 3/3 | 21 | 4 | $0.531 | 142k/14k | 101s |
+| opus-50k | 5 | 6 | 24 | 0 | 2/3 | 2/3 | 3/3 | 21 | 1 | $1.812 | 722k/27k | 257s |
+| sonnet-100k | 3 | 4 | 11 | 0 | 2/3 | 2/3 | 3/3 | 11 | 0 | $0.485 | 120k/12k | 83s |
+| opus-100k | 3 | 4 | 14 | 0 | 3/3 | 3/3 | 3/3 | 14 | 1 | $1.295 | 393k/18k | 161s |
 
-| bug | sonnet-25k | sonnet-50k | sonnet-100k |
-|---|---|---|---|
-| 1 | pinned | pinned | pinned |
-| 2 | near | near | near |
-| 3 | pinned | pinned | pinned |
+| bug | sonnet-25k | opus-25k | sonnet-50k | opus-50k | sonnet-100k | opus-100k |
+|---|---|---|---|---|---|---|
+| 1 | pinned | pinned | pinned | pinned | pinned | pinned |
+| 2 | near | pinned | near | near | near | pinned |
+| 3 | pinned | pinned | pinned | pinned | pinned | pinned |
 
 ## pr51: Board tab 6, Docs: every link and doc in one list; links may be files on disk
 
@@ -177,9 +177,15 @@ Corpus plant-edited. Found: a note names a planted bug (by the judge; by the lin
 
 | cell | batches | calls | findings | unpinned | found | pinned | near | issues | unique | cost | tokens in/out | time |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| sonnet-25k (skipped: the cap ($10) would be passed) | 10 | 0 | 0 | 0 | – | – | – | – | – | $0.000 | 0k/0k | 0s |
-| opus-25k (skipped: the cap ($10) would be passed) | 10 | 0 | 0 | 0 | – | – | – | – | – | $0.000 | 0k/0k | 0s |
-| sonnet-50k (skipped: the cap ($10) would be passed) | 6 | 0 | 0 | 0 | – | – | – | – | – | $0.000 | 0k/0k | 0s |
-| opus-50k (skipped: the cap ($10) would be passed) | 6 | 0 | 0 | 0 | – | – | – | – | – | $0.000 | 0k/0k | 0s |
-| sonnet-100k (skipped: the cap ($10) would be passed) | 4 | 0 | 0 | 0 | – | – | – | – | – | $0.000 | 0k/0k | 0s |
-| opus-100k (skipped: the cap ($10) would be passed) | 4 | 0 | 0 | 0 | – | – | – | – | – | $0.000 | 0k/0k | 0s |
+| sonnet-25k | 10 | 11 | 10 | 0 | 3/3 | 3/3 | 3/3 | 10 | 2 | $0.802 | 289k/12k | 99s |
+| opus-25k | 10 | 11 | 13 | 0 | 3/3 | 3/3 | 3/3 | 13 | 5 | $2.278 | 1015k/24k | 239s |
+| sonnet-50k | 6 | 7 | 10 | 0 | 2/3 | 2/3 | 2/3 | 10 | 2 | $0.636 | 213k/9k | 73s |
+| opus-50k | 6 | 7 | 12 | 0 | 3/3 | 3/3 | 3/3 | 12 | 3 | $1.860 | 868k/19k | 191s |
+| sonnet-100k | 4 | 5 | 7 | 0 | 2/3 | 2/3 | 2/3 | 7 | 2 | $0.600 | 163k/9k | 65s |
+| opus-100k | 4 | 5 | 12 | 0 | 3/3 | 3/3 | 3/3 | 11 | 2 | $1.496 | 431k/14k | 136s |
+
+| bug | sonnet-25k | opus-25k | sonnet-50k | opus-50k | sonnet-100k | opus-100k |
+|---|---|---|---|---|---|---|
+| 1 | pinned | pinned | missed | pinned | missed | pinned |
+| 2 | pinned | pinned | pinned | pinned | pinned | pinned |
+| 3 | pinned | pinned | pinned | pinned | pinned | pinned |

@@ -48,10 +48,8 @@
       "file": "packages/tui/src/keymap.ts",
       "line": 600,
       "near": [],
-      "judged": [
-        0
-      ],
-      "found": true,
+      "judged": [],
+      "found": false,
       "pinned": false
     },
     {

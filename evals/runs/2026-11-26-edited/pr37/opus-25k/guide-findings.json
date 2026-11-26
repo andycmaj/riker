@@ -1,0 +1,311 @@
+{
+  "id": "",
+  "title": "Code Reviews: one task per PR, a guide that reads the PR, closing on post, and a review activity generator",
+  "base": "3d18241c4afe160b24fadc59f69dd922db0e152c",
+  "findings": [
+    {
+      "file": "packages/github/src/review-context.ts",
+      "note": {
+        "lineStart": 73,
+        "lineEnd": 73,
+        "text": "Bug: `reviews(last: 50)` returns the reviews oldest first, so `mine[0]` is the owner's first review, not their latest. Here `lastReviewed` would be `aaa1111`, but the test expects `ccc3333`, so that test fails, and the guide would diff from a stale commit. Use `mine.at(-1)` (or sort by `submittedAt`)."
+      }
+    },
+    {
+      "file": "packages/github/src/review-context.ts",
+      "note": {
+        "lineStart": 106,
+        "lineEnd": 110,
+        "text": "Nit: `verdicts` keeps every non-comment review, so `DISMISSED` reviews and an author's earlier verdicts that were later replaced all show up (\"me changes requested, me approved\"). Keep only each author's latest verdict and drop dismissed ones if this line should show where the reviews stand now."
+      }
+    },
+    {
+      "file": "packages/github/src/review-context.ts",
+      "note": {
+        "lineStart": 62,
+        "lineEnd": 62,
+        "text": "Nit: the URL regex takes trailing sentence punctuation with the URL, so `see https://notion.so/x.` lists `https://notion.so/x.`. Strip trailing `.,;:` from each match."
+      }
+    },
+    {
+      "file": "packages/github/test/review-context.test.ts",
+      "note": {
+        "lineStart": 47,
+        "lineEnd": 47,
+        "text": "Test: this assertion is right, but it fails against the code as written, because `mine[0]` picks `aaa1111`. Fix the source (see the note on `review-context.ts:73`), not the expectation."
+      }
+    },
+    {
+      "file": "packages/core/src/run-action.ts",
+      "note": {
+        "lineStart": 433,
+        "lineEnd": 433,
+        "text": "Bug: the `whole` check is inverted. `whole` means review the whole PR (desk.ts `runAction`, default false), but this line returns the full plan when `whole` is false and only computes the since-last-review delta when it is true. A plain re-ask therefore reviews the whole PR, and `{ whole: true }` reviews only the new commits. Use `if (review.whole || !since)`. The test \"asked again: only the commits since their last review\" in guide-checkout.test.ts should fail as written."
+      }
+    },
+    {
+      "file": "packages/core/src/run-action.ts",
+      "note": {
+        "lineStart": 435,
+        "lineEnd": 440,
+        "text": "Nit: if `lastReviewed` is a commit that is not in the local clone (not fetched, or a force-push dropped it), `patchFor` returns \"no merge base\" and the step says \"your last review is not under its head now\". That message blames a history rewrite when the commit may simply be missing locally. Consider saying the commit could not be found."
+      }
+    },
+    {
+      "file": "packages/core/test/guide-checkout.test.ts",
+      "note": {
+        "lineStart": 395,
+        "lineEnd": 403,
+        "text": "Test: the title says the worktree goes, but nothing checks it. `prepareAction` creates the worktree, so add `expect(mux.removed).toHaveLength(1)` (or check the branch) to prove that `close` removes it on the posted path."
+      }
+    },
+    {
+      "file": "packages/core/test/guide-checkout.test.ts",
+      "note": {
+        "lineStart": 420,
+        "lineEnd": 428,
+        "text": "Test: only the stopped-agent branch of `finishReview` notes delivery is covered. The `heard` path (agent running, \"Your review notes went to ...\") and the `needs` path have no test, so a regression in either would go unnoticed."
+      }
+    },
+    {
+      "file": "packages/core/src/guide-turn.ts",
+      "note": {
+        "lineStart": 171,
+        "lineEnd": 173,
+        "text": "Risk: before this change, a review counted as posted only when the output was a single line. Now it counts when the first line of any multi-line message matches `/\\bon GitHub\\b/`. In PR mode, notes meant for the agent that happen to start with a line mentioning \"on GitHub\" (most likely from an older Plannotator that prints the message alone) would be read as `posted`, and `finishReview` would close the task. Keep the `lines.length === 1` check, or match the known status prefixes at the start of the line."
+      }
+    },
+    {
+      "file": "packages/core/src/guide-turn.ts",
+      "note": {
+        "lineStart": 146,
+        "lineEnd": 149,
+        "text": "Risk: this comment lists \"Approved on GitHub\" as a post status, but line 172 skips `posted` whenever `decision === \"approved\"`. If Plannotator records a GitHub Approve with decision `approved`, the task will not close. The tests only cover `annotated`. Check what 0.29.1 prints for an Approve post and add a case for it."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/actions.tsx",
+      "note": {
+        "lineStart": 620,
+        "lineEnd": 625,
+        "text": "Nit: `finishReview` can now also close the task or start the agent again, so an error here may have nothing to do with sending notes. The toast still says `Review notes not sent: ...` in every case. Use a neutral prefix, for example `Review not finished: ...`."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/actions.tsx",
+      "note": {
+        "lineStart": 659,
+        "lineEnd": 663,
+        "text": "Nit: `desk.askedReview` is true for every review-request task, including ones that were never reviewed. On the first run, `whole PR` and the plain entry do the same thing, so the picker shows a duplicate. Show this entry only when a previous review exists, which is the case the comment above describes."
+      }
+    },
+    {
+      "file": "packages/triage/src/triage.ts",
+      "note": {
+        "lineStart": 989,
+        "lineEnd": 990,
+        "text": "Risk: if `triage.reviewTeams` is empty (not configured), every team-only review request and team tag now goes straight to FYI with no model and no hold. Before, these went to `escalation` and were held in the Inbox. Check that this is the default you want for owners who have not set `reviewTeams`."
+      }
+    },
+    {
+      "file": "packages/triage/src/triage.ts",
+      "note": {
+        "lineStart": 1035,
+        "lineEnd": 1038,
+        "text": "Risk: a done task is reopened only if it is the thread's latest task. A review task parked as `later` is skipped when `openTaskForThread` does not return it, and a new duplicate task is created. Check that `openTaskForThread` includes `later`, or handle `later` here the way `attach` does."
+      }
+    },
+    {
+      "file": "packages/triage/test/triage.test.ts",
+      "note": {
+        "lineStart": 869,
+        "lineEnd": 875,
+        "text": "Test: this checks the verdict and that the model was not called, but not that `others' review` made the decision. The review-request test above it does check this with `lastRule(m.id)`. Add `expect(lastRule(m.id)).toBe(\"others' review\")` here too, so a later rule that also returns `fyi` without the model cannot make this test pass."
+      }
+    },
+    {
+      "file": "packages/core/src/read-model.ts",
+      "note": {
+        "lineStart": 34,
+        "lineEnd": 40,
+        "text": "Nit: this repeats the `lastHeard` work in the loop just above: the same reverse search of `messagesForTask` for the last message not from the owner. Review tasks are also in `tasks`, so `asked.set(id, lastHeard.get(id))` would avoid reading those messages a second time."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/gen/run.ts",
+      "note": {
+        "lineStart": 99,
+        "lineEnd": 107,
+        "text": "Bug: a follow-up takes its change from `changes.next(state)`. With `--plant`, that calls haiku and pushes a planted bug, but `next.planted` is never written to `state.planted`, so the bug cannot be checked later and the haiku call still costs money. Either record `planted` here as `open` does, or give follow-ups a source that does not plant."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/gen/run.ts",
+      "note": {
+        "lineStart": 84,
+        "lineEnd": 90,
+        "text": "Risk: `changes.next` moves `state.cursor` forward (or plants a bug) before `target.open` runs. If `open` throws, the catch only logs, so that donor commit or planted change is skipped for good. Advance the cursor only after the open succeeds, or roll it back in the catch."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/gen/sim-target.ts",
+      "note": {
+        "lineStart": 52,
+        "lineEnd": 56,
+        "text": "Nit: `followUp` throws away `_change`, but `tick` still calls `changes.next` for every follow-up. On the sim that uses up donor history, or a paid plant, for nothing. Consider a target flag that lets `tick` skip building a change."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/gen/github-target.ts",
+      "note": {
+        "lineStart": 128,
+        "lineEnd": 129,
+        "text": "Risk: `list` only reads the 50 most recently updated PRs of any state, and only then filters to `riker-gen/` branches. An old open generator PR can fall out of that window behind newer closed or foreign PRs. It then no longer counts toward `maxOpen` and is never closed as stale. Ask for `state=open` separately, or page through until the open ones are all found."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/gen/github-target.ts",
+      "note": {
+        "lineStart": 182,
+        "lineEnd": 184,
+        "text": "Nit: `merge` leaves the `riker-gen/` branch in place, while `close` deletes it. Merged PRs will pile up branches in the lab repo. Delete the head ref after a merge, as `close` does."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/gen/github-target.ts",
+      "note": {
+        "lineStart": 103,
+        "lineEnd": 105,
+        "text": "Nit: every entry is written with mode `100644`. A change to an executable file silently drops its executable bit. Keep the mode from the base tree for paths that already exist."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/gen/donor.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 33,
+        "text": "Risk: `--name-status` output without `-z` quotes paths that contain non-ASCII characters or tabs, so `git show sha:\"quoted\"` fails. A submodule gitlink also fails here. `git` throws instead of returning null, so one such commit stops `nextChange` and the generator for good instead of being passed over. Use `-z`, and catch errors in `changeOf` and return null."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/gen/donor.ts",
+      "note": {
+        "lineStart": 34,
+        "lineEnd": 34,
+        "text": "Nit: `MAX_BYTES` is checked per file, but the comment above says it rejects a commit too big to read as one review. Twenty-five files just under 200 KB each still pass. If the intent is a cap per commit, sum the sizes."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/gen/plant.ts",
+      "note": {
+        "lineStart": 53,
+        "lineEnd": 58,
+        "text": "Risk: the model's answer goes into the PR and the eval key without any check. Nothing confirms that `bugLine` is a whole number within the line count of `content`. Nothing confirms that `content` differs from the original or still holds the whole file rather than a cut-off copy. A bad answer would plant a PR whose stored bug location is wrong and would quietly corrupt the eval corpus. Check these and throw or retry."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/gen/plant.ts",
+      "note": {
+        "lineStart": 63,
+        "lineEnd": 63,
+        "text": "Nit: `/test|spec|fixture/i` matches anywhere in the path. It excludes ordinary source files such as `latest.ts`, `contest.go`, `attestation.rs` or `inspector.ts`. Match path segments or suffixes instead, for example `(^|/)(test|tests|__tests__|fixtures?)/` or `\\.(test|spec)\\.`."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/gen/cli.ts",
+      "note": {
+        "lineStart": 69,
+        "lineEnd": 70,
+        "text": "Risk: `state.cursor` is an index into `commits`, and `commits` is rebuilt on every run from a moving ref. On the sim, `seed` is `HEAD~150` of the live checkout, so each new commit or branch switch shifts the list and the cursor skips or repeats commits. Store the seed sha (and ideally the last replayed sha) in the gen state the first time, not an index into a list that changes."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/gen/cli.ts",
+      "note": {
+        "lineStart": 74,
+        "lineEnd": 91,
+        "text": "Risk: planting and replay share `state.cursor` with different meanings: a count of planted files versus an index into `commits`. If one state file is run with and then without `--plant`, the replay jumps ahead by the number of planted PRs. Keep a separate cursor for planting."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/gen/cli.ts",
+      "note": {
+        "lineStart": 197,
+        "lineEnd": 198,
+        "text": "Nit: `--hours` and `--max` are not validated. Input like `--hours 9` or `--max x` gives `NaN` limits, which quietly turn off opening or the hours window. Check them the way `ms` checks `--every`."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/gen/cli.ts",
+      "note": {
+        "lineStart": 205,
+        "lineEnd": 207,
+        "text": "Risk: the stream and a concurrent `gen once` each load, change and save the same state file. The last write wins, so a planted-bug record, the log or the cursor from the other process can be lost. Use a lock file, or have `once` refuse to run while a stream's pid file exists."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/gen/cli.ts",
+      "note": {
+        "lineStart": 219,
+        "lineEnd": 230,
+        "text": "Risk: `start` never checks for a running stream, so a second `start` launches a second loop and overwrites the pid file. The pid file is removed only on a graceful stop, so after a crash or kill `state` still reports `running`. Check whether the recorded pid is alive (`process.kill(pid, 0)`) in both `start` and `state`."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/gen/cli.ts",
+      "note": {
+        "lineStart": 124,
+        "lineEnd": 124,
+        "text": "Nit: `Number(pr)` accepts anything. `--pr abc` becomes `NaN`, which then reaches `t.tag`/`t.rerequest` and fails with a confusing error. Validate that it is a positive integer."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/sim/events.ts",
+      "note": {
+        "lineStart": 156,
+        "lineEnd": 157,
+        "text": "Risk: `review()` removes the reviewer from `p.requested` but never clears `p.teams`. After the owner reviews a PR that asked the team, `toPull` still reports the team in `requested_teams`, which real GitHub does not do. Triage may keep treating the PR as a pending review ask. Clear the team in `review()` when the reviewer belongs to it (in the sim, `s.me`)."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/sim/events.ts",
+      "note": {
+        "lineStart": 282,
+        "lineEnd": 298,
+        "text": "Nit: neither `rerequest` nor `close` checks `p.state`. A rerequest on a merged or closed PR still sends a `review_requested` notification, and `close` on a merged PR turns it into `closed`. Guard on `PullState.open`, as GitHub would reject these."
+      }
+    },
+    {
+      "file": "packages/fixtures/test/gen-plan.test.ts",
+      "note": {
+        "lineStart": 41,
+        "lineEnd": 44,
+        "text": "Test: the stale-close rule is only checked on an unreviewed PR. Nothing covers a PR whose latest review was already answered (for example, changes requested and the follow-up pushed) and that then goes untouched for a week. Nothing covers the exact `staleMs` boundary either. Add one case for each, because `answer` reaches the close branch through both paths."
+      }
+    },
+    {
+      "file": "packages/fixtures/test/gen.test.ts",
+      "note": {
+        "lineStart": 106,
+        "lineEnd": 139,
+        "text": "Test: the fake GitHub has no answers for `GET /pulls?state=all...`, `/pulls/N/reviews` or `/commits/SHA`, so `githubTarget.list()` is never exercised. That function maps review rows to `Verdict`, picks the owner's latest review, and derives `pushedAt` from the head commit, and every decision `plan` makes depends on it. Add a case that feeds it a few PR and review rows and checks the `GenPr` values it returns."
+      }
+    },
+    {
+      "file": "packages/fixtures/test/gen.test.ts",
+      "note": {
+        "lineStart": 141,
+        "lineEnd": 183,
+        "text": "Test: the GitHub target's `merge` (`PUT /pulls/N/merge` with squash) is never called. Neither is the `Ask.me` branch of `ask` in `open`, which sends `{ reviewers: [me] }`. Both are moves the generator makes on GitHub. Add answers for them to the fake and assert the calls."
+      }
+    },
+    {
+      "file": "packages/fixtures/test/gen.test.ts",
+      "note": {
+        "lineStart": 190,
+        "lineEnd": 200,
+        "text": "Risk: the temporary repo inherits the developer's global git config, and `Bun.spawnSync` results are never checked. With `commit.gpgsign=true` or a global hook set, the commits fail silently and the test then fails on `donorCommits` with no hint of the cause. Pass `-c commit.gpgsign=false` (or point `GIT_CONFIG_GLOBAL` at an empty file) and assert `exitCode === 0`."
+      }
+    }
+  ]
+}

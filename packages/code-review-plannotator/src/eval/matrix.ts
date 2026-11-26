@@ -8,6 +8,7 @@
 // run cut short goes on where it stopped under the same name.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { claudeAsk } from "../ask";
 import { planBatches } from "../batches";
@@ -231,6 +232,31 @@ export function readMatrix(dir: string): Matrix {
   return { ...m, corpus: m.corpus ?? DEFAULT_SET.added };
 }
 
+// Runs are committed, and a call's denied commands and notes can name the
+// machine's home or the case's temporary checkout: those become `~` and
+// `<tmp>`. macOS reaches its temp dir through /private too.
+export function redact(text: string, home = homedir(), tmp = tmpdir()): string {
+  const roots: [string, string][] = [
+    [`/private${tmp}`, "<tmp>"],
+    [tmp, "<tmp>"],
+    [home, "~"],
+  ];
+  let out = text;
+  for (const [root, as] of roots) if (root.length > 1) out = out.split(root.replace(/\/$/, "")).join(as);
+  return out;
+}
+
+export function redactDir(dir: string): void {
+  if (!existsSync(dir)) return;
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith(".json")) continue;
+    const file = join(dir, name);
+    const text = readFileSync(file, "utf8");
+    const clean = redact(text);
+    if (clean !== text) writeFileSync(file, clean);
+  }
+}
+
 interface UsageFile {
   total: { costUsd: number; ms: number };
 }
@@ -260,6 +286,7 @@ async function runCell(opts: RunOptions, m: Matrix, cell: Cell, c: EvalCase, cwd
     mkdirSync(dir, { recursive: true });
     writeJson(join(dir, "error.json"), { error: cell.error, calls: claude.calls });
   }
+  redactDir(dir);
   const total = claude.total();
   cell.costUsd = total.costUsd;
   cell.ms = total.ms;
@@ -301,6 +328,7 @@ async function judgeCase(opts: JudgeOptions, m: Matrix, c: EvalCase, cells: Cell
       judged.push(hits);
     }
     writeJson(join(dir, SCORE_FILE), scoreCell({ bugs: c.bugs, answered, findings, judged }) satisfies CellScore);
+    redactDir(dir);
   }
   let groups: string[][] | null = null;
   let by = "window";
@@ -314,6 +342,7 @@ async function judgeCase(opts: JudgeOptions, m: Matrix, c: EvalCase, cells: Cell
   }
   groups ??= windowGroups(all);
   writeJson(join(runDir(opts.evals, m.name), c.id, GROUPS_FILE), { by, groups, overlap: overlap(groups, all), findings: all });
+  redactDir(join(runDir(opts.evals, m.name), c.id));
   return (bugJudge?.total().costUsd ?? 0) + (groupJudge?.total().costUsd ?? 0);
 }
 

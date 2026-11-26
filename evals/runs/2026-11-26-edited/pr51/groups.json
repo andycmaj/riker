@@ -1,0 +1,799 @@
+{
+  "by": "haiku",
+  "groups": [
+    [
+      "sonnet-25k#1",
+      "opus-25k#0",
+      "sonnet-50k#0",
+      "opus-50k#0",
+      "sonnet-100k#0",
+      "opus-100k#0",
+      "opus-100k#4"
+    ],
+    [
+      "sonnet-25k#2",
+      "opus-25k#1"
+    ],
+    [
+      "sonnet-25k#4",
+      "opus-25k#11",
+      "sonnet-50k#8",
+      "sonnet-100k#5",
+      "opus-50k#8",
+      "opus-100k#10"
+    ],
+    [
+      "sonnet-25k#5",
+      "opus-25k#6",
+      "opus-50k#4",
+      "opus-100k#6"
+    ],
+    [
+      "sonnet-25k#6",
+      "sonnet-50k#3"
+    ],
+    [
+      "sonnet-25k#7"
+    ],
+    [
+      "sonnet-25k#8",
+      "opus-50k#7"
+    ],
+    [
+      "sonnet-25k#9",
+      "opus-25k#9",
+      "opus-50k#6"
+    ],
+    [
+      "opus-25k#3",
+      "sonnet-50k#1",
+      "opus-50k#2",
+      "opus-100k#2",
+      "sonnet-100k#3"
+    ],
+    [
+      "opus-25k#4",
+      "opus-50k#3",
+      "opus-100k#3"
+    ],
+    [
+      "sonnet-100k#4"
+    ],
+    [
+      "opus-25k#10"
+    ],
+    [
+      "opus-25k#2"
+    ],
+    [
+      "opus-25k#7"
+    ],
+    [
+      "opus-25k#8"
+    ],
+    [
+      "sonnet-25k#3",
+      "sonnet-50k#2"
+    ],
+    [
+      "sonnet-50k#7",
+      "opus-100k#9"
+    ],
+    [
+      "sonnet-50k#6"
+    ],
+    [
+      "opus-50k#1",
+      "sonnet-100k#1",
+      "opus-100k#1"
+    ],
+    [
+      "sonnet-50k#5",
+      "opus-100k#5"
+    ],
+    [
+      "sonnet-100k#2"
+    ],
+    [
+      "sonnet-25k#0"
+    ],
+    [
+      "opus-100k#7"
+    ],
+    [
+      "opus-100k#8"
+    ],
+    [
+      "sonnet-50k#4"
+    ],
+    [
+      "sonnet-50k#9",
+      "sonnet-100k#6",
+      "opus-100k#11"
+    ],
+    [
+      "opus-25k#12",
+      "opus-50k#10"
+    ],
+    [
+      "opus-50k#9"
+    ],
+    [
+      "opus-50k#11"
+    ],
+    [
+      "opus-25k#5"
+    ],
+    [
+      "opus-50k#5"
+    ]
+  ],
+  "overlap": {
+    "sonnet-25k": {
+      "issues": 10,
+      "unique": 2
+    },
+    "opus-25k": {
+      "issues": 13,
+      "unique": 5
+    },
+    "sonnet-50k": {
+      "issues": 10,
+      "unique": 2
+    },
+    "opus-50k": {
+      "issues": 12,
+      "unique": 3
+    },
+    "sonnet-100k": {
+      "issues": 7,
+      "unique": 2
+    },
+    "opus-100k": {
+      "issues": 11,
+      "unique": 2
+    }
+  },
+  "findings": [
+    {
+      "id": "sonnet-25k#0",
+      "cell": "sonnet-25k",
+      "file": "packages/core/src/links.ts",
+      "note": {
+        "lineStart": 18,
+        "lineEnd": 18,
+        "text": "Risk: any absolute path is now a valid link, and the agent can attach one through `move link`. Opening it in `$EDITOR` shows the file's contents to the owner, including files that were never meant to be shown, such as dotfiles with secrets. Consider restricting agent-attached paths, for example to the task's working directory or RIKER_HOME."
+      }
+    },
+    {
+      "id": "sonnet-25k#1",
+      "cell": "sonnet-25k",
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 285,
+        "lineEnd": 285,
+        "text": "Bug: `row.at` is documented as the newest owner's time (line 72), but this keeps the smallest `at`, so it ends up as the oldest owner's. The default sort is `b.at.localeCompare(a.at)`, so a link that was re-attached recently still sorts as old. Use `owner.at > row.at`."
+      }
+    },
+    {
+      "id": "sonnet-25k#2",
+      "cell": "sonnet-25k",
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 86,
+        "lineEnd": 86,
+        "text": "Nit: the character class excludes `(` and `)`, so a URL with parentheses in it (a Wikipedia-style path, a Notion title) is cut at the first one. The row then points at the wrong address. Consider allowing balanced parentheses."
+      }
+    },
+    {
+      "id": "sonnet-25k#3",
+      "cell": "sonnet-25k",
+      "file": "packages/core/test/documents.test.ts",
+      "note": {
+        "lineStart": 261,
+        "lineEnd": 261,
+        "text": "Nit: sorting ISO strings with default `sort()` then comparing works only if every `at` has the same format. Brain docs are excluded here, but `new Date().toISOString()` and fixed `Z` strings mix. It holds today, but it breaks if any `at` has a different precision or offset."
+      }
+    },
+    {
+      "id": "sonnet-25k#4",
+      "cell": "sonnet-25k",
+      "file": "packages/tui/src/components/wins-tab.tsx",
+      "note": {
+        "lineStart": 187,
+        "lineEnd": 189,
+        "text": "Bug: the old check was `wins.length < MAX_WINS`. It is now `<=`, so with 5 Wins pinned today the heading says \"0 more can be pinned\". Change it back to `<`."
+      }
+    },
+    {
+      "id": "sonnet-25k#5",
+      "cell": "sonnet-25k",
+      "file": "packages/tui/src/components/docs-tab.tsx",
+      "note": {
+        "lineStart": 60,
+        "lineEnd": 61,
+        "text": "Nit: the comment says newest group first, but the comparator only moves the `null` (No project) group to the front. The other groups keep the order they first appeared in. Fix the comment, or put `null` last if that was the intent."
+      }
+    },
+    {
+      "id": "sonnet-25k#6",
+      "cell": "sonnet-25k",
+      "file": "packages/tui/src/components/docs-tab.tsx",
+      "note": {
+        "lineStart": 132,
+        "lineEnd": 140,
+        "text": "Risk: `attach` does not check whether the task already holds this address, so attaching twice may add a duplicate link. It also reads `r.owners[0]` without a guard. Check that `desk.link` de-duplicates, or skip the call when the task is already an owner."
+      }
+    },
+    {
+      "id": "sonnet-25k#7",
+      "cell": "sonnet-25k",
+      "file": "packages/tui/src/components/docs-tab.tsx",
+      "note": {
+        "lineStart": 358,
+        "lineEnd": 361,
+        "text": "Nit: `stamp` prints \"Invalid Date\" and an odd time string if `o.at` is not a parseable ISO string. A guard that returns the raw string would avoid that."
+      }
+    },
+    {
+      "id": "sonnet-25k#8",
+      "cell": "sonnet-25k",
+      "file": "packages/tui/test/board-docs.test.tsx",
+      "note": {
+        "lineStart": 25,
+        "lineEnd": 29,
+        "text": "Risk: `process.env.RIKER_HOME` is set but never restored in `afterEach`, and `store` state from `createTask` in the third test lives in that temp home. Restore the old env value so later test files in the same process do not point at a deleted directory."
+      }
+    },
+    {
+      "id": "sonnet-25k#9",
+      "cell": "sonnet-25k",
+      "file": "packages/tui/test/board-docs.test.tsx",
+      "note": {
+        "lineStart": 131,
+        "lineEnd": 132,
+        "text": "Nit: the loop of 5 `f` presses assumes a fixed number of kinds to wrap back to PR. If a kind is added the test will pass or fail by accident. Derive the count from the kind list, or assert the intermediate kinds."
+      }
+    },
+    {
+      "id": "opus-25k#0",
+      "cell": "opus-25k",
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 285,
+        "lineEnd": 285,
+        "text": "Bug: `if (owner.at < row.at)` keeps the oldest owner's time. The `DocRow.at` comment and the newest-first sort both mean the newest. With the fixture in `documents.test.ts:90-103` (owners from 05, 06 and 04) this sets `row.at` to the 04 time, while the test expects 06. Change the comparison to `owner.at > row.at`."
+      }
+    },
+    {
+      "id": "opus-25k#1",
+      "cell": "opus-25k",
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 84,
+        "lineEnd": 86,
+        "text": "Nit: The pattern excludes `(` and `)`, so URLs with parentheses get cut short. For example `https://en.wikipedia.org/wiki/Foo_(bar)` becomes `.../wiki/Foo` once the trailing `_` is also stripped. Separately, the comment describes Markdown as `(label)[url]`; Markdown is `[label](url)`."
+      }
+    },
+    {
+      "id": "opus-25k#2",
+      "cell": "opus-25k",
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 280,
+        "lineEnd": 282,
+        "text": "Nit: When a removable link replaces a non-removable twin, only `note` is carried over. If the link has no title and the twin had one (an agent-made file's `f.name`), that title is lost. Use `title: owner.title ?? had.title` as well."
+      }
+    },
+    {
+      "id": "opus-25k#3",
+      "cell": "opus-25k",
+      "file": "packages/core/src/store.ts",
+      "note": {
+        "lineStart": 480,
+        "lineEnd": 482,
+        "text": "Bug: the messages filter only keeps bodies matching `%http%`. `urlsIn` in `documents.ts` also extracts `file://` URLs, and the notes query above checks `%file:%`, so a `file://` link in a message never reaches the view. Add `OR body LIKE '%file:%'` here to match notes."
+      }
+    },
+    {
+      "id": "opus-25k#4",
+      "cell": "opus-25k",
+      "file": "packages/core/src/read-model.ts",
+      "note": {
+        "lineStart": 133,
+        "lineEnd": 136,
+        "text": "Risk: this read depends on `T.messages` and `T.turns`, and both change on almost every agent turn and incoming message. Each bump re-reads every link, thread, note, message with a URL and turn with files in the whole history, then rebuilds the view, and that cost grows without bound. Consider keying it more narrowly or computing it only while the Docs tab is open."
+      }
+    },
+    {
+      "id": "opus-25k#5",
+      "cell": "opus-25k",
+      "file": "packages/core/test/moves.test.ts",
+      "note": {
+        "lineStart": 802,
+        "lineEnd": 807,
+        "text": "Nit: the loop only checks `ok` is false for each bad input, and the error text is checked for `javascript:` alone. The empty string takes its own path (`url is not ...`), so assert its message as well to pin that branch."
+      }
+    },
+    {
+      "id": "opus-25k#6",
+      "cell": "opus-25k",
+      "file": "packages/tui/src/components/docs-tab.tsx",
+      "note": {
+        "lineStart": 60,
+        "lineEnd": 61,
+        "text": "Nit: The comment says \"Newest group first\", but the comparator always puts the `null` (No project) group on top, whatever its age. The other groups keep their insertion order, which is newest first. Either drop the sort and rely on insertion order, or change the comment to say No project always comes first."
+      }
+    },
+    {
+      "id": "opus-25k#7",
+      "cell": "opus-25k",
+      "file": "packages/core/src/desk.ts",
+      "note": {
+        "lineStart": 666,
+        "lineEnd": 668,
+        "text": "Risk: `unlinkProject` calls the store directly and is not wrapped in `undos.track`. Task `unlink` goes through `onTask` and so can be undone. After a project unlink in the Docs tab, ctrl+z skips past it and undoes an older move without saying so, which is the case the `cannot` helper exists to stop. Wrap the call in `this.cannot(\"unlink\", ...)`, or record an undo that adds the link back."
+      }
+    },
+    {
+      "id": "opus-25k#8",
+      "cell": "opus-25k",
+      "file": "packages/tui/test/board-docs.test.tsx",
+      "note": {
+        "lineStart": 19,
+        "lineEnd": 23,
+        "text": "Risk: `docs-tab.tsx` keeps `kind`, `project` and the query in module-level signals. `afterEach` resets only the board tab, and `find` only handles the search. If the f-cycling test fails partway, every later test starts on a filtered list and fails for an unrelated reason. Reset the kind and project filters here too, or export a reset helper from `docs-tab.tsx`."
+      }
+    },
+    {
+      "id": "opus-25k#9",
+      "cell": "opus-25k",
+      "file": "packages/tui/test/board-docs.test.tsx",
+      "note": {
+        "lineStart": 131,
+        "lineEnd": 132,
+        "text": "Nit: The `5` depends on `KIND_PILLS` having exactly 7 entries. Adding a kind breaks this test, and the failure won't point at the cause. Get the count from the kinds list, or press f until the all pill shows again."
+      }
+    },
+    {
+      "id": "opus-25k#10",
+      "cell": "opus-25k",
+      "file": "packages/tui/src/components/expand-list.tsx",
+      "note": {
+        "lineStart": 14,
+        "lineEnd": 38,
+        "text": "Test: `listCursor` now holds the clamp and close-on-move rules for three views, and no test covers it. Its `index(0)` returns -1, and callers rely on `rows()[-1] ?? null` to get null. Add a small unit test for `move` at both ends, `index` on a shrunk or empty list, and `toggle` and `open`, so a later change cannot break all three tabs at once."
+      }
+    },
+    {
+      "id": "opus-25k#11",
+      "cell": "opus-25k",
+      "file": "packages/tui/src/components/wins-tab.tsx",
+      "note": {
+        "lineStart": 187,
+        "lineEnd": 189,
+        "text": "Bug: the check changed from `d.wins.length < MAX_WINS` to `<=`. When today already has `MAX_WINS` pinned, the heading now says \"0 more can be pinned: z on a rail row\". Change it back to `<` so the hint is hidden once the day is full."
+      }
+    },
+    {
+      "id": "opus-25k#12",
+      "cell": "opus-25k",
+      "file": "docs/architecture.html",
+      "note": {
+        "lineStart": 492,
+        "lineEnd": 492,
+        "text": "Nit: the new first entry in the stamp has no date. Every earlier entry has one, such as `(2026-11-25)`. Add the date this was checked to keep the format the same."
+      }
+    },
+    {
+      "id": "sonnet-50k#0",
+      "cell": "sonnet-50k",
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 285,
+        "lineEnd": 285,
+        "text": "Bug: `row.at` is documented as the newest owner's time (line 72), but this keeps the oldest. Rows then sort by when they first appeared, not by when they last came in. Use `owner.at > row.at`."
+      }
+    },
+    {
+      "id": "sonnet-50k#1",
+      "cell": "sonnet-50k",
+      "file": "packages/core/src/store.ts",
+      "note": {
+        "lineStart": 481,
+        "lineEnd": 481,
+        "text": "Nit: the messages filter only matches `%http%`, but `urlsIn` also extracts `file:` URLs, and the notes query matches both. A message holding only a `file://` link is never found. Add `OR body LIKE '%file:%'` for consistency."
+      }
+    },
+    {
+      "id": "sonnet-50k#2",
+      "cell": "sonnet-50k",
+      "file": "packages/core/test/documents.test.ts",
+      "note": {
+        "lineStart": 261,
+        "lineEnd": 261,
+        "text": "Nit: `[...].sort().reverse()` on ISO strings only checks order when timestamps share a format. Rows made in one test with `new Date().toISOString()` and fixed dates mix fine, but equal timestamps make the order check weak. Fine for now; use distinct times if it flakes."
+      }
+    },
+    {
+      "id": "sonnet-50k#3",
+      "cell": "sonnet-50k",
+      "file": "packages/tui/src/components/docs-tab.tsx",
+      "note": {
+        "lineStart": 126,
+        "lineEnd": 146,
+        "text": "Risk: `attach` calls `riker.desk.link` and always toasts \"Attached\". If the task already has that address, or `link` fails, the user still sees success. Check the return value, or check for an existing owner first, and toast accordingly."
+      }
+    },
+    {
+      "id": "sonnet-50k#4",
+      "cell": "sonnet-50k",
+      "file": "packages/tui/src/keymap.ts",
+      "note": {
+        "lineStart": 749,
+        "lineEnd": 751,
+        "text": "Risk: `f`, `p` and `shift+p` are bound only when on Docs, but `shift+p` already maps to PR_DASH and `p` may map elsewhere. Order and the `!onDocs` guard handle PR_DASH; check that no other global `p` or `f` binding is relevant on Docs and shadows these."
+      }
+    },
+    {
+      "id": "sonnet-50k#5",
+      "cell": "sonnet-50k",
+      "file": "packages/tui/src/components/actions.tsx",
+      "note": {
+        "lineStart": 995,
+        "lineEnd": 998,
+        "text": "Risk: a `file:` link that passes `isFile` is opened in $EDITOR, which may be a binary file such as an image or PDF attached by path. Consider opening non-text files with `openWith` instead."
+      }
+    },
+    {
+      "id": "sonnet-50k#6",
+      "cell": "sonnet-50k",
+      "file": "packages/tui/src/components/expand-list.tsx",
+      "note": {
+        "lineStart": 126,
+        "lineEnd": 129,
+        "text": "Nit: the scroll target is the cursor row, not its group heading. When the cursor moves to the first row of a group in the grouped Docs view, the heading above it can stay scrolled out of view. Scroll to the heading when the row is the first of its group."
+      }
+    },
+    {
+      "id": "sonnet-50k#7",
+      "cell": "sonnet-50k",
+      "file": "packages/tui/src/components/inbox-tab.tsx",
+      "note": {
+        "lineStart": 284,
+        "lineEnd": 284,
+        "text": "Nit: `props.rows.map((row) => ({ row }))` makes new wrapper objects each time `rows` changes. The keyed `For` in `ExpandList` then remounts every row, not only the changed ones. Use `mapArray` or a memo keyed by row to keep the rows mounted."
+      }
+    },
+    {
+      "id": "sonnet-50k#8",
+      "cell": "sonnet-50k",
+      "file": "packages/tui/src/components/wins-tab.tsx",
+      "note": {
+        "lineStart": 187,
+        "lineEnd": 189,
+        "text": "Bug: the condition changed from `< MAX_WINS` to `<= MAX_WINS`. With 5 Wins pinned, today's heading now says \"0 more can be pinned: z on a rail row\". Restore `<`."
+      }
+    },
+    {
+      "id": "sonnet-50k#9",
+      "cell": "sonnet-50k",
+      "file": "docs/architecture.html",
+      "note": {
+        "lineStart": 492,
+        "lineEnd": 492,
+        "text": "Nit: the stamp says 'checked against main at 3e03d5c', but 3e03d5c is the base of this PR, not a commit that holds these changes. Restamp it with the real main commit after merge, or the stamp points at code that lacks the Docs tab."
+      }
+    },
+    {
+      "id": "opus-50k#0",
+      "cell": "opus-50k",
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 285,
+        "lineEnd": 285,
+        "text": "Bug: `row.at` is documented as \"The newest owner's: when it last came in\", and rows are sorted newest first by it. But `owner.at < row.at` keeps the oldest timestamp, so a doc linked again today stays buried at its first sighting. Use `owner.at > row.at`."
+      }
+    },
+    {
+      "id": "opus-50k#1",
+      "cell": "opus-50k",
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 279,
+        "lineEnd": 284,
+        "text": "Risk: two removable links on the same task that fold to one key (for example `.../doc` and `.../doc/`, or a PR URL and its `/files` tab) collapse into one owner, and only the first `stored` value is kept. Unlinking from the Docs tab then removes one row, the other `task_links` row stays, and the doc never leaves the list. Keep every removable owner, or unlink all stored variants for that task."
+      }
+    },
+    {
+      "id": "opus-50k#2",
+      "cell": "opus-50k",
+      "file": "packages/core/src/store.ts",
+      "note": {
+        "lineStart": 480,
+        "lineEnd": 482,
+        "text": "Nit: the notes query matches `'%file:%'`, but the messages query only matches `'%http%'`. A message that carries only a `file://` URL never reaches `urlsIn`, though `URL_IN_TEXT` handles it. Add the same `OR body LIKE '%file:%'` clause for consistency."
+      }
+    },
+    {
+      "id": "opus-50k#3",
+      "cell": "opus-50k",
+      "file": "packages/core/src/read-model.ts",
+      "note": {
+        "lineStart": 133,
+        "lineEnd": 136,
+        "text": "Risk: this read depends on `T.turns` and `T.messages`, which change on almost every agent turn and incoming message. Each change re-runs `documentSources()` (full scans of several tables, `LIKE` over note and message bodies) plus a `statSync` per brain doc. Brain doc edits are not tracked by any table, so their `at` goes stale until another write. Consider computing it only while the Docs tab is open."
+      }
+    },
+    {
+      "id": "opus-50k#4",
+      "cell": "opus-50k",
+      "file": "packages/tui/src/components/docs-tab.tsx",
+      "note": {
+        "lineStart": 60,
+        "lineEnd": 61,
+        "text": "Nit: The comparator always puts the `null` (\"No project\") group first, which goes against the comment \"Newest group first\". Other groups keep the order of their newest row, but unowned links always sit at the top. Either drop the comparator and keep the Map's order, or change the comment to say \"No project\" is pinned first."
+      }
+    },
+    {
+      "id": "opus-50k#5",
+      "cell": "opus-50k",
+      "file": "packages/tui/test/board-docs.test.tsx",
+      "note": {
+        "lineStart": 65,
+        "lineEnd": 71,
+        "text": "Test: `toContain(\"Wins\")` also passes on the tab label, so this test does not show the Wins rows came through `ExpandList`. Assert on a demo Win's task ref or title, and on the cursor row's highlight, so the refactor is covered."
+      }
+    },
+    {
+      "id": "opus-50k#6",
+      "cell": "opus-50k",
+      "file": "packages/tui/test/board-docs.test.tsx",
+      "note": {
+        "lineStart": 131,
+        "lineEnd": 132,
+        "text": "Nit: the 5 extra `f` presses only work if there are exactly 7 kinds. Adding or removing a kind breaks this test for no clear reason. Press `f` until the pill reads `all` (with a bound on the number of presses), or derive the count from the kind list."
+      }
+    },
+    {
+      "id": "opus-50k#7",
+      "cell": "opus-50k",
+      "file": "packages/tui/test/board-docs.test.tsx",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 27,
+        "text": "Nit: `process.env.RIKER_HOME` is set to a temp dir that `afterEach` then deletes, and it is never restored. Later test files in the same Bun process will see a missing home. Save the old value and restore it in `afterEach`."
+      }
+    },
+    {
+      "id": "opus-50k#8",
+      "cell": "opus-50k",
+      "file": "packages/tui/src/components/wins-tab.tsx",
+      "note": {
+        "lineStart": 187,
+        "lineEnd": 189,
+        "text": "Bug: the old check was `d.wins.length < MAX_WINS`, and the new one is `<=`. With all 5 Wins pinned today, the heading now reads \"0 more can be pinned: z on a rail row\". Change it back to `<`."
+      }
+    },
+    {
+      "id": "opus-50k#9",
+      "cell": "opus-50k",
+      "file": "AGENTS.md",
+      "note": {
+        "lineStart": 233,
+        "lineEnd": 235,
+        "text": "Bug: the list says the tab gathers \"project docs and journals\", but `ownersOf` in `core/documents.ts` only reads `project_links` rows. It never reads a project's doc file or journal file. Say \"project links\" here, or add the project doc and journal as sources."
+      }
+    },
+    {
+      "id": "opus-50k#10",
+      "cell": "opus-50k",
+      "file": "docs/architecture.html",
+      "note": {
+        "lineStart": 492,
+        "lineEnd": 492,
+        "text": "Nit: every earlier entry in this stamp has a date, but the new 3e03d5c entry does not. Add (2026-11-26) so the history stays consistent."
+      }
+    },
+    {
+      "id": "opus-50k#11",
+      "cell": "opus-50k",
+      "file": "docs/architecture.html",
+      "note": {
+        "lineStart": 1224,
+        "lineEnd": 1224,
+        "text": "Nit: only the `task_links` row now says a link may be a file on disk. Project links go through the same `checkLink` in `moves.ts`, so they can be files too, but the `project_links` row (line 1229) still just says \"Docs on a project\". Add the same wording there."
+      }
+    },
+    {
+      "id": "sonnet-100k#0",
+      "cell": "sonnet-100k",
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 285,
+        "lineEnd": 285,
+        "text": "Bug: this keeps the oldest owner time (`owner.at < row.at`), but `DocRow.at` is documented as the newest owner's and rows are sorted newest first. Flip it to `>`. As written, the first test in `documents.test.ts` expects `2026-11-06` and would get `2026-11-04`."
+      }
+    },
+    {
+      "id": "sonnet-100k#1",
+      "cell": "sonnet-100k",
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 279,
+        "lineEnd": 284,
+        "text": "Risk: when one task holds two links to the same address with different spellings, the second is dropped as a twin. Removing the first leaves the second stored link in the database, and it then shows up as a new row. Keep one owner per stored link, or merge only when the stored values match."
+      }
+    },
+    {
+      "id": "sonnet-100k#2",
+      "cell": "sonnet-100k",
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 226,
+        "lineEnd": 228,
+        "text": "Risk: file: URLs in an inbound message become Docs rows that `o` opens in $EDITOR. The store query for messages only matches `%http%`, so most are filtered out, but `https://x/?u=file:///...` style text still passes. Consider reading only http(s) from messages, which anyone can send, and keeping file: for notes and links."
+      }
+    },
+    {
+      "id": "sonnet-100k#3",
+      "cell": "sonnet-100k",
+      "file": "packages/core/src/store.ts",
+      "note": {
+        "lineStart": 481,
+        "lineEnd": 481,
+        "text": "Nit: the notes query matches `file:` but the messages query does not, while `urlsIn` extracts file: links from both. Make them agree."
+      }
+    },
+    {
+      "id": "sonnet-100k#4",
+      "cell": "sonnet-100k",
+      "file": "packages/core/src/read-model.ts",
+      "note": {
+        "lineStart": 133,
+        "lineEnd": 136,
+        "text": "Risk: the read also stats the brain docs, which no table tracks. An edited brain doc's mtime and its row order stay stale until one of the listed tables changes."
+      }
+    },
+    {
+      "id": "sonnet-100k#5",
+      "cell": "sonnet-100k",
+      "file": "packages/tui/src/components/wins-tab.tsx",
+      "note": {
+        "lineStart": 187,
+        "lineEnd": 187,
+        "text": "Bug: the old check was `wins.length < MAX_WINS` and is now `<=`. With a full set of Wins pinned today it shows \"0 more can be pinned: z on a rail row\". Restore `<`."
+      }
+    },
+    {
+      "id": "sonnet-100k#6",
+      "cell": "sonnet-100k",
+      "file": "docs/architecture.html",
+      "note": {
+        "lineStart": 492,
+        "lineEnd": 492,
+        "text": "Nit: the stamp says it was checked against main at 3e03d5c, but that is the base of this PR, not the commit with these changes. The hash will be stale once merged; stamp it at the merge or leave the hash out."
+      }
+    },
+    {
+      "id": "opus-100k#0",
+      "cell": "opus-100k",
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 285,
+        "lineEnd": 285,
+        "text": "Bug: `row.at` keeps the oldest owner's time (`<`), but the `DocRow.at` comment says the newest, and the list sorts newest first. The test at `documents.test.ts:103` expects `2026-11-06`, but this code gives `2026-11-04`. Use `owner.at > row.at`."
+      }
+    },
+    {
+      "id": "opus-100k#1",
+      "cell": "opus-100k",
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 279,
+        "lineEnd": 284,
+        "text": "Risk: two attached links on the same task that resolve to one key (for example `.../pull/7` and `.../pull/7/files`, or different casing) become one owner, and the second stored spelling is dropped. Removing from Docs then unlinks only one `stored` value, so the row stays and the user can't see why. Keep every removable owner, or have remove take off every stored spelling for that task."
+      }
+    },
+    {
+      "id": "opus-100k#2",
+      "cell": "opus-100k",
+      "file": "packages/core/src/store.ts",
+      "note": {
+        "lineStart": 480,
+        "lineEnd": 482,
+        "text": "Nit: notes are prefiltered on `%http%` or `%file:%`, but messages only on `%http%`. A `file://` URL in a message filed to a task never reaches `urlsIn`. Use the same filter for both."
+      }
+    },
+    {
+      "id": "opus-100k#3",
+      "cell": "opus-100k",
+      "file": "packages/core/src/read-model.ts",
+      "note": {
+        "lineStart": 133,
+        "lineEnd": 136,
+        "text": "Risk: `T.turns` and `T.messages` change on every agent turn update and every incoming message. Each change reruns all eight queries, two `LIKE` scans over notes and messages, and a `statSync` per brain doc. That happens even when the Docs tab is not shown. Make sure this read is computed only while subscribed, or narrow what invalidates it."
+      }
+    },
+    {
+      "id": "opus-100k#4",
+      "cell": "opus-100k",
+      "file": "packages/core/test/documents.test.ts",
+      "note": {
+        "lineStart": 103,
+        "lineEnd": 103,
+        "text": "Test: this expects the newest owner's time. With `<` at `documents.ts:285`, the row gets `2026-11-04`, so this assertion should fail as the code stands. Fix the comparison and leave this test as it is."
+      }
+    },
+    {
+      "id": "opus-100k#5",
+      "cell": "opus-100k",
+      "file": "packages/tui/src/components/docs-tab.tsx",
+      "note": {
+        "lineStart": 150,
+        "lineEnd": 150,
+        "text": "Bug: `o` sends every row through `openLink`, which opens any file in $EDITOR. A row whose owner is `DocSource.made` (an image or PDF an agent made) therefore opens in a text editor. The rail opens the same files with the desktop opener (`openWith`). Use `openWith` when the row's file comes from a `made` owner, or by file type."
+      }
+    },
+    {
+      "id": "opus-100k#6",
+      "cell": "opus-100k",
+      "file": "packages/tui/src/components/docs-tab.tsx",
+      "note": {
+        "lineStart": 60,
+        "lineEnd": 61,
+        "text": "Nit: the comment says newest group first, but the sort always puts the `null` (No project) group first, even when its rows are the oldest. Either keep insertion order or fix the comment."
+      }
+    },
+    {
+      "id": "opus-100k#7",
+      "cell": "opus-100k",
+      "file": "packages/tui/src/components/actions.tsx",
+      "note": {
+        "lineStart": 985,
+        "lineEnd": 990,
+        "text": "Risk: `open` is also used for inbox message URLs (line 824) and a task's thread URL. These used to go straight to `openTarget`. Now any address that is not http(s) or a file is refused with a toast, so a stored non-http deep link (for example `slack://`) that used to open no longer does. Check that no source stores such URLs, or let those fall back to `openWith`."
+      }
+    },
+    {
+      "id": "opus-100k#8",
+      "cell": "opus-100k",
+      "file": "packages/tui/src/components/board-mode.tsx",
+      "note": {
+        "lineStart": 207,
+        "lineEnd": 209,
+        "text": "Nit: the comment still names only the Inbox and Wins, but the condition now also passes Enter on for Docs (`DOCUMENTS_EXPAND`). Add Docs to the comment."
+      }
+    },
+    {
+      "id": "opus-100k#9",
+      "cell": "opus-100k",
+      "file": "packages/tui/src/components/expand-list.tsx",
+      "note": {
+        "lineStart": 140,
+        "lineEnd": 153,
+        "text": "Risk: `For` keys entries by object identity. Every caller builds new `{ row }` and heading objects each time its rows change (the Inbox does it inline in JSX), so any store update unmounts and remounts every row and any open detail. The old Inbox `For` ran over the row objects themselves. Use `Index`, or key by `rowKey` and the heading `key` (which is currently unused), so lists with many rows do not rebuild on every change."
+      }
+    },
+    {
+      "id": "opus-100k#10",
+      "cell": "opus-100k",
+      "file": "packages/tui/src/components/wins-tab.tsx",
+      "note": {
+        "lineStart": 187,
+        "lineEnd": 189,
+        "text": "Bug: the old check was `d.wins.length < MAX_WINS`; it is now `<=`. A day with all Wins pinned now shows \"0 more can be pinned: z on a rail row\". Change it back to `<`."
+      }
+    },
+    {
+      "id": "opus-100k#11",
+      "cell": "opus-100k",
+      "file": "docs/architecture.html",
+      "note": {
+        "lineStart": 492,
+        "lineEnd": 492,
+        "text": "Nit: The new stamp says it was checked against main at `3e03d5c`, but that is this PR's base, which does not contain the Docs tab. Unlike the earlier entries, it also has no date. Use the merge commit (or leave the hash out until merge) and add the date (2026-11-26)."
+      }
+    }
+  ]
+}

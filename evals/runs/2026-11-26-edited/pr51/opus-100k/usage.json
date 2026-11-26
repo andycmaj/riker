@@ -1,0 +1,140 @@
+{
+  "model": "opus",
+  "models": [
+    "claude-haiku-5-5",
+    "claude-opus-5-5"
+  ],
+  "batchChars": 100000,
+  "base": "3e03d5c8e45132949ea5febfce689b0fcd8c88e3",
+  "mergeBase": "3e03d5c8e45132949ea5febfce689b0fcd8c88e3",
+  "batches": [
+    [
+      "AGENTS.md",
+      "docs/architecture.html"
+    ],
+    [
+      "docs/keyboard.html"
+    ],
+    [
+      "packages/core/src/agents.ts",
+      "packages/core/src/desk.ts",
+      "packages/core/src/documents.ts",
+      "packages/core/src/links.ts",
+      "packages/core/src/moves.ts",
+      "packages/core/src/read-model.ts",
+      "packages/core/src/store.ts",
+      "packages/core/test/documents.test.ts",
+      "packages/core/test/moves.test.ts",
+      "packages/core/test/project-goals.test.ts",
+      "packages/core/test/read-model.test.ts",
+      "packages/tui/src/commands.ts",
+      "packages/tui/src/keymap.ts",
+      "packages/tui/src/keys-doc.ts"
+    ],
+    [
+      "packages/tui/src/components/actions.tsx",
+      "packages/tui/src/components/board-mode.tsx",
+      "packages/tui/src/components/docs-tab.tsx",
+      "packages/tui/src/components/expand-list.tsx",
+      "packages/tui/src/components/inbox-tab.tsx",
+      "packages/tui/src/components/wins-tab.tsx",
+      "packages/tui/test/board-docs.test.tsx",
+      "packages/tui/test/keymap.test.ts"
+    ]
+  ],
+  "lockfiles": [],
+  "tooLarge": [],
+  "findings": 12,
+  "gaps": [],
+  "denied": [
+    "Bash cd packages/core && bun test test/documents.test.ts 2>&1 | tail -30"
+  ],
+  "total": {
+    "calls": 5,
+    "ms": 136154,
+    "costUsd": 1.4959886999999998,
+    "inputTokens": 24,
+    "outputTokens": 14152,
+    "cacheReadTokens": 287927,
+    "cacheWriteTokens": 142901
+  },
+  "calls": [
+    {
+      "label": "batch 2/4",
+      "ms": 6551,
+      "costUsd": 0.3886676,
+      "inputTokens": 2,
+      "outputTokens": 495,
+      "cacheReadTokens": 7949,
+      "cacheWriteTokens": 46573,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 1/4",
+      "ms": 10936,
+      "costUsd": 0.13088339999999998,
+      "inputTokens": 6,
+      "outputTokens": 948,
+      "cacheReadTokens": 48214,
+      "cacheWriteTokens": 12641,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 3/4",
+      "ms": 51784,
+      "costUsd": 0.41262099999999996,
+      "inputTokens": 8,
+      "outputTokens": 5307,
+      "cacheReadTokens": 124467,
+      "cacheWriteTokens": 34849,
+      "denied": [
+        "Bash cd packages/core && bun test test/documents.test.ts 2>&1 | tail -30"
+      ],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 4/4",
+      "ms": 44608,
+      "costUsd": 0.46986419999999995,
+      "inputTokens": 6,
+      "outputTokens": 4574,
+      "cacheReadTokens": 99348,
+      "cacheWriteTokens": 44410,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "chapters",
+      "ms": 22275,
+      "costUsd": 0.0939525,
+      "inputTokens": 2,
+      "outputTokens": 2828,
+      "cacheReadTokens": 7949,
+      "cacheWriteTokens": 4428,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    }
+  ]
+}

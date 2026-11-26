@@ -1,0 +1,250 @@
+{
+  "model": "opus",
+  "models": [
+    "claude-haiku-5-5",
+    "claude-opus-5-5"
+  ],
+  "batchChars": 25000,
+  "base": "3d18241c4afe160b24fadc59f69dd922db0e152c",
+  "mergeBase": "3d18241c4afe160b24fadc59f69dd922db0e152c",
+  "batches": [
+    [
+      "AGENTS.md",
+      "package.json",
+      "docs/architecture.html",
+      "docs/code-reviews-design.md"
+    ],
+    [
+      "packages/core/src/desk.ts",
+      "packages/core/src/engine.ts",
+      "packages/core/src/guide-turn.ts",
+      "packages/core/src/plugins.ts",
+      "packages/core/src/rail.ts",
+      "packages/core/src/read-model.ts"
+    ],
+    [
+      "packages/core/src/run-action.ts",
+      "packages/core/src/store.ts",
+      "packages/core/src/types.ts"
+    ],
+    [
+      "packages/core/test/guide-action.test.ts",
+      "packages/core/test/guide-checkout.test.ts",
+      "packages/core/test/rail.test.ts"
+    ],
+    [
+      "packages/fixtures/src/gen/cli.ts",
+      "packages/fixtures/src/gen/donor.ts"
+    ],
+    [
+      "packages/fixtures/src/gen/github-target.ts",
+      "packages/fixtures/src/gen/plan.ts",
+      "packages/fixtures/src/gen/plant.ts"
+    ],
+    [
+      "packages/fixtures/src/gen/run.ts",
+      "packages/fixtures/src/gen/sim-target.ts",
+      "packages/fixtures/src/gen/target.ts",
+      "packages/fixtures/src/sim/do.ts",
+      "packages/fixtures/src/sim/events.ts",
+      "packages/fixtures/src/sim/github.ts",
+      "packages/fixtures/src/sim/index.ts"
+    ],
+    [
+      "packages/fixtures/test/gen-plan.test.ts",
+      "packages/fixtures/test/gen.test.ts"
+    ],
+    [
+      "packages/github/src/index.ts",
+      "packages/github/src/review-context.ts",
+      "packages/github/test/review-context.test.ts",
+      "packages/triage/src/triage.ts"
+    ],
+    [
+      "packages/triage/test/triage-runs.test.ts",
+      "packages/triage/test/triage.test.ts",
+      "packages/tui/src/components/actions.tsx"
+    ]
+  ],
+  "lockfiles": [],
+  "tooLarge": [],
+  "findings": 38,
+  "gaps": [],
+  "denied": [],
+  "total": {
+    "calls": 11,
+    "ms": 324573,
+    "costUsd": 2.1747029999999996,
+    "inputTokens": 78,
+    "outputTokens": 32266,
+    "cacheReadTokens": 679853,
+    "cacheWriteTokens": 172802
+  },
+  "calls": [
+    {
+      "label": "batch 1/10",
+      "ms": 26175,
+      "costUsd": 0.24410909999999997,
+      "inputTokens": 14,
+      "outputTokens": 2273,
+      "cacheReadTokens": 141414,
+      "cacheWriteTokens": 21148,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 3/10",
+      "ms": 30122,
+      "costUsd": 0.2527274,
+      "inputTokens": 12,
+      "outputTokens": 2720,
+      "cacheReadTokens": 108048,
+      "cacheWriteTokens": 21981,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 2/10",
+      "ms": 39383,
+      "costUsd": 0.27033490000000004,
+      "inputTokens": 10,
+      "outputTokens": 3891,
+      "cacheReadTokens": 94468,
+      "cacheWriteTokens": 21569,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 4/10",
+      "ms": 15144,
+      "costUsd": 0.13963550000000002,
+      "inputTokens": 6,
+      "outputTokens": 1337,
+      "cacheReadTokens": 45991,
+      "cacheWriteTokens": 12839,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 6/10",
+      "ms": 29400,
+      "costUsd": 0.1624915,
+      "inputTokens": 4,
+      "outputTokens": 2774,
+      "cacheReadTokens": 26785,
+      "cacheWriteTokens": 12578,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 5/10",
+      "ms": 37997,
+      "costUsd": 0.1707571,
+      "inputTokens": 2,
+      "outputTokens": 3794,
+      "cacheReadTokens": 7949,
+      "cacheWriteTokens": 11525,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 9/10",
+      "ms": 28645,
+      "costUsd": 0.187876,
+      "inputTokens": 4,
+      "outputTokens": 2933,
+      "cacheReadTokens": 26667,
+      "cacheWriteTokens": 15358,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 8/10",
+      "ms": 30176,
+      "costUsd": 0.2196964,
+      "inputTokens": 8,
+      "outputTokens": 2708,
+      "cacheReadTokens": 75443,
+      "cacheWriteTokens": 18653,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 7/10",
+      "ms": 35593,
+      "costUsd": 0.23145359999999998,
+      "inputTokens": 10,
+      "outputTokens": 3538,
+      "cacheReadTokens": 99225,
+      "cacheWriteTokens": 17463,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 10/10",
+      "ms": 15856,
+      "costUsd": 0.15212530000000002,
+      "inputTokens": 6,
+      "outputTokens": 1637,
+      "cacheReadTokens": 45914,
+      "cacheWriteTokens": 13669,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "chapters",
+      "ms": 36082,
+      "costUsd": 0.1434962,
+      "inputTokens": 2,
+      "outputTokens": 4661,
+      "cacheReadTokens": 7949,
+      "cacheWriteTokens": 6019,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    }
+  ]
+}

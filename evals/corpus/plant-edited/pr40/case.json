@@ -1,0 +1,34 @@
+{
+  "id": "pr40",
+  "pr": 40,
+  "title": "GitHub calls go through one client that reads rate-limit headers",
+  "merge": "9a695e0b71c842a5e02aa069206fb1b56fdf6db2",
+  "base": "b6568face38f23fb1923583933507c18afb3d531",
+  "chars": 70079,
+  "files": 13,
+  "style": "edited",
+  "bugs": [
+    {
+      "file": "packages/github/src/client.ts",
+      "line": 314,
+      "what": "The check for a spent budget now treats remaining === 0 as \"budget left\", so a fully exhausted primary limit is classified as a secondary limit with no reset time, and the pause no longer waits for the budget's real reset.",
+      "text": "if (remaining >= 0) return { kind: \"secondary\", budget, retryAfterMs: null };",
+      "was": "if (remaining > 0) return { kind: \"secondary\", budget, retryAfterMs: null };"
+    },
+    {
+      "file": "packages/github/src/connector.ts",
+      "line": 147,
+      "what": "The negation is inverted, so githubLimited returns early when the budget is not paused and, when it is already paused, goes on to fetch rate_limit and overwrite the existing pause. A rate-limited call that has no pause set therefore never gets one, and polling continues into the limit.",
+      "text": "if (!this.githubGate().pause(budget)) return;",
+      "was": "if (this.githubGate().pause(budget)) return;"
+    },
+    {
+      "file": "packages/github/src/gate.ts",
+      "line": 138,
+      "what": "The comparison is inverted, so observe() returns no pause when remaining is below the reserve and pauses when plenty is left. The reserve is never protected, and calls stop while the budget is healthy.",
+      "text": "if (remaining <= reserveOf(budget) || resetAt <= this.clock.now()) return null;",
+      "was": "if (remaining >= reserveOf(budget) || resetAt <= this.clock.now()) return null;"
+    }
+  ],
+  "plantedBy": "sonnet"
+}

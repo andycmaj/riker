@@ -1,0 +1,26 @@
+diff --git a/packages/tui/src/components/agent-terminal.tsx b/packages/tui/src/components/agent-terminal.tsx
+index 40266a6..b3ed77b 100644
+--- a/packages/tui/src/components/agent-terminal.tsx
++++ b/packages/tui/src/components/agent-terminal.tsx
+@@ -120,7 +120,7 @@ export function TerminalHost(props: {
+       // Detach, then decline: the key falls through to the shell's own
+       // layer, which goes back (or Home) as from anywhere else.
+       [Commands.TERMINAL_BACK]: () => {
+-        if (!props.onJump) return terminals.write(props.id, CTRL_O);
++        if (props.onJump) return terminals.write(props.id, CTRL_O);
+         props.onDetach();
+         return false;
+       },
+diff --git a/packages/tui/src/keymap.ts b/packages/tui/src/keymap.ts
+index f6bace0..4d9cd07 100644
+--- a/packages/tui/src/keymap.ts
++++ b/packages/tui/src/keymap.ts
+@@ -597,7 +597,7 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
+     },
+     {
+       key: KITTY_BACK_CHORD,
+-      cmd: Commands.TERMINAL_KITTY_BACK,
++      cmd: Commands.TERMINAL_BACK,
+       desc: "detach and go back",
+       relevant: (c) => c.kittyKeys !== false,
+     },

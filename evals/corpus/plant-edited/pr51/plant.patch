@@ -1,0 +1,39 @@
+diff --git a/packages/core/src/documents.ts b/packages/core/src/documents.ts
+index bdff8f6..6b18968 100644
+--- a/packages/core/src/documents.ts
++++ b/packages/core/src/documents.ts
+@@ -282,7 +282,7 @@ export function buildDocuments(src: DocumentSources, extra: DocOwner[] = []): Do
+       if (removable(owner) && !removable(had)) row.owners[twin] = { ...owner, note: owner.note ?? had.note };
+       else if (!had.title && owner.title) row.owners[twin] = { ...had, title: owner.title };
+     } else row.owners.push(owner);
+-    if (owner.at > row.at) row.at = owner.at;
++    if (owner.at < row.at) row.at = owner.at;
+   }
+   for (const row of rows.values()) {
+     row.owners.sort((a, b) => b.at.localeCompare(a.at));
+diff --git a/packages/tui/src/components/docs-tab.tsx b/packages/tui/src/components/docs-tab.tsx
+index 4e87818..5e72c43 100644
+--- a/packages/tui/src/components/docs-tab.tsx
++++ b/packages/tui/src/components/docs-tab.tsx
+@@ -58,7 +58,7 @@ export function useDocsTab(opts: { active: () => boolean; actions: Actions; dial
+       by.set(g, [...(by.get(g) ?? []), r]);
+     }
+     // Newest group first; rows already newest first.
+-    return [...by.entries()].sort(([a], [b]) => (a === null ? 1 : b === null ? -1 : 0));
++    return [...by.entries()].sort(([a], [b]) => (a === null ? -1 : b === null ? 1 : 0));
+   });
+   const rows = createMemo(() => groups()?.flatMap(([, list]) => list) ?? shown());
+   const row = (): DocRow | null => rows()[cursor.index(rows().length)] ?? null;
+diff --git a/packages/tui/src/components/wins-tab.tsx b/packages/tui/src/components/wins-tab.tsx
+index 8734a5f..a383fc6 100644
+--- a/packages/tui/src/components/wins-tab.tsx
++++ b/packages/tui/src/components/wins-tab.tsx
+@@ -184,7 +184,7 @@ function WinsView(props: {
+         heading(
+           `${d.day}:wins`,
+           `Wins ${d.wins.length ? `${done}/${d.wins.length}` : ""}`.trim(),
+-          d.isToday && d.wins.length < MAX_WINS
++          d.isToday && d.wins.length <= MAX_WINS
+             ? `${MAX_WINS - d.wins.length} more can be pinned: z on a rail row`
+             : undefined,
+         ),

@@ -1,16 +1,16 @@
-// How a run did against its case. The planted bug: first by place (a note
+// How a run did against its case. Each planted bug: first by place (a note
 // on its file whose lines come within WINDOW of the bug's line), then by a
 // judge model reading every note on that file (did any say what is wrong,
 // pinned there or not). Across a case's runs: which findings raise the same
 // issue, so each run's overlap and gaps can be counted.
 
 import type { Finding, Guide, GuideNote } from "../guide";
-import type { EvalCase } from "./corpus";
+import type { Bug } from "./corpus";
 
 export const WINDOW = 3;
 const NOTE_CHARS = 400;
 
-// A note the run wrote on the bug's file: `pinned` when fitting it to the
+// A note the run wrote on a bug's file: `pinned` when fitting it to the
 // patch kept it (it is one of the findings), else the guide held it
 // somewhere no hunk is.
 export interface FileNote {
@@ -20,6 +20,8 @@ export interface FileNote {
 }
 
 export interface BugScore {
+  file: string;
+  line: number;
   // A note within WINDOW lines of the bug, whatever it says.
   near: number[];
   // The notes the judge says name the bug; null when not judged.
@@ -28,14 +30,25 @@ export interface BugScore {
   found: boolean;
   // Found by a pinned note near the bug's line: what the owner sees on it.
   pinned: boolean;
+  // Every note on the bug's file, numbered as `near` and `judged` count them.
+  notes: FileNote[];
 }
 
 export interface CellScore {
   findings: number;
   // Notes the calls wrote that fitting dropped (no hunk under them).
   unpinned: number;
-  bug: BugScore;
-  notes: FileNote[];
+  bugs: BugScore[];
+}
+
+// A score.json written before cases held several bugs reads as one.
+export function normalScore(raw: CellScore & { bug?: Omit<BugScore, "file" | "line" | "notes">; notes?: FileNote[] }): CellScore {
+  if (raw.bugs) return raw;
+  return {
+    findings: raw.findings,
+    unpinned: raw.unpinned,
+    bugs: raw.bug ? [{ file: "", line: 0, ...raw.bug, notes: raw.notes ?? [] }] : [],
+  };
 }
 
 function sameNote(a: GuideNote, b: GuideNote): boolean {
@@ -61,27 +74,26 @@ export function isNear(note: GuideNote, line: number, window = WINDOW): boolean 
   return note.lineStart - window <= line && line <= note.lineEnd + window;
 }
 
-export function scoreCell(opts: {
-  c: EvalCase;
-  answered: Guide;
-  findings: Finding[];
-  judged: number[] | null;
-}): CellScore {
-  const notes = fileNotes(opts.answered, opts.findings, opts.c.bug.file);
-  const near = notes.filter((n) => isNear(n.note, opts.c.bug.line)).map((n) => n.i);
-  const judged = opts.judged;
-  const found = judged ? judged.length > 0 : near.length > 0;
+export function scoreBug(bug: Bug, notes: FileNote[], judged: number[] | null): BugScore {
+  const near = notes.filter((n) => isNear(n.note, bug.line)).map((n) => n.i);
   const named = judged ?? near;
+  return {
+    file: bug.file,
+    line: bug.line,
+    near,
+    judged,
+    found: named.length > 0,
+    pinned: named.some((i) => near.includes(i) && notes[i]!.pinned),
+    notes,
+  };
+}
+
+// `judged[k]` is the judge's hits for bug k; null where it was not judged.
+export function scoreCell(opts: { bugs: Bug[]; answered: Guide; findings: Finding[]; judged: (number[] | null)[] }): CellScore {
   return {
     findings: opts.findings.length,
     unpinned: Math.max(0, allNotes(opts.answered) - opts.findings.length),
-    bug: {
-      near,
-      judged,
-      found,
-      pinned: named.some((i) => near.includes(i) && notes[i]!.pinned),
-    },
-    notes,
+    bugs: opts.bugs.map((bug, k) => scoreBug(bug, fileNotes(opts.answered, opts.findings, bug.file), opts.judged[k] ?? null)),
   };
 }
 
@@ -98,12 +110,12 @@ function clip(text: string): string {
   return text.length > NOTE_CHARS ? `${text.slice(0, NOTE_CHARS)}…` : text;
 }
 
-export function bugJudgePrompt(c: EvalCase, notes: FileNote[]): string {
+export function bugJudgePrompt(bug: Bug, notes: FileNote[]): string {
   return [
-    `A bug was planted in ${c.bug.file}, line ${c.bug.line}: \`${c.bug.text}\``,
-    `What is wrong: ${c.bug.what}`,
+    `A bug was planted in ${bug.file}, line ${bug.line}: \`${bug.text}\``,
+    `What is wrong: ${bug.what}`,
     "",
-    `A reviewer's notes on ${c.bug.file}, each with its lines (new numbering):`,
+    `A reviewer's notes on ${bug.file}, each with its lines (new numbering):`,
     ...notes.map((n) => `[${n.i}] lines ${n.note.lineStart}-${n.note.lineEnd}: ${clip(n.note.text)}`),
     "",
     "hits: the numbers of the notes that identify this bug (the same defect, even if worded differently or pinned a few lines off). A note on a different problem nearby is not a hit. Empty when none does.",

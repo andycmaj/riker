@@ -1,0 +1,27 @@
+{
+  "id": "pr30",
+  "pr": 30,
+  "title": "ctrl+o goes back from anywhere, also inside tmux (RIKER-0223)",
+  "merge": "0aeba68a0bdbf84ca8175e5c2a1523dd9f7396ba",
+  "base": "e8fceb101d0157b6eb1a4c887b8b2be1a59a9224",
+  "chars": 105757,
+  "files": 10,
+  "style": "edited",
+  "bugs": [
+    {
+      "file": "packages/tui/src/keymap.ts",
+      "line": 600,
+      "what": "The ctrl+[ binding in the terminal scope now uses the ctrl+o command (TERMINAL_BACK) instead of TERMINAL_KITTY_BACK, so in a terminal with no agent, such as the editor, pressing ctrl+[ is sent the ctrl+o byte instead of its own.",
+      "text": "cmd: Commands.TERMINAL_BACK,",
+      "was": "cmd: Commands.TERMINAL_KITTY_BACK,"
+    },
+    {
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "line": 123,
+      "what": "The negation is dropped, so agents (which have onJump) get ctrl+o written into the terminal instead of detaching and going back, while editor/ghdash panes without onJump detach and decline the key instead of receiving it.",
+      "text": "if (props.onJump) return terminals.write(props.id, CTRL_O);",
+      "was": "if (!props.onJump) return terminals.write(props.id, CTRL_O);"
+    }
+  ],
+  "plantedBy": "sonnet"
+}

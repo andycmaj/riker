@@ -13,7 +13,7 @@ import { claudeAsk } from "../ask";
 import { planBatches } from "../batches";
 import { patchFor, readFindings, type Guide } from "../guide";
 import { review, USAGE_FILE, usageOf, writeReview } from "../review";
-import { readCase, type EvalCase } from "./corpus";
+import { DEFAULT_SET, readCase, type EvalCase } from "./corpus";
 import { checkout } from "./git";
 import {
   BUG_JUDGE_SCHEMA,
@@ -73,6 +73,8 @@ export interface Matrix {
   batchChars: number[];
   maxUsd: number;
   judgeModel: string | null;
+  // The corpus set the cases are from (<evals>/corpus/<set>/).
+  corpus: string;
   cases: string[];
   cells: Cell[];
   judgeUsd: number;
@@ -143,14 +145,15 @@ export interface RunOptions {
   batchChars: number[];
   maxUsd: number;
   judgeModel: string | null;
+  corpus: string;
   jobs: number;
   claude?: string;
   log: (line: string) => void;
 }
 
-function loadCase(evals: string, id: string): { case: EvalCase; patch: string } {
-  const got = readCase(evals, id);
-  if (!got) throw new Error(`no case ${id} in ${evals}`);
+function loadCase(evals: string, set: string, id: string): { case: EvalCase; patch: string } {
+  const got = readCase(evals, set, id);
+  if (!got) throw new Error(`no case ${id} in ${evals}/corpus/${set}`);
   return got;
 }
 
@@ -160,7 +163,7 @@ export function planMatrix(opts: Omit<RunOptions, "jobs" | "log" | "claude">): M
   const calib = calibration(opts.evals);
   const cells: Cell[] = [];
   for (const id of opts.cases) {
-    const { case: c, patch } = loadCase(opts.evals, id);
+    const { case: c, patch } = loadCase(opts.evals, opts.corpus, id);
     const co = checkout(opts.repo, c.merge, patch);
     try {
       const p = patchFor(co.dir, c.base);
@@ -200,6 +203,7 @@ export function planMatrix(opts: Omit<RunOptions, "jobs" | "log" | "claude">): M
     batchChars: opts.batchChars,
     maxUsd: opts.maxUsd,
     judgeModel: opts.judgeModel,
+    corpus: opts.corpus,
     cases: opts.cases,
     cells,
     judgeUsd: 0,
@@ -223,7 +227,8 @@ export function saveMatrix(evals: string, m: Matrix): void {
 export function readMatrix(dir: string): Matrix {
   const m = readJson<Matrix>(join(dir, MATRIX_FILE));
   if (!m) throw new Error(`no ${MATRIX_FILE} in ${dir}`);
-  return m;
+  // Runs from before corpus sets are of the first set.
+  return { ...m, corpus: m.corpus ?? DEFAULT_SET.added };
 }
 
 interface UsageFile {
@@ -280,16 +285,20 @@ async function judgeCase(opts: RunOptions, m: Matrix, c: EvalCase, cells: Cell[]
     const findings = readFindings(dir)?.findings ?? [];
     if (!answered) continue;
     findings.forEach((f, i) => all.push({ id: `${cell.key}#${i}`, cell: cell.key, file: f.file, note: f.note }));
-    let judged: number[] | null = null;
-    const notes = fileNotes(answered, findings, c.bug.file);
-    if (bugJudge && notes.length) {
-      try {
-        judged = parseHits(await bugJudge.json(bugJudgePrompt(c, notes), `judge ${cell.case} ${cell.key}`), notes);
-      } catch (err) {
-        opts.log(`${cell.case} ${cell.key}: judge failed, the line window stands: ${err instanceof Error ? err.message : err}`);
-      }
-    } else if (bugJudge) judged = [];
-    writeJson(join(dir, SCORE_FILE), scoreCell({ c, answered, findings, judged }) satisfies CellScore);
+    const judged: (number[] | null)[] = [];
+    for (const bug of c.bugs) {
+      const notes = fileNotes(answered, findings, bug.file);
+      let hits: number[] | null = null;
+      if (bugJudge && notes.length) {
+        try {
+          hits = parseHits(await bugJudge.json(bugJudgePrompt(bug, notes), `judge ${cell.case} ${cell.key} ${bug.file}`), notes);
+        } catch (err) {
+          opts.log(`${cell.case} ${cell.key}: judge failed on ${bug.file}, the line window stands: ${err instanceof Error ? err.message : err}`);
+        }
+      } else if (bugJudge) hits = [];
+      judged.push(hits);
+    }
+    writeJson(join(dir, SCORE_FILE), scoreCell({ bugs: c.bugs, answered, findings, judged }) satisfies CellScore);
   }
   let groups: string[][] | null = null;
   let by = "window";
@@ -311,7 +320,7 @@ async function judgeCase(opts: RunOptions, m: Matrix, c: EvalCase, cells: Cell[]
 export async function runMatrix(opts: RunOptions, m: Matrix): Promise<Matrix> {
   saveMatrix(opts.evals, m);
   for (const id of m.cases) {
-    const { case: c, patch } = loadCase(opts.evals, id);
+    const { case: c, patch } = loadCase(opts.evals, m.corpus, id);
     const cells = m.cells.filter((x) => x.case === id);
     const todo = cells.filter((x) => x.status !== CellStatus.ran && x.status !== CellStatus.same);
     const co = checkout(opts.repo, c.merge, patch);

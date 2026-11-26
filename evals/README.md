@@ -7,25 +7,35 @@ committed.
 
 ## The corpus
 
-`corpus/<id>/` is one case: a PR merged on main, replayed at its merge
-(`case.json`: `merge`, `base` = its first parent), with one bug a model planted
-in the source file the PR changes most (`plant.patch`, over the merge;
-`case.json` `bug`: file, line in the planted file, the line, what is wrong). A
-case is frozen: every run faces the same bug. Make more with
+`corpus/<set>/<id>/` is one case: a PR merged on main, replayed at its merge
+(`case.json`: `merge`, `base` = its first parent), with bugs a model planted in
+files the PR changes (`plant.patch`, over the merge; `case.json` `bugs`: file,
+line in the planted file, the line, what is wrong). A case is frozen: every run
+faces the same bugs. A set holds one way of planting:
+
+- `plant-edited` (the default): up to 3 bugs per case, each one of the PR's own
+  added lines rewritten wrong (`was` is the line as the PR wrote it), in
+  different files, every line kept where it was. Nothing in the diff stands out
+  as new, and recall over several bugs is a fraction. Sonnet plants them.
+- `plant-added`: one bug in a small new change haiku writes beside the PR's.
+  Too easy: every model and budget found every one (runs/2026-11-26-baseline).
 
 ```
-bun run eval:review corpus [--count 8 | --prs 40,47] [--plant-model haiku]
+bun run eval:review corpus [--style edited|added] [--bugs 3] \
+  [--count 8 | --prs 40,47] [--plant-model sonnet] [--corpus <set>]
 ```
 
 It picks PRs spread over size (5k to 250k diff chars) that have a source file
-to plant in; a plant whose bug is not on a line it added, or whose file does
-not parse, is tried again.
+to plant in. A plant is tried again when its line is not one the PR (edited) or
+the plant (added) added, its old text does not match, or its file does not
+parse. A small PR may have fewer files to plant in than bugs asked for.
 
 ## A run
 
 ```
-bun run eval:review run --name <name> [--models sonnet,opus] \
-  [--batch-chars 25000,50000,100000] [--max-usd 10] [--jobs 2] [--dry-run]
+bun run eval:review run --name <name> [--corpus plant-edited] \
+  [--models sonnet,opus] [--batch-chars 25000,50000,100000] \
+  [--max-usd 10] [--jobs 2] [--dry-run]
 ```
 
 Every case × model × budget is a cell. The run plans them first: a budget that
@@ -39,21 +49,22 @@ runs.
 
 `runs/<name>/`:
 
-- `matrix.json`: the plan, each cell's status and cost, the run's spend.
+- `matrix.json`: the plan and its corpus set, each cell's status and cost, the
+  run's spend.
 - `<case>/<model>-<budget>/`: `guide.json` (the Plannotator snapshot: open it
   with `plannotator guide import --snapshot`), `guide-findings.json` (the notes
   pinned to a hunk), `guide-answered.json` (every note as the calls wrote it),
   `usage.json` (each call's cost, tokens, time, the resolved model id) and
-  `score.json`.
+  `score.json` (per bug).
 - `<case>/groups.json`: every finding of the case's cells, grouped into issues.
 - `report.md`, `report.json`: rebuilt from the files by
   `bun run eval:review report runs/<name>`.
 
 ## Reading the report
 
-- **found**: a note names the planted bug, by the judge (haiku, `--judge-model`)
-  reading every note on the bug's file, pinned or not. With `--no-judge`, a note
-  within 3 lines of the bug.
+- **bugs found**: planted bugs a note names, by the judge (haiku,
+  `--judge-model`) reading every note on each bug's file, pinned or not. With
+  `--no-judge`, a note within 3 lines of the bug.
 - **pinned**: a note that names it is pinned within 3 lines of it: what the
   owner sees on the line.
 - **near**: some note is within 3 lines, whatever it says.
@@ -62,5 +73,6 @@ runs.
   case (by the judge); unique is what no other cell raised. The PR's own real
   bugs count here too, so a cell with many unique issues is either thorough or
   noisy: read its `guide-findings.json`.
+- Under each case with several bugs, a table of which cell found which.
 
 The budget that wins goes in config as `actions.guide.batchChars`.

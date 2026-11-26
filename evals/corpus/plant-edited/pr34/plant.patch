@@ -1,0 +1,13 @@
+diff --git a/packages/tui/src/site.ts b/packages/tui/src/site.ts
+index dbcf379..6ae405d 100644
+--- a/packages/tui/src/site.ts
++++ b/packages/tui/src/site.ts
+@@ -113,7 +113,7 @@ ${siteNav("")}
+ <div class="wrap">
+   <div class="eyebrow">docs · andycmaj/riker</div>
+   <h1>Riker</h1>
+-  <p>${TAGLINE}</p>
++  <p>${SITE_PAGES[0].blurb}</p>
+   <div class="cards">
+     ${cards}
+   </div>

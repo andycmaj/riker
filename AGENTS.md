@@ -65,7 +65,8 @@ other way (a new package gets a line in its `ALLOWED`).
   review [--model] [--batch-chars] [--no-plannotator] [--open]` writes
   guide.json, guide-findings.json and usage.json. Its evals (`src/eval/`,
   `bun run eval:review corpus|run|report`, `evals/README.md`) run frozen
-  cases (a merged PR plus one planted bug) at each model and batch budget
+  cases (a merged PR with up to three of its own lines rewritten wrong) at
+  each model and batch budget
   under a dollar cap, score each cell by the line window and a haiku
   judge, and commit everything under `evals/`; the guide takes the
   winning budget as `actions.guide.batchChars`.

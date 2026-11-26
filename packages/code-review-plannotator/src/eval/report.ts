@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { USAGE_FILE } from "../review";
 import { readCase, type EvalCase } from "./corpus";
 import { budgetLabel, CellStatus, cellDir, GROUPS_FILE, readMatrix, runDir, SCORE_FILE, type Cell, type Matrix } from "./matrix";
-import type { CellScore } from "./score";
+import { normalScore, type CellScore } from "./score";
 
 export const REPORT_MD = "report.md";
 export const REPORT_JSON = "report.json";
@@ -25,9 +25,13 @@ export interface CellRow {
   calls: number;
   findings: number;
   unpinned: number;
-  bugFound: boolean | null;
-  bugPinned: boolean | null;
-  bugNear: boolean | null;
+  // Of the case's planted bugs; null when the cell has no score.
+  bugs: number | null;
+  found: number | null;
+  pinned: number | null;
+  near: number | null;
+  // Per bug: pinned, found, near or missed.
+  marks: string[];
   issues: number | null;
   unique: number | null;
   costUsd: number;
@@ -40,8 +44,9 @@ export interface SummaryRow {
   model: string;
   batchChars: number;
   cases: number;
-  bugFound: number;
-  bugPinned: number;
+  bugs: number;
+  found: number;
+  pinned: number;
   meanFindings: number;
   meanUnique: number;
   costUsd: number;
@@ -65,7 +70,9 @@ export function cellRows(evals: string, m: Matrix): CellRow[] {
     const source: Cell = cell.sameAs ? (m.cells.find((x) => x.case === cell.case && x.key === cell.sameAs) ?? cell) : cell;
     const dir = cellDir(evals, m.name, source);
     const usage = source.status === CellStatus.ran ? readJson<Usage>(join(dir, USAGE_FILE)) : null;
-    const score = usage ? readJson<CellScore>(join(dir, SCORE_FILE)) : null;
+    const raw = usage ? readJson<CellScore>(join(dir, SCORE_FILE)) : null;
+    const score = raw ? normalScore(raw) : null;
+    const b = score?.bugs ?? [];
     const groups = readJson<Groups>(join(runDir(evals, m.name), cell.case, GROUPS_FILE));
     const o = groups?.overlap[source.key];
     return {
@@ -80,9 +87,11 @@ export function cellRows(evals: string, m: Matrix): CellRow[] {
       calls: usage?.total.calls ?? 0,
       findings: score?.findings ?? 0,
       unpinned: score?.unpinned ?? 0,
-      bugFound: score ? score.bug.found : null,
-      bugPinned: score ? score.bug.pinned : null,
-      bugNear: score ? score.bug.near.length > 0 : null,
+      bugs: score ? b.length : null,
+      found: score ? b.filter((x) => x.found).length : null,
+      pinned: score ? b.filter((x) => x.pinned).length : null,
+      near: score ? b.filter((x) => x.near.length > 0).length : null,
+      marks: b.map((x) => (x.pinned ? "pinned" : x.found ? "found" : x.near.length ? "near" : "missed")),
       issues: usage ? (o?.issues ?? 0) : null,
       unique: usage ? (o?.unique ?? 0) : null,
       costUsd: usage?.total.costUsd ?? 0,
@@ -100,13 +109,15 @@ export function summary(m: Matrix, rows: CellRow[]): SummaryRow[] {
   const out: SummaryRow[] = [];
   for (const model of m.models)
     for (const batchChars of m.batchChars) {
-      const mine = rows.filter((r) => r.model === model && r.batchChars === batchChars && r.bugFound !== null);
+      const mine = rows.filter((r) => r.model === model && r.batchChars === batchChars && r.bugs !== null);
+      const sum = (f: (r: CellRow) => number | null) => mine.reduce((n, r) => n + (f(r) ?? 0), 0);
       out.push({
         model,
         batchChars,
         cases: mine.length,
-        bugFound: mine.filter((r) => r.bugFound).length,
-        bugPinned: mine.filter((r) => r.bugPinned).length,
+        bugs: sum((r) => r.bugs),
+        found: sum((r) => r.found),
+        pinned: sum((r) => r.pinned),
         meanFindings: mean(mine.map((r) => r.findings)),
         meanUnique: mean(mine.map((r) => r.unique ?? 0)),
         // A twin's cost was spent once, by the cell that ran.
@@ -117,7 +128,7 @@ export function summary(m: Matrix, rows: CellRow[]): SummaryRow[] {
   return out;
 }
 
-const yes = (v: boolean | null) => (v === null ? "–" : v ? "yes" : "no");
+const of = (n: number | null, total: number | null) => (n === null ? "–" : `${n}/${total}`);
 const usd = (n: number) => `$${n.toFixed(3)}`;
 const k = (n: number) => `${Math.round(n / 1000)}k`;
 
@@ -133,18 +144,18 @@ export function reportMarkdown(m: Matrix, cases: EvalCase[], rows: CellRow[]): s
     `Harness ${m.harness}, started ${m.startedAt}. Models ${m.models.join(", ")}; batch budgets ${m.batchChars.map(budgetLabel).join(", ")} diff chars; judge ${m.judgeModel ?? "none (line window only)"}.`,
     `Spent ${usd(m.spentUsd)} of a ${usd(m.maxUsd)} cap (judge ${usd(m.judgeUsd)}).`,
     "",
-    "Found: a note names the planted bug (by the judge; by the line window when unjudged). Pinned: a note that names it is pinned within 3 lines of it. Unique: issues no other cell of the case raised.",
+    `Corpus ${m.corpus}. Found: a note names a planted bug (by the judge; by the line window when unjudged). Pinned: a note that names it is pinned within 3 lines of it. Near: some note is within 3 lines, whatever it says. Unique: issues no other cell of the case raised.`,
     "",
     "## By model and batch budget",
     "",
     ...table(
-      ["model", "budget", "cases", "found", "pinned", "findings (mean)", "unique (mean)", "cost", "time (mean)"],
+      ["model", "budget", "cases", "bugs found", "pinned", "findings (mean)", "unique (mean)", "cost", "time (mean)"],
       sum.map((s) => [
         s.model,
         budgetLabel(s.batchChars),
         String(s.cases),
-        `${s.bugFound}/${s.cases}`,
-        `${s.bugPinned}/${s.cases}`,
+        `${s.found}/${s.bugs}`,
+        `${s.pinned}/${s.bugs}`,
         s.meanFindings.toFixed(1),
         s.meanUnique.toFixed(1),
         usd(s.costUsd),
@@ -158,7 +169,9 @@ export function reportMarkdown(m: Matrix, cases: EvalCase[], rows: CellRow[]): s
       "",
       `## ${c.id}: ${c.title}`,
       "",
-      `${k(c.chars)} diff chars, ${c.files} files. Planted in \`${c.bug.file}:${c.bug.line}\`: ${c.bug.what}`,
+      `${k(c.chars)} diff chars, ${c.files} files. Planted (${c.style}):`,
+      "",
+      ...c.bugs.map((b, i) => `${i + 1}. \`${b.file}:${b.line}\` \`${b.text}\`: ${b.what}`),
       "",
       ...table(
         ["cell", "batches", "calls", "findings", "unpinned", "found", "pinned", "near", "issues", "unique", "cost", "tokens in/out", "time"],
@@ -168,9 +181,9 @@ export function reportMarkdown(m: Matrix, cases: EvalCase[], rows: CellRow[]): s
           String(r.calls),
           String(r.findings),
           String(r.unpinned),
-          yes(r.bugFound),
-          yes(r.bugPinned),
-          yes(r.bugNear),
+          of(r.found, r.bugs),
+          of(r.pinned, r.bugs),
+          of(r.near, r.bugs),
           r.issues === null ? "–" : String(r.issues),
           r.unique === null ? "–" : String(r.unique),
           r.sameAs ? "–" : usd(r.costUsd),
@@ -179,6 +192,15 @@ export function reportMarkdown(m: Matrix, cases: EvalCase[], rows: CellRow[]): s
         ]),
       ),
     );
+    const scored = mine.filter((r) => r.marks.length);
+    if (c.bugs.length > 1 && scored.length)
+      lines.push(
+        "",
+        ...table(
+          ["bug", ...scored.map((r) => r.key)],
+          c.bugs.map((_, i) => [String(i + 1), ...scored.map((r) => r.marks[i] ?? "–")]),
+        ),
+      );
   }
   return `${lines.join("\n")}\n`;
 }
@@ -186,7 +208,7 @@ export function reportMarkdown(m: Matrix, cases: EvalCase[], rows: CellRow[]): s
 // report.md and report.json for the run in `dir`; the Markdown, to print.
 export function writeReport(evals: string, dir: string): string {
   const m = readMatrix(dir);
-  const cases = m.cases.map((id) => readCase(evals, id)?.case).filter((c): c is EvalCase => !!c);
+  const cases = m.cases.map((id) => readCase(evals, m.corpus, id)?.case).filter((c): c is EvalCase => !!c);
   const rows = cellRows(evals, m);
   const md = reportMarkdown(m, cases, rows);
   writeFileSync(join(dir, REPORT_MD), md);

@@ -23,7 +23,7 @@ import {
   readCase,
   writeCase,
 } from "./corpus";
-import { CellStatus, planMatrix, readMatrix, runDir, runMatrix, saveMatrix, type Matrix } from "./matrix";
+import { CellStatus, planMatrix, readMatrix, rejudgeMatrix, runDir, runMatrix, saveMatrix, type Matrix } from "./matrix";
 import { writeReport } from "./report";
 
 const USAGE = `usage: code-review-plannotator eval <corpus|run|report> [options]
@@ -50,6 +50,10 @@ const USAGE = `usage: code-review-plannotator eval <corpus|run|report> [options]
     --judge-model <m>   the judge (default: haiku)
     --no-judge          score by the line window only
     --dry-run           plan and estimate; spend nothing
+
+  rescore <run-dir>     judge every cell that ran again from its files (no review
+                        runs again), then report: after the scoring changed
+    --judge-model <m>   (default: the run's judge)
 
   report <run-dir>      rebuild report.md and report.json from a run's files
 
@@ -226,6 +230,23 @@ export async function evalMain(argv: string[]): Promise<number> {
     saveMatrix(evals, m);
     process.stdout.write(writeReport(evals, runDir(evals, name)));
     say(`spent $${m.spentUsd.toFixed(3)}; files in ${runDir(evals, name)}`);
+    return 0;
+  }
+
+  if (command === "rescore") {
+    const dir = resolve(arg ?? "");
+    if (!arg || !existsSync(join(dir, "matrix.json"))) {
+      say("rescore wants a run's directory (evals/runs/<name>)");
+      return 1;
+    }
+    const at = values.evals ? evals : resolve(dir, "../..");
+    const m = readMatrix(dir);
+    await rejudgeMatrix(
+      { repo, evals: at, judgeModel: values["no-judge"] ? null : (values["judge-model"] ?? m.judgeModel ?? "haiku"), claude: values.claude, log: say },
+      m,
+    );
+    process.stdout.write(writeReport(at, dir));
+    say(`judging again cost $${m.judgeUsd.toFixed(4)} in all for this run`);
     return 0;
   }
 

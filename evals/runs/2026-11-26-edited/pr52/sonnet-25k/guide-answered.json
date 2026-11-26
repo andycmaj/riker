@@ -1,0 +1,57 @@
+{
+  "title": "Grey out a shown but detached agent terminal",
+  "intent": "An agent shown on the Canvas but not attached still looks live, though typing does not go to it. This change lays a translucent veil over its screen until it is attached.",
+  "sections": [
+    {
+      "title": "Veil drawn over the terminal screen",
+      "overview": "`ViewportTerminalRenderable` gets a `setVeil` that fills a translucent rect over the text after it is drawn. The context's `veil(id, on)` builds the colour from the theme background, and `TermView` and `TerminalHost` drive it from the attached state. The veil logic has three inverted conditions, so as written the veil never shows. Read this chapter closely.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/terminal/viewport-terminal.ts",
+          "summary": "Adds a `veil` colour and `setVeil`, and fills a translucent rect over the screen after the text renders.",
+          "notes": [
+            {
+              "lineStart": 64,
+              "lineEnd": 64,
+              "text": "Bug: the guard is inverted. `color !== this.veil` returns early on every real change, so a non-null veil is never stored. It should be `color === this.veil`."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/src/context/terminals.tsx",
+          "summary": "Adds `VEIL_ALPHA` and a `veil(id, on)` method that sets or clears the terminal's veil using the theme background at half alpha.",
+          "notes": [
+            {
+              "lineStart": 275,
+              "lineEnd": 275,
+              "text": "Bug: `on ? null : color` is inverted. Turning the veil on clears it, and turning it off sets it. It should be `on ? color : null`."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/src/components/agent-terminal.tsx",
+          "summary": "`TermView` takes a `veiled` accessor and applies it through an effect. `TerminalHost` passes the attached state.",
+          "notes": [
+            {
+              "lineStart": 194,
+              "lineEnd": 194,
+              "text": "Bug: `veiled={() => props.attached()}` veils the terminal while it is attached. The veil is meant for the detached state, so this should be `!props.attached()`."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Test for the veil",
+      "overview": "An end-to-end test boots the demo app and compares text contrast while detached and attached, then detaches again. With the inversions above it should fail. Its checks are coarse but fit the intent.",
+      "diffs": [
+        {
+          "file": "packages/tui/test/veil-detached.test.tsx",
+          "summary": "Checks that detached agent text has lower contrast than attached text, and that detaching again restores the veil.",
+          "notes": []
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

@@ -1,0 +1,116 @@
+{
+  "title": "One GitHub client with a rate-limit gate for every gh call",
+  "intent": "Every GitHub call now goes through one `GithubClient` that reads rate-limit headers and pauses on primary or secondary limits. This stops separate code paths from spending the budget past the gate.",
+  "sections": [
+    {
+      "title": "Budget gate and rate-limit handling",
+      "overview": "The gate gains a REST reserve, a secondary-limit pause with doubling jittered backoff, and header observation. This is the policy core, so read it closely. It decides when calls are refused and how long a pause lasts.",
+      "diffs": [
+        {
+          "file": "packages/github/src/gate.ts",
+          "summary": "Adds a REST reserve, a secondary-limit pause with doubling jittered backoff, `limited()` to turn a `GhLimit` into a pause, and `observe()` to read remaining budget from headers.",
+          "notes": [
+            {
+              "lineStart": 138,
+              "lineEnd": 138,
+              "text": "Bug: the condition is inverted. `remaining <= reserveOf(budget)` returns null, so a low budget is never held. Every healthy call (`remaining` above the reserve) holds the budget until its reset. Should be `remaining > reserve || resetAt <= now` to return null."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/src/client.ts",
+          "summary": "Adds `GithubClient`, the single door to `gh`. It parses `gh api -i` status and headers, turns rate-limit responses into pauses and `GhThrottled` errors, and refuses calls into a paused budget.",
+          "notes": [
+            {
+              "lineStart": 313,
+              "lineEnd": 316,
+              "text": "Bug: `remaining >= 0` is always true for a number read from headers, so a spent budget (`remaining === 0`) is classed `secondary` and the `primary` branch never runs. Use `remaining > 0` for secondary. This wrongly gives a spent budget a short backoff instead of waiting for its reset."
+            },
+            {
+              "lineStart": 265,
+              "lineEnd": 275,
+              "text": "Test: `settle` runs a second `gh` call after a limited response, and its path (headers first, then body fallback, then the 15 minute default) is subtle. Make sure `client.test.ts` covers the `remaining === 0` case, which would have caught the bug above."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Callers move onto the shared client",
+      "overview": "The connector, ingest, PR status, review reads, draft sender and send path stop spawning `gh` themselves and take the client instead. Several parameters become required, so check each call site. Send now runs as the owner and wraps unknown errors in `SendError`.",
+      "diffs": [
+        {
+          "file": "packages/github/src/index.ts",
+          "summary": "Creates one `GithubClient` per plugin. It shares the client with the connector, the draft sender and the review reads, which run as the owner."
+        },
+        {
+          "file": "packages/github/src/connector.ts",
+          "summary": "Replaces the connector's own gate and `gh` helpers with a shared `GithubClient`. Pause wording now covers secondary limits and both budgets.",
+          "notes": [
+            {
+              "lineStart": 147,
+              "lineEnd": 147,
+              "text": "Risk: the early return when the gate has no pause means a limit reported through the `api` or `prs` seams (sim, tests) never reaches the `rate_limit` lookup below. Nothing pauses the budget, so the poll retries at once. The comment above says the seam path asks `gh api rate_limit`, which contradicts this. Only return early when the call went through the real client."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/src/send.ts",
+          "summary": "Send now goes through the client as the owner. Any non-`SendError` is wrapped in a `SendError`, and the comment POST uses `client.api`."
+        },
+        {
+          "file": "packages/github/src/draft.ts",
+          "summary": "`githubComment` becomes a factory that takes the client, so Send goes through the shared gate."
+        },
+        {
+          "file": "packages/github/src/ingest.ts",
+          "summary": "Removes the direct `ghApi` spawn. `pollGithub` now requires an `api` argument."
+        },
+        {
+          "file": "packages/github/src/pr-status.ts",
+          "summary": "Replaces `ghPrBatch` with `prBatchVia(client)`. `fetch` is now required in `refreshPrStatus` and `refreshPrStatuses`.",
+          "notes": [
+            {
+              "lineStart": 250,
+              "lineEnd": 252,
+              "text": "Risk: the old code threw when the answer had no `data` and `gh` exited non-zero. Now `client.graphql` returns any body that exits 1 with a 2xx status, and `readPrBatch` runs on it. An errors-only answer is no longer a whole-batch failure unless `readPrBatch` handles it. Confirm that it does, and add a test."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/src/review-context.ts",
+          "summary": "Removes the direct `ghGraphql` spawn. `githubReviews` now requires a `run` function."
+        }
+      ]
+    },
+    {
+      "title": "Tests",
+      "overview": "New tests cover header parsing, primary and secondary limits, the REST reserve, send while paused, and the poll end to end with only `gh` faked. The draft test is adjusted to the new factory.",
+      "diffs": [
+        {
+          "file": "packages/github/test/client.test.ts",
+          "summary": "New tests for `GithubClient` and the budget gate. They cover `gh api -i` parsing, primary and secondary rate limits, the REST reserve, `githubSend` while paused, and the poll end to end with only `gh` faked."
+        },
+        {
+          "file": "packages/github/test/draft.test.ts",
+          "summary": "`githubComment` is now built from a `GithubClient`, so the test passes it one."
+        }
+      ]
+    },
+    {
+      "title": "Docs",
+      "overview": "The agent guide and architecture page describe the new client and the gate rules.",
+      "diffs": [
+        {
+          "file": "AGENTS.md",
+          "summary": "Adds `client.ts` as the one door to gh in the package list. Rewrites the gate paragraph for primary and secondary limits and the REST and GraphQL reserves."
+        },
+        {
+          "file": "docs/architecture.html",
+          "summary": "Updates the footer stamp, the connectors node, the package blurb and the file tree to cover `client.ts` and the new gate rules."
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

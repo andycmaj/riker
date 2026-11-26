@@ -3,11 +3,11 @@
   "groups": [
     [
       "sonnet-25k#0",
-      "opus-25k#0",
-      "sonnet-100k#0",
-      "opus-100k#1",
       "sonnet-25k#1",
+      "sonnet-100k#0",
       "sonnet-100k#1",
+      "opus-25k#0",
+      "opus-100k#1",
       "opus-100k#2"
     ],
     [
@@ -25,13 +25,13 @@
       "issues": 2,
       "unique": 1
     },
-    "opus-25k": {
-      "issues": 2,
-      "unique": 1
-    },
     "sonnet-100k": {
       "issues": 1,
       "unique": 0
+    },
+    "opus-25k": {
+      "issues": 2,
+      "unique": 1
     },
     "opus-100k": {
       "issues": 2,

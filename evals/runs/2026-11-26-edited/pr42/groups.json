@@ -1,0 +1,635 @@
+{
+  "by": "haiku",
+  "groups": [
+    [
+      "sonnet-25k#1",
+      "opus-25k#1",
+      "opus-25k#3",
+      "sonnet-50k#0",
+      "sonnet-50k#2",
+      "opus-50k#0",
+      "sonnet-100k#3",
+      "opus-100k#5"
+    ],
+    [
+      "opus-25k#4",
+      "opus-50k#2",
+      "opus-100k#7"
+    ],
+    [
+      "opus-25k#2",
+      "sonnet-50k#1",
+      "opus-50k#1",
+      "opus-100k#6"
+    ],
+    [
+      "sonnet-25k#2",
+      "opus-25k#9",
+      "sonnet-50k#3",
+      "opus-50k#7",
+      "sonnet-100k#0",
+      "opus-100k#1"
+    ],
+    [
+      "sonnet-50k#4",
+      "opus-50k#8",
+      "opus-100k#4"
+    ],
+    [
+      "sonnet-25k#3",
+      "opus-25k#6",
+      "sonnet-50k#5",
+      "opus-50k#4",
+      "sonnet-100k#1",
+      "opus-100k#2"
+    ],
+    [
+      "opus-25k#7",
+      "opus-50k#5"
+    ],
+    [
+      "sonnet-25k#4",
+      "opus-25k#8",
+      "opus-50k#6",
+      "sonnet-100k#2",
+      "opus-100k#3"
+    ],
+    [
+      "opus-25k#10",
+      "opus-50k#9"
+    ],
+    [
+      "sonnet-25k#5"
+    ],
+    [
+      "sonnet-25k#6"
+    ],
+    [
+      "sonnet-25k#0",
+      "opus-25k#0",
+      "opus-50k#3",
+      "opus-100k#0"
+    ],
+    [
+      "sonnet-25k#7",
+      "opus-25k#11",
+      "sonnet-50k#6",
+      "opus-50k#10",
+      "opus-100k#8"
+    ],
+    [
+      "opus-50k#11"
+    ],
+    [
+      "opus-25k#5"
+    ]
+  ],
+  "overlap": {
+    "sonnet-25k": {
+      "issues": 8,
+      "unique": 2
+    },
+    "opus-25k": {
+      "issues": 11,
+      "unique": 1
+    },
+    "sonnet-50k": {
+      "issues": 6,
+      "unique": 0
+    },
+    "opus-50k": {
+      "issues": 12,
+      "unique": 1
+    },
+    "sonnet-100k": {
+      "issues": 4,
+      "unique": 0
+    },
+    "opus-100k": {
+      "issues": 9,
+      "unique": 0
+    }
+  },
+  "findings": [
+    {
+      "id": "sonnet-25k#0",
+      "cell": "sonnet-25k",
+      "file": "packages/core/test/concurrent.test.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 27,
+        "text": "Nit: `expect(run).rejects...` is not awaited, so its result is never checked. Use `await expect(run).rejects.toThrow(...)`."
+      }
+    },
+    {
+      "id": "sonnet-25k#1",
+      "cell": "sonnet-25k",
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 299,
+        "lineEnd": 299,
+        "text": "Bug: the filter changed from `msg.ts <= oldest` to `msg.ts < oldest`. `conversations.replies` always returns the root, and the reply at the cursor ts is already ingested. Both now pass the filter, so the root (first poll, `oldest` is `threadTs`) and the last-seen reply are re-emitted every poll. That can inflate `fresh` and cause duplicates if ingest does not dedupe. Restore `<=` unless this was intended."
+      }
+    },
+    {
+      "id": "sonnet-25k#2",
+      "cell": "sonnet-25k",
+      "file": "packages/github/src/ingest.ts",
+      "note": {
+        "lineStart": 193,
+        "lineEnd": 193,
+        "text": "Bug: the condition flipped from `detail === n.subject.url && item` to `detail !== n.subject.url && item`. Now when the detail is a latest comment, the comment is treated as the PR, so `head` is null and `reviewRequested` reads a comment. When the detail is the PR, an extra call is made. Restore `===`."
+      }
+    },
+    {
+      "id": "sonnet-25k#3",
+      "cell": "sonnet-25k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 163,
+        "lineEnd": 171,
+        "text": "Bug: `startedAt` is captured but never used, and the cursor is now set with `now()` after the poll finishes. A notification that arrives during the poll, which can take seconds, falls before the new `since` and is never fetched. The old code stored the start time. Use `startedAt` in `kvSet`."
+      }
+    },
+    {
+      "id": "sonnet-25k#4",
+      "cell": "sonnet-25k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 206,
+        "lineEnd": 207,
+        "text": "Risk: if notifications reject, the PR status result is dropped even when it succeeded and carries budget or limited info. If both reject, the second error is lost, so a GraphQL rate limit can go unnoticed. Handle each result separately before rethrowing."
+      }
+    },
+    {
+      "id": "sonnet-25k#5",
+      "cell": "sonnet-25k",
+      "file": "packages/github/test/ingest.test.ts",
+      "note": {
+        "lineStart": 113,
+        "lineEnd": 114,
+        "text": "Nit: the comment says later issues answer first, but the delay is `i % 3`, so the delay does not grow with the index. The delays are only a small mix of 0 to 2 ms. Reword the comment, or use a delay that falls as the index rises (for example `(11 - i)`), so the ordering assertion really tests list order."
+      }
+    },
+    {
+      "id": "sonnet-25k#6",
+      "cell": "sonnet-25k",
+      "file": "packages/github/test/poll.test.ts",
+      "note": {
+        "lineStart": 274,
+        "lineEnd": 279,
+        "text": "Nit: the `Bun.sleep(5)` calls make the assertions depend on timing. The `finished` check can pass for the wrong reason on a slow machine. Awaiting a few microtask ticks, or polling `events` until it has the expected length, would be more stable."
+      }
+    },
+    {
+      "id": "sonnet-25k#7",
+      "cell": "sonnet-25k",
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 587,
+        "lineEnd": 587,
+        "text": "Nit: `rounds: turn.rounds ?? -1` puts a sentinel into the perf line when `num_turns` is missing. Omit the key instead so the log does not show a fake `-1`."
+      }
+    },
+    {
+      "id": "opus-25k#0",
+      "cell": "opus-25k",
+      "file": "packages/core/test/concurrent.test.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 28,
+        "text": "Test: `expect(run).rejects.toThrow(...)` is not awaited, so the test can pass even if `run` resolves. The next line also swallows the rejection. Use `await expect(run).rejects.toThrow(\"rate limited\")` and drop the `.catch`."
+      }
+    },
+    {
+      "id": "opus-25k#1",
+      "cell": "opus-25k",
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 299,
+        "lineEnd": 299,
+        "text": "Bug: the filter changed from `msg.ts <= oldest` to `msg.ts < oldest`. Slack's `conversations.replies` always returns the thread's parent message, and on a thread's first poll `oldest` equals `threadTs`. So the parent now gets through and is ingested as a `thread` reply. Change it back to `<=`, or say why the change was made and add a test for the parent case."
+      }
+    },
+    {
+      "id": "opus-25k#2",
+      "cell": "opus-25k",
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 340,
+        "lineEnd": 341,
+        "text": "Risk: `names` is kept for the life of the transport and never refreshed. A user who changes their display name keeps the old name until restart, and the map grows with every sender seen. This is fine if that is intended, but the cache could be cleared now and then, for example once a day."
+      }
+    },
+    {
+      "id": "opus-25k#3",
+      "cell": "opus-25k",
+      "file": "packages/slack/test/token.test.ts",
+      "note": {
+        "lineStart": 88,
+        "lineEnd": 88,
+        "text": "Bug: `token.ts:299` now filters thread replies with `msg.ts < oldest`, where the old code used `<=`. On the second poll, `oldest` is the cursor `2000000000.000200`, and the fake still returns that reply, so it passes the filter and shows up again. This assertion should fail. Restore `<=` in `token.ts`, which is the real bug: a reply already seen comes back on every poll."
+      }
+    },
+    {
+      "id": "opus-25k#4",
+      "cell": "opus-25k",
+      "file": "packages/slack/test/token.test.ts",
+      "note": {
+        "lineStart": 60,
+        "lineEnd": 60,
+        "text": "Test: Slack's `conversations.replies` always returns the thread parent first, with `ts === threadTs`, and the first poll uses `oldest = threadTs`. Because this fake leaves the parent out, it cannot catch the `<` vs `<=` change, which emits the parent as a new message. Return the parent in the fake and assert it is skipped."
+      }
+    },
+    {
+      "id": "opus-25k#5",
+      "cell": "opus-25k",
+      "file": "packages/slack/test/token.test.ts",
+      "note": {
+        "lineStart": 79,
+        "lineEnd": 80,
+        "text": "Nit: The bound of 13 is two pools of 6 plus the search. It does not check that each `mapLimit` stays at `READ_CONCURRENCY`, so a pool running 7 with the other idle would still pass. Track in-flight counts per method if the per-pool cap matters."
+      }
+    },
+    {
+      "id": "opus-25k#6",
+      "cell": "opus-25k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 163,
+        "lineEnd": 171,
+        "text": "Bug: the cursor is now set to `now()` after the poll finishes, not to `startedAt`. Notifications that arrive while the poll runs fall before the new `since` and are never fetched. `startedAt` is computed and then left unused. Store `startedAt` as the code did before."
+      }
+    },
+    {
+      "id": "opus-25k#7",
+      "cell": "opus-25k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 167,
+        "lineEnd": 167,
+        "text": "Risk: `this.login` is cached for the life of the process. If the owner switches `gh auth` accounts, `me` stays the old login. Then `toMessage` and `reviewRequested` decide authorship and review requests for the wrong user until Riker restarts."
+      }
+    },
+    {
+      "id": "opus-25k#8",
+      "cell": "opus-25k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 206,
+        "lineEnd": 209,
+        "text": "Risk: when the notifications read rejects, the settled PR status result is thrown away. Before this change, a failed REST read meant GraphQL never ran. Now GraphQL runs and spends budget, but its `limited` or low-`budget` signal is dropped, so no GraphQL hold is set. Apply the `prs` handling before rethrowing `notified.reason`."
+      }
+    },
+    {
+      "id": "opus-25k#9",
+      "cell": "opus-25k",
+      "file": "packages/github/src/ingest.ts",
+      "note": {
+        "lineStart": 192,
+        "lineEnd": 196,
+        "text": "Bug: the reuse condition is inverted (`detail !== n.subject.url` where the old code had `===`). When the detail read is a comment (`latest_comment_url`), the comment gets cast as `GhPull`, so `head` is null and `reviewRequested` reads a comment. When the detail already is the PR, it is fetched a second time. Restore `detail === n.subject.url && item`."
+      }
+    },
+    {
+      "id": "opus-25k#10",
+      "cell": "opus-25k",
+      "file": "packages/github/test/poll.test.ts",
+      "note": {
+        "lineStart": 251,
+        "lineEnd": 284,
+        "text": "Test: only the path where both reads succeed is covered. The new `Promise.allSettled` branch in `poll()` rethrows whichever side rejected. Add a case where `notifications` throws while GraphQL succeeds (and the reverse). It should check that the poll still waits for both, reports the error, and does not advance `github.since`."
+      }
+    },
+    {
+      "id": "opus-25k#11",
+      "cell": "opus-25k",
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 587,
+        "lineEnd": 587,
+        "text": "Nit: when `num_turns` is missing, `rounds` becomes `-1` and that value goes into the perf line as if it were a count. Leave `rounds` out of `stats` when it is null so nobody reads `-1` as real data."
+      }
+    },
+    {
+      "id": "sonnet-50k#0",
+      "cell": "sonnet-50k",
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 299,
+        "lineEnd": 299,
+        "text": "Bug: the filter changed from `msg.ts <= oldest` to `msg.ts < oldest`. Slack's `oldest` is inclusive and `conversations.replies` returns the parent message. So the parent (`ts == threadTs`) and the last-seen reply are now re-emitted on every poll. The new test's second poll expects `[]` and should fail on this. Restore `<=`."
+      }
+    },
+    {
+      "id": "sonnet-50k#1",
+      "cell": "sonnet-50k",
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 339,
+        "lineEnd": 341,
+        "text": "Nit: `who` and `names` live for the whole process and are never invalidated. A renamed user keeps the old name, and `names` grows without bound. This is probably fine for a single user, but a TTL or a size cap would be safer."
+      }
+    },
+    {
+      "id": "sonnet-50k#2",
+      "cell": "sonnet-50k",
+      "file": "packages/slack/test/token.test.ts",
+      "note": {
+        "lineStart": 88,
+        "lineEnd": 88,
+        "text": "Test: the second poll expects no messages, but the fake `conversations.replies` returns the same reply regardless of `oldest`. This only passes if the thread filter excludes `ts == oldest`, which the diff changed. It will catch the `<` regression."
+      }
+    },
+    {
+      "id": "sonnet-50k#3",
+      "cell": "sonnet-50k",
+      "file": "packages/github/src/ingest.ts",
+      "note": {
+        "lineStart": 193,
+        "lineEnd": 193,
+        "text": "Bug: the condition was inverted from `detail === n.subject.url && item` to `detail !== n.subject.url && item`. When the detail is a comment, that comment is now used as the PR, so `head` and `reviewRequested` read the wrong object. When the detail is the PR itself, the PR is fetched a second time. Restore `===`."
+      }
+    },
+    {
+      "id": "sonnet-50k#4",
+      "cell": "sonnet-50k",
+      "file": "packages/github/src/ingest.ts",
+      "note": {
+        "lineStart": 91,
+        "lineEnd": 123,
+        "text": "Test: the new concurrency test only uses `Issue` notifications, so the PR head and review-request path in `notificationMessage` has no test for the refactor. A PR case that reuses the detail would have caught the inverted condition."
+      }
+    },
+    {
+      "id": "sonnet-50k#5",
+      "cell": "sonnet-50k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 163,
+        "lineEnd": 171,
+        "text": "Bug: `startedAt` is now read at the start but never used, and the cursor is saved with a fresh `now()` after the poll ends. A notification that arrives while the poll runs, which is now longer because of the detail reads, falls before the new cursor and is never fetched. Save the `startedAt` value, as the old code did."
+      }
+    },
+    {
+      "id": "sonnet-50k#6",
+      "cell": "sonnet-50k",
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 587,
+        "lineEnd": 587,
+        "text": "Nit: `rounds: turn.rounds ?? -1` puts a sentinel into a `Record<string, number>` that goes straight to the perf line. A missing `num_turns` shows up as `-1` rounds. Leave `rounds` out when it is unknown."
+      }
+    },
+    {
+      "id": "opus-50k#0",
+      "cell": "opus-50k",
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 299,
+        "lineEnd": 299,
+        "text": "Bug: the reply filter changed from `msg.ts <= oldest` to `msg.ts < oldest`. `conversations.replies` always returns the parent message, and its ts equals `threadTs`, which is the starting `oldest`. So a tracked thread with no replies yet emits its parent as a new reply on every poll. The cursor is set to `threadTs` and never moves past it. Restore `<=`, and add a test case where the fake `replies` includes the parent."
+      }
+    },
+    {
+      "id": "opus-50k#1",
+      "cell": "opus-50k",
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 340,
+        "lineEnd": 341,
+        "text": "Nit: the `names` cache now lives as long as the process, so renamed users keep their old names until restart, and the map is never pruned. That is probably fine, but the comment should say so."
+      }
+    },
+    {
+      "id": "opus-50k#2",
+      "cell": "opus-50k",
+      "file": "packages/slack/test/token.test.ts",
+      "note": {
+        "lineStart": 36,
+        "lineEnd": 36,
+        "text": "Test: the fake `conversations.replies` returns only the replies and leaves out the parent message, which real Slack always includes. Because of that, the `<` vs `<=` change in `pollSlack` goes untested. Include the parent (ts equal to the thread ts) and assert that it is not emitted."
+      }
+    },
+    {
+      "id": "opus-50k#3",
+      "cell": "opus-50k",
+      "file": "packages/core/test/concurrent.test.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 28,
+        "text": "Test: `expect(run).rejects.toThrow(...)` is not awaited. The `run.catch(() => {})` on the next line swallows the rejection, so this assertion may never be checked and the test would pass even if `mapLimit` resolved. Use `await expect(run).rejects.toThrow(\"rate limited\")` instead."
+      }
+    },
+    {
+      "id": "opus-50k#4",
+      "cell": "opus-50k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 163,
+        "lineEnd": 171,
+        "text": "Bug: `startedAt` is computed but never used. The cursor is now set with `now()` after the reads finish, so notifications updated while the poll was running fall before the new `since` and are missed. Restore `store.kvSet(\"github.since\", startedAt)`."
+      }
+    },
+    {
+      "id": "opus-50k#5",
+      "cell": "opus-50k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 167,
+        "lineEnd": 167,
+        "text": "Risk: the login is cached for the whole process, so if the owner runs `gh auth switch` or logs in again, review requests and self-authored filtering keep using the old login until a restart. If that case matters, clear `this.login` when a call fails with an auth error."
+      }
+    },
+    {
+      "id": "opus-50k#6",
+      "cell": "opus-50k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 206,
+        "lineEnd": 209,
+        "text": "Bug: if notifications rejects but the GraphQL read succeeded, the PR result is thrown away. Its `limited` flag and the reserve check never run, and the catch block always pauses `GhBudget.rest`. A GraphQL budget that hit its limit or dropped below the reserve is then not held, and the next poll spends it again. Apply the `prs` handling before rethrowing the notifications error."
+      }
+    },
+    {
+      "id": "opus-50k#7",
+      "cell": "opus-50k",
+      "file": "packages/github/src/ingest.ts",
+      "note": {
+        "lineStart": 192,
+        "lineEnd": 196,
+        "text": "Bug: the condition is inverted from the old `detail === n.subject.url && item`. A PR whose detail read was the PR itself is now fetched a second time. A PR whose detail was its latest comment uses the comment as the pull, so `head` is lost and `requested` is wrong. This also breaks the existing test at `ingest.test.ts:87`, which expects one `repos/` call. Change `!==` back to `===`."
+      }
+    },
+    {
+      "id": "opus-50k#8",
+      "cell": "opus-50k",
+      "file": "packages/github/test/ingest.test.ts",
+      "note": {
+        "lineStart": 92,
+        "lineEnd": 104,
+        "text": "Test: every notification here is an `Issue` with no `latest_comment_url`, so the PR branch of `notificationMessage` is never exercised under the new code. Add a case with a `PullRequest` subject and a `latest_comment_url` that checks `head` and `requested` come from the pull, not the comment. That case would catch the inverted condition in `ingest.ts:193`."
+      }
+    },
+    {
+      "id": "opus-50k#9",
+      "cell": "opus-50k",
+      "file": "packages/github/test/poll.test.ts",
+      "note": {
+        "lineStart": 251,
+        "lineEnd": 284,
+        "text": "Test: no test covers one side failing while the other succeeds, for example notifications rate limited while GraphQL returns `limited` or a low budget. That is the path where the `allSettled` handling drops the GraphQL result. Add a case that checks the GraphQL hold is still applied."
+      }
+    },
+    {
+      "id": "opus-50k#10",
+      "cell": "opus-50k",
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 587,
+        "lineEnd": 587,
+        "text": "Nit: when `num_turns` is missing, `rounds` falls back to `-1`, and the perf line then logs `rounds: -1` as if it were a count. Leave `rounds` out of `stats` when it is null instead."
+      }
+    },
+    {
+      "id": "opus-50k#11",
+      "cell": "opus-50k",
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 410,
+        "lineEnd": 410,
+        "text": "Risk: the mention lookup no longer searches for the user's display name, so mentions that spell out the name without `<@ID>` are no longer found. If dropping them is intended to save a call, say so in the PR. Otherwise keep the display-name search in the same parallel round, since it costs no extra round."
+      }
+    },
+    {
+      "id": "sonnet-100k#0",
+      "cell": "sonnet-100k",
+      "file": "packages/github/src/ingest.ts",
+      "note": {
+        "lineStart": 193,
+        "lineEnd": 193,
+        "text": "Bug: the condition was inverted. The old code reused `item` when `detail === n.subject.url`, because only then is the detail the PR itself. Now `detail !== ...` reuses a comment payload as the `GhPull`, so `head` and the review-request data come out wrong. It also makes a redundant fetch when the detail is the PR. Restore `===`."
+      }
+    },
+    {
+      "id": "sonnet-100k#1",
+      "cell": "sonnet-100k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 163,
+        "lineEnd": 171,
+        "text": "Bug: `startedAt` is computed but unused. The cursor is now set to `now()` after the poll, where it used to be the poll's start time. Notifications that arrive while the poll runs fall before the new `since` and are never read. Use `startedAt`."
+      }
+    },
+    {
+      "id": "sonnet-100k#2",
+      "cell": "sonnet-100k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 206,
+        "lineEnd": 207,
+        "text": "Risk: if notifications reject, the PR result is dropped. A limit hit by GraphQL (`prs.limited`) is then never recorded as a hold. Handle both outcomes before rethrowing."
+      }
+    },
+    {
+      "id": "sonnet-100k#3",
+      "cell": "sonnet-100k",
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 299,
+        "lineEnd": 299,
+        "text": "Bug: the old filter skipped `msg.ts <= oldest`. This `<` now lets the boundary message through. For an untracked cursor, `oldest` is `threadTs`, so the thread's parent is ingested as a reply. Already-seen replies are also re-ingested each poll. Restore `<=`."
+      }
+    },
+    {
+      "id": "opus-100k#0",
+      "cell": "opus-100k",
+      "file": "packages/core/test/concurrent.test.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 27,
+        "text": "Test: `expect(run).rejects.toThrow(...)` is not awaited, so if the rejection did not match, the test could still pass. Write `await expect(run).rejects.toThrow(\"rate limited\")` and drop the `run.catch` on the next line."
+      }
+    },
+    {
+      "id": "opus-100k#1",
+      "cell": "opus-100k",
+      "file": "packages/github/src/ingest.ts",
+      "note": {
+        "lineStart": 192,
+        "lineEnd": 196,
+        "text": "Bug: the condition is now inverted. The old code reused `item` when `detail === n.subject.url`, which is when the detail already read is the PR. The new code reuses it when `detail !== n.subject.url`, so a comment body gets cast as `GhPull`: `head` becomes undefined and `reviewRequested` reads garbage. When the detail is the PR, it is fetched twice. Change it back to `detail === n.subject.url && item`."
+      }
+    },
+    {
+      "id": "opus-100k#2",
+      "cell": "opus-100k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 163,
+        "lineEnd": 171,
+        "text": "Bug: `startedAt` is computed but never used, and the cursor is set to `now()` after the read finishes. The old code stored `startedAt`. A notification updated while the poll is running now falls behind the cursor and is never fetched. Store `startedAt` instead."
+      }
+    },
+    {
+      "id": "opus-100k#3",
+      "cell": "opus-100k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 206,
+        "lineEnd": 210,
+        "text": "Risk: if notifications rejects, for example on a REST rate limit, the code throws before reading `prs`. The GraphQL call already ran, but its `limited` flag and its low-budget hold below are skipped, so the next poll can spend GraphQL quota past `GRAPHQL_RESERVE`. Apply the `prs` budget handling before rethrowing the notifications error."
+      }
+    },
+    {
+      "id": "opus-100k#4",
+      "cell": "opus-100k",
+      "file": "packages/github/test/ingest.test.ts",
+      "note": {
+        "lineStart": 92,
+        "lineEnd": 104,
+        "text": "Test: every notification here is an `Issue`, so the PR branch with its flipped reuse condition is never reached. Add a burst case with `PullRequest` subjects, some with `latest_comment_url` and some without, and check the head and review-request results and the number of PR fetches."
+      }
+    },
+    {
+      "id": "opus-100k#5",
+      "cell": "opus-100k",
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 299,
+        "lineEnd": 299,
+        "text": "Bug: the filter changed from `msg.ts <= oldest` to `msg.ts < oldest`. `conversations.replies` always returns the thread parent (ts equal to `threadTs`), and it returns the message at the stored cursor too. Both now pass the filter and are turned into messages again on every poll. Change it back to `<=`."
+      }
+    },
+    {
+      "id": "opus-100k#6",
+      "cell": "opus-100k",
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 340,
+        "lineEnd": 341,
+        "text": "Nit: `names` is kept for the life of the process and never expires, so someone who renames themselves keeps their old name until a restart. That is fine if intended. A size cap or a TTL would bound it."
+      }
+    },
+    {
+      "id": "opus-100k#7",
+      "cell": "opus-100k",
+      "file": "packages/slack/test/token.test.ts",
+      "note": {
+        "lineStart": 60,
+        "lineEnd": 60,
+        "text": "Test: the fake never returns the thread parent or a reply whose ts equals `oldest`, which real Slack does, so it does not catch the `<`/`<=` regression. Make `conversations.replies` return the parent message too, and assert that the second poll has no messages."
+      }
+    },
+    {
+      "id": "opus-100k#8",
+      "cell": "opus-100k",
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 587,
+        "lineEnd": 587,
+        "text": "Nit: a missing `num_turns` is reported as `rounds: -1`, and that value goes into the perf counters, where it can skew any sum or average. Leave `rounds` out when it is unknown."
+      }
+    }
+  ]
+}

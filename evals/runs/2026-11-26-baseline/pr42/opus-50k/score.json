@@ -1,19 +1,20 @@
 {
   "findings": 8,
   "unpinned": 0,
-  "bug": {
-    "near": [
-      0
-    ],
-    "judged": [
-      0
-    ],
-    "found": true,
-    "pinned": true
-  },
   "notes": [
     {
       "i": 0,
+      "file": "packages/core/test/concurrent.test.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 27,
+        "text": "Test: `expect(run).rejects.toThrow(\"rate limited\")` is not awaited, so a wrong or missing rejection may not fail this test. Write `await expect(run).rejects.toThrow(...)` and drop the `run.catch` on the next line."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/slack/src/token.ts",
       "note": {
         "lineStart": 368,
         "lineEnd": 368,
@@ -22,12 +23,78 @@
       "pinned": true
     },
     {
-      "i": 1,
+      "i": 2,
+      "file": "packages/slack/src/token.ts",
       "note": {
         "lineStart": 360,
         "lineEnd": 360,
         "text": "Risk: `this.who` is cached for the life of the process. If the token is later reissued for a different user, `me` stays wrong until restart. This is fine only if the token cannot change while the process runs. Otherwise, clear `who` when `auth.test` or a read fails with an auth error."
       },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/slack/test/token.test.ts",
+      "note": {
+        "lineStart": 85,
+        "lineEnd": 94,
+        "text": "Test: the second poll returns no messages, so it never looks up a name, and the test cannot show whether names are cached across polls (they are not, see `token.ts`). Have the second poll return a new message from `U1` and expect no `users.info` call."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 587,
+        "lineEnd": 587,
+        "text": "Nit: when `num_turns` is missing, `rounds` is reported as `-1`, and the perf line shows that next to real counts. Leave `rounds` out of `stats` when it is null, so a missing value cannot be read as a measurement."
+      },
+      "pinned": true
+    },
+    {
+      "i": 5,
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 199,
+        "lineEnd": 209,
+        "text": "Bug: when notifications reject, for example on a REST rate limit, the poll throws at line 206 even if `refreshPrStatuses` already finished. Its `prs.limited` or low `budget.remaining` is thrown away, so no GraphQL hold is set and the next poll spends GraphQL again. Before this change, PR status did not run after a failed notifications read, so nothing was lost. Apply the GraphQL limit or reserve hold from `read` before rethrowing `notified.reason`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 6,
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 167,
+        "lineEnd": 167,
+        "text": "Risk: `this.login` is cached for the life of the process. If the owner runs `gh auth switch` or logs in as someone else, `me` stays the old account. Review-request and self-authored filtering then run against the wrong user until Riker restarts. Consider clearing the cache when a poll fails on auth, or refreshing it now and then."
+      },
+      "pinned": true
+    },
+    {
+      "i": 7,
+      "file": "packages/github/test/poll.test.ts",
+      "note": {
+        "lineStart": 251,
+        "lineEnd": 284,
+        "text": "Test: no test covers one side failing while the other succeeds, such as notifications hitting a REST rate limit while GraphQL comes back `limited`. That is the new failure path in the `allSettled` handling. Add a test that checks which budget gets held in that case."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/slack/src/token.ts",
+      "line": 368,
+      "near": [
+        1
+      ],
+      "judged": [
+        1,
+        3
+      ],
+      "found": true,
       "pinned": true
     }
   ]

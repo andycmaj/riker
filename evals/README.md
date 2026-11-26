@@ -60,11 +60,19 @@ runs.
 - `report.md`, `report.json`: rebuilt from the files by
   `bun run eval:review report runs/<name>`.
 
+`bun run eval:review rescore runs/<name>` judges every cell that ran again from
+its files, with no review run again (cents, on haiku): for when the scoring
+changes.
+
 ## Reading the report
 
 - **bugs found**: planted bugs a note names, by the judge (haiku,
-  `--judge-model`) reading every note on each bug's file, pinned or not. With
-  `--no-judge`, a note within 3 lines of the bug.
+  `--judge-model`) reading every note the cell wrote, on any file, pinned or
+  not: a reviewer may name a bug on the file that shows it (a binding, a
+  caller). With `--no-judge`, a note within 3 lines of the bug. Haiku can go
+  either way on a note that gives a bug's effect but the wrong cause (about one
+  verdict in 40 changed between two judgings), so read a one-bug difference
+  between cells as noise.
 - **pinned**: a note that names it is pinned within 3 lines of it: what the
   owner sees on the line.
 - **near**: some note is within 3 lines, whatever it says.

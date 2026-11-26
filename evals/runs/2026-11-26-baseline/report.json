@@ -1,7 +1,7 @@
 {
   "name": "2026-11-26-baseline",
   "harness": "2ad5122",
-  "spentUsd": 9.181764919999997,
+  "spentUsd": 9.222500359999998,
   "summary": [
     {
       "model": "sonnet",
@@ -23,7 +23,7 @@
       "found": 6,
       "pinned": 6,
       "meanFindings": 5.285714285714286,
-      "meanUnique": 2.2857142857142856,
+      "meanUnique": 2.142857142857143,
       "costUsd": 1.0630715,
       "meanSeconds": 36.575428571428574
     },
@@ -35,7 +35,7 @@
       "found": 6,
       "pinned": 6,
       "meanFindings": 3,
-      "meanUnique": 0.16666666666666666,
+      "meanUnique": 0,
       "costUsd": 0.6332564,
       "meanSeconds": 19.6545
     },
@@ -560,7 +560,7 @@
       "marks": [
         "pinned"
       ],
-      "issues": 9,
+      "issues": 8,
       "unique": 1,
       "costUsd": 0.6662394,
       "ms": 97233,
@@ -584,7 +584,7 @@
       "marks": [
         "pinned"
       ],
-      "issues": 9,
+      "issues": 8,
       "unique": 1,
       "costUsd": 0.18265859999999998,
       "ms": 37773,
@@ -608,7 +608,7 @@
       "marks": [
         "pinned"
       ],
-      "issues": 7,
+      "issues": 6,
       "unique": 0,
       "costUsd": 0.4570911,
       "ms": 66315,
@@ -632,7 +632,7 @@
       "marks": [
         "pinned"
       ],
-      "issues": 6,
+      "issues": 5,
       "unique": 0,
       "costUsd": 0.1406833,
       "ms": 23310,
@@ -656,7 +656,7 @@
       "marks": [
         "pinned"
       ],
-      "issues": 8,
+      "issues": 7,
       "unique": 1,
       "costUsd": 0.3021637999999999,
       "ms": 41105,
@@ -729,7 +729,7 @@
         "pinned"
       ],
       "issues": 7,
-      "unique": 2,
+      "unique": 1,
       "costUsd": 0.2523664,
       "ms": 42930,
       "inputTokens": 106726,
@@ -777,7 +777,7 @@
         "pinned"
       ],
       "issues": 5,
-      "unique": 1,
+      "unique": 0,
       "costUsd": 0.20299450000000002,
       "ms": 27994,
       "inputTokens": 91619,

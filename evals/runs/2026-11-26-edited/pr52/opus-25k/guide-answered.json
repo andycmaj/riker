@@ -1,0 +1,79 @@
+{
+  "title": "Grey out an agent's terminal while it is shown but not attached",
+  "intent": "An agent's terminal shown on the Canvas while detached looked the same as an attached one, so it was not clear where typing would go. This change lays a translucent veil in the theme background over the terminal while it is detached, and clears it on attach.",
+  "sections": [
+    {
+      "title": "Veil drawn over the terminal renderable",
+      "overview": "`ViewportTerminalRenderable` gets a nullable `veil` colour and a `setVeil` setter. After the text buffer renders, it fills the whole rect with the translucent colour, so glyphs stay and their colours fade toward the background. Read this chapter most closely: the guard in `setVeil` is inverted, so a veil colour is never stored and the feature does nothing as written.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/terminal/viewport-terminal.ts",
+          "summary": "Adds a `veil` field, a `setVeil` setter that requests a render, and a `fillRect` pass after `super.renderSelf` when a veil is set.",
+          "notes": [
+            {
+              "lineStart": 64,
+              "lineEnd": 64,
+              "text": "Bug: the guard is inverted. With `veil` starting as `null`, `setVeil(color)` returns early because `color !== null`, so a veil is never stored. Only `setVeil(null)` gets through. Change it to `if (color === this.veil) return;`. Note that `terminals.veil` builds a fresh `RGBA` on every call, so the identity check only skips repeated `null` calls."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Wiring the veil to attach state",
+      "overview": "The terminals context exposes `veil(id, on)`, which builds a half-alpha copy of the theme background and passes it to the view. `TermView` takes an optional `veiled` accessor and pushes it into the context from an effect that also tracks the session list. `TerminalHost` wires `veiled` to the attach state. Two inversions here cancel each other for `TerminalHost` only: `veil` passes `null` when `on` is true, and `TerminalHost` passes `attached()` where the contract says not attached. Any other path gets the opposite of what its comment promises. That includes the cleanup and the default when `veiled` is omitted.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/context/terminals.tsx",
+          "summary": "Adds `VEIL_ALPHA` and a `veil(id, on)` method that sets a translucent background-coloured veil on a terminal's view.",
+          "notes": [
+            {
+              "lineStart": 275,
+              "lineEnd": 275,
+              "text": "Bug: the branch is inverted against the documented contract (\"Greys a terminal's screen out while it is shown but not attached\"). `veil(id, true)` clears the veil and `veil(id, false)` sets it. Use `on ? color : null`, and fix the caller in `TerminalHost` to match."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/src/components/agent-terminal.tsx",
+          "summary": "`TermView` gains a `veiled` accessor that an effect forwards to `terminals.veil`, clearing it on cleanup. `TerminalHost` passes its attach state as `veiled`.",
+          "notes": [
+            {
+              "lineStart": 47,
+              "lineEnd": 48,
+              "text": "Bug: because `terminals.veil` is inverted, the default `veiled` of `false` and the cleanup call `veil(id, false)` both apply the veil instead of clearing it. A `TermView` without `veiled`, or a terminal re-adopted after this view unmounts, ends up greyed out once the `setVeil` guard is fixed. Fix the inversion in `terminals.veil` so these calls do what they say."
+            },
+            {
+              "lineStart": 194,
+              "lineEnd": 194,
+              "text": "Bug: `veiled` is documented as \"shown but not taking keys\", but this passes `props.attached()`, which veils the attached terminal. It only appears to work because `terminals.veil` is inverted too. Pass `() => !props.attached()` and fix `veil` together."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "End-to-end test of veil on detach and attach",
+      "overview": "A new test boots the demo fixture with a fake agent and opens it through the go-to list, which lands detached. It then compares the fg/bg contrast of the agent's text when detached, attached, and detached again. The test asserts the veil lowers contrast, so it should fail against the current `setVeil` guard. Check that it was run.",
+      "diffs": [
+        {
+          "file": "packages/tui/test/veil-detached.test.tsx",
+          "summary": "Adds a render test asserting that a detached agent's text has lower contrast than when attached, and that detaching again restores the veiled contrast.",
+          "notes": [
+            {
+              "lineStart": 92,
+              "lineEnd": 93,
+              "text": "Test: with the inverted `setVeil` guard, no veil is ever drawn, so `veiled` should equal `plain` and this assertion should fail. If it passes, the contrast probe is not measuring what it intends. Run it against the current code to confirm."
+            },
+            {
+              "lineStart": 29,
+              "lineEnd": 29,
+              "text": "Nit: `process.env.RIKER_HOME` is set but never restored in `afterEach`. It leaks a deleted temp path into later tests in the same process."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

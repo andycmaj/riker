@@ -1,0 +1,119 @@
+{
+  "title": "Every gh call goes through one client that reads GitHub's rate-limit headers",
+  "intent": "Riker made gh calls from five places, and each one guessed at rate limits from gh's error text. This change sends every call through one `GithubClient` that runs `gh api -i`, reads the rate-limit headers, and pauses the budget in a shared gate. It also adds handling for secondary limits and a REST reserve.",
+  "sections": [
+    {
+      "title": "The client and the gate's new limit rules",
+      "overview": "`client.ts` is new. It runs `gh api -i`, splits the status, headers and body, and decides whether an answer is a primary limit, a secondary limit or neither (`readLimit`). If only gh's error text mentions a limit, `settle` makes one extra call to find out which kind it is. If the call's budget is paused, the client throws `GhThrottled` before gh runs. The gate gains `limited` (a primary limit waits for the reset; a secondary limit honors `retry-after`, else waits a minute and doubles while it recurs) and `observe` (a reserve pause once the budget runs low). Read this chapter most closely: `observe` and `settle` each have a reversed comparison, and the new tests expect the opposite of what the code does.",
+      "diffs": [
+        {
+          "file": "packages/github/src/client.ts",
+          "summary": "New `GithubClient`: parses `gh api -i` output, classifies rate limits from status, headers and gh's text, throws `GhThrottled`, and saves pauses to `kv`. It exposes `api`, `graphql` and `cli`, and lets owner calls spend into the reserve.",
+          "notes": [
+            {
+              "lineStart": 313,
+              "lineEnd": 315,
+              "text": "Bug: `remaining >= 0` is always true for a real count, so `settle` never returns a primary limit. A spent budget (remaining 0) gets a one-minute secondary pause instead of a pause until the reset. The test at `client.test.ts:138` expects primary. Use `remaining > 0`."
+            },
+            {
+              "lineStart": 308,
+              "lineEnd": 312,
+              "text": "Risk: the fallback reads `.resources[budget]`, which only `gh api rate_limit` returns. For GraphQL, `settle` sends `{ rateLimit { remaining resetAt } }`, whose body is `data.rateLimit`. When GraphQL's headers are missing, the fallback finds nothing and the call always gets the 15-minute unknown pause. Read `data.rateLimit` for GraphQL, or drop the fallback for that budget."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/src/gate.ts",
+          "summary": "Adds `REST_RESERVE`, `SECONDARY_FIRST_MS`, `PauseWhy.secondary`, the `GhLimit` type, and the gate methods `limited` (primary or secondary pause, with strikes) and `observe` (reserve pause from headers).",
+          "notes": [
+            {
+              "lineStart": 138,
+              "lineEnd": 139,
+              "text": "Bug: the reserve check is reversed. It returns null when `remaining` is at or under the reserve, and holds the budget until reset when plenty is left. Every successful background call with a healthy budget pauses that budget until the reset, and a budget that really is low never pauses. Use `remaining > reserveOf(budget)` as the early return. The tests at `client.test.ts:259` and `:272` expect this."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/test/client.test.ts",
+          "summary": "New tests with gh faked. They cover header parsing, primary and secondary limits, the settle lookup, the reserve and owner bypass, Send while limited, and the whole poll through `githubPlugin({ run })`.",
+          "notes": [
+            {
+              "lineStart": 258,
+              "lineEnd": 278,
+              "text": "Test: these reserve tests, the settle test at line 138 and the poll tests at lines 337 and 356 expect the opposite of what `gate.ts:138`, `client.ts:314` and `connector.ts:147` do. As written, they should fail. Run the suite before merging. Nothing tests the seam path (`opts.api`/`opts.prs`) hitting a limit; add a test for it."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Callers moved onto the shared client",
+      "overview": "Each place that spawned gh itself now calls the shared client instead: notifications (`ingest.ts`), PR status (`pr-status.ts`), the guide's review context (`review-context.ts`), and Send (`send.ts` through `draft.ts`). `githubPlugin` builds one client and passes it to the connector, the draft kind and the review source, so one rate limit pauses all of them. The connector no longer builds its own gate; it uses the client's. Its `githubLimited` now only fills in a pause for calls that came through a seam, but its guard has the wrong sign.",
+      "diffs": [
+        {
+          "file": "packages/github/src/connector.ts",
+          "summary": "Takes a `GithubClient` and uses its gate. `api`/`prs` now default to client-backed calls. `pauseWords` now names secondary limits and the REST budget, and a reserve pause on GraphQL no longer marks the status line as an error.",
+          "notes": [
+            {
+              "lineStart": 147,
+              "lineEnd": 150,
+              "text": "Bug: the guard is reversed. For calls through a seam (sim, older tests), nothing is paused yet, so `githubLimited` returns early and the limit is never held. For calls through the client, the pause already exists, so it calls `this.api(\"rate_limit\")` and holds a `rateLimit` pause from that body's reset (or the 15-minute fallback). That can turn a 2-minute GraphQL secondary pause into a long primary one (the test at `client.test.ts:337` expects the secondary pause to stay). Use `if (this.githubGate().pause(budget)) return;`."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/src/pr-status.ts",
+          "summary": "Replaces the spawning `ghPrBatch` with `prBatchVia(client)`. `fetch` is now required in `refreshPrStatus` and `refreshPrStatuses`.",
+          "notes": []
+        },
+        {
+          "file": "packages/github/src/ingest.ts",
+          "summary": "Removes the spawning `ghApi`. `pollGithub` now needs its `api` passed in.",
+          "notes": []
+        },
+        {
+          "file": "packages/github/src/review-context.ts",
+          "summary": "Removes the spawning `ghGraphql`. `githubReviews` now needs its GraphQL runner passed in.",
+          "notes": []
+        },
+        {
+          "file": "packages/github/src/send.ts",
+          "summary": "`githubSend` takes the client and makes owner calls: the comment goes through `client.api`, and review, merge and close go through `client.cli`. Any error, including `GhThrottled`, is wrapped as a `SendError`.",
+          "notes": []
+        },
+        {
+          "file": "packages/github/src/draft.ts",
+          "summary": "`githubComment` is now a factory that takes the client, so Send shares the plugin's gate.",
+          "notes": []
+        },
+        {
+          "file": "packages/github/src/index.ts",
+          "summary": "`githubPlugin` builds one `GithubClient` (with an injectable `run`), passes it to the connector, drafts and reviews, and returns it with the plugin. Exports `GithubClient`.",
+          "notes": []
+        },
+        {
+          "file": "packages/github/test/draft.test.ts",
+          "summary": "Builds the draft kind with a `GithubClient` to match the new factory.",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "Docs",
+      "overview": "`AGENTS.md` and the architecture page now describe `client.ts` as the one door to gh, along with the secondary-limit and REST-reserve rules. Doc text only.",
+      "diffs": [
+        {
+          "file": "AGENTS.md",
+          "summary": "Adds `client.ts` to the package line and rewrites the GitHub gate notes for headers, secondary limits and both reserves.",
+          "notes": []
+        },
+        {
+          "file": "docs/architecture.html",
+          "summary": "Lists `client.ts` in the connectors node, the package table and the file tree, describes the new gate rules, and updates the footer stamp.",
+          "notes": []
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

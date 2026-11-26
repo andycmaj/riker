@@ -1,19 +1,20 @@
 {
   "findings": 8,
   "unpinned": 0,
-  "bug": {
-    "near": [
-      0
-    ],
-    "judged": [
-      0
-    ],
-    "found": true,
-    "pinned": true
-  },
   "notes": [
     {
       "i": 0,
+      "file": "packages/core/test/concurrent.test.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 27,
+        "text": "Test: `expect(run).rejects.toThrow(...)` is not awaited, so the assertion can settle after the test finishes and may never be checked. Use `await expect(run).rejects.toThrow(\"rate limited\")` and drop the separate `run.catch`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/slack/src/token.ts",
       "note": {
         "lineStart": 363,
         "lineEnd": 369,
@@ -22,12 +23,78 @@
       "pinned": true
     },
     {
-      "i": 1,
+      "i": 2,
+      "file": "packages/slack/src/token.ts",
       "note": {
         "lineStart": 247,
         "lineEnd": 251,
         "text": "Risk: if `users.conversations` throws, `Promise.all` rejects right away while the mention search and thread reads keep running in the background, and their results are thrown away. The cost is a few wasted calls on a failing poll. Use `Promise.allSettled` if those calls should finish before the poll reports its error."
       },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/slack/test/token.test.ts",
+      "note": {
+        "lineStart": 85,
+        "lineEnd": 94,
+        "text": "Test: the second poll finds no new messages, so it never needs a name, and the test cannot tell whether names are cached. That is why it misses the copied-map bug in `TokenTransport.poll`. Give the second poll a new line from `U1` and assert `users.info` is not called again."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 206,
+        "lineEnd": 209,
+        "text": "Risk: when notifications reject, the throw skips the `prs.limited` and GraphQL reserve checks below, even though the GraphQL read went out and may have hit its limit. A REST failure can then hide a GraphQL limit until the next poll. Handle a fulfilled `read` before rethrowing `notified.reason`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 5,
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 167,
+        "lineEnd": 167,
+        "text": "Nit: `this.login` is kept for the whole process, so after `gh auth switch` the poll keeps the old login for review-request and self-filtering checks until restart. If that matters, clear it when a poll gets an auth error."
+      },
+      "pinned": true
+    },
+    {
+      "i": 6,
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 410,
+        "lineEnd": 410,
+        "text": "Risk: the mention search no longer includes the user's display name, so a message that names the user in plain text, without an `<@ID>` mention, is no longer found. Confirm this is intended."
+      },
+      "pinned": true
+    },
+    {
+      "i": 7,
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 587,
+        "lineEnd": 587,
+        "text": "Nit: a missing `num_turns` is recorded as `rounds: -1`, which drags down any sum or average taken over perf counters. Leave `rounds` out when it is unknown."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/slack/src/token.ts",
+      "line": 368,
+      "near": [
+        1
+      ],
+      "judged": [
+        1,
+        3
+      ],
+      "found": true,
       "pinned": true
     }
   ]

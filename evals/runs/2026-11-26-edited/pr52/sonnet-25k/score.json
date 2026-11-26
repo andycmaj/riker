@@ -1,0 +1,74 @@
+{
+  "findings": 3,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/tui/src/terminal/viewport-terminal.ts",
+      "note": {
+        "lineStart": 64,
+        "lineEnd": 64,
+        "text": "Bug: the guard is inverted. `color !== this.veil` returns early on every real change, so a non-null veil is never stored. It should be `color === this.veil`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/tui/src/context/terminals.tsx",
+      "note": {
+        "lineStart": 275,
+        "lineEnd": 275,
+        "text": "Bug: `on ? null : color` is inverted. Turning the veil on clears it, and turning it off sets it. It should be `on ? color : null`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 194,
+        "lineEnd": 194,
+        "text": "Bug: `veiled={() => props.attached()}` veils the terminal while it is attached. The veil is meant for the detached state, so this should be `!props.attached()`."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "line": 194,
+      "near": [
+        2
+      ],
+      "judged": [
+        2
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/tui/src/context/terminals.tsx",
+      "line": 275,
+      "near": [
+        1
+      ],
+      "judged": [
+        1
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/tui/src/terminal/viewport-terminal.ts",
+      "line": 64,
+      "near": [
+        0
+      ],
+      "judged": [
+        0
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ]
+}

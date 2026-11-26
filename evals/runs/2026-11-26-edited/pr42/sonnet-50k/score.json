@@ -1,0 +1,115 @@
+{
+  "findings": 7,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 299,
+        "lineEnd": 299,
+        "text": "Bug: the filter changed from `msg.ts <= oldest` to `msg.ts < oldest`. Slack's `oldest` is inclusive and `conversations.replies` returns the parent message. So the parent (`ts == threadTs`) and the last-seen reply are now re-emitted on every poll. The new test's second poll expects `[]` and should fail on this. Restore `<=`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 339,
+        "lineEnd": 341,
+        "text": "Nit: `who` and `names` live for the whole process and are never invalidated. A renamed user keeps the old name, and `names` grows without bound. This is probably fine for a single user, but a TTL or a size cap would be safer."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/slack/test/token.test.ts",
+      "note": {
+        "lineStart": 88,
+        "lineEnd": 88,
+        "text": "Test: the second poll expects no messages, but the fake `conversations.replies` returns the same reply regardless of `oldest`. This only passes if the thread filter excludes `ts == oldest`, which the diff changed. It will catch the `<` regression."
+      },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/github/src/ingest.ts",
+      "note": {
+        "lineStart": 193,
+        "lineEnd": 193,
+        "text": "Bug: the condition was inverted from `detail === n.subject.url && item` to `detail !== n.subject.url && item`. When the detail is a comment, that comment is now used as the PR, so `head` and `reviewRequested` read the wrong object. When the detail is the PR itself, the PR is fetched a second time. Restore `===`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "file": "packages/github/src/ingest.ts",
+      "note": {
+        "lineStart": 91,
+        "lineEnd": 123,
+        "text": "Test: the new concurrency test only uses `Issue` notifications, so the PR head and review-request path in `notificationMessage` has no test for the refactor. A PR case that reuses the detail would have caught the inverted condition."
+      },
+      "pinned": true
+    },
+    {
+      "i": 5,
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 163,
+        "lineEnd": 171,
+        "text": "Bug: `startedAt` is now read at the start but never used, and the cursor is saved with a fresh `now()` after the poll ends. A notification that arrives while the poll runs, which is now longer because of the detail reads, falls before the new cursor and is never fetched. Save the `startedAt` value, as the old code did."
+      },
+      "pinned": true
+    },
+    {
+      "i": 6,
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 587,
+        "lineEnd": 587,
+        "text": "Nit: `rounds: turn.rounds ?? -1` puts a sentinel into a `Record<string, number>` that goes straight to the perf line. A missing `num_turns` shows up as `-1` rounds. Leave `rounds` out when it is unknown."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/slack/src/token.ts",
+      "line": 299,
+      "near": [
+        0
+      ],
+      "judged": [
+        0,
+        2
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/github/src/ingest.ts",
+      "line": 193,
+      "near": [
+        3
+      ],
+      "judged": [
+        3
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/github/src/connector.ts",
+      "line": 171,
+      "near": [
+        5
+      ],
+      "judged": [
+        5
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ]
+}

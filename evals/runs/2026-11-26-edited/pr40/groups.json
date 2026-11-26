@@ -1,0 +1,524 @@
+{
+  "by": "haiku",
+  "groups": [
+    [
+      "sonnet-25k#2",
+      "opus-25k#3",
+      "sonnet-50k#0",
+      "opus-50k#1",
+      "opus-100k#2",
+      "sonnet-100k#2",
+      "opus-50k#4",
+      "opus-50k#5"
+    ],
+    [
+      "sonnet-25k#0",
+      "opus-25k#0",
+      "sonnet-50k#1",
+      "opus-50k#0",
+      "sonnet-100k#0",
+      "opus-100k#0",
+      "opus-50k#2",
+      "opus-50k#3"
+    ],
+    [
+      "sonnet-25k#4",
+      "sonnet-50k#3",
+      "sonnet-100k#3",
+      "opus-25k#8",
+      "opus-50k#6",
+      "opus-50k#8",
+      "opus-100k#4"
+    ],
+    [
+      "opus-25k#1",
+      "opus-100k#1"
+    ],
+    [
+      "sonnet-25k#1"
+    ],
+    [
+      "sonnet-25k#3"
+    ],
+    [
+      "sonnet-25k#5"
+    ],
+    [
+      "sonnet-25k#6"
+    ],
+    [
+      "sonnet-50k#2"
+    ],
+    [
+      "sonnet-50k#4"
+    ],
+    [
+      "sonnet-100k#1"
+    ],
+    [
+      "opus-25k#2"
+    ],
+    [
+      "opus-25k#4"
+    ],
+    [
+      "opus-25k#5"
+    ],
+    [
+      "opus-25k#6"
+    ],
+    [
+      "opus-25k#7"
+    ],
+    [
+      "opus-25k#9"
+    ],
+    [
+      "opus-50k#7"
+    ],
+    [
+      "opus-50k#9"
+    ],
+    [
+      "opus-100k#3"
+    ]
+  ],
+  "overlap": {
+    "sonnet-25k": {
+      "issues": 7,
+      "unique": 4
+    },
+    "opus-25k": {
+      "issues": 10,
+      "unique": 6
+    },
+    "sonnet-50k": {
+      "issues": 5,
+      "unique": 2
+    },
+    "opus-50k": {
+      "issues": 5,
+      "unique": 2
+    },
+    "opus-100k": {
+      "issues": 5,
+      "unique": 1
+    },
+    "sonnet-100k": {
+      "issues": 4,
+      "unique": 1
+    }
+  },
+  "findings": [
+    {
+      "id": "sonnet-25k#0",
+      "cell": "sonnet-25k",
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 314,
+        "lineEnd": 315,
+        "text": "Bug: `remaining >= 0` counts a spent budget (`remaining === 0`) as a secondary limit, so the `primary` branch can never be reached, because `remaining` is never negative. A spent budget loses its `resetAt` and gets the secondary backoff instead of waiting for the reset. Use `remaining > 0` for secondary and return `primary` with `resetAt` when it is 0."
+      }
+    },
+    {
+      "id": "sonnet-25k#1",
+      "cell": "sonnet-25k",
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 254,
+        "lineEnd": 254,
+        "text": "Risk: `JSON.parse(res.body)` throws a bare `SyntaxError` when gh exits 0 with an empty body. `api()` guards this with `|| \"null\"`, but `graphql()` does not. Guard it the same way, or throw a message that names the call."
+      }
+    },
+    {
+      "id": "sonnet-25k#2",
+      "cell": "sonnet-25k",
+      "file": "packages/github/src/gate.ts",
+      "note": {
+        "lineStart": 138,
+        "lineEnd": 138,
+        "text": "Bug: The condition is inverted. `remaining <= reserveOf(budget)` returns null, so a budget under the reserve is never held. A budget with plenty left is held until its reset. It should return null when `remaining > reserveOf(budget) || resetAt <= now`. Add a test for each side."
+      }
+    },
+    {
+      "id": "sonnet-25k#3",
+      "cell": "sonnet-25k",
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 111,
+        "lineEnd": 112,
+        "text": "Nit: `.catch(() => null)` hides any failure of `throttled`, including the 'was not throttled' error. The step only needs to show that a call reaches `gh` after the reset, and the `toHaveLength(1)` check does that. Drop the `throttled` wrapper and use `client.api(\"user\").catch(() => null)`, so the intent is clear."
+      }
+    },
+    {
+      "id": "sonnet-25k#4",
+      "cell": "sonnet-25k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 147,
+        "lineEnd": 147,
+        "text": "Risk: When a seam (`opts.api` or `opts.prs`) reports a limit, nothing has paused the gate, so this early return skips the `rate_limit` lookup. The limit is then never held. The comment above says the seam path still asks `gh api rate_limit`. Hold a default pause for the seam path, or only return early when the call went through the client."
+      }
+    },
+    {
+      "id": "sonnet-25k#5",
+      "cell": "sonnet-25k",
+      "file": "packages/github/src/send.ts",
+      "note": {
+        "lineStart": 7,
+        "lineEnd": 7,
+        "text": "Nit: the `@riker/core/log` import sits between the local imports and the `SendError` import group. Move it up with the other `@riker/core` imports."
+      }
+    },
+    {
+      "id": "sonnet-25k#6",
+      "cell": "sonnet-25k",
+      "file": "packages/github/src/send.ts",
+      "note": {
+        "lineStart": 13,
+        "lineEnd": 24,
+        "text": "Risk: the exported `gh` helper is removed and the `githubSend` signature now needs a `client`. Any other caller of `gh` or `githubSend` outside this batch would break. Check that none remain. A throttle error such as `GhThrottled` now becomes a `SendError` with only its message, so the caller can no longer tell a rate limit from other failures."
+      }
+    },
+    {
+      "id": "opus-25k#0",
+      "cell": "opus-25k",
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 313,
+        "lineEnd": 315,
+        "text": "Bug: `remaining >= 0` is always true for a real count, so `settle` always returns a secondary limit, even when the budget is spent. The pause then lasts about a minute instead of lasting until `resetAt`, and Riker keeps hitting a spent budget. Use `remaining > 0`, which matches `limitedUntil` in gate.ts. The tests at client.test.ts lines 142 and 155 expect a primary pause and should fail as the code stands."
+      }
+    },
+    {
+      "id": "opus-25k#1",
+      "cell": "opus-25k",
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 308,
+        "lineEnd": 312,
+        "text": "Risk: for GraphQL, the fallback reads `resources.graphql` from the body. The `{ rateLimit { remaining resetAt } }` query answers in `data.rateLimit`, with `resetAt` as an ISO string, so the fallback never finds anything. When the headers are missing, a words-only GraphQL limit always becomes the 15-minute unknown pause. Parse `data.rateLimit` when `budget` is GraphQL, or use `gh api rate_limit` for both budgets."
+      }
+    },
+    {
+      "id": "opus-25k#2",
+      "cell": "opus-25k",
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 191,
+        "lineEnd": 206,
+        "text": "Risk: if `gate()` is first called before the store is open, every `kvGet` throws and is swallowed. The empty gate is then cached for good, so a saved pause never loads. `saved()` calls `kvSet` without a guard, so the same timing can throw out of `call()` after a successful response. Either build the gate only after the store is open, or leave `theGate` unset when the load fails."
+      }
+    },
+    {
+      "id": "opus-25k#3",
+      "cell": "opus-25k",
+      "file": "packages/github/src/gate.ts",
+      "note": {
+        "lineStart": 136,
+        "lineEnd": 140,
+        "text": "Bug: the reserve check is inverted. It returns `null` when `remaining <= reserveOf(budget)` and holds the budget until reset when plenty is left. So every healthy call (say 4985 remaining) pauses REST or GraphQL for up to an hour, and a nearly spent budget is never saved. It should be `remaining > reserveOf(budget) || resetAt <= now` returning null. Add a test where a 200 with high remaining leaves the next call unpaused."
+      }
+    },
+    {
+      "id": "opus-25k#4",
+      "cell": "opus-25k",
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 258,
+        "lineEnd": 277,
+        "text": "Test: only the REST side of the reserve is tested for a low budget. GraphQL has its own threshold (`GRAPHQL_RESERVE`, 1000) and only gets a 'plenty left' case. Add a `graphql(GRAPHQL_RESERVE - 1)` case that checks `pause(GhBudget.graphql)` returns `PauseWhy.reserve`."
+      }
+    },
+    {
+      "id": "opus-25k#5",
+      "cell": "opus-25k",
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 190,
+        "lineEnd": 212,
+        "text": "Test: `GithubGate.limited` treats retry-after one way on the first strike (`n === 1 && asked`) and another way after that (`Math.max(asked, backoff)`). Only the first-strike retry-after path is tested. Add a repeat strike with a short `Retry-After` and check that the doubled backoff wins."
+      }
+    },
+    {
+      "id": "opus-25k#6",
+      "cell": "opus-25k",
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 356,
+        "lineEnd": 364,
+        "text": "Test: this test checks only the status-line text. It never checks that notifications stopped reaching gh after the reserve paused REST, which is the behavior its name promises. Record `gh.calls.length` after the first poll and expect no new non-`user` calls after the second. The wrapper is also unnecessary, since `gh` already answers `user` with the same low headers."
+      }
+    },
+    {
+      "id": "opus-25k#7",
+      "cell": "opus-25k",
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 77,
+        "lineEnd": 90,
+        "text": "Test: `parseIncluded` loops over repeated `HTTP/...` heads (a redirect or an interim response printed before the final one) and keeps the last status and headers. No case covers more than one head. Add one so the loop's `headers.clear()` and body slicing are tested."
+      }
+    },
+    {
+      "id": "opus-25k#8",
+      "cell": "opus-25k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 146,
+        "lineEnd": 147,
+        "text": "Bug: this guard is inverted from its comment. Through a seam (`opts.api`/`opts.prs`) nothing is paused yet, so it returns and a rate limit never pauses. Through the client the budget is already paused, so it calls `rate_limit` anyway (on REST this throws `GhThrottled` against a held budget) and then `holdGithub` replaces the client's pause, including a secondary backoff, with `limitedUntil`'s guess. It should return when the pause already exists, and ask `rate_limit` only when it does not."
+      }
+    },
+    {
+      "id": "opus-25k#9",
+      "cell": "opus-25k",
+      "file": "packages/github/src/send.ts",
+      "note": {
+        "lineStart": 50,
+        "lineEnd": 59,
+        "text": "Risk: in the merge case the comment goes through `client.api`, which uses the REST budget, and the merge goes through `client.cli`, which uses the GraphQL budget. If GraphQL is held by a primary or secondary limit, the gate rejects the merge without calling GitHub, after the comment has already posted. The owner then sees a failed Send, and a retry posts the comment a second time. Check `client.gate().pause(GhBudget.graphql)` before posting the comment, or put the merge first."
+      }
+    },
+    {
+      "id": "sonnet-50k#0",
+      "cell": "sonnet-50k",
+      "file": "packages/github/src/gate.ts",
+      "note": {
+        "lineStart": 138,
+        "lineEnd": 138,
+        "text": "Bug: the condition is inverted. `remaining <= reserveOf(budget)` returns null, so a low budget is never held. Every healthy call (`remaining` above the reserve) holds the budget until its reset. Should be `remaining > reserve || resetAt <= now` to return null."
+      }
+    },
+    {
+      "id": "sonnet-50k#1",
+      "cell": "sonnet-50k",
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 313,
+        "lineEnd": 316,
+        "text": "Bug: `remaining >= 0` is always true for a number read from headers, so a spent budget (`remaining === 0`) is classed `secondary` and the `primary` branch never runs. Use `remaining > 0` for secondary. This wrongly gives a spent budget a short backoff instead of waiting for its reset."
+      }
+    },
+    {
+      "id": "sonnet-50k#2",
+      "cell": "sonnet-50k",
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 265,
+        "lineEnd": 275,
+        "text": "Test: `settle` runs a second `gh` call after a limited response, and its path (headers first, then body fallback, then the 15 minute default) is subtle. Make sure `client.test.ts` covers the `remaining === 0` case, which would have caught the bug above."
+      }
+    },
+    {
+      "id": "sonnet-50k#3",
+      "cell": "sonnet-50k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 147,
+        "lineEnd": 147,
+        "text": "Risk: the early return when the gate has no pause means a limit reported through the `api` or `prs` seams (sim, tests) never reaches the `rate_limit` lookup below. Nothing pauses the budget, so the poll retries at once. The comment above says the seam path asks `gh api rate_limit`, which contradicts this. Only return early when the call went through the real client."
+      }
+    },
+    {
+      "id": "sonnet-50k#4",
+      "cell": "sonnet-50k",
+      "file": "packages/github/src/pr-status.ts",
+      "note": {
+        "lineStart": 250,
+        "lineEnd": 252,
+        "text": "Risk: the old code threw when the answer had no `data` and `gh` exited non-zero. Now `client.graphql` returns any body that exits 1 with a 2xx status, and `readPrBatch` runs on it. An errors-only answer is no longer a whole-batch failure unless `readPrBatch` handles it. Confirm that it does, and add a test."
+      }
+    },
+    {
+      "id": "opus-50k#0",
+      "cell": "opus-50k",
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 313,
+        "lineEnd": 316,
+        "text": "Bug: `remaining >= 0` is always true once `remaining` is non-null, so `settle` never returns `primary`. A spent budget (remaining 0) is treated as a secondary limit and gets a one-minute backoff instead of waiting for its known reset. Use `remaining > 0` for secondary and return `primary` with `resetAt` otherwise."
+      }
+    },
+    {
+      "id": "opus-50k#1",
+      "cell": "opus-50k",
+      "file": "packages/github/src/gate.ts",
+      "note": {
+        "lineStart": 138,
+        "lineEnd": 139,
+        "text": "Bug: the reserve check is inverted. `observe` returns null when `remaining <= reserve` and holds the budget until reset when plenty is left. So every successful call with a healthy budget pauses that budget for the rest of the hour, and a nearly spent one is never saved. It should return null when `remaining > reserveOf(budget)`."
+      }
+    },
+    {
+      "id": "opus-50k#2",
+      "cell": "opus-50k",
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 138,
+        "lineEnd": 149,
+        "text": "Bug: this test should fail against the current source. `settle` in `client.ts:314` returns `secondary` when `remaining >= 0`, so the GraphQL headers' `remaining: 0` becomes a secondary pause of one minute, not a pause until `RESET_S`. The check in `settle` should be `remaining > 0`."
+      }
+    },
+    {
+      "id": "opus-50k#3",
+      "cell": "opus-50k",
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 151,
+        "lineEnd": 162,
+        "text": "Bug: this test hits the same `remaining >= 0` check in `client.ts:314`. The `rate_limit` body's `core.remaining: 0` is read as a secondary limit, so `err.pause` will not equal the reset with `PauseWhy.rateLimit`."
+      }
+    },
+    {
+      "id": "opus-50k#4",
+      "cell": "opus-50k",
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 236,
+        "lineEnd": 246,
+        "text": "Bug: the check on line 245 should fail. `GithubGate.observe` in `gate.ts:138` returns early when `remaining <= reserveOf(budget)`, so the condition is backwards. The 403's `core(4900)` headers hold a `reserve` pause on REST, which is the opposite of what the test expects. Flip the check to `remaining > reserveOf(budget)`."
+      }
+    },
+    {
+      "id": "opus-50k#5",
+      "cell": "opus-50k",
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 259,
+        "lineEnd": 277,
+        "text": "Bug: both reserve tests run into the backwards `observe` check in `gate.ts:138`. `REST_RESERVE - 1` pauses nothing, while `graphql(4000)` holds a reserve pause. Every healthy call through the client then pauses its budget until the reset. That also breaks the poll tests at 323 and 356, because the `user` call with `core(4000)` pauses REST."
+      }
+    },
+    {
+      "id": "opus-50k#6",
+      "cell": "opus-50k",
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 337,
+        "lineEnd": 354,
+        "text": "Bug: this test should fail on line 349. `githubLimited` in `connector.ts:147` returns only when the budget is not paused, so the guard is backwards. When the client has already paused GraphQL, the connector still calls `rate_limit`, gets no `graphql` entry, and stretches the 120s secondary pause to `UNKNOWN_RESET_PAUSE_MS` with `PauseWhy.rateLimit`. The guard should be `if (this.githubGate().pause(budget)) return;`, as its comment says."
+      }
+    },
+    {
+      "id": "opus-50k#7",
+      "cell": "opus-50k",
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 309,
+        "lineEnd": 365,
+        "text": "Test: nothing here covers `GithubConnector.refreshTask`. That path falls back to REST while GraphQL is paused and also goes through the backwards `githubLimited` guard. Add a turn-end refresh test where GraphQL is limited, so the fallback and the length of the pause are both checked."
+      }
+    },
+    {
+      "id": "opus-50k#8",
+      "cell": "opus-50k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 147,
+        "lineEnd": 147,
+        "text": "Bug: the guard is inverted relative to the comment above it. When the budget is already paused (the client path), it calls `rate_limit` again and re-holds the budget as `rateLimit` until the reset, which can stretch a short secondary pause to a full reset window. When it is not paused (a seam), it returns and never pauses at all. It should be `if (this.githubGate().pause(budget)) return;`."
+      }
+    },
+    {
+      "id": "opus-50k#9",
+      "cell": "opus-50k",
+      "file": "docs/architecture.html",
+      "note": {
+        "lineStart": 492,
+        "lineEnd": 492,
+        "text": "Nit: The footer says the page was checked against main at `6dba915` with the throttling changes. But `6dba915` is the merge of PR #37, which is older than this branch's base (`b6568fa`, PR #38), and none of these changes are in it. Stamp it with the commit this lands as, or the base it was checked on."
+      }
+    },
+    {
+      "id": "sonnet-100k#0",
+      "cell": "sonnet-100k",
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 314,
+        "lineEnd": 315,
+        "text": "Bug: `remaining >= 0` is true when `remaining` is 0, so a spent budget is classed as secondary and the reset time is ignored. It should be `remaining > 0`. The 'GraphQL's own headers say when it resets' test in `client.test.ts` (headers say 0) would fail on this line."
+      }
+    },
+    {
+      "id": "sonnet-100k#1",
+      "cell": "sonnet-100k",
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 150,
+        "lineEnd": 150,
+        "text": "Nit: `githubLimited` in `connector.ts` calls `this.api(\"rate_limit\")` while the budget is paused. With the real client that call is refused with `GhThrottled`, so the lookup always fails and only logs a warning."
+      }
+    },
+    {
+      "id": "sonnet-100k#2",
+      "cell": "sonnet-100k",
+      "file": "packages/github/src/gate.ts",
+      "note": {
+        "lineStart": 138,
+        "lineEnd": 138,
+        "text": "Bug: the condition is inverted. `remaining <= reserveOf(budget)` returns null, so a budget under the reserve is never held and a budget with plenty left is. It should be `remaining >= reserve`. The reserve tests in `client.test.ts` expect the opposite."
+      }
+    },
+    {
+      "id": "sonnet-100k#3",
+      "cell": "sonnet-100k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 147,
+        "lineEnd": 147,
+        "text": "Risk: `githubLimited` now returns early when nothing is paused. A limit reported through the `api` or `prs` seams, which the AGENTS.md change says still exist, never reaches the `rate_limit` lookup or `holdGithub`. Those paths used to pause and now silently don't."
+      }
+    },
+    {
+      "id": "opus-100k#0",
+      "cell": "opus-100k",
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 313,
+        "lineEnd": 315,
+        "text": "Bug: `remaining >= 0` is always true for a real count, so `settle` never returns a primary limit. A spent budget (remaining 0) gets a one-minute secondary pause instead of a pause until the reset. The test at `client.test.ts:138` expects primary. Use `remaining > 0`."
+      }
+    },
+    {
+      "id": "opus-100k#1",
+      "cell": "opus-100k",
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 308,
+        "lineEnd": 312,
+        "text": "Risk: the fallback reads `.resources[budget]`, which only `gh api rate_limit` returns. For GraphQL, `settle` sends `{ rateLimit { remaining resetAt } }`, whose body is `data.rateLimit`. When GraphQL's headers are missing, the fallback finds nothing and the call always gets the 15-minute unknown pause. Read `data.rateLimit` for GraphQL, or drop the fallback for that budget."
+      }
+    },
+    {
+      "id": "opus-100k#2",
+      "cell": "opus-100k",
+      "file": "packages/github/src/gate.ts",
+      "note": {
+        "lineStart": 138,
+        "lineEnd": 139,
+        "text": "Bug: the reserve check is reversed. It returns null when `remaining` is at or under the reserve, and holds the budget until reset when plenty is left. Every successful background call with a healthy budget pauses that budget until the reset, and a budget that really is low never pauses. Use `remaining > reserveOf(budget)` as the early return. The tests at `client.test.ts:259` and `:272` expect this."
+      }
+    },
+    {
+      "id": "opus-100k#3",
+      "cell": "opus-100k",
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 258,
+        "lineEnd": 278,
+        "text": "Test: these reserve tests, the settle test at line 138 and the poll tests at lines 337 and 356 expect the opposite of what `gate.ts:138`, `client.ts:314` and `connector.ts:147` do. As written, they should fail. Run the suite before merging. Nothing tests the seam path (`opts.api`/`opts.prs`) hitting a limit; add a test for it."
+      }
+    },
+    {
+      "id": "opus-100k#4",
+      "cell": "opus-100k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 147,
+        "lineEnd": 150,
+        "text": "Bug: the guard is reversed. For calls through a seam (sim, older tests), nothing is paused yet, so `githubLimited` returns early and the limit is never held. For calls through the client, the pause already exists, so it calls `this.api(\"rate_limit\")` and holds a `rateLimit` pause from that body's reset (or the 15-minute fallback). That can turn a 2-minute GraphQL secondary pause into a long primary one (the test at `client.test.ts:337` expects the secondary pause to stay). Use `if (this.githubGate().pause(budget)) return;`."
+      }
+    }
+  ]
+}

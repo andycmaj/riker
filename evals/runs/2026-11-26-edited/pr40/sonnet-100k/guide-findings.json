@@ -1,0 +1,39 @@
+{
+  "id": "",
+  "title": "One gh client that reads GitHub's rate-limit headers",
+  "base": "b6568face38f23fb1923583933507c18afb3d531",
+  "findings": [
+    {
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 314,
+        "lineEnd": 315,
+        "text": "Bug: `remaining >= 0` is true when `remaining` is 0, so a spent budget is classed as secondary and the reset time is ignored. It should be `remaining > 0`. The 'GraphQL's own headers say when it resets' test in `client.test.ts` (headers say 0) would fail on this line."
+      }
+    },
+    {
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 150,
+        "lineEnd": 150,
+        "text": "Nit: `githubLimited` in `connector.ts` calls `this.api(\"rate_limit\")` while the budget is paused. With the real client that call is refused with `GhThrottled`, so the lookup always fails and only logs a warning."
+      }
+    },
+    {
+      "file": "packages/github/src/gate.ts",
+      "note": {
+        "lineStart": 138,
+        "lineEnd": 138,
+        "text": "Bug: the condition is inverted. `remaining <= reserveOf(budget)` returns null, so a budget under the reserve is never held and a budget with plenty left is. It should be `remaining >= reserve`. The reserve tests in `client.test.ts` expect the opposite."
+      }
+    },
+    {
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 147,
+        "lineEnd": 147,
+        "text": "Risk: `githubLimited` now returns early when nothing is paused. A limit reported through the `api` or `prs` seams, which the AGENTS.md change says still exist, never reaches the `rate_limit` lookup or `holdGithub`. Those paths used to pause and now silently don't."
+      }
+    }
+  ]
+}

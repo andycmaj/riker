@@ -1,0 +1,95 @@
+{
+  "findings": 5,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/github/src/gate.ts",
+      "note": {
+        "lineStart": 138,
+        "lineEnd": 138,
+        "text": "Bug: the condition is inverted. `remaining <= reserveOf(budget)` returns null, so a low budget is never held. Every healthy call (`remaining` above the reserve) holds the budget until its reset. Should be `remaining > reserve || resetAt <= now` to return null."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 313,
+        "lineEnd": 316,
+        "text": "Bug: `remaining >= 0` is always true for a number read from headers, so a spent budget (`remaining === 0`) is classed `secondary` and the `primary` branch never runs. Use `remaining > 0` for secondary. This wrongly gives a spent budget a short backoff instead of waiting for its reset."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 265,
+        "lineEnd": 275,
+        "text": "Test: `settle` runs a second `gh` call after a limited response, and its path (headers first, then body fallback, then the 15 minute default) is subtle. Make sure `client.test.ts` covers the `remaining === 0` case, which would have caught the bug above."
+      },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 147,
+        "lineEnd": 147,
+        "text": "Risk: the early return when the gate has no pause means a limit reported through the `api` or `prs` seams (sim, tests) never reaches the `rate_limit` lookup below. Nothing pauses the budget, so the poll retries at once. The comment above says the seam path asks `gh api rate_limit`, which contradicts this. Only return early when the call went through the real client."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "file": "packages/github/src/pr-status.ts",
+      "note": {
+        "lineStart": 250,
+        "lineEnd": 252,
+        "text": "Risk: the old code threw when the answer had no `data` and `gh` exited non-zero. Now `client.graphql` returns any body that exits 1 with a 2xx status, and `readPrBatch` runs on it. An errors-only answer is no longer a whole-batch failure unless `readPrBatch` handles it. Confirm that it does, and add a test."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/github/src/client.ts",
+      "line": 314,
+      "near": [
+        1
+      ],
+      "judged": [
+        1,
+        2
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/github/src/connector.ts",
+      "line": 147,
+      "near": [
+        3
+      ],
+      "judged": [
+        3
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/github/src/gate.ts",
+      "line": 138,
+      "near": [
+        0
+      ],
+      "judged": [
+        0
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ]
+}

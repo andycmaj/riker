@@ -1,0 +1,213 @@
+{
+  "by": "haiku",
+  "groups": [
+    [
+      "sonnet-25k#0",
+      "opus-25k#0",
+      "sonnet-50k#0",
+      "opus-50k#0"
+    ],
+    [
+      "sonnet-25k#2",
+      "opus-25k#1",
+      "opus-25k#3",
+      "sonnet-50k#1",
+      "opus-50k#1"
+    ],
+    [
+      "sonnet-25k#1",
+      "opus-25k#2",
+      "sonnet-50k#2",
+      "opus-50k#3"
+    ],
+    [
+      "opus-25k#4"
+    ],
+    [
+      "opus-50k#2"
+    ],
+    [
+      "opus-50k#4"
+    ]
+  ],
+  "overlap": {
+    "sonnet-25k": {
+      "issues": 3,
+      "unique": 0
+    },
+    "opus-25k": {
+      "issues": 4,
+      "unique": 1
+    },
+    "sonnet-50k": {
+      "issues": 3,
+      "unique": 0
+    },
+    "opus-50k": {
+      "issues": 5,
+      "unique": 2
+    }
+  },
+  "findings": [
+    {
+      "id": "sonnet-25k#0",
+      "cell": "sonnet-25k",
+      "file": "packages/core/src/search.ts",
+      "note": {
+        "lineStart": 404,
+        "lineEnd": 404,
+        "text": "Bug: the filter is inverted. With `showDone` true it drops closed docs, and with false it keeps them. So done work shows by default and never shows when the toggle is on. The `closed` list below it is then always empty. It should be `showDone ? docs : docs.filter((d) => !d.closed)`. The new tests fail as written."
+      }
+    },
+    {
+      "id": "sonnet-25k#1",
+      "cell": "sonnet-25k",
+      "file": "packages/tui/src/components/ui.tsx",
+      "note": {
+        "lineStart": 136,
+        "lineEnd": 136,
+        "text": "Bug: `on` is inverted (`!==`), so the inactive mode gets the accent highlight. It should be `props.active === m.mode`."
+      }
+    },
+    {
+      "id": "sonnet-25k#2",
+      "cell": "sonnet-25k",
+      "file": "packages/tui/src/components/modals.tsx",
+      "note": {
+        "lineStart": 501,
+        "lineEnd": 504,
+        "text": "Bug: this passes the current value back to the setter, so tab never changes anything. Use `riker.setSearchShowsDone(!riker.searchShowsDone())`."
+      }
+    },
+    {
+      "id": "opus-25k#0",
+      "cell": "opus-25k",
+      "file": "packages/core/src/search.ts",
+      "note": {
+        "lineStart": 404,
+        "lineEnd": 404,
+        "text": "Bug: the condition is inverted. With `showDone` on, closed docs are filtered out; with it off, they are kept, so typing finds them. Both new tests in `search.test.ts` fail on this (`titles(store.taskRef(gone.id))` expects `[]`). Make it `showDone ? docs : docs.filter((d) => !d.closed)`."
+      }
+    },
+    {
+      "id": "opus-25k#1",
+      "cell": "opus-25k",
+      "file": "packages/tui/src/components/modals.tsx",
+      "note": {
+        "lineStart": 501,
+        "lineEnd": 504,
+        "text": "Bug: `setSearchShowsDone(riker.searchShowsDone())` writes back the current value, so tab never switches anything. Negate it: `riker.setSearchShowsDone(!riker.searchShowsDone())`."
+      }
+    },
+    {
+      "id": "opus-25k#2",
+      "cell": "opus-25k",
+      "file": "packages/tui/src/components/ui.tsx",
+      "note": {
+        "lineStart": 136,
+        "lineEnd": 136,
+        "text": "Bug: `on` is `props.active !== m.mode`, so every mode except the active one is highlighted. In the go-to modal, \"All\" lights up while the list shows open work only. Use `===`."
+      }
+    },
+    {
+      "id": "opus-25k#3",
+      "cell": "opus-25k",
+      "file": "packages/tui/test/reopen-dropped.test.tsx",
+      "note": {
+        "lineStart": 100,
+        "lineEnd": 102,
+        "text": "Bug: The current `modals.tsx` cannot pass this test. Its `SEARCH_TOGGLE_DONE` handler calls `riker.setSearchShowsDone(riker.searchShowsDone())`, which sets the signal to the value it already has. Tab never switches to All, so this check fails, and so do the ones at line 75 and line 107. The fix is to negate the value: `setSearchShowsDone(!riker.searchShowsDone())`."
+      }
+    },
+    {
+      "id": "opus-25k#4",
+      "cell": "opus-25k",
+      "file": "packages/tui/src/components/focus-help.tsx",
+      "note": {
+        "lineStart": 104,
+        "lineEnd": 106,
+        "text": "Nit: `props.header` is read once by `when` and again for the children. The caller in `shell.tsx` passes an inline JSX ternary, which Solid compiles to a getter, so each read builds a new `RailLegend`. Use the `Show` callback form or `children(() => props.header)` so it is built once."
+      }
+    },
+    {
+      "id": "sonnet-50k#0",
+      "cell": "sonnet-50k",
+      "file": "packages/core/src/search.ts",
+      "note": {
+        "lineStart": 404,
+        "lineEnd": 404,
+        "text": "Bug: the filter is inverted. With `showDone` true it removes closed docs, and with false it keeps them. The default list then shows done work and the toggle hides it, and the `closed` block below is always empty when `showDone` is on. Use `showDone ? docs : docs.filter((d) => !d.closed)`."
+      }
+    },
+    {
+      "id": "sonnet-50k#1",
+      "cell": "sonnet-50k",
+      "file": "packages/tui/src/components/modals.tsx",
+      "note": {
+        "lineStart": 502,
+        "lineEnd": 502,
+        "text": "Bug: this sets the signal to its current value, so tab never toggles. It needs `!riker.searchShowsDone()`."
+      }
+    },
+    {
+      "id": "sonnet-50k#2",
+      "cell": "sonnet-50k",
+      "file": "packages/tui/src/components/ui.tsx",
+      "note": {
+        "lineStart": 136,
+        "lineEnd": 136,
+        "text": "Bug: `on` is true when `props.active !== m.mode`, so the inactive segment is highlighted. It should be `===`. The new test expecting `▌ Open ▐  All` when closed work is hidden would fail."
+      }
+    },
+    {
+      "id": "opus-50k#0",
+      "cell": "opus-50k",
+      "file": "packages/core/src/search.ts",
+      "note": {
+        "lineStart": 404,
+        "lineEnd": 404,
+        "text": "Bug: the condition is inverted. With `showDone` on it removes closed docs, and with it off it keeps them. So the default view shows dropped work and the All view hides it, and the new tests fail. Use `showDone ? docs : docs.filter((d) => !d.closed)`."
+      }
+    },
+    {
+      "id": "opus-50k#1",
+      "cell": "opus-50k",
+      "file": "packages/tui/src/components/modals.tsx",
+      "note": {
+        "lineStart": 502,
+        "lineEnd": 502,
+        "text": "Bug: this sets the signal to its current value, so tab never changes anything. Use `riker.setSearchShowsDone(!riker.searchShowsDone())`."
+      }
+    },
+    {
+      "id": "opus-50k#2",
+      "cell": "opus-50k",
+      "file": "packages/tui/src/components/modals.tsx",
+      "note": {
+        "lineStart": 422,
+        "lineEnd": 424,
+        "text": "Risk: `ModeToggle` takes two rows (`paddingTop={1}` plus its text line), but the chrome count only goes up by one. The removed `paddingBottom` was inside the scrollbox's `maxHeight`, so it gives no row back. On a short terminal the frame can run one row past the bottom. Use 12, or drop the toggle's top padding."
+      }
+    },
+    {
+      "id": "opus-50k#3",
+      "cell": "opus-50k",
+      "file": "packages/tui/src/components/ui.tsx",
+      "note": {
+        "lineStart": 136,
+        "lineEnd": 136,
+        "text": "Bug: `on` is true for every mode that is not active, so the highlight lands on the wrong segment (\"All\" lights up while the list shows Open). Use `props.active === m.mode`."
+      }
+    },
+    {
+      "id": "opus-50k#4",
+      "cell": "opus-50k",
+      "file": "packages/tui/test/help-modal.test.tsx",
+      "note": {
+        "lineStart": 21,
+        "lineEnd": 21,
+        "text": "Nit: `process.env.RIKER_HOME` is set but never restored, and `afterEach` deletes that directory. Any later test in the same process that reads the variable gets a removed path. Save the old value and restore it in `afterEach`."
+      }
+    }
+  ]
+}

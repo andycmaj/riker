@@ -1,0 +1,15 @@
+{
+  "id": "",
+  "title": "New \"first officer\" tagline across the README, docs site and package metadata",
+  "base": "69b01d3a57f31380897cc0b463b6af0c8851a564",
+  "findings": [
+    {
+      "file": "packages/tui/src/site.ts",
+      "note": {
+        "lineStart": 116,
+        "lineEnd": 116,
+        "text": "Bug: `SITE_PAGES[0].blurb` is the architecture card's blurb (\"How Riker is built: ...\"), not the tagline. The index intro duplicates the first card, and the new test's `toContain(`<p>${TAGLINE}</p>`)` fails. Use `${TAGLINE}` here."
+      }
+    }
+  ]
+}

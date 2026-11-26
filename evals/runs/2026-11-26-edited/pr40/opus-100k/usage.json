@@ -1,0 +1,62 @@
+{
+  "model": "opus",
+  "models": [
+    "claude-haiku-5-5",
+    "claude-opus-5-5"
+  ],
+  "batchChars": 100000,
+  "base": "b6568face38f23fb1923583933507c18afb3d531",
+  "mergeBase": "b6568face38f23fb1923583933507c18afb3d531",
+  "batches": [
+    [
+      "AGENTS.md",
+      "docs/architecture.html",
+      "packages/github/src/client.ts",
+      "packages/github/src/connector.ts",
+      "packages/github/src/draft.ts",
+      "packages/github/src/gate.ts",
+      "packages/github/src/index.ts",
+      "packages/github/src/ingest.ts",
+      "packages/github/src/pr-status.ts",
+      "packages/github/src/review-context.ts",
+      "packages/github/src/send.ts",
+      "packages/github/test/client.test.ts",
+      "packages/github/test/draft.test.ts"
+    ]
+  ],
+  "lockfiles": [],
+  "tooLarge": [],
+  "findings": 5,
+  "gaps": [],
+  "denied": [
+    "Bash bun test packages/github/test/client.test.ts 2>&1 | grep -E \"^\\(fail\\)|pass$|fail$| pass| fail\" | head -30"
+  ],
+  "total": {
+    "calls": 1,
+    "ms": 76527,
+    "costUsd": 0.579336,
+    "inputTokens": 8,
+    "outputTokens": 8261,
+    "cacheReadTokens": 159345,
+    "cacheWriteTokens": 47324
+  },
+  "calls": [
+    {
+      "label": "guide",
+      "ms": 76527,
+      "costUsd": 0.579336,
+      "inputTokens": 8,
+      "outputTokens": 8261,
+      "cacheReadTokens": 159345,
+      "cacheWriteTokens": 47324,
+      "denied": [
+        "Bash bun test packages/github/test/client.test.ts 2>&1 | grep -E \"^\\(fail\\)|pass$|fail$| pass| fail\" | head -30"
+      ],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    }
+  ]
+}

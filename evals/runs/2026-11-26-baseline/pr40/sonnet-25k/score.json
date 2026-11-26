@@ -1,24 +1,109 @@
 {
   "findings": 9,
   "unpinned": 0,
-  "bug": {
-    "near": [
-      0
-    ],
-    "judged": [
-      0
-    ],
-    "found": true,
-    "pinned": true
-  },
   "notes": [
     {
       "i": 0,
+      "file": "packages/github/src/client.ts",
       "note": {
         "lineStart": 237,
         "lineEnd": 240,
         "text": "Bug: `isPaused` is inverted. `gate.pause()` returns a pause only while `p.until > now` and deletes it otherwise, so `now > p.until` is never true and this always returns false. A status line will never show a paused budget. Use `p !== null`, and add a test."
       },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/github/src/gate.ts",
+      "note": {
+        "lineStart": 118,
+        "lineEnd": 118,
+        "text": "Risk: a primary limit pauses for at least 60s from now, even when the reset is 5s away. This wastes some time but is safe. If `resetAt` is already in the past, the 60s floor hides that the budget is already back."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/github/src/gate.ts",
+      "note": {
+        "lineStart": 127,
+        "lineEnd": 127,
+        "text": "Risk: on the first strike with `retry-after`, the wait is exactly `asked` with no jitter. On later strikes it is `max(asked, backoff)`. This is fine, but a very large `retry-after` is not capped by `BACKOFF_CAP_MS`. A bad header could stall the budget for a long time."
+      },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/github/src/gate.ts",
+      "note": {
+        "lineStart": 136,
+        "lineEnd": 141,
+        "text": "Test: `observe` clears the secondary strikes on every call, including a call that only reports headers. It also returns null, with no pause, when `resetAt <= now`. Check that the client calls `observe` only for successful calls. If it also calls it for refused ones, the doubling backoff resets each time. I saw no gate-level test for `limited` or `observe` in this batch."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 356,
+        "lineEnd": 364,
+        "text": "Test: the title says notifications wait for the reset, but the test only checks the status line text. It never checks that the second poll skips the `notifications` call. Record the call count after the first poll and assert it does not grow after the second."
+      },
+      "pinned": true
+    },
+    {
+      "i": 5,
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 142,
+        "lineEnd": 147,
+        "text": "Risk: when a seam (`opts.api` or `opts.prs`) is used, the call never goes through the client. If the client's gate has a pause for the budget (for example one a Send hit), `githubLimited` returns early and skips the `rate_limit` lookup and `holdGithub`. A seam-driven rate limit can then be treated as already handled with no pause set. This is fine in production, where the client does the pausing. A test with a seam and a stale pause could be misled."
+      },
+      "pinned": true
+    },
+    {
+      "i": 6,
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 253,
+        "lineEnd": 253,
+        "text": "Test: the state rule changed. A secondary pause on GraphQL now marks the connector `error`, and only a reserve pause stays `ok`. I saw no connector-level test for the secondary case or for the REST reserve wording in `pauseWords`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 7,
+      "file": "packages/github/src/draft.ts",
+      "note": {
+        "lineStart": 22,
+        "lineEnd": 22,
+        "text": "Nit: `githubComment` is still exported from the package index, but it now has to be called with a client. Any outside caller that passed it as a value will fail to type-check. In this repo, the in-repo callers (`index.ts` and `draft.test.ts`) are updated."
+      },
+      "pinned": true
+    },
+    {
+      "i": 8,
+      "file": "packages/github/src/pr-status.ts",
+      "note": {
+        "lineStart": 248,
+        "lineEnd": 254,
+        "text": "Risk: the old code accepted a partial answer when `gh` exited non-zero but still printed data, and it read an answer with no `data` when the exit code was 0. Whether the client's `graphql` keeps that behavior is not visible here. If it throws on a GraphQL `errors` array, one deleted or private PR will fail the whole batch. Confirm this in `client.ts` and with a test."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/github/src/client.ts",
+      "line": 239,
+      "near": [
+        0
+      ],
+      "judged": [
+        0
+      ],
+      "found": true,
       "pinned": true
     }
   ]

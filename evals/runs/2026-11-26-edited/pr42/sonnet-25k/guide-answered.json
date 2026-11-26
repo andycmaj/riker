@@ -1,0 +1,143 @@
+{
+  "title": "Cheaper quiet polls for Slack and GitHub",
+  "intent": "Quiet polls were costing too many API calls and model rounds. This change bounds and parallelizes reads, caches stable lookups, and records poll stats so the cost can be seen.",
+  "sections": [
+    {
+      "title": "Bounded concurrency helper",
+      "overview": "Adds `mapLimit` to core, a small helper that caps in-flight async calls and keeps result order. Both connectors build on it, so its error and ordering behavior is worth a quick read first.",
+      "diffs": [
+        {
+          "file": "packages/core/src/concurrent.ts",
+          "summary": "Adds `mapLimit`, which runs async calls with a cap on how many are in flight, keeps results in input order, and rejects with the first error without starting new work."
+        },
+        {
+          "file": "packages/core/test/concurrent.test.ts",
+          "summary": "Tests `mapLimit` for ordering, the concurrency cap, stopping after the first error, and empty input.",
+          "notes": [
+            {
+              "lineStart": 27,
+              "lineEnd": 27,
+              "text": "Nit: `expect(run).rejects...` is not awaited, so its result is never checked. Use `await expect(run).rejects.toThrow(...)`."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Slack token poll: concurrent reads and caching",
+      "overview": "The token transport now runs history, mention search and thread reply reads concurrently with a bound, then processes results in the old order. It also caches `auth.test` and user names across polls and skips name lookups for quiet DMs. This is the largest change and deserves the closest read, especially cache lifetime and result ordering.",
+      "diffs": [
+        {
+          "file": "packages/slack/src/token.ts",
+          "summary": "Runs the history, mention search and thread reply reads concurrently through `mapLimit`, then processes the results in the old order. The transport now caches `auth.test` and user names across polls, and skips name lookups for quiet DMs.",
+          "notes": [
+            {
+              "lineStart": 299,
+              "lineEnd": 299,
+              "text": "Bug: the filter changed from `msg.ts <= oldest` to `msg.ts < oldest`. `conversations.replies` always returns the root, and the reply at the cursor ts is already ingested. Both now pass the filter, so the root (first poll, `oldest` is `threadTs`) and the last-seen reply are re-emitted every poll. That can inflate `fresh` and cause duplicates if ingest does not dedupe. Restore `<=` unless this was intended."
+            }
+          ]
+        },
+        {
+          "file": "packages/slack/test/token.test.ts",
+          "summary": "Adds a test that a token poll on a large workspace makes one read per conversation, runs reads concurrently within a bound, and asks `auth.test` and `users.info` once per process."
+        }
+      ]
+    },
+    {
+      "title": "GitHub poll: cached login, parallel reads, bounded details",
+      "overview": "The GitHub connector caches the gh login per process, reads notifications and PR status side by side, and reads notification details with a concurrency of 4. Check that `Promise.allSettled` still surfaces failures the way the old sequential code did.",
+      "diffs": [
+        {
+          "file": "packages/github/src/ingest.ts",
+          "summary": "Adds `ghLogin`, moves per-notification detail reads into `notificationMessage`, and runs them through `mapLimit` with a concurrency of 4.",
+          "notes": [
+            {
+              "lineStart": 193,
+              "lineEnd": 193,
+              "text": "Bug: the condition flipped from `detail === n.subject.url && item` to `detail !== n.subject.url && item`. Now when the detail is a latest comment, the comment is treated as the PR, so `head` is null and `reviewRequested` reads a comment. When the detail is the PR, an extra call is made. Restore `===`."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/src/connector.ts",
+          "summary": "Caches the gh login for the process and runs the notifications read and the PR status read side by side with `Promise.allSettled`.",
+          "notes": [
+            {
+              "lineStart": 163,
+              "lineEnd": 171,
+              "text": "Bug: `startedAt` is captured but never used, and the cursor is now set with `now()` after the poll finishes. A notification that arrives during the poll, which can take seconds, falls before the new `since` and is never fetched. The old code stored the start time. Use `startedAt` in `kvSet`."
+            },
+            {
+              "lineStart": 206,
+              "lineEnd": 207,
+              "text": "Risk: if notifications reject, the PR status result is dropped even when it succeeded and carries budget or limited info. If both reject, the second error is lost, so a GraphQL rate limit can go unnoticed. Handle each result separately before rethrowing."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/test/ingest.test.ts",
+          "summary": "Adds a test that 12 notifications get their details read at most 4 at a time, with messages still ordered by the list.",
+          "notes": [
+            {
+              "lineStart": 113,
+              "lineEnd": 114,
+              "text": "Nit: the comment says later issues answer first, but the delay is `i % 3`, so the delay does not grow with the index. The delays are only a small mix of 0 to 2 ms. Reword the comment, or use a delay that falls as the index rises (for example `(11 - i)`), so the ordering assertion really tests list order."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/test/poll.test.ts",
+          "summary": "Adds tests for poll cost (login once per process, one notifications call, 25 PRs per GraphQL query) and for notifications and PR status being read in parallel with the poll waiting for both.",
+          "notes": [
+            {
+              "lineStart": 274,
+              "lineEnd": 279,
+              "text": "Nit: the `Bun.sleep(5)` calls make the assertions depend on timing. The `finished` check can pass for the wrong reason on a slow machine. Awaiting a few microtask ticks, or polling `events` until it has the expected length, would be more stable."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Slack model transport: fewer rounds and poll stats",
+      "overview": "The Claude MCP transport counts model rounds and Slack tool calls per turn and reports them as poll stats. The read prompt now asks for all lookups in one parallel round. The connector passes the stats to the perf log.",
+      "diffs": [
+        {
+          "file": "packages/slack/src/claude-mcp.ts",
+          "summary": "Counts model rounds and Slack tool calls per turn and returns them as poll stats. The read prompt now asks for all lookups in parallel in one round.",
+          "notes": [
+            {
+              "lineStart": 587,
+              "lineEnd": 587,
+              "text": "Nit: `rounds: turn.rounds ?? -1` puts a sentinel into the perf line when `num_turns` is missing. Omit the key instead so the log does not show a fake `-1`."
+            }
+          ]
+        },
+        {
+          "file": "packages/slack/src/shared.ts",
+          "summary": "Adds an optional `stats` field to the poll result."
+        },
+        {
+          "file": "packages/slack/src/connector.ts",
+          "summary": "Spreads the transport's poll stats into the perf `done` call."
+        },
+        {
+          "file": "packages/slack/test/transport.test.ts",
+          "summary": "Extends the fake `claude` process to script model rounds and tool calls. Adds tests for the poll `stats` (rounds and calls) and for the reader prompt asking for batched lookups."
+        }
+      ]
+    },
+    {
+      "title": "Docs",
+      "overview": "Architecture page lists the new core file.",
+      "diffs": [
+        {
+          "file": "docs/architecture.html",
+          "summary": "Adds concurrent.ts to the core file table and mentions it in the footer stamp."
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

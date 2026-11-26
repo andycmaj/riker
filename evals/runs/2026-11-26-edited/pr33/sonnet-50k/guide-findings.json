@@ -1,0 +1,31 @@
+{
+  "id": "",
+  "title": "Go to: Open | All toggle for done and dropped work",
+  "base": "233a33cdd65a4e610237b7519884662537a03c84",
+  "findings": [
+    {
+      "file": "packages/core/src/search.ts",
+      "note": {
+        "lineStart": 404,
+        "lineEnd": 404,
+        "text": "Bug: the filter is inverted. With `showDone` true it removes closed docs, and with false it keeps them. The default list then shows done work and the toggle hides it, and the `closed` block below is always empty when `showDone` is on. Use `showDone ? docs : docs.filter((d) => !d.closed)`."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/modals.tsx",
+      "note": {
+        "lineStart": 502,
+        "lineEnd": 502,
+        "text": "Bug: this sets the signal to its current value, so tab never toggles. It needs `!riker.searchShowsDone()`."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/ui.tsx",
+      "note": {
+        "lineStart": 136,
+        "lineEnd": 136,
+        "text": "Bug: `on` is true when `props.active !== m.mode`, so the inactive segment is highlighted. It should be `===`. The new test expecting `▌ Open ▐  All` when closed work is hidden would fail."
+      }
+    }
+  ]
+}

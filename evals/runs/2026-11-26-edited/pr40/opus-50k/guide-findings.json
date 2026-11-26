@@ -1,0 +1,87 @@
+{
+  "id": "",
+  "title": "Route every GitHub call through one client that reads rate-limit headers",
+  "base": "b6568face38f23fb1923583933507c18afb3d531",
+  "findings": [
+    {
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 313,
+        "lineEnd": 316,
+        "text": "Bug: `remaining >= 0` is always true once `remaining` is non-null, so `settle` never returns `primary`. A spent budget (remaining 0) is treated as a secondary limit and gets a one-minute backoff instead of waiting for its known reset. Use `remaining > 0` for secondary and return `primary` with `resetAt` otherwise."
+      }
+    },
+    {
+      "file": "packages/github/src/gate.ts",
+      "note": {
+        "lineStart": 138,
+        "lineEnd": 139,
+        "text": "Bug: the reserve check is inverted. `observe` returns null when `remaining <= reserve` and holds the budget until reset when plenty is left. So every successful call with a healthy budget pauses that budget for the rest of the hour, and a nearly spent one is never saved. It should return null when `remaining > reserveOf(budget)`."
+      }
+    },
+    {
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 138,
+        "lineEnd": 149,
+        "text": "Bug: this test should fail against the current source. `settle` in `client.ts:314` returns `secondary` when `remaining >= 0`, so the GraphQL headers' `remaining: 0` becomes a secondary pause of one minute, not a pause until `RESET_S`. The check in `settle` should be `remaining > 0`."
+      }
+    },
+    {
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 151,
+        "lineEnd": 162,
+        "text": "Bug: this test hits the same `remaining >= 0` check in `client.ts:314`. The `rate_limit` body's `core.remaining: 0` is read as a secondary limit, so `err.pause` will not equal the reset with `PauseWhy.rateLimit`."
+      }
+    },
+    {
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 236,
+        "lineEnd": 246,
+        "text": "Bug: the check on line 245 should fail. `GithubGate.observe` in `gate.ts:138` returns early when `remaining <= reserveOf(budget)`, so the condition is backwards. The 403's `core(4900)` headers hold a `reserve` pause on REST, which is the opposite of what the test expects. Flip the check to `remaining > reserveOf(budget)`."
+      }
+    },
+    {
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 259,
+        "lineEnd": 277,
+        "text": "Bug: both reserve tests run into the backwards `observe` check in `gate.ts:138`. `REST_RESERVE - 1` pauses nothing, while `graphql(4000)` holds a reserve pause. Every healthy call through the client then pauses its budget until the reset. That also breaks the poll tests at 323 and 356, because the `user` call with `core(4000)` pauses REST."
+      }
+    },
+    {
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 337,
+        "lineEnd": 354,
+        "text": "Bug: this test should fail on line 349. `githubLimited` in `connector.ts:147` returns only when the budget is not paused, so the guard is backwards. When the client has already paused GraphQL, the connector still calls `rate_limit`, gets no `graphql` entry, and stretches the 120s secondary pause to `UNKNOWN_RESET_PAUSE_MS` with `PauseWhy.rateLimit`. The guard should be `if (this.githubGate().pause(budget)) return;`, as its comment says."
+      }
+    },
+    {
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 309,
+        "lineEnd": 365,
+        "text": "Test: nothing here covers `GithubConnector.refreshTask`. That path falls back to REST while GraphQL is paused and also goes through the backwards `githubLimited` guard. Add a turn-end refresh test where GraphQL is limited, so the fallback and the length of the pause are both checked."
+      }
+    },
+    {
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 147,
+        "lineEnd": 147,
+        "text": "Bug: the guard is inverted relative to the comment above it. When the budget is already paused (the client path), it calls `rate_limit` again and re-holds the budget as `rateLimit` until the reset, which can stretch a short secondary pause to a full reset window. When it is not paused (a seam), it returns and never pauses at all. It should be `if (this.githubGate().pause(budget)) return;`."
+      }
+    },
+    {
+      "file": "docs/architecture.html",
+      "note": {
+        "lineStart": 492,
+        "lineEnd": 492,
+        "text": "Nit: The footer says the page was checked against main at `6dba915` with the throttling changes. But `6dba915` is the merge of PR #37, which is older than this branch's base (`b6568fa`, PR #38), and none of these changes are in it. Stamp it with the commit this lands as, or the base it was checked on."
+      }
+    }
+  ]
+}

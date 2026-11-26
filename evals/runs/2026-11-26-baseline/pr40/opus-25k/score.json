@@ -1,19 +1,10 @@
 {
   "findings": 11,
   "unpinned": 0,
-  "bug": {
-    "near": [
-      0
-    ],
-    "judged": [
-      0
-    ],
-    "found": true,
-    "pinned": true
-  },
   "notes": [
     {
       "i": 0,
+      "file": "packages/github/src/client.ts",
       "note": {
         "lineStart": 237,
         "lineEnd": 240,
@@ -23,6 +14,7 @@
     },
     {
       "i": 1,
+      "file": "packages/github/src/client.ts",
       "note": {
         "lineStart": 314,
         "lineEnd": 318,
@@ -32,6 +24,7 @@
     },
     {
       "i": 2,
+      "file": "packages/github/src/client.ts",
       "note": {
         "lineStart": 191,
         "lineEnd": 205,
@@ -41,6 +34,7 @@
     },
     {
       "i": 3,
+      "file": "packages/github/src/client.ts",
       "note": {
         "lineStart": 226,
         "lineEnd": 230,
@@ -50,11 +44,86 @@
     },
     {
       "i": 4,
+      "file": "packages/github/src/client.ts",
       "note": {
         "lineStart": 259,
         "lineEnd": 260,
         "text": "Nit: `graphql` parses `res.body` without the `|| \"null\"` guard that `api` uses. An empty 2xx body throws a bare `SyntaxError` with no context."
       },
+      "pinned": true
+    },
+    {
+      "i": 5,
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 109,
+        "lineEnd": 112,
+        "text": "Nit: `throttled(...).catch(() => null)` accepts any result after the reset, so the test only checks that `gh` was called again. The fake still answers 403 with `core(0)`, so this call is in fact throttled again with a fresh 60s pause. Assert that, or answer 200 here, so the test states what happens after the reset."
+      },
+      "pinned": true
+    },
+    {
+      "i": 6,
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 258,
+        "lineEnd": 277,
+        "text": "Test: the reserve is only tested for REST. Nothing checks that GraphQL below `GRAPHQL_RESERVE` pauses PR status with `PauseWhy.reserve`. Nothing checks that an owner call is still refused by a real rate limit or secondary pause, as opposed to a reserve pause (`call` lets the owner through only when `held.why === PauseWhy.reserve`). Add a GraphQL case below 1000 and an `{ owner: true }` call during a primary pause."
+      },
+      "pinned": true
+    },
+    {
+      "i": 7,
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 190,
+        "lineEnd": 212,
+        "text": "Test: no case covers a second secondary strike that carries `Retry-After`. In `GithubGate.limited`, `Retry-After` is honored exactly only on the first strike, and from the second strike on it waits `max(asked, backoff)`. That branch is untested, so a regression that stops honoring a long `Retry-After` on later strikes would pass."
+      },
+      "pinned": true
+    },
+    {
+      "i": 8,
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 253,
+        "lineEnd": 253,
+        "text": "Bug: this line stops a GraphQL `reserve` pause from setting the state to `error`, but any `restHeld` still does. REST can now be held for `PauseWhy.reserve` (through `REST_RESERVE` and `observe`), so a planned saving pause shows as an error. The early return at 166-171 does the same when both budgets are only saving. Apply the same `why !== PauseWhy.reserve` check to `restHeld`, and assert `state` in the 'REST running low' test in client.test.ts, which checks only the detail text."
+      },
+      "pinned": true
+    },
+    {
+      "i": 9,
+      "file": "packages/github/src/send.ts",
+      "note": {
+        "lineStart": 50,
+        "lineEnd": 52,
+        "text": "Risk: in the merge case the comment goes out on the REST budget before `gh pr merge` runs on the GraphQL budget. If the gate already holds GraphQL past a real rate limit, the comment posts, the merge then throws `GhThrottled`, and the owner's retry posts the comment a second time. Before calling `comment()`, check `client.gate().pause(GhBudget.graphql)`, or fail early when it is held for a reason other than `reserve`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 10,
+      "file": "docs/architecture.html",
+      "note": {
+        "lineStart": 492,
+        "lineEnd": 492,
+        "text": "Nit: the stamp says it was checked against main at `6dba915`, which is the PR #37 merge. That commit is older than this branch's base `b6568fa` (PR #38), so it cannot include the throttling changes the stamp describes. Update the hash to the commit this was actually checked against."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/github/src/client.ts",
+      "line": 239,
+      "near": [
+        0
+      ],
+      "judged": [
+        0
+      ],
+      "found": true,
       "pinned": true
     }
   ]

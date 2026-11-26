@@ -1,7 +1,7 @@
 # Eval run 2026-11-26-baseline
 
 Harness 2ad5122, started 2026-11-26T08:22:11.038Z. Models sonnet, opus; batch budgets 25k, 50k, 100k diff chars; judge haiku.
-Spent $9.182 of a $10.000 cap (judge $0.034).
+Spent $9.223 of a $10.000 cap (judge $0.075).
 
 Corpus plant-added. Found: a note names a planted bug (by the judge; by the line window when unjudged). Pinned: a note that names it is pinned within 3 lines of it. Near: some note is within 3 lines, whatever it says. Unique: issues no other cell of the case raised.
 
@@ -10,8 +10,8 @@ Corpus plant-added. Found: a note names a planted bug (by the judge; by the line
 | model | budget | cases | bugs found | pinned | findings (mean) | unique (mean) | cost | time (mean) |
 |---|---|---|---|---|---|---|---|---|
 | sonnet | 25k | 6 | 6/6 | 6/6 | 4.3 | 1.3 | $1.063 | 29s |
-| sonnet | 50k | 7 | 6/7 | 6/7 | 5.3 | 2.3 | $1.063 | 37s |
-| sonnet | 100k | 6 | 6/6 | 6/6 | 3.0 | 0.2 | $0.633 | 20s |
+| sonnet | 50k | 7 | 6/7 | 6/7 | 5.3 | 2.1 | $1.063 | 37s |
+| sonnet | 100k | 6 | 6/6 | 6/6 | 3.0 | 0.0 | $0.633 | 20s |
 | opus | 25k | 6 | 6/6 | 6/6 | 5.5 | 1.5 | $3.309 | 70s |
 | opus | 50k | 6 | 6/6 | 6/6 | 4.2 | 0.3 | $1.468 | 50s |
 | opus | 100k | 6 | 6/6 | 6/6 | 4.2 | 0.7 | $1.611 | 42s |
@@ -70,11 +70,11 @@ Corpus plant-added. Found: a note names a planted bug (by the judge; by the line
 | cell | batches | calls | findings | unpinned | found | pinned | near | issues | unique | cost | tokens in/out | time |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | sonnet-25k | 4 | 5 | 6 | 0 | 1/1 | 1/1 | 1/1 | 6 | 0 | $0.211 | 97k/5k | 42s |
-| opus-25k | 4 | 5 | 10 | 0 | 1/1 | 1/1 | 1/1 | 9 | 1 | $0.666 | 217k/10k | 97s |
-| sonnet-50k | 2 | 3 | 10 | 0 | 1/1 | 1/1 | 1/1 | 9 | 1 | $0.183 | 55k/5k | 38s |
-| opus-50k | 2 | 3 | 8 | 0 | 1/1 | 1/1 | 1/1 | 7 | 0 | $0.457 | 129k/7k | 66s |
-| sonnet-100k | 1 | 1 | 6 | 0 | 1/1 | 1/1 | 1/1 | 6 | 0 | $0.141 | 34k/3k | 23s |
-| opus-100k | 1 | 1 | 8 | 0 | 1/1 | 1/1 | 1/1 | 8 | 1 | $0.302 | 34k/5k | 41s |
+| opus-25k | 4 | 5 | 10 | 0 | 1/1 | 1/1 | 1/1 | 8 | 1 | $0.666 | 217k/10k | 97s |
+| sonnet-50k | 2 | 3 | 10 | 0 | 1/1 | 1/1 | 1/1 | 8 | 1 | $0.183 | 55k/5k | 38s |
+| opus-50k | 2 | 3 | 8 | 0 | 1/1 | 1/1 | 1/1 | 6 | 0 | $0.457 | 129k/7k | 66s |
+| sonnet-100k | 1 | 1 | 6 | 0 | 1/1 | 1/1 | 1/1 | 5 | 0 | $0.141 | 34k/3k | 23s |
+| opus-100k | 1 | 1 | 8 | 0 | 1/1 | 1/1 | 1/1 | 7 | 1 | $0.302 | 34k/5k | 41s |
 
 ## pr40: GitHub calls go through one client that reads rate-limit headers
 
@@ -86,9 +86,9 @@ Corpus plant-added. Found: a note names a planted bug (by the judge; by the line
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | sonnet-25k | 5 | 6 | 9 | 0 | 1/1 | 1/1 | 1/1 | 9 | 5 | $0.344 | 152k/7k | 58s |
 | opus-25k | 5 | 6 | 11 | 0 | 1/1 | 1/1 | 1/1 | 11 | 5 | $1.196 | 483k/15k | 156s |
-| sonnet-50k | 3 | 4 | 7 | 0 | 1/1 | 1/1 | 1/1 | 7 | 2 | $0.252 | 107k/6k | 43s |
+| sonnet-50k | 3 | 4 | 7 | 0 | 1/1 | 1/1 | 1/1 | 7 | 1 | $0.252 | 107k/6k | 43s |
 | opus-50k | 3 | 4 | 7 | 0 | 1/1 | 1/1 | 1/1 | 6 | 0 | $0.769 | 254k/10k | 98s |
-| sonnet-100k | 1 | 1 | 5 | 0 | 1/1 | 1/1 | 1/1 | 5 | 1 | $0.203 | 92k/4k | 28s |
+| sonnet-100k | 1 | 1 | 5 | 0 | 1/1 | 1/1 | 1/1 | 5 | 0 | $0.203 | 92k/4k | 28s |
 | opus-100k | 1 | 1 | 6 | 0 | 1/1 | 1/1 | 1/1 | 5 | 1 | $0.547 | 150k/8k | 71s |
 
 ## pr30: ctrl+o goes back from anywhere, also inside tmux (RIKER-0223)

@@ -1,0 +1,50 @@
+{
+  "title": "New \"first officer\" tagline across the README, docs site and package metadata",
+  "intent": "Riker's pitch is widened from an inbox-to-approval work manager to a first officer that also runs Claude agents, tasks, projects and worktrees. The README now links to the published docs, and a test is meant to keep the tagline in sync across surfaces.",
+  "sections": [
+    {
+      "title": "One shared tagline, held in sync by a test",
+      "overview": "`site.ts` exports a `TAGLINE` constant that should match the opening words of the README and `architecture.html`. A new test checks that the generated index page, the architecture page and the README all contain it. This is the chapter to read closely. The index page interpolates `SITE_PAGES[0].blurb` instead of `TAGLINE`, so the published index shows the architecture card's blurb as its intro, and the new test's first assertion fails.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/site.ts",
+          "summary": "Adds the exported `TAGLINE` constant, updates the index meta description, and changes the index intro paragraph to an interpolated value. That value is the wrong one.",
+          "notes": [
+            {
+              "lineStart": 116,
+              "lineEnd": 116,
+              "text": "Bug: `SITE_PAGES[0].blurb` is the architecture card's blurb (\"How Riker is built: ...\"), not the tagline. The index intro duplicates the first card, and the new test's `toContain(`<p>${TAGLINE}</p>`)` fails. Use `${TAGLINE}` here."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/test/site.test.ts",
+          "summary": "Imports `TAGLINE` and adds a test that the index, the architecture page and the whitespace-flattened README all contain it, and that the README links to the published architecture page.",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "Tagline copy in README, architecture page and package.json",
+      "overview": "The README, the architecture page header and the root `package.json` description now use the new wording. The README also gains links to the published architecture and keyboard pages. The `package.json` description is a shorter paraphrase that keeps \"Nothing goes out until you approve it\". The test does not check that file, so the difference is allowed.",
+      "diffs": [
+        {
+          "file": "README.md",
+          "summary": "Replaces the opening paragraph with the new tagline, wrapped across lines, and adds links to the GitHub Pages architecture and keyboard docs.",
+          "notes": []
+        },
+        {
+          "file": "docs/architecture.html",
+          "summary": "Updates the header `<p class=\"tagline\">` to the new tagline, word for word the same as `TAGLINE`.",
+          "notes": []
+        },
+        {
+          "file": "package.json",
+          "summary": "Rewrites the root package description to the first-officer framing.",
+          "notes": []
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

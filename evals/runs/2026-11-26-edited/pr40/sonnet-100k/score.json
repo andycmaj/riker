@@ -1,0 +1,84 @@
+{
+  "findings": 4,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 314,
+        "lineEnd": 315,
+        "text": "Bug: `remaining >= 0` is true when `remaining` is 0, so a spent budget is classed as secondary and the reset time is ignored. It should be `remaining > 0`. The 'GraphQL's own headers say when it resets' test in `client.test.ts` (headers say 0) would fail on this line."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 150,
+        "lineEnd": 150,
+        "text": "Nit: `githubLimited` in `connector.ts` calls `this.api(\"rate_limit\")` while the budget is paused. With the real client that call is refused with `GhThrottled`, so the lookup always fails and only logs a warning."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/github/src/gate.ts",
+      "note": {
+        "lineStart": 138,
+        "lineEnd": 138,
+        "text": "Bug: the condition is inverted. `remaining <= reserveOf(budget)` returns null, so a budget under the reserve is never held and a budget with plenty left is. It should be `remaining >= reserve`. The reserve tests in `client.test.ts` expect the opposite."
+      },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 147,
+        "lineEnd": 147,
+        "text": "Risk: `githubLimited` now returns early when nothing is paused. A limit reported through the `api` or `prs` seams, which the AGENTS.md change says still exist, never reaches the `rate_limit` lookup or `holdGithub`. Those paths used to pause and now silently don't."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/github/src/client.ts",
+      "line": 314,
+      "near": [
+        0
+      ],
+      "judged": [
+        0
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/github/src/connector.ts",
+      "line": 147,
+      "near": [
+        3
+      ],
+      "judged": [
+        3
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/github/src/gate.ts",
+      "line": 138,
+      "near": [
+        2
+      ],
+      "judged": [
+        2
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ]
+}

@@ -1,0 +1,95 @@
+{
+  "findings": 5,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/core/src/search.ts",
+      "note": {
+        "lineStart": 404,
+        "lineEnd": 404,
+        "text": "Bug: the condition is inverted. With `showDone` on, closed docs are filtered out; with it off, they are kept, so typing finds them. Both new tests in `search.test.ts` fail on this (`titles(store.taskRef(gone.id))` expects `[]`). Make it `showDone ? docs : docs.filter((d) => !d.closed)`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/tui/src/components/modals.tsx",
+      "note": {
+        "lineStart": 501,
+        "lineEnd": 504,
+        "text": "Bug: `setSearchShowsDone(riker.searchShowsDone())` writes back the current value, so tab never switches anything. Negate it: `riker.setSearchShowsDone(!riker.searchShowsDone())`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/tui/src/components/ui.tsx",
+      "note": {
+        "lineStart": 136,
+        "lineEnd": 136,
+        "text": "Bug: `on` is `props.active !== m.mode`, so every mode except the active one is highlighted. In the go-to modal, \"All\" lights up while the list shows open work only. Use `===`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/tui/test/reopen-dropped.test.tsx",
+      "note": {
+        "lineStart": 100,
+        "lineEnd": 102,
+        "text": "Bug: The current `modals.tsx` cannot pass this test. Its `SEARCH_TOGGLE_DONE` handler calls `riker.setSearchShowsDone(riker.searchShowsDone())`, which sets the signal to the value it already has. Tab never switches to All, so this check fails, and so do the ones at line 75 and line 107. The fix is to negate the value: `setSearchShowsDone(!riker.searchShowsDone())`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "file": "packages/tui/src/components/focus-help.tsx",
+      "note": {
+        "lineStart": 104,
+        "lineEnd": 106,
+        "text": "Nit: `props.header` is read once by `when` and again for the children. The caller in `shell.tsx` passes an inline JSX ternary, which Solid compiles to a getter, so each read builds a new `RailLegend`. Use the `Show` callback form or `children(() => props.header)` so it is built once."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/core/src/search.ts",
+      "line": 404,
+      "near": [
+        0
+      ],
+      "judged": [
+        0
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/tui/src/components/ui.tsx",
+      "line": 136,
+      "near": [
+        2
+      ],
+      "judged": [
+        2
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/tui/src/components/modals.tsx",
+      "line": 502,
+      "near": [
+        1
+      ],
+      "judged": [
+        1,
+        3
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ]
+}

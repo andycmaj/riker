@@ -1,0 +1,145 @@
+{
+  "findings": 10,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 313,
+        "lineEnd": 315,
+        "text": "Bug: `remaining >= 0` is always true for a real count, so `settle` always returns a secondary limit, even when the budget is spent. The pause then lasts about a minute instead of lasting until `resetAt`, and Riker keeps hitting a spent budget. Use `remaining > 0`, which matches `limitedUntil` in gate.ts. The tests at client.test.ts lines 142 and 155 expect a primary pause and should fail as the code stands."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 308,
+        "lineEnd": 312,
+        "text": "Risk: for GraphQL, the fallback reads `resources.graphql` from the body. The `{ rateLimit { remaining resetAt } }` query answers in `data.rateLimit`, with `resetAt` as an ISO string, so the fallback never finds anything. When the headers are missing, a words-only GraphQL limit always becomes the 15-minute unknown pause. Parse `data.rateLimit` when `budget` is GraphQL, or use `gh api rate_limit` for both budgets."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 191,
+        "lineEnd": 206,
+        "text": "Risk: if `gate()` is first called before the store is open, every `kvGet` throws and is swallowed. The empty gate is then cached for good, so a saved pause never loads. `saved()` calls `kvSet` without a guard, so the same timing can throw out of `call()` after a successful response. Either build the gate only after the store is open, or leave `theGate` unset when the load fails."
+      },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/github/src/gate.ts",
+      "note": {
+        "lineStart": 136,
+        "lineEnd": 140,
+        "text": "Bug: the reserve check is inverted. It returns `null` when `remaining <= reserveOf(budget)` and holds the budget until reset when plenty is left. So every healthy call (say 4985 remaining) pauses REST or GraphQL for up to an hour, and a nearly spent budget is never saved. It should be `remaining > reserveOf(budget) || resetAt <= now` returning null. Add a test where a 200 with high remaining leaves the next call unpaused."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 258,
+        "lineEnd": 277,
+        "text": "Test: only the REST side of the reserve is tested for a low budget. GraphQL has its own threshold (`GRAPHQL_RESERVE`, 1000) and only gets a 'plenty left' case. Add a `graphql(GRAPHQL_RESERVE - 1)` case that checks `pause(GhBudget.graphql)` returns `PauseWhy.reserve`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 5,
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 190,
+        "lineEnd": 212,
+        "text": "Test: `GithubGate.limited` treats retry-after one way on the first strike (`n === 1 && asked`) and another way after that (`Math.max(asked, backoff)`). Only the first-strike retry-after path is tested. Add a repeat strike with a short `Retry-After` and check that the doubled backoff wins."
+      },
+      "pinned": true
+    },
+    {
+      "i": 6,
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 356,
+        "lineEnd": 364,
+        "text": "Test: this test checks only the status-line text. It never checks that notifications stopped reaching gh after the reserve paused REST, which is the behavior its name promises. Record `gh.calls.length` after the first poll and expect no new non-`user` calls after the second. The wrapper is also unnecessary, since `gh` already answers `user` with the same low headers."
+      },
+      "pinned": true
+    },
+    {
+      "i": 7,
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 77,
+        "lineEnd": 90,
+        "text": "Test: `parseIncluded` loops over repeated `HTTP/...` heads (a redirect or an interim response printed before the final one) and keeps the last status and headers. No case covers more than one head. Add one so the loop's `headers.clear()` and body slicing are tested."
+      },
+      "pinned": true
+    },
+    {
+      "i": 8,
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 146,
+        "lineEnd": 147,
+        "text": "Bug: this guard is inverted from its comment. Through a seam (`opts.api`/`opts.prs`) nothing is paused yet, so it returns and a rate limit never pauses. Through the client the budget is already paused, so it calls `rate_limit` anyway (on REST this throws `GhThrottled` against a held budget) and then `holdGithub` replaces the client's pause, including a secondary backoff, with `limitedUntil`'s guess. It should return when the pause already exists, and ask `rate_limit` only when it does not."
+      },
+      "pinned": true
+    },
+    {
+      "i": 9,
+      "file": "packages/github/src/send.ts",
+      "note": {
+        "lineStart": 50,
+        "lineEnd": 59,
+        "text": "Risk: in the merge case the comment goes through `client.api`, which uses the REST budget, and the merge goes through `client.cli`, which uses the GraphQL budget. If GraphQL is held by a primary or secondary limit, the gate rejects the merge without calling GitHub, after the comment has already posted. The owner then sees a failed Send, and a retry posts the comment a second time. Check `client.gate().pause(GhBudget.graphql)` before posting the comment, or put the merge first."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/github/src/client.ts",
+      "line": 314,
+      "near": [
+        0,
+        1
+      ],
+      "judged": [
+        0
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/github/src/connector.ts",
+      "line": 147,
+      "near": [
+        8
+      ],
+      "judged": [
+        8
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/github/src/gate.ts",
+      "line": 138,
+      "near": [
+        3
+      ],
+      "judged": [
+        3
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ]
+}

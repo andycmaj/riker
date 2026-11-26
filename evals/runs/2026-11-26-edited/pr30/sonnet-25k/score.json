@@ -1,0 +1,44 @@
+{
+  "findings": 2,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/tui/test/keymap.test.ts",
+      "note": {
+        "lineStart": 245,
+        "lineEnd": 250,
+        "text": "Nit: the test name and the comment say ctrl+[ is allowed beside ctrl+o, but the test never checks ctrl+[ or ctrl+o. It only checks the `kept` list. The test above it is still titled \"ctrl+[ is back\" and now also covers ctrl+o. Rename it so the titles match what is asserted."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "docs/keyboard.html",
+      "note": {
+        "lineStart": 218,
+        "lineEnd": 218,
+        "text": "Nit: every back row is now `^o / ^[`, so `offHere` is never true. The `off` class and the 'Esc in tmux' tag are dead code. Remove them, or keep them only for a future row that is `^[` alone."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/tui/src/keymap.ts",
+      "line": 600,
+      "near": [],
+      "judged": [],
+      "found": false,
+      "pinned": false
+    },
+    {
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "line": 123,
+      "near": [],
+      "judged": [],
+      "found": false,
+      "pinned": false
+    }
+  ]
+}

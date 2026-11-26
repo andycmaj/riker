@@ -1,20 +1,10 @@
 {
   "findings": 2,
   "unpinned": 0,
-  "bug": {
-    "near": [
-      0
-    ],
-    "judged": [
-      0,
-      1
-    ],
-    "found": true,
-    "pinned": true
-  },
   "notes": [
     {
       "i": 0,
+      "file": "packages/tui/src/components/agent-terminal.tsx",
       "note": {
         "lineStart": 78,
         "lineEnd": 81,
@@ -24,11 +14,27 @@
     },
     {
       "i": 1,
+      "file": "packages/tui/src/components/agent-terminal.tsx",
       "note": {
         "lineStart": 150,
         "lineEnd": 150,
         "text": "Bug: because of the inverted `isAgent`, `!isAgent()` is true for a real agent. ctrl+e is then written to the agent and the rail toggle never runs. The editor takes the toggle path instead. This reverses the behavior the old `!props.onJump` check had. The existing ctrl+e tests in `terminal-jump.test.tsx` should catch it."
       },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "line": 81,
+      "near": [
+        0
+      ],
+      "judged": [
+        0,
+        1
+      ],
+      "found": true,
       "pinned": true
     }
   ]

@@ -1,0 +1,55 @@
+{
+  "id": "",
+  "title": "ctrl+o goes back from anywhere, also inside tmux",
+  "base": "e8fceb101d0157b6eb1a4c887b8b2be1a59a9224",
+  "findings": [
+    {
+      "file": "packages/tui/src/keymap.ts",
+      "note": {
+        "lineStart": 598,
+        "lineEnd": 602,
+        "text": "Bug: the `ctrl+[` binding on the terminal layer points to `Commands.TERMINAL_BACK`, not `Commands.TERMINAL_KITTY_BACK`. So the `TERMINAL_KITTY_BACK` handler in `agent-terminal.tsx` never runs, and a terminal with no agent gets the wrong byte. This contradicts the comment above it and `keymap.test.ts:217,232`, which expect `^[` to map to `TERMINAL_KITTY_BACK`. Point it at `TERMINAL_KITTY_BACK`, then regenerate `docs/keyboard.html` and update `keys-doc.test.ts:27`, which currently expects both keys on one row."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 123,
+        "lineEnd": 123,
+        "text": "Bug: the condition is inverted. It should be `if (!props.onJump)` like every sibling handler. As written, ctrl+o on an attached agent is sent to the agent as `\\x0f` and never detaches, while the editor or ghdash (no `onJump`) detaches and never gets the byte. This breaks the new ctrl+o cases in `go-back-anywhere.test.tsx` and `terminal-jump.test.tsx`."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 127,
+        "lineEnd": 131,
+        "text": "Bug: this handler can never run. In `keymap.ts`, the terminal scope binds `KITTY_BACK_CHORD` to `Commands.TERMINAL_BACK`, not `TERMINAL_KITTY_BACK`. So ctrl+[ in the editor goes to the ctrl+o handler and writes `\\x0f` instead of Esc, and `keymap.test.ts` fails where it expects `^[` to map to `TERMINAL_KITTY_BACK`. Bind ctrl+[ to `TERMINAL_KITTY_BACK` in the keymap."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/shell.tsx",
+      "note": {
+        "lineStart": 137,
+        "lineEnd": 139,
+        "text": "Nit: the rewrap leaves `It` alone at the end of line 139, and the sentence continues on the old next line. Reflow the paragraph."
+      }
+    },
+    {
+      "file": "packages/tui/test/keymap.test.ts",
+      "note": {
+        "lineStart": 206,
+        "lineEnd": 217,
+        "text": "Test: these lines (and line 232) expect `^[` to map to `TERMINAL_KITTY_BACK`, but the keymap binds both chords to `TERMINAL_BACK`. `keys-doc.test.ts` line 27 expects the opposite, one command listed as `^o / ^[`. At least one of the two tests fails as the code stands. Decide which shape is intended and make the keymap and both tests agree."
+      }
+    },
+    {
+      "file": "packages/tui/test/keys-doc.test.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 27,
+        "text": "Test: this only passes if both back chords share `TERMINAL_BACK`, which contradicts `keymap.test.ts` (ctrl+[ mapped to `TERMINAL_KITTY_BACK`). Once ctrl+[ is bound to its own command, this row will read `^o`, and ctrl+[ will be listed under `TERMINAL_KITTY_BACK`. Update this expectation to match."
+      }
+    }
+  ]
+}

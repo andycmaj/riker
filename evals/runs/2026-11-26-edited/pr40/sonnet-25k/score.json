@@ -1,0 +1,112 @@
+{
+  "findings": 7,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 314,
+        "lineEnd": 315,
+        "text": "Bug: `remaining >= 0` counts a spent budget (`remaining === 0`) as a secondary limit, so the `primary` branch can never be reached, because `remaining` is never negative. A spent budget loses its `resetAt` and gets the secondary backoff instead of waiting for the reset. Use `remaining > 0` for secondary and return `primary` with `resetAt` when it is 0."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 254,
+        "lineEnd": 254,
+        "text": "Risk: `JSON.parse(res.body)` throws a bare `SyntaxError` when gh exits 0 with an empty body. `api()` guards this with `|| \"null\"`, but `graphql()` does not. Guard it the same way, or throw a message that names the call."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/github/src/gate.ts",
+      "note": {
+        "lineStart": 138,
+        "lineEnd": 138,
+        "text": "Bug: The condition is inverted. `remaining <= reserveOf(budget)` returns null, so a budget under the reserve is never held. A budget with plenty left is held until its reset. It should return null when `remaining > reserveOf(budget) || resetAt <= now`. Add a test for each side."
+      },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 111,
+        "lineEnd": 112,
+        "text": "Nit: `.catch(() => null)` hides any failure of `throttled`, including the 'was not throttled' error. The step only needs to show that a call reaches `gh` after the reset, and the `toHaveLength(1)` check does that. Drop the `throttled` wrapper and use `client.api(\"user\").catch(() => null)`, so the intent is clear."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 147,
+        "lineEnd": 147,
+        "text": "Risk: When a seam (`opts.api` or `opts.prs`) reports a limit, nothing has paused the gate, so this early return skips the `rate_limit` lookup. The limit is then never held. The comment above says the seam path still asks `gh api rate_limit`. Hold a default pause for the seam path, or only return early when the call went through the client."
+      },
+      "pinned": true
+    },
+    {
+      "i": 5,
+      "file": "packages/github/src/send.ts",
+      "note": {
+        "lineStart": 7,
+        "lineEnd": 7,
+        "text": "Nit: the `@riker/core/log` import sits between the local imports and the `SendError` import group. Move it up with the other `@riker/core` imports."
+      },
+      "pinned": true
+    },
+    {
+      "i": 6,
+      "file": "packages/github/src/send.ts",
+      "note": {
+        "lineStart": 13,
+        "lineEnd": 24,
+        "text": "Risk: the exported `gh` helper is removed and the `githubSend` signature now needs a `client`. Any other caller of `gh` or `githubSend` outside this batch would break. Check that none remain. A throttle error such as `GhThrottled` now becomes a `SendError` with only its message, so the caller can no longer tell a rate limit from other failures."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/github/src/client.ts",
+      "line": 314,
+      "near": [
+        0
+      ],
+      "judged": [
+        0
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/github/src/connector.ts",
+      "line": 147,
+      "near": [
+        4
+      ],
+      "judged": [],
+      "found": false,
+      "pinned": false
+    },
+    {
+      "file": "packages/github/src/gate.ts",
+      "line": 138,
+      "near": [
+        2
+      ],
+      "judged": [
+        2
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ]
+}

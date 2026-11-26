@@ -1,0 +1,74 @@
+{
+  "findings": 3,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/core/src/search.ts",
+      "note": {
+        "lineStart": 404,
+        "lineEnd": 404,
+        "text": "Bug: the filter is inverted. With `showDone` true it removes closed docs, and with false it keeps them. The default list then shows done work and the toggle hides it, and the `closed` block below is always empty when `showDone` is on. Use `showDone ? docs : docs.filter((d) => !d.closed)`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/tui/src/components/modals.tsx",
+      "note": {
+        "lineStart": 502,
+        "lineEnd": 502,
+        "text": "Bug: this sets the signal to its current value, so tab never toggles. It needs `!riker.searchShowsDone()`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/tui/src/components/ui.tsx",
+      "note": {
+        "lineStart": 136,
+        "lineEnd": 136,
+        "text": "Bug: `on` is true when `props.active !== m.mode`, so the inactive segment is highlighted. It should be `===`. The new test expecting `▌ Open ▐  All` when closed work is hidden would fail."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/core/src/search.ts",
+      "line": 404,
+      "near": [
+        0
+      ],
+      "judged": [
+        0
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/tui/src/components/ui.tsx",
+      "line": 136,
+      "near": [
+        2
+      ],
+      "judged": [
+        2
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/tui/src/components/modals.tsx",
+      "line": 502,
+      "near": [
+        1
+      ],
+      "judged": [
+        1
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ]
+}

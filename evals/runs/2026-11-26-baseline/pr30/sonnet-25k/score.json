@@ -1,20 +1,10 @@
 {
   "findings": 3,
   "unpinned": 0,
-  "bug": {
-    "near": [
-      0
-    ],
-    "judged": [
-      0,
-      1
-    ],
-    "found": true,
-    "pinned": true
-  },
   "notes": [
     {
       "i": 0,
+      "file": "packages/tui/src/components/agent-terminal.tsx",
       "note": {
         "lineStart": 81,
         "lineEnd": 81,
@@ -24,11 +14,37 @@
     },
     {
       "i": 1,
+      "file": "packages/tui/src/components/agent-terminal.tsx",
       "note": {
         "lineStart": 150,
         "lineEnd": 150,
         "text": "Bug: because `isAgent` is inverted, `!isAgent()` is now true for the agent. ctrl+e is written to the agent instead of toggling the rail, and in the editor ctrl+e toggles the sidebar. This breaks the existing terminal-jump ctrl+e behavior. Fix `isAgent`, or restore `!props.onJump`."
       },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/tui/test/keymap.test.ts",
+      "note": {
+        "lineStart": 232,
+        "lineEnd": 233,
+        "text": "Nit: the test title still says only ctrl+[ is back. Mention ctrl+o."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "line": 81,
+      "near": [
+        0
+      ],
+      "judged": [
+        0,
+        1
+      ],
+      "found": true,
       "pinned": true
     }
   ]

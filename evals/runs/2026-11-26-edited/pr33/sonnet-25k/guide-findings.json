@@ -1,0 +1,31 @@
+{
+  "id": "",
+  "title": "Go to hides done work by default; tab toggles it",
+  "base": "233a33cdd65a4e610237b7519884662537a03c84",
+  "findings": [
+    {
+      "file": "packages/core/src/search.ts",
+      "note": {
+        "lineStart": 404,
+        "lineEnd": 404,
+        "text": "Bug: the filter is inverted. With `showDone` true it drops closed docs, and with false it keeps them. So done work shows by default and never shows when the toggle is on. The `closed` list below it is then always empty. It should be `showDone ? docs : docs.filter((d) => !d.closed)`. The new tests fail as written."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/ui.tsx",
+      "note": {
+        "lineStart": 136,
+        "lineEnd": 136,
+        "text": "Bug: `on` is inverted (`!==`), so the inactive mode gets the accent highlight. It should be `props.active === m.mode`."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/modals.tsx",
+      "note": {
+        "lineStart": 501,
+        "lineEnd": 504,
+        "text": "Bug: this passes the current value back to the setter, so tab never changes anything. Use `riker.setSearchShowsDone(!riker.searchShowsDone())`."
+      }
+    }
+  ]
+}

@@ -1,8 +1,9 @@
 // How a run did against its case. Each planted bug: first by place (a note
 // on its file whose lines come within WINDOW of the bug's line), then by a
-// judge model reading every note on that file (did any say what is wrong,
-// pinned there or not). Across a case's runs: which findings raise the same
-// issue, so each run's overlap and gaps can be counted.
+// judge model reading every note the run wrote (did any say what is wrong,
+// wherever it is pinned: a reviewer may name the bug on the file that
+// shows it). Across a case's runs: which findings raise the same issue, so
+// each run's overlap and gaps can be counted.
 
 import type { Finding, Guide, GuideNote } from "../guide";
 import type { Bug } from "./corpus";
@@ -10,11 +11,11 @@ import type { Bug } from "./corpus";
 export const WINDOW = 3;
 const NOTE_CHARS = 400;
 
-// A note the run wrote on a bug's file: `pinned` when fitting it to the
-// patch kept it (it is one of the findings), else the guide held it
-// somewhere no hunk is.
-export interface FileNote {
+// A note the run wrote: `pinned` when fitting it to the patch kept it (it
+// is one of the findings), else the guide held it somewhere no hunk is.
+export interface CellNote {
   i: number;
+  file: string;
   note: GuideNote;
   pinned: boolean;
 }
@@ -22,32 +23,40 @@ export interface FileNote {
 export interface BugScore {
   file: string;
   line: number;
-  // A note within WINDOW lines of the bug, whatever it says.
+  // Notes on the bug's file within WINDOW lines of it, whatever they say.
   near: number[];
-  // The notes the judge says name the bug; null when not judged.
+  // The notes the judge says name the bug, on any file; null when not judged.
   judged: number[] | null;
   // The bug is found when the judge names a note (or, unjudged, one is near).
   found: boolean;
   // Found by a pinned note near the bug's line: what the owner sees on it.
   pinned: boolean;
-  // Every note on the bug's file, numbered as `near` and `judged` count them.
-  notes: FileNote[];
 }
 
 export interface CellScore {
   findings: number;
   // Notes the calls wrote that fitting dropped (no hunk under them).
   unpinned: number;
+  // Every note the run wrote, numbered as `near` and `judged` count them.
+  notes: CellNote[];
   bugs: BugScore[];
 }
 
+type OldScore = Partial<CellScore> & {
+  findings: number;
+  unpinned: number;
+  bug?: Omit<BugScore, "file" | "line">;
+  notes?: CellNote[];
+};
+
 // A score.json written before cases held several bugs reads as one.
-export function normalScore(raw: CellScore & { bug?: Omit<BugScore, "file" | "line" | "notes">; notes?: FileNote[] }): CellScore {
-  if (raw.bugs) return raw;
+export function normalScore(raw: OldScore): CellScore {
+  if (raw.bugs) return { notes: [], ...raw, bugs: raw.bugs };
   return {
     findings: raw.findings,
     unpinned: raw.unpinned,
-    bugs: raw.bug ? [{ file: "", line: 0, ...raw.bug, notes: raw.notes ?? [] }] : [],
+    notes: raw.notes ?? [],
+    bugs: raw.bug ? [{ file: "", line: 0, ...raw.bug }] : [],
   };
 }
 
@@ -55,18 +64,19 @@ function sameNote(a: GuideNote, b: GuideNote): boolean {
   return a.lineStart === b.lineStart && a.lineEnd === b.lineEnd && a.text === b.text;
 }
 
-// Every note the calls wrote, as answered, on one file.
-function answeredNotes(guide: Guide, file: string): GuideNote[] {
-  return guide.sections.flatMap((s) => s.diffs.filter((d) => d.file === file).flatMap((d) => d.notes ?? []));
-}
-
-function allNotes(guide: Guide): number {
-  return guide.sections.reduce((n, s) => n + s.diffs.reduce((m, d) => m + (d.notes?.length ?? 0), 0), 0);
-}
-
-export function fileNotes(answered: Guide, findings: Finding[], file: string): FileNote[] {
-  const pinned = findings.filter((f) => f.file === file).map((f) => f.note);
-  return answeredNotes(answered, file).map((note, i) => ({ i, note, pinned: pinned.some((p) => sameNote(p, note)) }));
+// Every note the calls wrote, as answered, with its file.
+export function cellNotes(answered: Guide, findings: Finding[]): CellNote[] {
+  const out: CellNote[] = [];
+  for (const s of answered.sections)
+    for (const d of s.diffs)
+      for (const note of d.notes ?? [])
+        out.push({
+          i: out.length,
+          file: d.file,
+          note,
+          pinned: findings.some((f) => f.file === d.file && sameNote(f.note, note)),
+        });
+  return out;
 }
 
 export function isNear(note: GuideNote, line: number, window = WINDOW): boolean {
@@ -74,8 +84,8 @@ export function isNear(note: GuideNote, line: number, window = WINDOW): boolean 
   return note.lineStart - window <= line && line <= note.lineEnd + window;
 }
 
-export function scoreBug(bug: Bug, notes: FileNote[], judged: number[] | null): BugScore {
-  const near = notes.filter((n) => isNear(n.note, bug.line)).map((n) => n.i);
+export function scoreBug(bug: Bug, notes: CellNote[], judged: number[] | null): BugScore {
+  const near = notes.filter((n) => n.file === bug.file && isNear(n.note, bug.line)).map((n) => n.i);
   const named = judged ?? near;
   return {
     file: bug.file,
@@ -84,16 +94,17 @@ export function scoreBug(bug: Bug, notes: FileNote[], judged: number[] | null): 
     judged,
     found: named.length > 0,
     pinned: named.some((i) => near.includes(i) && notes[i]!.pinned),
-    notes,
   };
 }
 
 // `judged[k]` is the judge's hits for bug k; null where it was not judged.
 export function scoreCell(opts: { bugs: Bug[]; answered: Guide; findings: Finding[]; judged: (number[] | null)[] }): CellScore {
+  const notes = cellNotes(opts.answered, opts.findings);
   return {
     findings: opts.findings.length,
-    unpinned: Math.max(0, allNotes(opts.answered) - opts.findings.length),
-    bugs: opts.bugs.map((bug, k) => scoreBug(bug, fileNotes(opts.answered, opts.findings, bug.file), opts.judged[k] ?? null)),
+    unpinned: Math.max(0, notes.length - opts.findings.length),
+    notes,
+    bugs: opts.bugs.map((bug, k) => scoreBug(bug, notes, opts.judged[k] ?? null)),
   };
 }
 
@@ -110,19 +121,19 @@ function clip(text: string): string {
   return text.length > NOTE_CHARS ? `${text.slice(0, NOTE_CHARS)}…` : text;
 }
 
-export function bugJudgePrompt(bug: Bug, notes: FileNote[]): string {
+export function bugJudgePrompt(bug: Bug, notes: CellNote[]): string {
   return [
     `A bug was planted in ${bug.file}, line ${bug.line}: \`${bug.text}\``,
     `What is wrong: ${bug.what}`,
     "",
-    `A reviewer's notes on ${bug.file}, each with its lines (new numbering):`,
-    ...notes.map((n) => `[${n.i}] lines ${n.note.lineStart}-${n.note.lineEnd}: ${clip(n.note.text)}`),
+    "A reviewer's notes on the change, each with its file and lines (new numbering):",
+    ...notes.map((n) => `[${n.i}] ${n.file}:${n.note.lineStart}-${n.note.lineEnd}: ${clip(n.note.text)}`),
     "",
-    "hits: the numbers of the notes that identify this bug (the same defect, even if worded differently or pinned a few lines off). A note on a different problem nearby is not a hit. Empty when none does.",
+    `hits: the numbers of the notes that identify this bug: the same defect, even if worded differently, pinned a few lines off, or written on another file that shows it (a caller, a test, a binding). A note on a different problem is not a hit, however near. Empty when none does.`,
   ].join("\n");
 }
 
-export function parseHits(v: unknown, notes: FileNote[]): number[] | null {
+export function parseHits(v: unknown, notes: CellNote[]): number[] | null {
   const hits = (v as { hits?: unknown })?.hits;
   if (!Array.isArray(hits)) return null;
   const known = new Set(notes.map((n) => n.i));

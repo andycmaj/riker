@@ -1,0 +1,128 @@
+{
+  "model": "opus",
+  "models": [
+    "claude-haiku-5-5",
+    "claude-opus-5-5"
+  ],
+  "batchChars": 25000,
+  "base": "b2ebe1fb43608c53b048520318f285418c0f8998",
+  "mergeBase": "b2ebe1fb43608c53b048520318f285418c0f8998",
+  "batches": [
+    [
+      "docs/architecture.html",
+      "packages/core/src/concurrent.ts",
+      "packages/core/test/concurrent.test.ts",
+      "packages/github/src/connector.ts",
+      "packages/github/src/ingest.ts"
+    ],
+    [
+      "packages/github/test/ingest.test.ts",
+      "packages/github/test/poll.test.ts"
+    ],
+    [
+      "packages/slack/src/claude-mcp.ts",
+      "packages/slack/src/connector.ts",
+      "packages/slack/src/shared.ts",
+      "packages/slack/src/token.ts"
+    ],
+    [
+      "packages/slack/test/token.test.ts",
+      "packages/slack/test/transport.test.ts"
+    ]
+  ],
+  "lockfiles": [],
+  "tooLarge": [],
+  "findings": 12,
+  "gaps": [],
+  "denied": [
+    "Bash bun test packages/slack/test/token.test.ts packages/slack/test/transport.test.ts 2>&1 | tail -20"
+  ],
+  "total": {
+    "calls": 5,
+    "ms": 114481,
+    "costUsd": 0.7485246999999999,
+    "inputTokens": 28,
+    "outputTokens": 11650,
+    "cacheReadTokens": 209794,
+    "cacheWriteTokens": 58767
+  },
+  "calls": [
+    {
+      "label": "batch 2/4",
+      "ms": 15848,
+      "costUsd": 0.1140833,
+      "inputTokens": 4,
+      "outputTokens": 1551,
+      "cacheReadTokens": 20624,
+      "cacheWriteTokens": 9815,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 1/4",
+      "ms": 21831,
+      "costUsd": 0.1687953,
+      "inputTokens": 4,
+      "outputTokens": 2251,
+      "cacheReadTokens": 28390,
+      "cacheWriteTokens": 14613,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 3/4",
+      "ms": 24580,
+      "costUsd": 0.1512609,
+      "inputTokens": 4,
+      "outputTokens": 2429,
+      "cacheReadTokens": 26132,
+      "cacheWriteTokens": 12061,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 4/4",
+      "ms": 34423,
+      "costUsd": 0.240836,
+      "inputTokens": 14,
+      "outputTokens": 3164,
+      "cacheReadTokens": 126699,
+      "cacheWriteTokens": 18954,
+      "denied": [
+        "Bash bun test packages/slack/test/token.test.ts packages/slack/test/transport.test.ts 2>&1 | tail -20"
+      ],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "chapters",
+      "ms": 17799,
+      "costUsd": 0.07354920000000001,
+      "inputTokens": 2,
+      "outputTokens": 2255,
+      "cacheReadTokens": 7949,
+      "cacheWriteTokens": 3324,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    }
+  ]
+}

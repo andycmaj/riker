@@ -1,19 +1,10 @@
 {
   "findings": 7,
   "unpinned": 0,
-  "bug": {
-    "near": [
-      0
-    ],
-    "judged": [
-      0
-    ],
-    "found": true,
-    "pinned": true
-  },
   "notes": [
     {
       "i": 0,
+      "file": "packages/github/src/client.ts",
       "note": {
         "lineStart": 237,
         "lineEnd": 240,
@@ -23,6 +14,7 @@
     },
     {
       "i": 1,
+      "file": "packages/github/src/client.ts",
       "note": {
         "lineStart": 314,
         "lineEnd": 318,
@@ -32,11 +24,66 @@
     },
     {
       "i": 2,
+      "file": "packages/github/src/client.ts",
       "note": {
         "lineStart": 271,
         "lineEnd": 274,
         "text": "Test: The owner bypass of a reserve pause, and its refusal for a rate-limit or secondary pause, is the main contract of `call`. Check that `client.test.ts` covers both branches, including a secondary pause refusing an owner call."
       },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 138,
+        "lineEnd": 149,
+        "text": "Test: The comment says the `rate_limit` body can show budget left while the headers show 0. But the faked body also says `remaining: 0`, so the test never checks that headers win when the two disagree. It also misses a related gap: when GraphQL's headers are absent, `settle` parses `resources[budget]`, a shape a GraphQL `{ rateLimit }` answer never has, so it always falls back to the 15 minute pause. Set the body to a nonzero `remaining`, and add a no-headers GraphQL case."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 109,
+        "lineEnd": 112,
+        "text": "Nit: `throttled(...).catch(() => null)` accepts either outcome, so after the reset the test only counts calls. It does not check that the old pause cleared and a new one was set from the fresh 403. Assert on the returned `GhThrottled` (for example, that `err.pause.until` is at least `c.t + 60_000`), or drop the `.catch`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 5,
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 356,
+        "lineEnd": 364,
+        "text": "Test: This test only checks the status line. It never checks that the second poll left out the notifications call, so a reserve pause that reports itself but does not block anything would still pass. Record the calls after the first poll and assert that no `notifications` call follows."
+      },
+      "pinned": true
+    },
+    {
+      "i": 6,
+      "file": "packages/github/src/send.ts",
+      "note": {
+        "lineStart": 49,
+        "lineEnd": 52,
+        "text": "Risk: The merge path posts the comment on the REST budget, then runs `gh pr merge` on the GraphQL budget. If GraphQL is paused for a rate limit, the merge is refused after the comment is already up, and a retry posts the comment a second time. Before posting, check `client.gate().pause(GhBudget.graphql)` and fail early if it is not a reserve pause."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/github/src/client.ts",
+      "line": 239,
+      "near": [
+        0
+      ],
+      "judged": [
+        0
+      ],
+      "found": true,
       "pinned": true
     }
   ]

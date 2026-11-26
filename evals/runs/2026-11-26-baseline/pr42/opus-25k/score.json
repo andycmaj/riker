@@ -1,19 +1,10 @@
 {
   "findings": 10,
   "unpinned": 0,
-  "bug": {
-    "near": [
-      0
-    ],
-    "judged": [
-      0
-    ],
-    "found": true,
-    "pinned": true
-  },
   "notes": [
     {
       "i": 0,
+      "file": "packages/slack/src/token.ts",
       "note": {
         "lineStart": 368,
         "lineEnd": 368,
@@ -23,11 +14,107 @@
     },
     {
       "i": 1,
+      "file": "packages/slack/src/token.ts",
       "note": {
         "lineStart": 360,
         "lineEnd": 360,
         "text": "Nit: once `this.who` is set, it is never refreshed for the life of the transport. If the token is revoked or re-issued for another user, `me` and `team` stay stale until restart. That is acceptable, but clearing `who` when a poll fails with an auth error would make it recover."
       },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/slack/test/token.test.ts",
+      "note": {
+        "lineStart": 89,
+        "lineEnd": 94,
+        "text": "Test: the title says names are asked once a process, but the second poll finds no messages, so it never calls `users.info` and cannot catch a broken cache. The cache is in fact broken: `TokenTransport.poll` passes `names: new Map(this.names)`, so names learned during a poll never get back into `this.names`. Have the second poll return a new message from U1 and expect no `users.info` call."
+      },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 167,
+        "lineEnd": 167,
+        "text": "Risk: `this.login` is cached for the life of the process. If the owner runs `gh auth switch` or logs in as a different user, `me` stays stale. Notifications will then be matched against the wrong login, for example in `reviewRequested` and when filtering the owner's own comments. Consider clearing the cache when a call fails with an auth error, or refreshing it now and then."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 206,
+        "lineEnd": 209,
+        "text": "Bug: if the notifications read rejects (often a REST rate limit), the code throws before looking at `read`. A settled PR refresh result that has `limited` set, or a budget under `GRAPHQL_RESERVE`, is then dropped. So GraphQL is not paused and the next poll spends into the limit again. Before this change the PR read never ran in that case. Handle the `read` result (the `githubLimited`/`holdGithub` branch) before rethrowing `notified.reason`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 5,
+      "file": "packages/github/test/ingest.test.ts",
+      "note": {
+        "lineStart": 105,
+        "lineEnd": 122,
+        "text": "Test: only the happy path is covered. Nothing checks what happens when one detail read hits a rate limit while others are still running. `mapLimit` should stop starting new reads and `pollGithub` should reject. Add a case where one path throws a rate-limit error, and assert that the poll rejects and that no read starts after the failure."
+      },
+      "pinned": true
+    },
+    {
+      "i": 6,
+      "file": "packages/github/test/poll.test.ts",
+      "note": {
+        "lineStart": 251,
+        "lineEnd": 284,
+        "text": "Test: now that both legs run side by side, the risky case is one leg failing while the other succeeds. Example: notifications are rate limited while GraphQL returns statuses. The connector rethrows `notified.reason` before it handles `read.value`, so a GraphQL `limited` or low-budget result is dropped on that poll. Add a test for this and assert the intended outcome, both for the stored PR state and for the GraphQL hold."
+      },
+      "pinned": true
+    },
+    {
+      "i": 7,
+      "file": "packages/core/test/concurrent.test.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 28,
+        "text": "Test: `expect(run).rejects.toThrow(\"rate limited\")` is not awaited. If the rejection message is wrong, the test may still pass, and the `.catch` on the next line hides any rejection. Use `await expect(run).rejects.toThrow(\"rate limited\")` and drop the `.catch` line."
+      },
+      "pinned": true
+    },
+    {
+      "i": 8,
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 587,
+        "lineEnd": 587,
+        "text": "Nit: when `num_turns` is missing, `rounds` falls back to `-1`, and that sentinel goes straight into the perf line as if it were a count. Leave `rounds` out of `stats` when it is null."
+      },
+      "pinned": true
+    },
+    {
+      "i": 9,
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 410,
+        "lineEnd": 410,
+        "text": "Risk: the mention search no longer includes \"and my display name\". Mentions that name the user in plain text, without a `<@ID>` tag, will stop showing up in the inbox. If that recall loss is intended, say so in the PR. If not, keep the display name in the same single search."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/slack/src/token.ts",
+      "line": 368,
+      "near": [
+        0
+      ],
+      "judged": [
+        0,
+        2
+      ],
+      "found": true,
       "pinned": true
     }
   ]

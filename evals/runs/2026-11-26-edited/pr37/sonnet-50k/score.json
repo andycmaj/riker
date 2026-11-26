@@ -1,0 +1,272 @@
+{
+  "findings": 23,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/triage/src/triage.ts",
+      "note": {
+        "lineStart": 1035,
+        "lineEnd": 1038,
+        "text": "Risk: only a `done` last task is revived. A task closed another way (dismissed, cancelled) is ignored, so a new ask makes a second task for the same PR. If that is intended, say so in the comment. If not, widen the check to closed tasks."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/triage/src/triage.ts",
+      "note": {
+        "lineStart": 1011,
+        "lineEnd": 1017,
+        "text": "Risk: `attach` runs outside the `store.batch` that links the thread and URL. If the second step throws, the message is attached but the new thread is not linked, so later messages in that Slack thread will not find the task. Put both in one batch."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/core/src/store.ts",
+      "note": {
+        "lineStart": 866,
+        "lineEnd": 868,
+        "text": "Risk: with no `markedBy`, the query binds `''` and matches `task_links` rows whose `added_by` is empty. Callers without a marker would then get unrelated link tasks. Skip the UNION when `markedBy` is undefined."
+      },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/core/src/store.ts",
+      "note": {
+        "lineStart": 859,
+        "lineEnd": 862,
+        "text": "Nit: the old comment line is left above the new one, so the doc comment says the same thing twice. Delete line 859."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "file": "packages/core/src/rail.ts",
+      "note": {
+        "lineStart": 240,
+        "lineEnd": 242,
+        "text": "Risk: `.sort()` compares strings. `task.created_at` and message `received_at` may not be in the same format as `toISOString()`, for example SQLite's `YYYY-MM-DD HH:MM:SS`. A mixed-format comparison can pick the wrong value. Compare with `Date` parsing, or confirm all of these are ISO."
+      },
+      "pinned": true
+    },
+    {
+      "i": 5,
+      "file": "packages/github/src/review-context.ts",
+      "note": {
+        "lineStart": 73,
+        "lineEnd": 73,
+        "text": "Bug: `reviews(last: 50)` returns nodes oldest first, so `mine[0]` is the owner's oldest review, not the last. Use `mine.at(-1)`. The test at `review-context.test.ts:47` expects `ccc3333`, and this code gives `aaa1111`, so that test fails as written."
+      },
+      "pinned": true
+    },
+    {
+      "i": 6,
+      "file": "packages/core/src/run-action.ts",
+      "note": {
+        "lineStart": 433,
+        "lineEnd": 433,
+        "text": "Bug: the `whole` check is inverted. `!review.whole` returns the whole PR, so the default run reviews everything and only `whole: true` narrows to the delta. The tests expect the opposite: the default covers commits since the last review and `whole = true` covers all of it. Use `if (review.whole || !since)`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 7,
+      "file": "packages/core/src/guide-turn.ts",
+      "note": {
+        "lineStart": 172,
+        "lineEnd": 173,
+        "text": "Risk: in PR mode, `decision !== \"approved\"` sends any approval to the `none` branch, which reports \"Not posted to GitHub\". The comment at line 146 lists \"Approved on GitHub\" as a posted status line. If Plannotator reports a posted approval with `decision: approved`, the task will not close and the toast will be wrong. Check that against a real PR-mode approve, or accept the `on GitHub` match for approved too."
+      },
+      "pinned": true
+    },
+    {
+      "i": 8,
+      "file": "packages/core/src/desk.ts",
+      "note": {
+        "lineStart": 427,
+        "lineEnd": 427,
+        "text": "Nit: the toast text is garbled: `${ref}: s starts its agent with them`. It reads like a typo, so rewrite it (for example `${ref} starts its agent with them`)."
+      },
+      "pinned": true
+    },
+    {
+      "i": 9,
+      "file": "packages/tui/src/components/actions.tsx",
+      "note": {
+        "lineStart": 661,
+        "lineEnd": 663,
+        "text": "Nit: `desk.askedReview(task.id)` runs for every offered action each time the menu builds. It is probably a store read, so evaluate it once outside the `flatMap` and reuse the result."
+      },
+      "pinned": true
+    },
+    {
+      "i": 10,
+      "file": "packages/fixtures/src/gen/plan.ts",
+      "note": {
+        "lineStart": 95,
+        "lineEnd": 96,
+        "text": "Nit: `hours` only works when `from < to`. An overnight window like `22-6` never opens a PR, and `--hours abc` gives NaN and never opens one either. Validate it in the CLI, or handle the wrap."
+      },
+      "pinned": true
+    },
+    {
+      "i": 11,
+      "file": "packages/fixtures/src/gen/run.ts",
+      "note": {
+        "lineStart": 84,
+        "lineEnd": 92,
+        "text": "Risk: `changes.next` advances `state.cursor` before `target.open` runs. If `open` throws, the donor commit is skipped for good, and a `--plant` run has already paid for the model call. Advance the cursor only after the open succeeds, or accept the loss on purpose."
+      },
+      "pinned": true
+    },
+    {
+      "i": 12,
+      "file": "packages/fixtures/src/gen/run.ts",
+      "note": {
+        "lineStart": 98,
+        "lineEnd": 108,
+        "text": "Bug: a follow-up under `--plant` calls `changes.next`, which plants a new bug, but `next.planted` is never recorded in `state.planted`. The answer key then misses a bug that is really in the PR. Record it, or use a non-planting source for follow-ups."
+      },
+      "pinned": true
+    },
+    {
+      "i": 13,
+      "file": "packages/fixtures/src/gen/run.ts",
+      "note": {
+        "lineStart": 71,
+        "lineEnd": 71,
+        "text": "Risk: `target.list()` is awaited outside the per-move try/catch, so a list failure rejects the whole tick. Callers such as the stream loop must catch it."
+      },
+      "pinned": true
+    },
+    {
+      "i": 14,
+      "file": "packages/fixtures/src/gen/github-target.ts",
+      "note": {
+        "lineStart": 146,
+        "lineEnd": 146,
+        "text": "Risk: `mine.state` is cast to `Verdict`, but GitHub also returns `DISMISSED`. `answer` then ignores that review, and it is still the latest, so the PR gets no move until it goes stale. Filter out `DISMISSED` reviews, or map them to null."
+      },
+      "pinned": true
+    },
+    {
+      "i": 15,
+      "file": "packages/fixtures/src/gen/github-target.ts",
+      "note": {
+        "lineStart": 101,
+        "lineEnd": 107,
+        "text": "Risk: `Promise.all` posts one blob per file at once, up to 25 files per change. That can hit GitHub's secondary rate limit and fail the whole open. Limit the concurrency, or send the content inline in the tree entries."
+      },
+      "pinned": true
+    },
+    {
+      "i": 16,
+      "file": "packages/fixtures/src/gen/github-target.ts",
+      "note": {
+        "lineStart": 152,
+        "lineEnd": 165,
+        "text": "Risk: `open` is several calls (ref, PR, then `ask`). If `ask` fails after the PR exists, the PR is left without a review request. `tick` also does not record `lastOpened`, so the next tick opens another PR. Catch the `ask` failure and report the PR as opened, or retry it."
+      },
+      "pinned": true
+    },
+    {
+      "i": 17,
+      "file": "packages/fixtures/src/gen/donor.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 33,
+        "text": "Risk: `--name-status` output is not NUL-separated. Git quotes non-ASCII or unusual paths by default (`core.quotepath`), so `git show sha:path` would fail on them and `changeOf` would throw. Use `-z`, or pass `-c core.quotepath=false`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 18,
+      "file": "packages/fixtures/src/gen/plant.ts",
+      "note": {
+        "lineStart": 54,
+        "lineEnd": 58,
+        "text": "Test: `bugLine` is the model's guess and is never checked against `content`. It could be 0 or past the end of the file, which would corrupt the answer key the evals use. Check that it falls within the file's line count, and that `content` differs from the input."
+      },
+      "pinned": true
+    },
+    {
+      "i": 19,
+      "file": "packages/fixtures/src/gen/cli.ts",
+      "note": {
+        "lineStart": 205,
+        "lineEnd": 207,
+        "text": "Risk: `tick` calls `target.list()` outside any try, so one network or API error throws out of the loop and ends the stream. With `start` the process dies silently, and the pid file stays, so `gen state` reports it as running. Wrap the tick in try/catch, log the error and keep looping."
+      },
+      "pinned": true
+    },
+    {
+      "i": 20,
+      "file": "packages/fixtures/src/gen/cli.ts",
+      "note": {
+        "lineStart": 224,
+        "lineEnd": 229,
+        "text": "Risk: `start` never checks the existing pid file, so running it twice spawns two streams. Both write the same state file and open duplicate PRs. Check that the pid is alive and refuse, or clear the stale file."
+      },
+      "pinned": true
+    },
+    {
+      "i": 21,
+      "file": "packages/fixtures/src/gen/cli.ts",
+      "note": {
+        "lineStart": 74,
+        "lineEnd": 86,
+        "text": "Risk: `--plant` writes the seed-commit version of a whole file. The lab's `main` moves on as PRs are merged, so a planted PR's diff also reverts earlier merged work. The donor replay has the same problem when commits are skipped. Read the file from the target's current `main`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 22,
+      "file": "packages/fixtures/src/gen/cli.ts",
+      "note": {
+        "lineStart": 257,
+        "lineEnd": 257,
+        "text": "Nit: `stream: running` is judged only by the pid file existing. Check the process with `process.kill(pid, 0)` so a crashed stream is not shown as running."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/github/src/review-context.ts",
+      "line": 73,
+      "near": [
+        5
+      ],
+      "judged": [
+        5
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/core/src/guide-turn.ts",
+      "line": 172,
+      "near": [
+        7
+      ],
+      "judged": [],
+      "found": false,
+      "pinned": false
+    },
+    {
+      "file": "packages/core/src/run-action.ts",
+      "line": 433,
+      "near": [
+        6
+      ],
+      "judged": [
+        6
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ]
+}

@@ -1,0 +1,87 @@
+{
+  "model": "opus",
+  "models": [
+    "claude-haiku-5-5",
+    "claude-opus-5-5"
+  ],
+  "batchChars": 100000,
+  "base": "e8fceb101d0157b6eb1a4c887b8b2be1a59a9224",
+  "mergeBase": "e8fceb101d0157b6eb1a4c887b8b2be1a59a9224",
+  "batches": [
+    [
+      "AGENTS.md",
+      "docs/keyboard.html",
+      "packages/tui/src/commands.ts",
+      "packages/tui/src/keymap.ts"
+    ],
+    [
+      "packages/tui/src/components/agent-terminal.tsx",
+      "packages/tui/src/components/shell.tsx",
+      "packages/tui/test/go-back-anywhere.test.tsx",
+      "packages/tui/test/keymap.test.ts",
+      "packages/tui/test/keys-doc.test.ts",
+      "packages/tui/test/terminal-jump.test.tsx"
+    ]
+  ],
+  "lockfiles": [],
+  "tooLarge": [],
+  "findings": 6,
+  "gaps": [],
+  "denied": [],
+  "total": {
+    "calls": 3,
+    "ms": 64021,
+    "costUsd": 0.7452103,
+    "inputTokens": 16,
+    "outputTokens": 7343,
+    "cacheReadTokens": 194848,
+    "cacheWriteTokens": 69193
+  },
+  "calls": [
+    {
+      "label": "batch 1/2",
+      "ms": 19397,
+      "costUsd": 0.4757346,
+      "inputTokens": 6,
+      "outputTokens": 2072,
+      "cacheReadTokens": 122109,
+      "cacheWriteTokens": 50634,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 2/2",
+      "ms": 30807,
+      "costUsd": 0.2058836,
+      "inputTokens": 8,
+      "outputTokens": 3443,
+      "cacheReadTokens": 64790,
+      "cacheWriteTokens": 15410,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "chapters",
+      "ms": 13817,
+      "costUsd": 0.06359210000000001,
+      "inputTokens": 2,
+      "outputTokens": 1828,
+      "cacheReadTokens": 7949,
+      "cacheWriteTokens": 3149,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    }
+  ]
+}

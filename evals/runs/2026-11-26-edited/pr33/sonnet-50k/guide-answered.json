@@ -1,0 +1,87 @@
+{
+  "title": "Go to: Open | All toggle for done and dropped work",
+  "intent": "The go-to list used to find done and dropped work only by typing. It now hides that work by default and shows it when the user presses tab, and the choice lasts for the session. The `?` help is also widened and now shows the rail's colors first.",
+  "sections": [
+    {
+      "title": "Go-to list hides or shows done work",
+      "overview": "`goToList` takes a `showDone` flag. Closed docs are dropped from the list unless it is on. With it on and nothing typed, up to `CLOSED_SHOWN` closed rows end the list, last closed first. The modal wires tab to a session-wide signal in the riker context and draws an `Open | All` footer. This chapter needs the closest read: the filter direction, the toggle handler and the segment highlight each look inverted.",
+      "diffs": [
+        {
+          "file": "packages/core/src/search.ts",
+          "summary": "Adds a `showDone` parameter to `goToList`, a `CLOSED_SHOWN` cap and a `hitOf` helper. Closed work is appended after the open rows when shown.",
+          "notes": [
+            {
+              "lineStart": 404,
+              "lineEnd": 404,
+              "text": "Bug: the filter is inverted. With `showDone` true it removes closed docs, and with false it keeps them. The default list then shows done work and the toggle hides it, and the `closed` block below is always empty when `showDone` is on. Use `showDone ? docs : docs.filter((d) => !d.closed)`."
+            }
+          ]
+        },
+        {
+          "file": "packages/core/src/store.ts",
+          "summary": "Comment-only update for `closedTasks`.",
+          "notes": []
+        },
+        {
+          "file": "packages/core/test/search.test.ts",
+          "summary": "Rewrites the hidden-by-default test and adds one for the bare list with done shown, covering order and recent dedup.",
+          "notes": []
+        },
+        {
+          "file": "packages/tui/src/components/modals.tsx",
+          "summary": "Binds tab in the go-to modal to a toggle. Passes the flag to `goToList`, shows the `ModeToggle` footer and widens the tag column to 10.",
+          "notes": [
+            {
+              "lineStart": 502,
+              "lineEnd": 502,
+              "text": "Bug: this sets the signal to its current value, so tab never toggles. It needs `!riker.searchShowsDone()`."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/src/context/riker.tsx",
+          "summary": "Adds a session-long `searchShowsDone` signal and setter to the context.",
+          "notes": []
+        },
+        {
+          "file": "packages/tui/src/components/ui.tsx",
+          "summary": "Adds a `ModeToggle` component that draws labelled segments with the active one highlighted, plus the key hint.",
+          "notes": [
+            {
+              "lineStart": 136,
+              "lineEnd": 136,
+              "text": "Bug: `on` is true when `props.active !== m.mode`, so the inactive segment is highlighted. It should be `===`. The new test expecting `▌ Open ▐  All` when closed work is hidden would fail."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/test/reopen-dropped.test.tsx",
+          "summary": "Helpers now press tab to show done work. A new test covers the hidden default, the toggle and the choice persisting across opens.",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "Wider help modal with the rail's colors first",
+      "overview": "The `?` help now takes 80% of the terminal width, so long descriptions fit on one line. The rail legend moves from the footer to a new `header` slot above the keys. This is a small, low-risk layout change.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/components/focus-help.tsx",
+          "summary": "Width becomes 80% of the terminal, and an optional `header` slot is rendered above the key groups.",
+          "notes": []
+        },
+        {
+          "file": "packages/tui/src/components/shell.tsx",
+          "summary": "Passes `RailLegend` as the help `header` in chat mode. The footer keeps only the closing note.",
+          "notes": []
+        },
+        {
+          "file": "packages/tui/test/help-modal.test.tsx",
+          "summary": "New tests check the help is at least 80% wide and that the legend comes before the keys.",
+          "notes": []
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

@@ -19,9 +19,9 @@ import {
   type EvalCase,
   type Merge,
 } from "../src/eval/corpus";
-import { CellStatus, cellDir, planMatrix, readMatrix, runDir, runMatrix, SCORE_FILE } from "../src/eval/matrix";
+import { CellStatus, cellDir, planMatrix, readMatrix, rejudgeMatrix, runDir, runMatrix, SCORE_FILE } from "../src/eval/matrix";
 import { writeReport } from "../src/eval/report";
-import { normalScore, overlap, parseGroups, scoreCell, windowGroups, type CellFinding, type CellScore } from "../src/eval/score";
+import { bugJudgePrompt, normalScore, overlap, parseGroups, scoreCell, windowGroups, type CellFinding, type CellScore } from "../src/eval/score";
 import type { Guide } from "../src/guide";
 import { repo, sh } from "./support/repo";
 
@@ -282,11 +282,29 @@ describe("scoring", () => {
     expect(scoreCell({ bugs, answered, findings, judged: [null, null] }).bugs[0]).toMatchObject({ found: true, pinned: true });
   });
 
+  test("a note naming a bug from another file counts as found, not pinned; the judge sees every note", () => {
+    const elsewhere = { lineStart: 2, lineEnd: 2, text: "initials() returns nothing for one-word names" };
+    const answered: Guide = {
+      ...GUIDE,
+      sections: [{ ...GUIDE.sections[0]!, diffs: [{ file: "calc.ts", summary: "", notes: [NOTE, elsewhere] }, { file: "text.ts", summary: "" }] }],
+    };
+    const findings = [{ file: "calc.ts", note: NOTE }, { file: "calc.ts", note: elsewhere }];
+    const score = scoreCell({ bugs, answered, findings, judged: [[0], [1]] });
+    expect(score.notes.map((n) => [n.i, n.file, n.pinned])).toEqual([
+      [0, "calc.ts", true],
+      [1, "calc.ts", true],
+    ]);
+    expect(score.bugs[1]).toMatchObject({ file: "text.ts", near: [], found: true, pinned: false });
+    const prompt = bugJudgePrompt(bugs[1]!, score.notes);
+    expect(prompt).toContain("[0] calc.ts:5-5:");
+    expect(prompt).toContain("[1] calc.ts:2-2: initials()");
+  });
+
   test("a score from before several bugs reads as one bug", () => {
     const old = { findings: 1, unpinned: 0, bug: { near: [0], judged: [0], found: true, pinned: true }, notes: [] };
-    expect(normalScore(old as unknown as CellScore).bugs).toEqual([
-      { file: "", line: 0, near: [0], judged: [0], found: true, pinned: true, notes: [] },
-    ]);
+    const score = normalScore(old as unknown as CellScore);
+    expect(score.bugs).toEqual([{ file: "", line: 0, near: [0], judged: [0], found: true, pinned: true }]);
+    expect(score.notes).toEqual([]);
   });
 
   test("findings group by the judge, or by lines when unjudged, and each cell's overlap is counted", () => {
@@ -337,26 +355,28 @@ describe("a run", () => {
     const saved = readMatrix(runDir(evals, "t"));
     expect(saved.corpus).toBe(SET);
     expect(saved.cells.map((x) => x.status)).toEqual([CellStatus.ran, CellStatus.same, CellStatus.skipped]);
-    // One review call, then the judge on calc.ts; text.ts has no notes to
-    // judge and one finding has nothing to group with.
-    expect(saved.spentUsd).toBeCloseTo(0.2);
-    expect(saved.judgeUsd).toBeCloseTo(0.1);
+    // One review call, then the judge once per bug (it reads every note, so
+    // text.ts is asked too); one finding has nothing to group with.
+    expect(saved.spentUsd).toBeCloseTo(0.3);
+    expect(saved.judgeUsd).toBeCloseTo(0.2);
     const ran = cellDir(evals, "t", saved.cells[0]!);
     for (const f of ["guide.json", "guide-findings.json", "usage.json", "guide-answered.json"]) expect(existsSync(join(ran, f))).toBe(true);
     const score = JSON.parse(readFileSync(join(ran, SCORE_FILE), "utf8")) as CellScore;
     expect(score.bugs.map((b) => [b.file, b.found, b.pinned])).toEqual([
       ["calc.ts", true, true],
-      ["text.ts", false, false],
+      // The fake judge names calc.ts's note for text.ts's bug too: found
+      // on another file, not pinned.
+      ["text.ts", true, false],
     ]);
     expect(JSON.parse(readFileSync(join(ran, "usage.json"), "utf8")).models).toEqual(["claude-fake-1"]);
 
     const md = writeReport(evals, runDir(evals, "t"));
-    expect(md).toContain("| sonnet | 100k | 1 | 1/2 | 1/2 |");
+    expect(md).toContain("| sonnet | 100k | 1 | 2/2 | 1/2 |");
     expect(md).toContain("sonnet-200k (= sonnet-100k)");
     expect(md).toContain("sonnet-10 (skipped");
     expect(md).toContain("2. `text.ts:5` `if (parts.length === 1) return \"\";`: One-word names get no initials.");
     expect(md).toContain("| bug | sonnet-100k | sonnet-200k |");
-    expect(md).toContain("| 2 | missed | missed |");
+    expect(md).toContain("| 2 | found | found |");
     expect(existsSync(join(runDir(evals, "t"), "report.json"))).toBe(true);
 
     // Raising the cap goes on with what was skipped, keeping what ran.
@@ -364,5 +384,12 @@ describe("a run", () => {
     const after = readMatrix(runDir(evals, "t"));
     expect(after.cells.map((x) => x.status)).toEqual([CellStatus.ran, CellStatus.same, CellStatus.ran]);
     expect(sh(dir, "git", "worktree", "list").trim().split("\n")).toHaveLength(1);
+
+    // Judged again from the files: every bug of each ran cell (the judge
+    // sees every note, so text.ts is asked too) and the grouping; no review.
+    const before = after.spentUsd;
+    const judgedAgain = await rejudgeMatrix({ repo: dir, evals, judgeModel: "haiku", claude, log: () => {} }, after);
+    expect(judgedAgain.spentUsd - before).toBeCloseTo(0.5);
+    expect(readMatrix(runDir(evals, "t")).spentUsd).toBeCloseTo(judgedAgain.spentUsd);
   });
 });

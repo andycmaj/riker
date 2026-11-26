@@ -1,0 +1,66 @@
+{
+  "findings": 4,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/tui/src/commands.ts",
+      "note": {
+        "lineStart": 25,
+        "lineEnd": 26,
+        "text": "Nit: `TERMINAL_KITTY_BACK` is added, but the terminal bindings in keymap.ts bind both chords to `Commands.TERMINAL_BACK` and never use it. Remove the unused id, or use it."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/tui/src/keymap.ts",
+      "note": {
+        "lineStart": 594,
+        "lineEnd": 594,
+        "text": "Risk: back on an attached terminal now has the command `terminal.back` instead of `nav.back`. Anything that checks for `Commands.GO_BACK` on the terminal layer (shell.tsx, agent-terminal.tsx, user keymap overrides) must also handle `TERMINAL_BACK`. Batch 2 covers those files, so check they were updated."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/tui/src/keymap.ts",
+      "note": {
+        "lineStart": 587,
+        "lineEnd": 589,
+        "text": "Risk: attached agents lose ctrl+o, which is claude's transcript toggle. The comment says this was the owner's call, so it is a conscious tradeoff. The loss is still easy to miss, and it is not in the user-facing docs outside the chord card text."
+      },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "docs/keyboard.html",
+      "note": {
+        "lineStart": 248,
+        "lineEnd": 248,
+        "text": "Nit: `offHere` is now true only when every key on a row is `^[`. No row has that shape any more, so the 'Esc in tmux' tag and the `off` class are dead code. Remove them, or keep them only if a later row can be kitty-only."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/tui/src/keymap.ts",
+      "line": 600,
+      "near": [],
+      "judged": [
+        0
+      ],
+      "found": true,
+      "pinned": false
+    },
+    {
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "line": 123,
+      "near": [],
+      "judged": [],
+      "found": false,
+      "pinned": false
+    }
+  ]
+}

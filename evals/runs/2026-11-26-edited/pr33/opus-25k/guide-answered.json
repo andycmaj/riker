@@ -1,0 +1,100 @@
+{
+  "title": "Go to hides done work behind an Open | All toggle; ? help widens and shows the rail legend",
+  "intent": "The go-to modal was crowded with done and dropped work. This change hides closed work by default and adds a tab toggle to show it. It also widens the `?` help and puts the rail's colors above the keys.",
+  "sections": [
+    {
+      "title": "Closed work hidden from go-to search by default",
+      "overview": "`goToList` takes a new `showDone` flag. When it is off, done and dropped docs are left out of both the bare list and typed searches, even when they were closed recently. When it is on, a bare list ends with up to `CLOSED_SHOWN` closed rows, most recently closed first. This changes what users find by default, so read this chapter most closely, especially how a recently closed row could show up both at the top and in the closed tail. The tests cover that case.",
+      "diffs": [
+        {
+          "file": "packages/core/src/search.ts",
+          "summary": "`goToList` gains a `showDone` flag. Without it, done and dropped docs are left out of both the bare list and typed searches. With it, a bare list ends with up to `CLOSED_SHOWN` closed rows, last closed first. A `hitOf` helper builds the hits.",
+          "notes": [
+            {
+              "lineStart": 404,
+              "lineEnd": 404,
+              "text": "Bug: the condition is inverted. With `showDone` on, closed docs are filtered out; with it off, they are kept, so typing finds them. Both new tests in `search.test.ts` fail on this (`titles(store.taskRef(gone.id))` expects `[]`). Make it `showDone ? docs : docs.filter((d) => !d.closed)`."
+            }
+          ]
+        },
+        {
+          "file": "packages/core/test/search.test.ts",
+          "summary": "Rewrites the done-work test around the toggle: closed work is hidden by default, even when recent, and found when the toggle is on. Adds a test that a bare list with done shown ends with closed rows, last closed first, and that a recent closed row leads the list only once."
+        },
+        {
+          "file": "packages/core/src/store.ts",
+          "summary": "Updates the comment on `closedTasks` to match the toggle. No change in behavior."
+        }
+      ]
+    },
+    {
+      "title": "Open | All toggle in the go-to modal",
+      "overview": "The go-to modal binds tab to switch done work on and off. It draws a shared `ModeToggle` under the list and keeps the choice in a session-wide `searchShowsDone` signal, so it is still set the next time the modal opens. The list gets one more chrome row for the toggle and loses the scrollbox's bottom padding, so it still fills `listRows`. The tag column is also wider. The tests check that a typed `d` goes to the query and does not flip the toggle.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/components/modals.tsx",
+          "summary": "The go-to modal gets a tab binding that switches done work on and off, an Open | All `ModeToggle` under the list, a wider tag column, and one more chrome row. It also drops the scrollbox's bottom padding, so the list uses all of `listRows`.",
+          "notes": [
+            {
+              "lineStart": 501,
+              "lineEnd": 504,
+              "text": "Bug: `setSearchShowsDone(riker.searchShowsDone())` writes back the current value, so tab never switches anything. Negate it: `riker.setSearchShowsDone(!riker.searchShowsDone())`."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/src/components/ui.tsx",
+          "summary": "Adds `ModeToggle`, a shared segmented switch. It draws each mode as a segment, puts the active one on the accent color, and shows the key that switches modes.",
+          "notes": [
+            {
+              "lineStart": 136,
+              "lineEnd": 136,
+              "text": "Bug: `on` is `props.active !== m.mode`, so every mode except the active one is highlighted. In the go-to modal, \"All\" lights up while the list shows open work only. Use `===`."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/src/context/riker.tsx",
+          "summary": "Adds a `searchShowsDone` signal to the context, defaulting to false, so the go-to toggle lasts for the whole session."
+        },
+        {
+          "file": "packages/tui/test/reopen-dropped.test.tsx",
+          "summary": "The go-to helper can now press tab a set number of times before typing, so the reopen test can find dropped work. A new test checks the Open | All toggle: done work is hidden by default, a typed `d` goes to the query, tab shows done work, and the choice holds for the next open.",
+          "notes": [
+            {
+              "lineStart": 100,
+              "lineEnd": 102,
+              "text": "Bug: The current `modals.tsx` cannot pass this test. Its `SEARCH_TOGGLE_DONE` handler calls `riker.setSearchShowsDone(riker.searchShowsDone())`, which sets the signal to the value it already has. Tab never switches to All, so this check fails, and so do the ones at line 75 and line 107. The fix is to negate the value: `setSearchShowsDone(!riker.searchShowsDone())`."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Wider ? help with the rail legend first",
+      "overview": "The help modal now takes 80% of the terminal width instead of a fixed 66 columns. It also has a `header` slot drawn above the key groups. In chat mode the shell puts `RailLegend` in that slot, so the rail's colors come before the keys, and the footer keeps only the confirm note. A new test checks both the width and the order.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/components/focus-help.tsx",
+          "summary": "The help modal takes 80% of the terminal width instead of a fixed 66 columns. It gains a `header` slot drawn above the key groups.",
+          "notes": [
+            {
+              "lineStart": 104,
+              "lineEnd": 106,
+              "text": "Nit: `props.header` is read once by `when` and again for the children. The caller in `shell.tsx` passes an inline JSX ternary, which Solid compiles to a getter, so each read builds a new `RailLegend`. Use the `Show` callback form or `children(() => props.header)` so it is built once."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/src/components/shell.tsx",
+          "summary": "The `?` help passes `RailLegend` through the new `header` slot in chat mode, so the rail's colors show above the keys. The footer keeps only the confirm note."
+        },
+        {
+          "file": "packages/tui/test/help-modal.test.tsx",
+          "summary": "New test file for the `?` help modal. It checks that the card is at least 80% of a 160-column terminal wide, and that the rail's color legend comes before the key list."
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

@@ -1,0 +1,47 @@
+{
+  "id": "",
+  "title": "Go to hides done and dropped work behind an Open | All toggle; ? help is wider and shows the rail legend first",
+  "base": "233a33cdd65a4e610237b7519884662537a03c84",
+  "findings": [
+    {
+      "file": "packages/core/src/search.ts",
+      "note": {
+        "lineStart": 404,
+        "lineEnd": 404,
+        "text": "Bug: the condition is inverted. With `showDone` on it removes closed docs, and with it off it keeps them. So the default view shows dropped work and the All view hides it, and the new tests fail. Use `showDone ? docs : docs.filter((d) => !d.closed)`."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/modals.tsx",
+      "note": {
+        "lineStart": 502,
+        "lineEnd": 502,
+        "text": "Bug: this sets the signal to its current value, so tab never changes anything. Use `riker.setSearchShowsDone(!riker.searchShowsDone())`."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/modals.tsx",
+      "note": {
+        "lineStart": 422,
+        "lineEnd": 424,
+        "text": "Risk: `ModeToggle` takes two rows (`paddingTop={1}` plus its text line), but the chrome count only goes up by one. The removed `paddingBottom` was inside the scrollbox's `maxHeight`, so it gives no row back. On a short terminal the frame can run one row past the bottom. Use 12, or drop the toggle's top padding."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/ui.tsx",
+      "note": {
+        "lineStart": 136,
+        "lineEnd": 136,
+        "text": "Bug: `on` is true for every mode that is not active, so the highlight lands on the wrong segment (\"All\" lights up while the list shows Open). Use `props.active === m.mode`."
+      }
+    },
+    {
+      "file": "packages/tui/test/help-modal.test.tsx",
+      "note": {
+        "lineStart": 21,
+        "lineEnd": 21,
+        "text": "Nit: `process.env.RIKER_HOME` is set but never restored, and `afterEach` deletes that directory. Any later test in the same process that reads the variable gets a removed path. Save the old value and restore it in `afterEach`."
+      }
+    }
+  ]
+}

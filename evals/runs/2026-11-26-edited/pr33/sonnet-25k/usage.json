@@ -1,0 +1,87 @@
+{
+  "model": "sonnet",
+  "models": [
+    "claude-haiku-5-5",
+    "claude-sonnet-5-5"
+  ],
+  "batchChars": 25000,
+  "base": "233a33cdd65a4e610237b7519884662537a03c84",
+  "mergeBase": "233a33cdd65a4e610237b7519884662537a03c84",
+  "batches": [
+    [
+      "packages/core/src/search.ts",
+      "packages/core/src/store.ts",
+      "packages/core/test/search.test.ts",
+      "packages/tui/src/components/focus-help.tsx",
+      "packages/tui/src/components/modals.tsx",
+      "packages/tui/src/components/shell.tsx",
+      "packages/tui/src/components/ui.tsx",
+      "packages/tui/src/context/riker.tsx"
+    ],
+    [
+      "packages/tui/test/help-modal.test.tsx",
+      "packages/tui/test/reopen-dropped.test.tsx"
+    ]
+  ],
+  "lockfiles": [],
+  "tooLarge": [],
+  "findings": 3,
+  "gaps": [],
+  "denied": [],
+  "total": {
+    "calls": 3,
+    "ms": 25209,
+    "costUsd": 0.11682250000000001,
+    "inputTokens": 6,
+    "outputTokens": 3336,
+    "cacheReadTokens": 23619,
+    "cacheWriteTokens": 19831
+  },
+  "calls": [
+    {
+      "label": "batch 2/2",
+      "ms": 4760,
+      "costUsd": 0.0265664,
+      "inputTokens": 2,
+      "outputTokens": 445,
+      "cacheReadTokens": 7873,
+      "cacheWriteTokens": 5219,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    },
+    {
+      "label": "batch 1/2",
+      "ms": 12194,
+      "costUsd": 0.0646049,
+      "inputTokens": 2,
+      "outputTokens": 1579,
+      "cacheReadTokens": 7873,
+      "cacheWriteTokens": 11731,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    },
+    {
+      "label": "chapters",
+      "ms": 8255,
+      "costUsd": 0.025651200000000002,
+      "inputTokens": 2,
+      "outputTokens": 1312,
+      "cacheReadTokens": 7873,
+      "cacheWriteTokens": 2881,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    }
+  ]
+}

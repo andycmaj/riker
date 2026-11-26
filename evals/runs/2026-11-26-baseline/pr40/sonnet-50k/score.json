@@ -1,19 +1,10 @@
 {
   "findings": 7,
   "unpinned": 0,
-  "bug": {
-    "near": [
-      0
-    ],
-    "judged": [
-      0
-    ],
-    "found": true,
-    "pinned": true
-  },
   "notes": [
     {
       "i": 0,
+      "file": "packages/github/src/client.ts",
       "note": {
         "lineStart": 237,
         "lineEnd": 240,
@@ -23,6 +14,7 @@
     },
     {
       "i": 1,
+      "file": "packages/github/src/client.ts",
       "note": {
         "lineStart": 131,
         "lineEnd": 132,
@@ -32,11 +24,66 @@
     },
     {
       "i": 2,
+      "file": "packages/github/src/client.ts",
       "note": {
         "lineStart": 291,
         "lineEnd": 295,
         "text": "Risk: for `gh api graphql` that prints a 200 answer but exits 1, the call is treated as OK, which is intended. A non-2xx response that is not a limit throws only `stderr`. gh api prints the error body to stdout with `-i`, and `stderr` is often just 'gh: Not Found (HTTP 404)', so that is fine. If stderr is empty the message loses the body. Consider including a short slice of `res.body`."
       },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/github/src/gate.ts",
+      "note": {
+        "lineStart": 136,
+        "lineEnd": 141,
+        "text": "Risk: `observe` clears the secondary strikes on any call with rate headers, including a call made while the budget was still in a secondary pause the owner bypassed. It is also only called when both `remaining` and `reset` headers are present. Calls through `cli()` never reach it, so a successful `gh pr merge` never resets the strikes."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "file": "packages/github/src/send.ts",
+      "note": {
+        "lineStart": 50,
+        "lineEnd": 50,
+        "text": "Risk: in the merge case the comment is posted before the merge. If the merge is then throttled or fails, the user's retry posts the comment again. The old code had the same ordering. Rate-limit pauses make this failure more likely, so consider checking the pause before the comment."
+      },
+      "pinned": true
+    },
+    {
+      "i": 5,
+      "file": "packages/github/src/pr-status.ts",
+      "note": {
+        "lineStart": 250,
+        "lineEnd": 252,
+        "text": "Test: the old code returned the batch when `answer.data` existed even if gh exited 1. The new path relies on `client.graphql` treating a 200 as OK. A batch answer that has only `errors` and no `data` (for example, one deleted PR with no data) now goes to `readPrBatch`, where the old code threw. Check that `readPrBatch` handles a missing `data`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 6,
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 142,
+        "lineEnd": 147,
+        "text": "Nit: the comment wraps awkwardly mid-sentence. Also, `githubLimited` returns early whenever the budget has any pause, including a short reserve pause. A rate limit seen through a seam would then skip the `rate_limit` lookup. This is only reachable with injected seams, so it is low risk."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/github/src/client.ts",
+      "line": 239,
+      "near": [
+        0
+      ],
+      "judged": [
+        0
+      ],
+      "found": true,
       "pinned": true
     }
   ]

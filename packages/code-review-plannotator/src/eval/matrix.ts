@@ -18,7 +18,7 @@ import { checkout } from "./git";
 import {
   BUG_JUDGE_SCHEMA,
   bugJudgePrompt,
-  fileNotes,
+  cellNotes,
   GROUP_SCHEMA,
   groupPrompt,
   JUDGE_SYSTEM,
@@ -271,7 +271,9 @@ async function runCell(opts: RunOptions, m: Matrix, cell: Cell, c: EvalCase, cwd
 // The judge's work on one case: the bug in each cell, then the issues
 // across its cells. Unjudged (no judge model, or it failed), the line
 // window stands.
-async function judgeCase(opts: RunOptions, m: Matrix, c: EvalCase, cells: Cell[]): Promise<number> {
+type JudgeOptions = Pick<RunOptions, "repo" | "evals" | "judgeModel" | "claude" | "log">;
+
+async function judgeCase(opts: JudgeOptions, m: Matrix, c: EvalCase, cells: Cell[]): Promise<number> {
   const bugJudge = opts.judgeModel
     ? claudeAsk({ cwd: opts.repo, model: opts.judgeModel, claude: opts.claude, system: JUDGE_SYSTEM, allow: [], schema: BUG_JUDGE_SCHEMA })
     : null;
@@ -286,8 +288,8 @@ async function judgeCase(opts: RunOptions, m: Matrix, c: EvalCase, cells: Cell[]
     if (!answered) continue;
     findings.forEach((f, i) => all.push({ id: `${cell.key}#${i}`, cell: cell.key, file: f.file, note: f.note }));
     const judged: (number[] | null)[] = [];
+    const notes = cellNotes(answered, findings);
     for (const bug of c.bugs) {
-      const notes = fileNotes(answered, findings, bug.file);
       let hits: number[] | null = null;
       if (bugJudge && notes.length) {
         try {
@@ -313,6 +315,23 @@ async function judgeCase(opts: RunOptions, m: Matrix, c: EvalCase, cells: Cell[]
   groups ??= windowGroups(all);
   writeJson(join(runDir(opts.evals, m.name), c.id, GROUPS_FILE), { by, groups, overlap: overlap(groups, all), findings: all });
   return (bugJudge?.total().costUsd ?? 0) + (groupJudge?.total().costUsd ?? 0);
+}
+
+// Judge every cell that ran again from its files, with no review run again:
+// after the scoring changed. What it costs is added to the run's spend.
+export async function rejudgeMatrix(opts: JudgeOptions, m: Matrix): Promise<Matrix> {
+  for (const id of m.cases) {
+    const { case: c } = loadCase(opts.evals, m.corpus, id);
+    const ran = m.cells.filter((x) => x.case === id && x.status === CellStatus.ran);
+    if (!ran.length) continue;
+    const cost = await judgeCase(opts, m, c, ran);
+    m.judgeUsd += cost;
+    m.spentUsd += cost;
+    opts.log(`${id}: judged again ($${cost.toFixed(4)})`);
+  }
+  m.judgeModel = opts.judgeModel;
+  saveMatrix(opts.evals, m);
+  return m;
 }
 
 // Run the planned matrix, case by case, `jobs` cells at a time, starting no

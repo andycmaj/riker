@@ -140,6 +140,10 @@ export const BUILTIN_ACTIONS: Record<string, Omit<ActionSpec, "name">> = {
     kinds: [Kind.coding],
     needs: [ActionNeed.worktree],
     output: ActionOutput.guide,
+    // Its own, not brain.agentModel: the evals (evals/runs/2026-11-26-edited)
+    // found sonnet at half opus's cost per bug, missing 4 of 21. A deployment
+    // that wants those sets actions.guide.model to opus.
+    model: "sonnet",
   },
   quiz: {
     title: "Quiz me on the change",

@@ -83,4 +83,8 @@ changes.
   noisy: read its `guide-findings.json`.
 - Under each case with several bugs, a table of which cell found which.
 
-The budget that wins goes in config as `actions.guide.batchChars`.
+What the runs chose: the guide runs on sonnet at 100k (its defaults). Opus found
+every bug sonnet missed (21/21 against 17/21 in runs/2026-11-26-edited) at
+about twice the cost per bug found; a deployment that wants that sets
+`actions.guide.model` to `opus`. No budget found more bugs than 100k;
+`actions.guide.batchChars` changes it.

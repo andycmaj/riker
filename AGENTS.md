@@ -66,10 +66,11 @@ other way (a new package gets a line in its `ALLOWED`).
   guide.json, guide-findings.json and usage.json. Its evals (`src/eval/`,
   `bun run eval:review corpus|run|report`, `evals/README.md`) run frozen
   cases (a merged PR with up to three of its own lines rewritten wrong) at
-  each model and batch budget
-  under a dollar cap, score each cell by the line window and a haiku
-  judge, and commit everything under `evals/`; the guide takes the
-  winning budget as `actions.guide.batchChars`.
+  each model and batch budget under a dollar cap, score each cell by the
+  line window and a haiku judge, and commit everything under `evals/`.
+  From them the guide runs on sonnet at 100k by default;
+  `actions.guide.model` and `actions.guide.batchChars` change them per
+  deployment.
 - **`@riker/fixtures`**: the demo day, the offline GitHub sim and a fake
   claude.
 - **`@riker/tui`**: the UI (`index.tsx`, app, components, context, terminal,

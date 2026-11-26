@@ -70,7 +70,7 @@ and when it runs by itself. So:
 | `output`     | `turn`, `file` or `none`                                                |
 | `key`        | optional direct key on the rail and table                               |
 | `on`         | events that run it by itself (see Triggers)                             |
-| `model`      | default `brain.agentModel`                                              |
+| `model`      | default `brain.agentModel`; the guide's own is `sonnet` (the evals' pick), `opus` finds more |
 | `batchChars` | the guide's numbered diff characters per call (default 100k); `bun run eval:review` compares budgets |
 | `title`      | picker label; default the skill's `description`                         |
 

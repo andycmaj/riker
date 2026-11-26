@@ -593,6 +593,26 @@ describe("the guide action", () => {
     });
   });
 
+  test("the guide runs on sonnet whatever brain.agentModel says, and a deployment's config can pick another", async () => {
+    const dir = repo();
+    const { engine, task } = codingTask(dir);
+    const models: (string | undefined)[] = [];
+    setBrain(async (call): Promise<BrainResult> => {
+      models.push(call.model);
+      return { text: JSON.stringify(ANSWER), structured: null, sessionId: null, durationMs: 1, isError: false };
+    });
+    const base = engine.desk.config();
+    const agentHaiku = { ...base, brain: { ...base.brain, agentModel: "haiku" } };
+    const first = startAction(agentHaiku, task, actionNamed(agentHaiku, "guide")!, "triaged");
+    if ("error" in first) throw new Error(first.error);
+    expect((await first.done).ok).toBe(true);
+    const deployment = { ...base, actions: { guide: { model: "opus" } } };
+    const second = startAction(deployment, task, actionNamed(deployment, "guide")!, "triaged");
+    if ("error" in second) throw new Error(second.error);
+    expect((await second.done).ok).toBe(true);
+    expect(models).toEqual(["sonnet", "opus"]);
+  });
+
   test("an action's batchChars cuts the guide's batches", async () => {
     const dir = repo();
     const { engine, task } = codingTask(dir);

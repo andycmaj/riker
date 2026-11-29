@@ -11,6 +11,7 @@ import {
   GhThrottled,
   GithubClient,
   parseIncluded,
+  whyNotGettable,
   type GhRaw,
 } from "../src/client";
 import {
@@ -508,5 +509,49 @@ describe("the poll through the client", () => {
     expect(engine.status.github.detail).toMatch(
       /^paused until \d+:\d\d \(REST budget low\)$/,
     );
+  });
+});
+
+describe("an agent's read (gh-get)", () => {
+  test("is always a GET, with the path after -- so it is never a flag", async () => {
+    const gh = fakeGh(() => http(200, core(4000), [{ body: "nit" }]));
+    const client = new GithubClient({ run: gh.run, clock: clock() });
+    expect(await client.get("repos/a/b/pulls/3/comments")).toBe(
+      JSON.stringify([{ body: "nit" }]),
+    );
+    await client.get("repos/a/b/pulls/3/comments", ".[].body");
+    expect(gh.calls).toEqual([
+      ["api", "-i", "--method", "GET", "--", "repos/a/b/pulls/3/comments"],
+      [
+        "api",
+        "-i",
+        "--method",
+        "GET",
+        "--jq",
+        ".[].body",
+        "--",
+        "repos/a/b/pulls/3/comments",
+      ],
+    ]);
+  });
+
+  test("waits out the reserve like any background call", async () => {
+    const gh = fakeGh(() => http(200, core(REST_RESERVE - 1), {}));
+    const client = new GithubClient({ run: gh.run, clock: clock() });
+    await client.get("user");
+    await throttled(client.get("user"));
+    expect(gh.calls).toHaveLength(1);
+  });
+
+  test("takes a REST path only: no flag, no space, no GraphQL", () => {
+    expect(whyNotGettable("repos/a/b/contents/README.md")).toBeNull();
+    expect(whyNotGettable("/repos/a/b/pulls?state=open&per_page=5")).toBeNull();
+    expect(whyNotGettable("")).toMatch(/REST path/);
+    expect(whyNotGettable("-XPOST")).toMatch(/not a flag/);
+    expect(whyNotGettable("--method=POST")).toMatch(/not a flag/);
+    expect(whyNotGettable("repos/a/b -f x=1")).toMatch(/no spaces/);
+    expect(whyNotGettable("graphql")).toMatch(/GraphQL/);
+    expect(whyNotGettable("/graphql")).toMatch(/GraphQL/);
+    expect(whyNotGettable("repos/a/graphql-tools")).toBeNull();
   });
 });

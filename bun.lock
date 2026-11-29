@@ -20,6 +20,7 @@
         "@opentui/solid": "0.5.12",
         "@riker/core": "workspace:*",
         "@riker/fixtures": "workspace:*",
+        "@riker/github": "workspace:*",
         "@riker/tui": "workspace:*",
         "citty": "^0.2.2",
       },

@@ -82,14 +82,15 @@ export function managerSystem(
 }
 
 // gh api is left out of the manager's rules (a prefix rule cannot keep it
-// from writing), so a file in the project's repos is read on disk.
+// from writing): a file in the project's repos is read on disk, and gh-get
+// reads the rest.
 export function checkoutLines(
   config: RikerConfig,
   project: ProjectRow,
 ): string[] {
   const repos = projectRepos(project);
   return [
-    "gh api is not available to you. Read a file in one of the project's repos with Read on its local checkout (Grep and Glob to search it), not gh.",
+    "gh api is not available to you. Read a file in one of the project's repos with Read on its local checkout (Grep and Glob to search it); gh-get only for what is not on disk.",
     ...repos.map((repo) => {
       const path = repoPath(config, repo);
       return path

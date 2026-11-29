@@ -390,6 +390,21 @@ describe.skipIf(!hasTmux)("window panes", () => {
     tmux(s, "kill-window", "-t", windowId);
     expect(await mux.windowPanes(windowId)).toBeNull();
   });
+
+  test("a split has focus only while a pane other than the first is active", async () => {
+    const s = server("s");
+    tmux(s, "new-session", "-d", "-s", "proj");
+    const windowId = tmux(s, "display", "-p", "-t", "proj:", "#{window_id}");
+    const first = tmux(s, "display", "-p", "-t", "proj:", "#{pane_id}");
+    const mux = new TmuxMux(s);
+    expect(await mux.splitFocused(windowId)).toBe(false);
+    tmux(s, "split-window", "-Z", "-t", first);
+    expect(await mux.splitFocused(windowId)).toBe(true);
+    tmux(s, "select-pane", "-t", first);
+    expect(await mux.splitFocused(windowId)).toBe(false);
+    tmux(s, "kill-window", "-t", windowId);
+    expect(await mux.splitFocused(windowId)).toBe(false);
+  });
 });
 
 describe.skipIf(!hasTmux)("strict state", () => {

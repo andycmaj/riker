@@ -32,7 +32,7 @@ const agent = (log: string) => [
   `stty -icanon -echo min 1; echo agent-up; while true; do dd bs=1 count=1 2>/dev/null | od -An -c | tr -d ' \\n' >> ${log}; echo >> ${log}; done`,
 ];
 
-async function boot(keys?: KeysConfig) {
+async function boot(keys?: KeysConfig, split?: { focused: boolean }) {
   home = mkdtempSync(join(tmpdir(), "riker-chord-"));
   process.env.RIKER_HOME = home;
   const log = join(home, "agent-bytes");
@@ -44,6 +44,7 @@ async function boot(keys?: KeysConfig) {
   const isLive = engine.desk.isLive.bind(engine.desk);
   engine.desk.isLive = (t) => t.id === csv.id || isLive(t);
   engine.desk.viewer = async () => ({ argv: agent(log) });
+  engine.desk.splitFocused = async () => split?.focused ?? false;
   if (keys) {
     const config = engine.desk.config.bind(engine.desk);
     engine.desk.config = () => ({ ...config(), keys });
@@ -106,7 +107,38 @@ async function boot(keys?: KeysConfig) {
     await press("TAB");
     expect(await until(() => frame().includes("[attached]"))).toBe(true);
   };
-  return { press, type, frame, until, bytes, onRail, intoBox, attach };
+  // $EDITOR from the chat box (ctrl+g), standing in as the agent does: the
+  // Canvas holds it attached until it exits.
+  const intoEditor = async () => {
+    await goTo("Badge printer");
+    await press("i");
+    const was = process.env.VISUAL;
+    process.env.VISUAL = `${agent(log)
+      .map((a) => `'${a.replace(/'/g, "'\\''")}'`)
+      .join(" ")} #`;
+    try {
+      await press("g", { ctrl: true });
+    } finally {
+      if (was === undefined) {
+        delete process.env.VISUAL;
+      } else {
+        process.env.VISUAL = was;
+      }
+    }
+    expect(await until(() => frame().includes("agent-up"))).toBe(true);
+    expect(frame()).toContain("Editing ");
+  };
+  return {
+    press,
+    type,
+    frame,
+    until,
+    bytes,
+    onRail,
+    intoBox,
+    attach,
+    intoEditor,
+  };
 }
 
 for (const chord of ["jk", "kj"]) {
@@ -187,4 +219,43 @@ test("j then another letter reaches the agent in order, at once", async () => {
   expect(await s.until(() => s.bytes().length === 2)).toBe(true);
   expect(s.bytes()).toEqual(["j", "x"]);
   expect(s.frame()).toContain("[attached]");
+});
+
+for (const chord of ["jk", "kj"]) {
+  test(`${chord} in $EDITOR on the Canvas reaches the editor at once`, async () => {
+    const s = await boot();
+    await s.intoEditor();
+    await s.type(chord);
+    expect(await s.until(() => s.bytes().length === 2)).toBe(true);
+    expect(s.bytes()).toEqual(chord.split(""));
+    expect(s.onRail()).toBe(false);
+    expect(s.frame()).toContain("Editing ");
+  });
+}
+
+// A diff viewer split off the agent's window (annodiff in nvim) has the
+// keys: its kj is its own.
+for (const chord of ["jk", "kj"]) {
+  test(`${chord} on an attached agent whose split has focus reaches the split at once`, async () => {
+    const split = { focused: true };
+    const s = await boot(undefined, split);
+    await s.attach();
+    await Bun.sleep(50);
+    await s.type(chord);
+    expect(await s.until(() => s.bytes().length === 2)).toBe(true);
+    expect(s.bytes()).toEqual(chord.split(""));
+    expect(s.frame()).toContain("[attached]");
+  });
+}
+
+test("once the split goes, jk detaches from the agent again", async () => {
+  const split = { focused: true };
+  const s = await boot(undefined, split);
+  await s.attach();
+  split.focused = false;
+  await Bun.sleep(600);
+  await s.type("jk");
+  expect(s.onRail()).toBe(true);
+  await Bun.sleep(300);
+  expect(s.bytes()).toEqual([]);
 });

@@ -4,7 +4,8 @@
 // ctrl+t detaches too and moves your own tmux client to the agent's window;
 // ctrl+e shows or hides the rail and leaves you attached. ctrl+o (ctrl+[ in
 // a kitty terminal) and ctrl+a detach, then go back or Home (shell.tsx).
-// On an agent, jk or kj typed fast detaches too (rail-chord.ts).
+// On an agent, jk or kj typed fast detaches too (rail-chord.ts), unless a
+// split in its window has the keys (a diff viewer in nvim).
 // A paste goes in too, bracketed when the program asked for it. Shown but
 // detached, the screen is greyed out under a veil, so it is plain that
 // typing goes elsewhere.
@@ -34,6 +35,10 @@ import {
   RAIL_CHORD_DEFAULTS,
   type RailChordKeys,
 } from "../rail-chord";
+
+// Often enough that a split the agent opens while you watch takes j and k
+// before you type in it; one tmux call each.
+const SPLIT_POLL_MS = 500;
 
 // Just the screen: adopts the session's renderable while mounted. The Canvas
 // keeps one mounted as you move between live tasks, so it follows the id;
@@ -104,6 +109,10 @@ export function TerminalHost(props: {
   // The chord back to the rail (jk, kj); none for a terminal that is not an
   // agent (the editor, ghdash), whose own j and k must not wait.
   railChord?: () => RailChordKeys;
+  // Whether a split in the agent's window has the keys (a diff viewer in
+  // nvim), which then gets j and k at once, as a terminal with no agent does.
+  // Asked while attached, so a split the agent opens is seen in time.
+  splitFocused?: () => Promise<boolean>;
 }) {
   const terminals = useTerminals();
   const theme = useTheme();
@@ -115,10 +124,41 @@ export function TerminalHost(props: {
       terminals.write(props.id, bytes);
     }
   };
+  let split = false;
   const chord = new RailChord<string>(
-    () => props.railChord?.() ?? { ...RAIL_CHORD_DEFAULTS, chords: [] },
+    () =>
+      (!split && props.railChord?.()) || { ...RAIL_CHORD_DEFAULTS, chords: [] },
     write,
   );
+  createEffect(() => {
+    const ask = props.splitFocused;
+    if (!ask || !running() || !props.attached()) {
+      return;
+    }
+    let asking = false;
+    const check = () => {
+      if (asking) {
+        return;
+      }
+      asking = true;
+      ask()
+        .then((focused) => {
+          split = focused;
+          if (focused) {
+            chord.flush();
+          }
+        })
+        .catch(() => {
+          split = false;
+        })
+        .finally(() => {
+          asking = false;
+        });
+    };
+    check();
+    const timer = setInterval(check, SPLIT_POLL_MS);
+    onCleanup(() => clearInterval(timer));
+  });
   onCleanup(() => chord.flush());
   useKeyPassthrough(
     "terminal",

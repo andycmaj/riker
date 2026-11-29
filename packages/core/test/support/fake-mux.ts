@@ -25,6 +25,8 @@ export class FakeMux implements Mux {
   sent: { windowId: string; text: string }[] = [];
   splits: (SplitPane & { id: string })[] = [];
   livePanes = new Set<string>();
+  // Windows where a split, not claude's pane, has focus.
+  splitFocus = new Set<string>();
   switched: string[] = [];
   removeFails: string | null = null;
   tagFails: string | null = null;
@@ -152,6 +154,10 @@ export class FakeMux implements Mux {
   // In the fake a window's one pane has the window's id.
   async windowPanes(windowId: string): Promise<string[] | null> {
     return this.windows.some((w) => w.id === windowId) ? [windowId] : null;
+  }
+
+  async splitFocused(windowId: string): Promise<boolean> {
+    return this.splitFocus.has(windowId);
   }
 
   async switchClient(sessionId: string, windowId?: string): Promise<void> {

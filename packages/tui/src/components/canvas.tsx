@@ -259,6 +259,7 @@ export function Canvas(props: {
                       onDetach={leave}
                       onJump={() => void props.actions[Commands.JUMP]?.()}
                       railChord={railChord}
+                      splitFocused={() => riker.desk.splitFocused(t().id)}
                     />
                   )}
                 </Show>

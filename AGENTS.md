@@ -485,7 +485,9 @@ Tests live beside their package (`packages/<name>/test/`).
   two keys, so not a binding: an agent's `TerminalHost` holds the first
   letter and sends it on a timeout or a break, the chat box types it and
   takes it back out. A terminal with no agent (the editor, ghdash) never
-  gets it, so its j and k never wait.
+  gets it, so its j and k never wait; nor does a split focused in the
+  agent's window (annodiff's nvim from `riker-tools pane`), which the host
+  asks tmux about while attached (`Mux.splitFocused`).
 - `ctrl+o` (and `ctrl+[`) goes back and `ctrl+a` goes Home from anywhere:
   a modal, the chat box, the Board, an attached agent (detach first). They
   are a layer with no target under every other (`shell.tsx`), which the

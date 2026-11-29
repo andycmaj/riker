@@ -52,8 +52,9 @@ export interface NavKeys {
 // Config's keys: the navigation keys, and the chord back to the rail.
 export interface KeysConfig extends NavKeys {
   // Two letters typed within railChordMs of each other in the chat box or an
-  // attached agent go back to the rail, like vim's jk. Default ["jk", "kj"]
-  // and 180ms; [] turns it off. Read each time, so an edit needs no restart.
+  // attached agent (not a split in its window) go back to the rail, like
+  // vim's jk. Default ["jk", "kj"] and 180ms; [] turns it off. Read each
+  // time, so an edit needs no restart.
   railChord?: string[];
   railChordMs?: number;
 }

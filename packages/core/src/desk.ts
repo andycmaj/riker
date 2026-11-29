@@ -1075,6 +1075,11 @@ export class Desk {
     return projects.viewerArgv(taskId);
   }
 
+  // Whether keys in that viewer reach a split (a diff viewer) and not claude.
+  splitFocused(taskId: number) {
+    return projects.splitFocused(taskId);
+  }
+
   // ── drafts ────────────────────────────────────────────────────────────
 
   async send(taskId: number): Promise<string> {

@@ -18,6 +18,7 @@ import {
   nudge,
   reconcile,
   slug,
+  splitFocused,
   startTask,
   viewerArgv,
   watchTmux,
@@ -343,6 +344,16 @@ describe("starting a task", () => {
     fake.windows = [];
     expect(await endedElsewhere(first.session.id, first.windowId)).toBe(false);
   });
+});
+
+test("a split has focus only in the task's own window", async () => {
+  const t = codingTask();
+  await startTask(config(), t.id);
+  const window = store.latestSession(t.id)!.tmux_window!;
+  expect(await splitFocused(t.id)).toBe(false);
+  fake.splitFocus.add(window);
+  expect(await splitFocused(t.id)).toBe(true);
+  expect(await splitFocused(codingTask().id)).toBe(false);
 });
 
 describe("closing, moving, reconciling", () => {

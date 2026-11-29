@@ -127,6 +127,10 @@ export interface Mux {
   paneAlive(paneId: string): Promise<boolean>;
   // The panes of a window, or null when tmux has no such window.
   windowPanes(windowId: string): Promise<string[] | null>;
+  // Whether a split has focus in the window rather than its first pane
+  // (claude): keys typed into its viewer then go to the split (a diff viewer
+  // in nvim). False when tmux cannot say.
+  splitFocused(windowId: string): Promise<boolean>;
   // Moves your own tmux client (the one Riker runs in) to the session, or to
   // one of its windows. The session is named because a viewer links the
   // same window, and tmux would otherwise land you in the viewer.
@@ -883,6 +887,21 @@ export class TmuxMux implements Mux {
       return panes.map((p) => p.trim()).filter(Boolean);
     } catch {
       return null;
+    }
+  }
+
+  async splitFocused(windowId: string): Promise<boolean> {
+    try {
+      const active = await this.cmd("list-panes", [
+        "-t",
+        windowId,
+        "-F",
+        "#{pane_active}",
+      ]);
+      const panes = active.map((p) => p.trim()).filter(Boolean);
+      return panes.length > 1 && panes[0] !== "1";
+    } catch {
+      return false;
     }
   }
 

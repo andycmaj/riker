@@ -4,7 +4,8 @@ import { db } from "../src/db";
 import { Engine } from "../src/engine";
 import { standingLine } from "../src/journal";
 import { projectDetail, railProjects } from "../src/lookup";
-import { overseerCandidates } from "../src/manager";
+import { managerCall, managerSystem, overseerCandidates } from "../src/manager";
+import { SHELL_HOWTO } from "../src/capabilities";
 import { managerAsker } from "../src/moves";
 import { setMux } from "../src/mux";
 import { ManagerMark, managerMark } from "../src/rail";
@@ -101,6 +102,38 @@ describe("a project's manager", () => {
       author: "manager",
       status: "done",
     });
+  });
+
+  test("reads repo files on the local checkout, with no gh api to reach for", () => {
+    const p = store.createProject({
+      name: "Billing",
+      tmuxSession: "billing",
+      repos: ["acme/api", "acme/web"],
+    });
+    const system = managerSystem(testConfig().get(), p);
+    expect(system).toContain(SHELL_HOWTO);
+    expect(SHELL_HOWTO).toContain(
+      "Search and read files with the Grep, Glob and Read tools",
+    );
+    expect(system).toContain("gh api is not available to you");
+    expect(system).toContain("- acme/api: /src/api");
+    expect(system).toContain("- acme/web: not checked out on this machine");
+
+    const call = managerCall(
+      testConfig().get(),
+      store.ensureManager(p.id),
+      p,
+      [],
+      "",
+      undefined,
+      "",
+    );
+    expect(call.allow).toEqual(
+      expect.arrayContaining(["Read", "Grep", "Glob"]),
+    );
+    expect(
+      (call.allow ?? []).filter((r) => r.startsWith("Bash(gh api")),
+    ).toEqual([]);
   });
 
   test("its moves reach only its project's tasks; a project it names none of is its own", async () => {

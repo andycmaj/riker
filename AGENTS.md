@@ -191,7 +191,7 @@ Tests live beside their package (`packages/<name>/test/`).
   Canvas" and "selected", never "the table", "content" or "on the table".
   Task actions (`components/task-actions.ts`, the key handlers on a row) act
   on the cursor row from the rail and on the selected row from the Canvas,
-  and `select()` moves both. A Win or watched task has a second row under
+  and `select()` moves both. A Win or Due task has a second row under
   its heading (`t<id>@wins`, `copy: true`): `selectedKey` is always the
   task's `t<id>`, the cursor a row key, so find rows with `rowFor` and
   compare with `baseKey`, and leave copies out of anything that counts or
@@ -271,7 +271,7 @@ Tests live beside their package (`packages/<name>/test/`).
   the task's lifecycle (`status` plus a phase derived from `merged_at`,
   `pr_status` and `task_blockers`: `phaseOf`), the agent's state, rail
   grouping (`laneOf` in `core/lanes.ts`, whose order is the rule) and tags
-  (priority, watching, Wins). A new lane gets a filter pill in
+  (priority, Wins). A new lane gets a filter pill in
   `RAIL_FILTERS` or a place in `UNFILTERED_LANES`; `packages/core/test/rail.test.ts`
   fails otherwise.
 - **A task's agent is behind `core/driver.ts`.** `ChatDriver` (the pool's
@@ -488,7 +488,9 @@ Tests live beside their package (`packages/<name>/test/`).
   two keys, so not a binding: an agent's `TerminalHost` holds the first
   letter and sends it on a timeout or a break, the chat box types it and
   takes it back out. A terminal with no agent (the editor, ghdash) never
-  gets it, so its j and k never wait.
+  gets it, so its j and k never wait; nor does a split focused in the
+  agent's window (annodiff's nvim from `riker-tools pane`), which the host
+  asks tmux about while attached (`Mux.splitFocused`).
 - `ctrl+o` (and `ctrl+[`) goes back and `ctrl+a` goes Home from anywhere:
   a modal, the chat box, the Board, an attached agent (detach first). They
   are a layer with no target under every other (`shell.tsx`), which the
@@ -540,10 +542,42 @@ Tests live beside their package (`packages/<name>/test/`).
   leaves Markdown and template literal contents alone. `bun run format`
   fixes the braces and the formatting; the rest is by hand.
 - Never use `any`. Node/Bun types only.
-- Comments explain why, not what. No JSDoc.
+- Comments follow **Comments** below. No JSDoc.
 - Enums as `const X = {...} as const`, never TS `enum`.
 - Read Solid props lazily. Annotate `<Show>`/`<Match>` accessor children (they
   do not infer here).
+
+## Comments
+
+A comment is short and stays true with nothing but the file to read it by.
+
+- Say why, or the constraint the code cannot show (a tool's limit, a
+  workaround, an order that matters). Never what the line plainly does:
+  delete a comment that only restates the code.
+- No history. No task refs (`RIKER-0123`, `AUG-0045`), agent sessions,
+  past versions, what changed or why it changed: that is the commit
+  message. A ref used as data (a parser's example input, a demo task) is
+  fine.
+- Code that reads old data (a migration, aug's names) says what that data
+  looks like, not how it came to be.
+- A file opens with a short paragraph on what it is for and the rules it
+  keeps, not a design doc; one that needs more points at `docs/`.
+- Wrap at 80 columns, like the code.
+- A test says what it holds, not which bug it came from.
+
+```ts
+// Bad: history, and a ref that means nothing in a year.
+// RIKER-0223: ctrl+o added, since ctrl+[ used to get folded into Esc.
+
+// Good: the constraint, standing alone.
+// tmux folds ctrl+[ into Esc; ctrl+o gets through.
+
+// Bad: restates the code. Delete it.
+// Skip closed tasks.
+if (task.status === "closed") {
+  continue;
+}
+```
 
 ## Testing the TUI
 

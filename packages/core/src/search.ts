@@ -156,7 +156,7 @@ export function searchIndex(
   const docs: SearchDoc[] = [];
   for (const s of sections) {
     for (const item of s.items) {
-      // A Win or watched task listed twice is found once, at its own row.
+      // A Win or Due task listed twice is found once, at its own row.
       if (item.type === "task" && item.copy) {
         continue;
       }
@@ -342,8 +342,8 @@ function wordMatch(doc: SearchDoc, raw: string): Match | null {
     return doc.taskId === n ? { score: 1, why: null } : null;
   }
 
-  // RIKER-0023, AUG-0023, riker23, 23: the task number. A bare number may also be a
-  // GitHub number or just a number in the words.
+  // RIKER-0023, AUG-0023, riker23, 23: the task number. A bare number may also
+  // be a GitHub number or just a number in the words.
   const ref = word.match(/^((?:riker|aug)-?)?0*(\d+)$/);
   let match: Match | null = null;
   if (ref) {

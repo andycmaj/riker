@@ -570,7 +570,8 @@ export class Desk {
   }
 
   // The task's last guide, reopened in Plannotator with its findings and no
-  // model run (@riker/code-review-plannotator). Nothing to undo: it opens a review.
+  // model run (@riker/code-review-plannotator). Nothing to undo: it opens a
+  // review.
   hasGuideReview(taskId: number): boolean {
     const task = store.getTask(taskId);
     return !!task && hasGuideReview(task);
@@ -710,10 +711,10 @@ export class Desk {
     return { title: spec.title, turnId: run.turnId, done: run.done };
   }
 
-  // Actions an event runs by itself (their `on` triggers): each once per
-  // task, action and event (a run the spend cap or an error kept from
-  // starting is not counted), one at a time behind each other. What it opens for the owner (the guide's review)
-  // waits for them to open it. Returns the names queued.
+  // Actions an event runs by itself (their `on` triggers): each once per task,
+  // action and event (a run the spend cap or an error kept from starting is not
+  // counted), one at a time behind each other. What it opens for the owner (the
+  // guide's review) waits for them to open it. Returns the names queued.
   private autoRuns: Promise<void> = Promise.resolve();
 
   fireActions(
@@ -1074,6 +1075,11 @@ export class Desk {
     return projects.viewerArgv(taskId);
   }
 
+  // Whether keys in that viewer reach a split (a diff viewer) and not claude.
+  splitFocused(taskId: number) {
+    return projects.splitFocused(taskId);
+  }
+
   // ── drafts ────────────────────────────────────────────────────────────
 
   async send(taskId: number): Promise<string> {
@@ -1181,26 +1187,10 @@ export class Desk {
     });
   }
 
-  watch(taskId: number, on: boolean): void {
-    this.onTask(on ? "watch" : "unwatch", taskId, () => {
-      store.setWatching(taskId, on);
-      correct(
-        this.config(),
-        {
-          taskId,
-          what: on
-            ? "Watch it: not mine, someone else handles it"
-            : "Stop watching: this is mine",
-        },
-        this.learnedNotice,
-      );
-    });
-  }
-
   // Ignore: dropped if nothing was done on it, otherwise Mark done. Either
   // way ctrl+z takes it back. Nothing is learned from it: what an ignore
-  // teaches is the owner's to say, and learning from every x put lines in
-  // LEARNED.md from tasks triage never saw.
+  // teaches is the owner's to say, and learning from every x would put
+  // lines in LEARNED.md from tasks triage never saw.
   async ignore(taskId: number, why = ""): Promise<void> {
     const task = store.getTask(taskId);
     if (!task) {

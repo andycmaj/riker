@@ -390,6 +390,21 @@ describe.skipIf(!hasTmux)("window panes", () => {
     tmux(s, "kill-window", "-t", windowId);
     expect(await mux.windowPanes(windowId)).toBeNull();
   });
+
+  test("a split has focus only while a pane other than the first is active", async () => {
+    const s = server("s");
+    tmux(s, "new-session", "-d", "-s", "proj");
+    const windowId = tmux(s, "display", "-p", "-t", "proj:", "#{window_id}");
+    const first = tmux(s, "display", "-p", "-t", "proj:", "#{pane_id}");
+    const mux = new TmuxMux(s);
+    expect(await mux.splitFocused(windowId)).toBe(false);
+    tmux(s, "split-window", "-Z", "-t", first);
+    expect(await mux.splitFocused(windowId)).toBe(true);
+    tmux(s, "select-pane", "-t", first);
+    expect(await mux.splitFocused(windowId)).toBe(false);
+    tmux(s, "kill-window", "-t", windowId);
+    expect(await mux.splitFocused(windowId)).toBe(false);
+  });
 });
 
 describe.skipIf(!hasTmux)("strict state", () => {
@@ -448,8 +463,7 @@ describe.skipIf(!hasTmux)("host window", () => {
 
 // A live server's socket file deleted under it: the server runs on, and the
 // next new-session starts a second one at the same path. Riker's own pane is
-// on the first, its agents on the second, and a jump said "not in tmux"
-// (RIKER-0232).
+// on the first, its agents on the second, and a jump must still find them.
 describe.skipIf(!hasTmux)("a server that lost its socket", () => {
   const orphans: number[] = [];
   afterEach(() => {

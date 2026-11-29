@@ -18,6 +18,7 @@ import {
   nudge,
   reconcile,
   slug,
+  splitFocused,
   startTask,
   viewerArgv,
   watchTmux,
@@ -345,6 +346,16 @@ describe("starting a task", () => {
   });
 });
 
+test("a split has focus only in the task's own window", async () => {
+  const t = codingTask();
+  await startTask(config(), t.id);
+  const window = store.latestSession(t.id)!.tmux_window!;
+  expect(await splitFocused(t.id)).toBe(false);
+  fake.splitFocus.add(window);
+  expect(await splitFocused(t.id)).toBe(true);
+  expect(await splitFocused(codingTask().id)).toBe(false);
+});
+
 describe("closing, moving, reconciling", () => {
   test("close kills the window, removes the worktree, archives a project-of-one", async () => {
     const t = codingTask();
@@ -494,7 +505,7 @@ describe("closing, moving, reconciling", () => {
     ]);
   });
 
-  // shift+t, and ctrl+t while attached (AUG-0148).
+  // shift+t, and ctrl+t while attached.
   test("jump moves Riker's own client; outside tmux it answers the attach line", async () => {
     const t = codingTask();
     expect(await jump(t.id)).toBe("gone");

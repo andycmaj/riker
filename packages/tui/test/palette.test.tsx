@@ -1,4 +1,4 @@
-// AUG-0154: the command palette lists what the footer would (the keymap's
+// The command palette lists what the footer would (the keymap's
 // bindings that apply here) plus the moves with no key, and runs a key's
 // command as the key would.
 
@@ -20,7 +20,6 @@ const taskCtx: HelpCtx = {
   hasDraft: false,
   live: false,
   coding: true,
-  watching: false,
   started: true,
   pr: false,
 };

@@ -15,7 +15,6 @@ CREATE TABLE IF NOT EXISTS tasks (
   status TEXT NOT NULL DEFAULT 'open',
   priority TEXT NOT NULL DEFAULT 'regular',
   priority_pinned INTEGER NOT NULL DEFAULT 0,
-  watching INTEGER NOT NULL DEFAULT 0,
   remind_at TEXT,
   waiting_on TEXT,
   repo TEXT,
@@ -684,15 +683,18 @@ export function migrate(db: Database): void {
   }
   backfillTriage(db);
   remindersToTimers(db);
+  // Watching is gone: a watched task stays as it was, an ordinary task.
+  if (columns(db, "tasks").includes("watching")) {
+    db.exec("ALTER TABLE tasks DROP COLUMN watching");
+  }
 }
 
-// Before spend kept sessions, a resumed chat turn was recorded at its
-// session's running total (claude -p --resume restores the cost state), so
-// Home read $68 a turn. Each chat row is put on its session (its task's chat
-// session latest started by then) and keeps only the difference from the
-// row before it in that session; a session's first row, from the total
-// before it in the session's own log, when the log says. Task actions on
-// forks are left as they were.
+// A spend row with no session holds its session's running total (claude -p
+// --resume restores the cost state). Each chat row is put on its session
+// (its task's chat session latest started by then) and keeps only the
+// difference from the row before it in that session; a session's first row,
+// from the total before it in the session's own log, when the log says.
+// Task actions on forks are left alone.
 function spendBySession(db: Database): void {
   if (columns(db, "sessions").length === 0) {
     return;

@@ -142,7 +142,8 @@ Tests live beside their package (`packages/<name>/test/`).
   header show it (marked stale when the last read failed), and `P` opens
   ghdash on it in the Canvas (`components/use-pr-dash.tsx`).
 - **Every gh call goes through `@riker/github` `client.ts`** (the poll,
-  PR status, the guide's review context, Send): `gh api -i`, so GitHub's
+  PR status, the guide's review context, Send, an agent's `riker-tools
+  gh-get`): `gh api -i`, so GitHub's
   rate-limit headers are read on every answer, and a call into a paused
   budget throws `GhThrottled` ("rate limited until 14:05") before gh runs.
   Nothing there retries. Tests fake gh with `githubPlugin({ run })`; the
@@ -405,7 +406,9 @@ Tests live beside their package (`packages/<name>/test/`).
   with `--plugin-dir` and its hooks off. A skill's `allowed-tools` join the
   allow list once it runs, so a plugin whose skills ask for more than its
   capability grants is not loaded. Coding agents load the user's settings and
-  have every enabled plugin already. Writes are dropped (`WRITE_VERB`) except
+  have every enabled plugin already. No role gets `gh api` (a prefix rule
+  cannot keep `-X POST` off it): agents read GitHub with `riker-tools
+  gh-get <path>`, always a GET. Writes are dropped (`WRITE_VERB`) except
   `docs.write`'s own Claude Docs writes. A denied connector call gets a
   `grant:` step naming the config key (`grantHint`), and `connectorNote`
   tells every headless agent where grants live.

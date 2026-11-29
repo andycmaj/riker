@@ -31,6 +31,8 @@ import { mentionedTasks } from "./mentions";
 import { BRIEF_STYLE, MANAGER_DENIED, managerAsker } from "./moves";
 import { docDraftsDir } from "./paths";
 import { docsBlock } from "./prompts";
+import { expandHome, repoPath } from "./repos";
+import { projectRepos } from "./rows";
 import { TOOLS_NAME, toolsEnv } from "./self";
 import * as store from "./store";
 import { transcript } from "./transcript";
@@ -53,6 +55,7 @@ export function managerSystem(
     ...(lines.length ? ["", ...lines] : []),
     grantedNote("assistant", config),
     SHELL_HOWTO,
+    ...checkoutLines(config, project),
     `Write is allowed only in ${docDraftsDir()}: a brief with a line starting with #, or a long standing, goes there first, then --file <path>.`,
     connectorNote("assistant", config),
     docsNote("assistant", config),
@@ -76,6 +79,25 @@ export function managerSystem(
     "",
     docsBlock(config, { persona: true, job: true, learned: true }),
   ].join("\n");
+}
+
+// gh api is left out of the manager's rules (a prefix rule cannot keep it
+// from writing): a file in the project's repos is read on disk, and gh-get
+// reads the rest.
+export function checkoutLines(
+  config: RikerConfig,
+  project: ProjectRow,
+): string[] {
+  const repos = projectRepos(project);
+  return [
+    "gh api is not available to you. Read a file in one of the project's repos with Read on its local checkout (Grep and Glob to search it); gh-get only for what is not on disk.",
+    ...repos.map((repo) => {
+      const path = repoPath(config, repo);
+      return path
+        ? `- ${repo}: ${expandHome(path)}`
+        : `- ${repo}: not checked out on this machine`;
+    }),
+  ];
 }
 
 // The project as the manager reads it each turn: whole on a new session,

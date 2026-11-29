@@ -91,6 +91,7 @@ export const LOOKUPS = [
   "- repos [--scan]: every repo Riker knows, where it is checked out and whether that checkout is good, and checkouts on disk with no path in Riker. When the owner names a repo with no path, look here and offer what is on disk (move repo <owner/repo> --path <it>); never map one they did not pick.",
   "- notes: the agents' live handoff board",
   "- knowledge search <words>: what agents learned",
+  "- gh-get <path> [--jq <expr>]: GET one GitHub REST path, private repos included (a PR's review comments: repos/owner/repo/pulls/N/comments; a file: repos/owner/repo/contents/<file>). gh api itself is not available.",
 ];
 
 // `lines` are what the plugins tell it (RikerPlugin.assistant): their own

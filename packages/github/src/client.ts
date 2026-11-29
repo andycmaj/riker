@@ -43,6 +43,25 @@ export async function spawnGh(args: string[]): Promise<GhRaw> {
   return { code, stdout, stderr };
 }
 
+// What an agent may GET: a REST path, never GraphQL (a query can mutate)
+// and never anything gh would read as a flag. Null when it is fine, else
+// why not.
+export function whyNotGettable(path: string): string | null {
+  if (!path) {
+    return "give a REST path, such as repos/owner/repo/pulls/1/comments";
+  }
+  if (path.startsWith("-")) {
+    return `a path, not a flag: ${path}`;
+  }
+  if (/\s/.test(path)) {
+    return `a path has no spaces: ${path}`;
+  }
+  if (/^\/?graphql\b/.test(path)) {
+    return "GraphQL is not offered: use a REST path";
+  }
+  return null;
+}
+
 export interface GhResponse {
   // null when gh printed no status line (a plain gh command, or it never
   // reached GitHub).
@@ -284,6 +303,17 @@ export class GithubClient {
     }
     const res = await this.call(GhBudget.rest, args, options);
     return JSON.parse(res.body || "null") as unknown;
+  }
+
+  // An agent's read (riker-tools gh-get): always a GET, the path after `--`
+  // so it can never be taken for a flag, and the body as gh printed it.
+  async get(path: string, jq?: string): Promise<string> {
+    const args = ["api", "-i", "--method", "GET"];
+    if (jq) {
+      args.push("--jq", jq);
+    }
+    const res = await this.call(GhBudget.rest, [...args, "--", path], {});
+    return res.body;
   }
 
   // A GraphQL call. The answer comes back whole, errors and all: gh exits

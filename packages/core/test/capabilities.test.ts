@@ -23,6 +23,7 @@ import {
   resolveCapability,
 } from "../src/capabilities";
 import { DEFAULT_CONFIG, mergeConfig, type RikerConfig } from "../src/config";
+import { toolsRules } from "../src/self";
 import { TurnRole, type TurnRow } from "../src/types";
 
 function withCaps(caps: Partial<RikerConfig["capabilities"]>): RikerConfig {
@@ -234,6 +235,26 @@ describe("capabilities", () => {
       expect(rule).not.toMatch(/comment|create|edit|merge|close|review/);
     }
     expect(generalAllow(DEFAULT_CONFIG)).toContain("Bash(gh issue view:*)");
+  });
+
+  test("no role gets gh api (a prefix rule cannot keep -X POST off it); gh-get reads instead", () => {
+    for (const allow of [
+      generalAllow(DEFAULT_CONFIG),
+      assistantAllow(DEFAULT_CONFIG),
+    ]) {
+      expect(allow.filter((r) => r.startsWith("Bash(gh api"))).toEqual([]);
+    }
+    expect(generalAllow(DEFAULT_CONFIG)).toEqual(
+      expect.arrayContaining(toolsRules("gh-get")),
+    );
+    // The assistant (and a manager, on the same rules) has all of riker-tools.
+    expect(assistantAllow(DEFAULT_CONFIG)).toEqual(
+      expect.arrayContaining(toolsRules()),
+    );
+    expect(turnSystem(DEFAULT_CONFIG)).toContain("gh-get <path>");
+    expect(turnSystem(DEFAULT_CONFIG)).toContain(
+      "gh api itself is not available",
+    );
   });
 });
 

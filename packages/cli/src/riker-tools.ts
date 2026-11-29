@@ -24,6 +24,7 @@ import { loadConfig } from "@riker/core/config";
 import { Drafts } from "@riker/core/outbound";
 import { rikerPlugins } from "@riker/tui/plugins";
 import { configureLog, errorMessage, logger } from "@riker/core/log";
+import { GithubClient, whyNotGettable } from "@riker/github/client";
 import {
   findProject,
   findTasks,
@@ -691,6 +692,38 @@ const spend = defineCommand({
   },
 });
 
+// gh api is never an agent's rule: a prefix rule cannot keep -X POST or
+// -f off it. This is the read it was there for, through the one door.
+const ghGet = defineCommand({
+  meta: {
+    name: "gh-get",
+    description:
+      "GET one GitHub REST path (repos/owner/repo/pulls/N/comments); never writes",
+  },
+  args: {
+    path: { type: "positional", required: true },
+    jq: { type: "string", description: "filter the answer with this jq" },
+  },
+  async run({ args }) {
+    const path = String(args.path).trim();
+    const why = whyNotGettable(path);
+    if (why) {
+      console.error(why);
+      process.exit(2);
+    }
+    try {
+      const body = await new GithubClient().get(
+        path,
+        args.jq ? String(args.jq) : undefined,
+      );
+      process.stdout.write(body.endsWith("\n") ? body : `${body}\n`);
+    } catch (e) {
+      console.error(errorMessage(e));
+      process.exit(1);
+    }
+  },
+});
+
 const main = defineCommand({
   meta: {
     name: "riker-tools",
@@ -715,6 +748,7 @@ const main = defineCommand({
     knowledge,
     perf,
     spend,
+    "gh-get": ghGet,
     // The old name: briefs and sessions from before the rename still call it.
     hub: knowledge,
   },

@@ -125,6 +125,20 @@ describe("what escalates", () => {
     expect(escalation(teamMention, rules(), ["acme/infra"])).toBeNull();
   });
 
+  test("GitHub: a watched repo's issue only when triage.escalate.github lists it", () => {
+    const watched = gh({ reason: "watched", type: "Issue" });
+    expect(escalation(watched, rules(), none)).toBeNull();
+    expect(
+      escalation(
+        watched,
+        rules({
+          github: [...DEFAULT_CONFIG.triage.escalate.github, "watched"],
+        }),
+        none,
+      ),
+    ).toBe("an issue in a repo you watch");
+  });
+
   test("Slack: a DM or a mention of you", () => {
     expect(escalation(slack({ dm: true }), rules(), none)).toBe("a DM to you");
     expect(escalation(slack({ mention: true }), rules(), none)).toBe(
@@ -163,6 +177,15 @@ describe("work no rule names is held for you", () => {
     expect(inboxCount()).toBe(1);
     const [run] = store.triageRunsFor(m.id);
     expect(run!.rule).toBe("escalation");
+  });
+
+  test("a watched repo's issue says how to make such issues tasks", async () => {
+    work();
+    const out = await triage(gh({ reason: "watched", type: "Issue" }), {
+      config: config(),
+    });
+    expect(out).toMatchObject({ verdict: "held", taskId: null });
+    expect(out.reason).toContain('add "watched" to triage.escalate.github');
   });
 
   test("an escalated one still becomes a task", async () => {

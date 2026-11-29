@@ -32,7 +32,8 @@ export interface NoiseRule {
 }
 
 export interface EscalateRules {
-  // GitHub notification reasons (assign, mention, review_requested, ...).
+  // GitHub notification reasons (assign, mention, review_requested, ...),
+  // and "watched" for an issue in a repo github.watch names.
   // A review requested only of a team, or a team's @org/team tag, counts
   // only for a team you watch (triage.reviewTeams, or one you are in that
   // triage.ignoreTeams leaves out).

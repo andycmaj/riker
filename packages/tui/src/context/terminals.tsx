@@ -68,7 +68,8 @@ interface TerminalsValue {
   forTask: (taskId: number) => TermState | undefined;
   open: (request: TermRequest) => void;
   write: (id: string, data: string) => void;
-  // Pasted text, wrapped the way the program in the session asked for.
+  // Pasted text, wrapped the way the program in the session asked for. An
+  // empty paste (an image on the clipboard) goes in only as brackets.
   paste: (id: string, text: string) => void;
   close: (id: string) => void;
   // A host box adopts the session's renderable and sizes it; returns the
@@ -338,13 +339,17 @@ export function TerminalsProvider(props: ParentProps) {
           term.view.followBottom();
           term.session.write(data);
         },
+        // An empty paste still goes in, as empty brackets: it is how an image
+        // paste arrives (Windows Terminal under WSL, macOS terminals), and
+        // Claude Code then reads the image from the clipboard itself.
         paste: (id, text) => {
           const term = terms.get(id);
-          if (!term || !text) {
+          const bytes = term?.modes.paste(text);
+          if (!term || !bytes) {
             return;
           }
           term.view.followBottom();
-          term.session.write(term.modes.paste(text));
+          term.session.write(bytes);
         },
         close,
         adopt,

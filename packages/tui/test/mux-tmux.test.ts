@@ -6,6 +6,7 @@ import { codingLaunch } from "@riker/core/agents";
 import * as store from "@riker/core/store";
 import { config, freshHome } from "@riker/core/test/support/helpers";
 import { PtySession } from "../src/terminal/pty-session";
+import { TerminalModes } from "../src/terminal/modes";
 import { terminalReplies } from "../src/terminal/replies";
 
 // Real tmux on private servers. Clients need a terminal, so a second server
@@ -253,6 +254,46 @@ describe.skipIf(!hasTmux)("viewer session", () => {
       rmSync(out, { force: true });
     } finally {
       viewer.kill();
+    }
+  });
+
+  // An image paste reaches Riker as an empty bracketed paste, and Claude Code
+  // reads the image from the clipboard when it gets one. Through Riker's
+  // viewer, tmux must pass the empty brackets on to the pane.
+  test("an empty paste through Riker's viewer reaches the pane", async () => {
+    const s = server("s");
+    const out = `${tmpdir()}/riker-empty-paste-${process.pid}`;
+    rmSync(out, { force: true });
+    const want = "\x1b[200~\x1b[201~";
+    tmux(
+      s,
+      "new-session",
+      "-d",
+      "-s",
+      "proj",
+      `stty raw -echo; printf '\\033[?2004h'; dd bs=1 count=${want.length} of=${out} 2>/dev/null; sleep 5`,
+    );
+    const projId = tmux(s, "display", "-p", "-t", "proj:", "#{session_id}");
+    const windowId = tmux(s, "display", "-p", "-t", "proj:", "#{window_id}");
+    const argv = new TmuxMux(s).viewerArgv("riker-view-test", projId, windowId);
+    const decoder = new TextDecoder();
+    const modes = new TerminalModes();
+    const viewer = new PtySession(argv, {
+      cols: 100,
+      rows: 30,
+      env: { TMUX: "" },
+      onData: (data) => modes.feed(decoder.decode(data, { stream: true })),
+      onExit: () => {},
+    });
+    try {
+      // tmux asks its own terminal for brackets once the pane has.
+      await until(() => modes.bracketedPaste);
+      viewer.write(modes.paste(""));
+      await until(() => (readText(out) ?? "").length >= want.length);
+      expect(readText(out)).toBe(want);
+    } finally {
+      viewer.kill();
+      rmSync(out, { force: true });
     }
   });
 

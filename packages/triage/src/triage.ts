@@ -448,6 +448,46 @@ const reviewAsk: TriageRule = {
   },
 };
 
+// A Slack message escalated to you (a DM, or one that tags you) that links
+// exactly one pull request asks you to look at it: a review task, whatever
+// the model says, as for a review GitHub asked of you. Two or more PR links
+// are left to the model, which names the one asked about (review_pr).
+const slackReviewAsk: TriageRule = {
+  name: "slack review ask",
+  handle: async (i) => {
+    if (messageMeta(i.message).channel !== "slack") {
+      return pass("not from Slack");
+    }
+    const why = escalation(
+      i.message,
+      i.config.triage.escalate,
+      i.config.triage.reviewTeams,
+    );
+    if (!why) {
+      return pass("not a DM to you or a mention of you");
+    }
+    const prs = prLinks(i.message.body);
+    if (prs.length !== 1) {
+      return pass(
+        prs.length
+          ? `links ${prs.length} pull requests: the model picks`
+          : "links no pull request",
+      );
+    }
+    const pr = prs[0]!;
+    const j = await i.judged();
+    return ok(
+      createReview(
+        i.message,
+        pr,
+        j.ok ? j.value : null,
+        `${why}, linking ${pr.repo}#${pr.number}`,
+        i.config,
+      ),
+    );
+  },
+};
+
 // A PR that asks, or tags, only teams you do not watch is someone else's
 // review: filed for you to read, with no model asked. When who was asked is
 // not known, the model still judges it.
@@ -519,8 +559,8 @@ const GITHUB_WHY: Record<string, string> = {
 // the Inbox for them (whyHeld says why). Config's triage.escalate is the
 // list, and triage.reviewTeams the teams (as the review ask rule reads
 // them); anything that is neither GitHub nor Slack was asked for by hand.
-// A PR's review ask or tag of you or a watched team never gets here: the
-// review ask rule made its task.
+// A PR's review ask or tag of you or a watched team, and a Slack DM or tag
+// of you linking one PR, never get here: a review ask rule made its task.
 export function escalation(
   message: MessageRow,
   rules: EscalateRules,
@@ -617,6 +657,7 @@ export const TRIAGE_RULES: readonly TriageRule[] = [
   sameThread,
   afterClose,
   reviewAsk,
+  slackReviewAsk,
   othersReview,
   unjudged,
   sameAsk,
@@ -1040,6 +1081,20 @@ export function prFromUrl(url: string | null | undefined): ReviewPr | null {
   return (
     pr && { ...pr, url: `https://github.com/${pr.repo}/pull/${pr.number}` }
   );
+}
+
+// The distinct pull requests a message's text links, in order.
+export function prLinks(text: string): ReviewPr[] {
+  const seen = new Map<string, ReviewPr>();
+  for (const m of text.matchAll(
+    /github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g,
+  )) {
+    const pr = prFromUrl(m[0]);
+    if (pr && !seen.has(pr.url)) {
+      seen.set(pr.url, pr);
+    }
+  }
+  return [...seen.values()];
 }
 
 // The pull request a GitHub notification is about.

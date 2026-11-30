@@ -230,8 +230,10 @@ Tests live beside their package (`packages/<name>/test/`).
   coding, on the PR's repo and `pr:N`, with a guided Plannotator review as
   its brief: the `review ask` rule always makes one when a PR requests a
   review of, or tags, the owner or a team in `triage.reviewTeams` (who was
-  asked is read at ingest, a tagged team from the comment), and a review
-  the model finds elsewhere becomes one too. One task per PR: a later ask
+  asked is read at ingest, a tagged team from the comment); the
+  `slack review ask` rule always makes one when a Slack DM, or a message
+  tagging the owner, links exactly one PR (whatever the model says); and a
+  review the model finds elsewhere (`review_pr`) becomes one too. One task per PR: a later ask
   from either side joins it. A PR that asks or tags only teams not in that
   list is filed FYI with no model (`others' review`). An
   unmapped repo is said on the task, never guessed; Start asks.

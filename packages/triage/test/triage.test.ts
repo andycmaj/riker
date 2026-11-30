@@ -543,6 +543,7 @@ describe("triage chain", () => {
       "same thread",
       "after close",
       "review ask",
+      "slack review ask",
       "others' review",
       "unjudged",
       "same ask",
@@ -907,6 +908,57 @@ describe("review requests become coding tasks", () => {
       kind: "coding",
       branch: "pr:40",
     });
+  });
+
+  test("a Slack DM linking one PR is a review task, even when the model says fyi", async () => {
+    fakeBrain(() =>
+      verdict("fyi", {
+        title: "Priya asks for a look at acme/api#40",
+        reason: "PR review requests are FYI per your rules",
+      }),
+    );
+    const m = store.insertMessage({
+      channel: "slack",
+      externalId: "slack:D7:1",
+      threadKey: "slack:D7:dm",
+      author: "U3",
+      authorName: "Priya",
+      title: "DM with Priya",
+      body: "Can you have a quick look at this? <https://github.com/acme/api/pull/40|speed up export · Pull Request #40 · acme/api>",
+      url: "https://acme.slack.com/archives/D7/p100",
+      receivedAt: new Date(Date.UTC(2026, 10, 5, 12, 1)).toISOString(),
+      meta: { channel: "D7", ts: "100.0", dm: true },
+    })!;
+    const out = await triage(m, { config: config() });
+    expect(store.getTask(out.taskId!)).toMatchObject({
+      kind: "coding",
+      repo: "acme/api",
+      branch: "pr:40",
+      title: "Priya asks for a look at acme/api#40",
+    });
+    expect(lastRule(m.id)).toBe("slack review ask");
+    const steps = store.triageSteps(lastRun(m.id).id);
+    expect(steps.find((s) => s.rule === "slack review ask")?.reason).toBe(
+      "a DM to you, linking acme/api#40",
+    );
+  });
+
+  test("a Slack mention linking two PRs is left to the model", async () => {
+    fakeBrain(() => verdict("fyi"));
+    const two = store.insertMessage({
+      channel: "slack",
+      externalId: "slack:C9:two",
+      threadKey: "slack:C9:two",
+      author: "U3",
+      authorName: "Priya",
+      title: "#payments thread",
+      body: "<@UME> https://github.com/acme/api/pull/40 or https://github.com/acme/api/pull/41?",
+      receivedAt: new Date(Date.UTC(2026, 10, 5, 12, 9)).toISOString(),
+      meta: { channel: "C9", ts: "900.0", mention: true },
+    })!;
+    const out = await triage(two, { config: config() });
+    expect(out.taskId).toBeNull();
+    expect(lastRule(two.id)).toBe("judged fyi");
   });
 
   test("one task per PR: a Slack tag joins the review GitHub asked for", async () => {

@@ -1102,3 +1102,120 @@ describe("review requests become coding tasks", () => {
     expect(out.verdict).toBe("fyi");
   });
 });
+
+// RIKER-0842: a Slack message joins earlier ones only on a real link (its
+// thread, or the open ask of a DM the model reads in context), never for
+// sharing a channel.
+describe("triage slack joining", () => {
+  beforeEach(() => freshHome());
+
+  function inChannel(n: number, body: string, threadTs?: string): MessageRow {
+    return store.insertMessage({
+      channel: "slack",
+      externalId: `slack:C1:${n}.0`,
+      threadKey: `slack:C1:${threadTs ?? `${n}.0`}`,
+      author: "U3",
+      authorName: "Kim Park",
+      title: "#platform",
+      body,
+      receivedAt: new Date(Date.UTC(2026, 10, 5, 10, n)).toISOString(),
+      // A mention, so the channel message is the owner's to triage.
+      meta: {
+        channel: "C1",
+        ts: `${n}.0`,
+        thread_ts: threadTs,
+        dm: false,
+        mention: true,
+      },
+    })!;
+  }
+
+  const at = (h: number, m: number) =>
+    new Date(Date.UTC(2026, 10, 5, h, m)).toISOString();
+
+  test("two topics back to back in one channel stay separate", async () => {
+    let n = 0;
+    fakeBrain(() =>
+      verdict("general", {
+        title: n++ ? "Rotate the API keys" : "Fix the deploy",
+      }),
+    );
+    const first = await triage(inChannel(1, "the deploy to staging is red"), {
+      config: config(),
+    });
+    const second = await triage(
+      inChannel(2, "can someone rotate the API keys?"),
+      {
+        config: config(),
+      },
+    );
+    expect(first.taskId).not.toBeNull();
+    expect(second.taskId).not.toBeNull();
+    expect(second.taskId).not.toBe(first.taskId);
+    expect(second.verdict).not.toBe("attached");
+  });
+
+  test("a reply in a channel thread joins the task its parent made", async () => {
+    fakeBrain(() => verdict("general"));
+    const first = await triage(inChannel(1, "the deploy to staging is red"), {
+      config: config(),
+    });
+    const reply = await triage(
+      inChannel(2, "still red after the rerun", "1.0"),
+      {
+        config: config(),
+      },
+    );
+    expect(reply.verdict).toBe("attached");
+    expect(reply.taskId).toBe(first.taskId);
+  });
+
+  test("a reply in a DM thread joins the task its parent made", async () => {
+    fakeBrain(() => verdict("general"));
+    const first = await triage(
+      slackDm(1, "Which payroll providers do same-day pay?", {
+        externalId: "slack:D1:1.0",
+      }),
+      { config: config() },
+    );
+    const reply = await triage(
+      slackDm(2, "the one we use now is fine too", {
+        externalId: "slack:D1:2.0",
+        threadKey: "slack:D1:1.0",
+        meta: { channel: "D1", ts: "2.0", thread_ts: "1.0", dm: true },
+      }),
+      { config: config() },
+    );
+    expect(reply.verdict).toBe("attached");
+    expect(reply.taskId).toBe(first.taskId);
+  });
+
+  test("a DM ask is judged on the stretch it belongs to, both sides of it", async () => {
+    const calls = fakeBrain(() => verdict("general", { same_ask: false }));
+    await triage(
+      slackDm(1, "anyone tried the new lunch place?", { receivedAt: at(9, 0) }),
+      { config: config() },
+    );
+    const mine = slackDm(
+      2,
+      "let's hold the rollout until the flaky test is fixed",
+      {
+        author: "me",
+        authorName: "me",
+        fromMe: true,
+        receivedAt: at(11, 0),
+      },
+    );
+    store.fileMessage(mine.id, null, "your own message", null);
+    const ask = slackDm(3, "how do we agree when to move to stage 2?", {
+      receivedAt: at(11, 10),
+    });
+    slackDm(4, "a later line", { receivedAt: at(11, 20) });
+    await triage(ask, { config: config() });
+    const prompt = calls.at(-1)!.prompt;
+    expect(prompt).toContain("OWNER");
+    expect(prompt).toContain("hold the rollout");
+    expect(prompt).not.toContain("lunch place");
+    expect(prompt).not.toContain("a later line");
+  });
+});

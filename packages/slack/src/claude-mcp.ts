@@ -431,10 +431,11 @@ const READ_SYSTEM = [
   "- Make every lookup below in a single step: send all the tool calls together in one message, in parallel, then answer. Never wait for one lookup's result before making the next.",
   "- Find who I am (my user id) only on your first turn, and reuse it after.",
   "- Direct and group messages to me: one search with the filter to:<@MY_ID>, newest first. Do not open DMs one by one.",
+  "- My own replies in direct and group messages: one search with the filter from:<@MY_ID>, newest first. to:<@MY_ID> never returns them, and without them a DM reads as one side of the conversation. Keep only its direct and group message results.",
   "- Mentions of me: one search for <@MY_ID>, newest first.",
   "- Named channels: read each with oldest set to the given ts.",
   "- Named threads: read each thread and keep replies newer than the given ts.",
-  "- Nothing else: no search for my own messages (the lookups above already return them), no listing of channels or conversations.",
+  "- Nothing else: no listing of channels or conversations.",
   "- Page only when a result is full and its oldest message is still newer than the given ts. A search filter of only a date finds nothing; always pair it with a person or a word.",
 ].join("\n");
 
@@ -481,6 +482,18 @@ const maxTs = (
   a: string | undefined,
   b: string | undefined,
 ): string | undefined => (!a ? b : !b ? a : Number(b) > Number(a) ? b : a);
+
+// The from:me search reaches every channel the owner writes in. Their own
+// line is kept from a DM, a watched channel or a tracked thread, the places
+// a conversation is being followed, and nowhere else.
+export function ownLineWanted(m: PolledMessage, ctx: PollContext): boolean {
+  if (!m.from_me || m.is_dm || ctx.watchChannels.includes(m.channel)) {
+    return true;
+  }
+  return Boolean(
+    m.thread_ts && ctx.trackedThreads.includes(`${m.channel}:${m.thread_ts}`),
+  );
+}
 
 const DISCOVER_ATTEMPTS = 3;
 
@@ -603,7 +616,11 @@ export class ClaudeMcpTransport implements SlackTransport {
     const messages = answer.messages
       .filter(
         (m) =>
-          m.channel && m.ts && m.text?.trim() && Number(m.ts) > Number(since),
+          m.channel &&
+          m.ts &&
+          m.text?.trim() &&
+          Number(m.ts) > Number(since) &&
+          ownLineWanted(m, ctx),
       )
       .map((m) => {
         newest = maxTs(newest, m.ts);

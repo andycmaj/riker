@@ -1532,28 +1532,36 @@ export function addNote(
   label: NoteLabel,
   body: string,
   taskId: number | null = null,
+  forTaskId: number | null = null,
 ): NoteRow {
   const id = run(
-    "INSERT INTO notes (author, label, body, task_id, created_at) VALUES (?, ?, ?, ?, ?)",
+    "INSERT INTO notes (author, label, body, task_id, for_task_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
     author,
     label,
     body,
     taskId,
+    forTaskId,
     now(),
   );
-  return one<NoteRow>("SELECT * FROM notes WHERE id = ?", id)!;
+  return getNote(id)!;
+}
+
+export function getNote(id: number): NoteRow | null {
+  return one<NoteRow>("SELECT * FROM notes WHERE id = ?", id);
 }
 
 // The board keeps only the latest few notes per task: the rest were what
 // later notes corrected or moved past.
 export const NOTES_PER_TASK = 3;
 
-const NOTE_COLUMNS = "id, author, label, body, task_id, read_by, created_at";
+const NOTE_COLUMNS =
+  "id, author, label, body, task_id, for_task_id, read_by, created_at, removed_at";
 
 // The board, newest first: a task's notes leave it when the task is done or
 // dropped (they stay on the task: notesForTask), and an open task shows its
 // latest NOTES_PER_TASK. A note on no task stays until it falls off the
-// limit.
+// limit. A note left on a task for its agent is that task's, not the
+// board's.
 export function listNotes(limit = 100): NoteRow[] {
   return all<NoteRow>(
     `SELECT ${NOTE_COLUMNS} FROM (
@@ -1562,7 +1570,8 @@ export function listNotes(limit = 100): NoteRow[] {
          ORDER BY n.created_at DESC, n.id DESC
        ) AS nth
        FROM notes n LEFT JOIN tasks t ON t.id = n.task_id
-       WHERE t.id IS NULL OR t.status NOT IN ('done', 'dropped')
+       WHERE n.for_task_id IS NULL
+         AND (t.id IS NULL OR t.status NOT IN ('done', 'dropped'))
      )
      WHERE nth <= ?
      ORDER BY created_at DESC, id DESC LIMIT ?`,
@@ -1571,12 +1580,40 @@ export function listNotes(limit = 100): NoteRow[] {
   );
 }
 
-// Every note an agent left on the task, oldest first.
+// Every note the task's agent wrote, oldest first.
 export function notesForTask(taskId: number): NoteRow[] {
   return all<NoteRow>(
     "SELECT * FROM notes WHERE task_id = ? ORDER BY created_at, id",
     taskId,
   );
+}
+
+// The notes left on the task for its agent and not taken off, oldest first.
+export function notesLeftFor(taskId: number): NoteRow[] {
+  return all<NoteRow>(
+    "SELECT * FROM notes WHERE for_task_id = ? AND removed_at IS NULL ORDER BY created_at, id",
+    taskId,
+  );
+}
+
+// Off the task, or (null) back on it. Kept either way, so undo can.
+export function setNoteRemoved(id: number, removed: boolean): void {
+  run(
+    "UPDATE notes SET removed_at = ? WHERE id = ?",
+    removed ? now() : null,
+    id,
+  );
+}
+
+export function markNoteRead(note: NoteRow, reader: string): void {
+  const readBy = noteReadBy(note);
+  if (!readBy.includes(reader)) {
+    run(
+      "UPDATE notes SET read_by = ? WHERE id = ?",
+      JSON.stringify([...readBy, reader]),
+      note.id,
+    );
+  }
 }
 
 // Who has read a note, as the JSON column holds it.

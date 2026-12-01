@@ -151,6 +151,7 @@ function reads(desk: LiveCheck) {
     projectProgress: [[T.tasks, T.goals], projectProgress],
     knowledge: [[T.knowledge], store.listKnowledge],
     notes: [[T.notes, T.tasks], store.listNotes],
+    notesLeft: [[T.notes], store.notesLeftFor],
     searchSources: [
       [T.messages, T.turns, T.edges, T.subjects, T.people],
       searchSources,

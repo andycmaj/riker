@@ -31,6 +31,8 @@ import {
   SubjectType,
   subjectKey,
 } from "./subjects";
+import { isClosed } from "./rows";
+import { noteRef, parseNoteRef } from "./task-notes";
 import { docDraftsDir } from "./paths";
 import * as repos from "./repos";
 import * as store from "./store";
@@ -56,6 +58,9 @@ export class MoveError extends Error {}
 export interface MoveArg {
   help: string;
   required?: boolean;
+  // riker-tools reads this arg as a path (- for stdin) into the arg named
+  // here, so long text, quotes and $ never ride the shell.
+  fileInto?: string;
 }
 
 export interface MoveSpec {
@@ -961,6 +966,59 @@ export const MOVES: Record<string, MoveSpec> = {
       return `unlinked ${url} from ${ref(task)}`;
     },
   },
+  note: {
+    help: "Leave a note on another task for its agent: what you learned that it needs. It never wakes or types into that agent; it reads the note when it starts, or in riker-tools feedback",
+    task: true,
+    positional: "text",
+    args: {
+      text: { help: "the note", required: true },
+      file: {
+        help: "or read the note from a file (- for stdin)",
+        fileInto: "text",
+      },
+    },
+    run(desk, task, args, by) {
+      if (task!.kind === Kind.system) {
+        throw new MoveError(`${ref(task)} is Riker's own, not work`);
+      }
+      if (isClosed(task!)) {
+        throw new MoveError(
+          `${ref(task)} is ${task!.status}: no agent will read it`,
+        );
+      }
+      const own = agentTask(by);
+      if (own === task!.id) {
+        throw new MoveError(
+          `${ref(task)} is your own task: say it in your done report, or the handoff board (riker-tools note)`,
+        );
+      }
+      const note = desk.leaveNote(task!.id, args.text.trim(), by, own);
+      return `${noteRef(note.id)} left on ${ref(task)}: its agent reads it when it starts, or in riker-tools feedback`;
+    },
+  },
+  unnote: {
+    help: "Take a note off a task (an agent, only one it left)",
+    task: true,
+    positional: "note",
+    args: { note: { help: "the note (N12)", required: true } },
+    run(desk, task, args, by) {
+      const id = parseNoteRef(args.note);
+      const note = id ? store.getNote(id) : null;
+      if (!note || note.for_task_id !== task!.id || note.removed_at) {
+        const left = store.notesLeftFor(task!.id).map((n) => noteRef(n.id));
+        throw new MoveError(
+          `${ref(task)} has no note ${args.note}${left.length ? `. Notes: ${left.join(", ")}` : ""}`,
+        );
+      }
+      if (agentTask(by) !== null && note.author !== by) {
+        throw new MoveError(
+          `${noteRef(note.id)} is ${note.author}'s: an agent takes off only the notes it left`,
+        );
+      }
+      desk.takeNoteOff(task!.id, note.id);
+      return `${noteRef(note.id)} taken off ${ref(task)}`;
+    },
+  },
   project_new: {
     help: "Make a project: a tmux session its coding tasks run in",
     task: false,
@@ -1332,9 +1390,9 @@ export const MOVES: Record<string, MoveSpec> = {
 
 // What a task's own agent may ask for: new tasks and projects, small edits
 // (and links, follow-ups) to its own task and to tasks it made (new --from
-// its task), and docs on a project. Starting, stopping and closing work,
-// schedules, archiving a project and setting its brief and goals stay the
-// owner's and the Assistant's.
+// its task), docs on a project, and notes on any task for its agent.
+// Starting, stopping and closing work, schedules, archiving a project and
+// setting its brief and goals stay the owner's and the Assistant's.
 export const AGENT_MOVES: ReadonlySet<string> = new Set([
   "new",
   "project_new",
@@ -1351,7 +1409,13 @@ export const AGENT_MOVES: ReadonlySet<string> = new Set([
   "unlink",
   "goal",
   "project_link",
+  "note",
+  "unnote",
 ]);
+
+// Moves an agent may make on any task, not only its own and the ones it
+// made: they leave something for that task's agent and change nothing else.
+const ANY_TASK_MOVES: ReadonlySet<string> = new Set(["note", "unnote"]);
 
 // A project's manager asks as `manager RIKER-0301` (RIKER_ASKED_BY): its
 // project's tasks are its to run, Riker's own settings and other projects
@@ -1496,7 +1560,12 @@ export async function runMove(
         result: `${verb} is the owner's move: say what you need under Next steps`,
       };
     }
-    if (task && task.id !== own && task.from_task_id !== own) {
+    if (
+      task &&
+      task.id !== own &&
+      task.from_task_id !== own &&
+      !ANY_TASK_MOVES.has(verb)
+    ) {
       return {
         ok: false,
         result: `an agent changes only its own task (${store.taskRef(own)}), or one it made`,

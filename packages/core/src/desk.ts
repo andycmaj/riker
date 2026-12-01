@@ -86,6 +86,7 @@ import {
   IdeaStatus,
   Kind,
   MessageState,
+  NoteLabel,
   PROJECT_MOVE,
   Priority,
   ProjectStatus,
@@ -96,6 +97,7 @@ import {
   TurnRole,
   Verdict,
   type MessageRow,
+  type NoteRow,
   type ProjectRow,
   type TaskRow,
   type TimerRow,
@@ -972,6 +974,30 @@ export class Desk {
     return this.onTask("unlink", taskId, () =>
       store.unlinkSubject(taskId, url),
     );
+  }
+
+  // A note for the task's agent (core/task-notes.ts). It reaches the agent
+  // only when the agent reads: nothing here wakes or types into it.
+  leaveNote(
+    taskId: number,
+    body: string,
+    author: string,
+    authorTaskId: number | null,
+  ): NoteRow {
+    return this.onTask("note", taskId, () =>
+      store.addNote(author, NoteLabel.note, body, authorTaskId, taskId),
+    );
+  }
+
+  takeNoteOff(taskId: number, noteId: number): boolean {
+    return this.onTask("note off", taskId, () => {
+      const note = store.getNote(noteId);
+      if (!note || note.for_task_id !== taskId || note.removed_at) {
+        return false;
+      }
+      store.setNoteRemoved(noteId, true);
+      return true;
+    });
   }
 
   // ── a project's manager (core/manager.ts) ─────────────────────────────

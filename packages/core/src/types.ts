@@ -351,9 +351,13 @@ export interface NoteRow {
   author: string;
   label: NoteLabel;
   body: string;
+  // The task its author's agent works (null: the owner or the Assistant).
   task_id: number | null;
+  // The task it was left on, for that task's agent; null for a board note.
+  for_task_id: number | null;
   read_by: string;
   created_at: string;
+  removed_at: string | null;
 }
 
 // A time something is due on a task (core/timers.ts). A follow-up fires once

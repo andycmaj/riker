@@ -50,6 +50,7 @@ import { AGENT_MOVES } from "./moves";
 import { errorMessage, logger } from "./log";
 import { projectContext, subjectsBlock } from "./lookup";
 import { peopleBlock } from "./people";
+import { notesBlock } from "./task-notes";
 import { docDraftsDir, paths } from "./paths";
 import { ONBOARD_START, onboardBrief } from "./onboard";
 import { TOOLS_NAME, toolsCommand, toolsEnv, toolsRules } from "./self";
@@ -270,6 +271,7 @@ export function turnPrompt(
     subjectsBlock(task.id),
     peopleBlock(task.id) ?? "",
     projectContext(task),
+    notesBlock(task),
     task.kind === Kind.reply
       ? "Triage expects a short reply to settle this."
       : "",
@@ -882,6 +884,7 @@ export function codingBrief(config: RikerConfig, task: TaskRow): string {
   const left = said.length - turns.length;
   const ref = store.taskRef(task.id);
   const project = projectContext(task);
+  const notes = notesBlock(task);
   const story = storySwitch(config, task).on ? storyBlock(task.id) : null;
   const people = peopleBlock(task.id);
   return [
@@ -899,6 +902,7 @@ export function codingBrief(config: RikerConfig, task: TaskRow): string {
     `Durable discoveries go in Knowledge: ${toolsCommand("knowledge", "add", "--topic", "<topic>", "--title", "<title>", "<body>")}`,
     `Work that belongs in a task of its own: ${toolsCommand("move", "new", "<title>", "--kind", "coding", "--brief", "<what to do>", "--from", ref)} (look up projects with ${toolsCommand("projects")}, one in full with ${toolsCommand("project", "<name>")}).`,
     `Search it: ${toolsCommand("knowledge", "search", "<words>")}`,
+    `Learned something another open task needs? Leave it a note; its agent reads it when it starts, and it never wakes that agent: ${toolsCommand("move", "note", "<RIKER-ref>", "<what it needs>")} (or --file <path>).`,
     `To pick this up again later (check a PR tomorrow and report), set a follow-up; it wakes you then with the note: ${toolsCommand("move", "followup", ref, "--in", "1d", "--note", "<what to do then>")} (--in 30m|3h|1d|2w, or --at <ISO time>). The same small moves (followup, remind, priority, retitle, project, block_on, link) work on tasks you made: one you made without --project goes in with move project <ref> --project <name>.`,
     `To show the owner a terminal program (a diff viewer), run it in a split of your own pane, not a new tmux window: ${toolsCommand("pane", "--zoom", "--wait", "--", "<command...>")}`,
     "Do not edit the owner's dotfiles or Claude settings. Setup riker needs there is `riker install <name>` (`riker install --check` lists it); anything else, say in your done reply.",
@@ -918,6 +922,7 @@ export function codingBrief(config: RikerConfig, task: TaskRow): string {
         ]
       : []),
     transcript(turns),
+    ...(notes ? ["", notes] : []),
     ...(project ? ["", project] : []),
   ].join("\n");
 }

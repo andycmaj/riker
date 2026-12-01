@@ -184,6 +184,7 @@ describe("read model", () => {
       taskSubjects: (r) => r.taskSubjects(withPr.id),
       related: (r) => r.related("github:o/r#7"),
       timers: (r) => r.timers(plain.id),
+      notesLeft: (r) => r.notesLeft(plain.id),
       pendingTimers: (r) => r.pendingTimers(),
       story: (r) => r.story(plain.id),
       latestSession: (r) => r.latestSession(plain.id),

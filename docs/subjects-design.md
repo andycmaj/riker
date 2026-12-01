@@ -28,6 +28,10 @@ reads its part in its own way.
 | `tasks.merged_at` | node state, kept on the task | This is why a task can be "merged". |
 | `task_blockers`, `tasks.from_task_id`, `ideas.made_task_id`, `tasks.goal_id` | task → task / goal edges | These are internal. They stay as they are. |
 | `hub` (Knowledge) | none | It has no tie to any Subject. |
+| `messages.author` / `author_name`, `search.ts` `Person {channel, handle, name}` | identity (one account on one source) | Per channel only. Nothing knows that a GitHub login and a Slack user are the same human. |
+| `tasks.waiting_on` | edge task → person | Free text. |
+| `config.triage.reviewTeams`, the gh login compare in `reviewIsYours` | identity (teams, the owner's own) | The owner's own login and teams are config strings. They are not identities. |
+| LEARNED.md "Your people" | person notes | Prose that nothing can join on. |
 
 Three things follow from this:
 
@@ -60,6 +64,10 @@ nothing.
 | Notion page | `notion:<32-hex page id>` | Taken from any slug-id URL form. |
 | Other URL | `url:<docKey>` | Uses today's `docKey()`. Google Docs, claude.ai artifacts and the rest live here until they earn a source. |
 | File | `file:<abs path>` | |
+| GitHub identity | `github:@login` | `@` keeps it apart from `github:owner/repo`. Lowercased. |
+| GitHub team | `github:@org/team` | |
+| Slack identity | `slack:@<user id>` | Keyed by the `U…` id, never the display name, which changes. |
+| Notion identity | `notion:@<user id>` | Later. |
 
 There is one door, `core/subjects.ts` `subjectKey(urlOrThreadKey)`. Each
 source plugin adds its own parser (below). `docKey()` and `taskPr()` call
@@ -86,6 +94,47 @@ Subject. `pr_status` is re-keyed to `subject_key` (checks, review,
 mergeable, queue, base). That re-key is the change that allows several PRs
 per task.
 
+### 2a. People: one human, many identities
+
+People are modeled at two levels:
+
+- An **identity** is a Subject (`type: identity | team`). It is one account
+  on one source: `github:@octo`, `slack:@U02ABC`. Sources create identities
+  for free at ingest from what they already read (message authors, PR
+  authors, requested reviewers, reviewers). Each identity keeps its source's
+  display name in `title`.
+- A **person** is a human. Like tasks and projects, a person is Riker's
+  own node, not a source's, so it has its own small table and the endpoint
+  `person:<id>`:
+
+```
+people
+  id      INTEGER PRIMARY KEY
+  name    TEXT NOT NULL          -- what Riker calls them
+  me      INTEGER NOT NULL DEFAULT 0   -- exactly one row: the owner
+  note    TEXT NOT NULL DEFAULT ''     -- who they are to the owner
+  created_at TEXT NOT NULL
+```
+
+An identity joins a person through an `identity_of` edge
+(`github:@octo → person:7`). A person can have any number of identities,
+and an identity belongs to at most one person. So a path such as
+`task → works_on → PR → authored_by → github:@octo → identity_of → person:7`
+is an ordinary walk of the graph, and from `person:7` you reach
+`slack:@U02ABC` and that person's Slack threads.
+
+**Merging is never silent.** Two identities are the same person only when
+the owner confirms it (`by: owner`). Riker *suggests* pairs: same display
+name across sources, a Slack profile field that names the GitHub login, or
+a Slack DM that links a PR the GitHub identity authored. A suggestion is an
+edge with `state: suggested`, shown for a yes/no. Readers ignore it until
+the owner confirms. A wrong merge would put one human's PRs on another
+human's name, which costs more than a missed merge.
+
+The owner is a person with `me = 1`. Their gh login and Slack self id
+become `identity_of → person:me`, so checks like "is this review asked of
+me" read the graph and stop comparing config strings.
+
 ### 3. Edges: types and direction
 
 ```
@@ -111,6 +160,11 @@ They do not become Subject rows: the existing tables remain their home.
 | `refs` | task/project → subject | no | no | `task_links`, `project_links` |
 | `mentions` | subject → subject | no | no | new: a Slack thread or PR body that links a PR, ticket or doc |
 | `closes` / `tracks` / `stacked_on` | PR → issue / page / PR | no | no | new, read from the PR, later |
+| `identity_of` | identity → person | no | **yes** (one person per identity) | new; `state: suggested \| confirmed` |
+| `authored_by` | PR / issue / thread / message → identity | no | no | `messages.author`, PR author |
+| `review_requested` / `reviewed_by` | PR → identity or team | no | no | what `reviewIsYours` reads at ingest |
+| `member_of` | identity → team | no | no | replaces the `reviewTeams` strings when known |
+| `waiting_on` / `asked_by` | task → person | no | no | `tasks.waiting_on` text; who a task came from |
 
 Two properties replace ad hoc rules:
 
@@ -193,6 +247,11 @@ interface SubjectSource {
   `DocOwner` *is* an edge, and the "source" column is `rel` + `by`. Docs
   found in messages and notes also become `mentions`. The Docs tab is the
   most natural first consumer.
+- **People in LEARNED.md** ("Your people") stays prose the owner writes.
+  The doc pass can propose a `people.note` from it, and a brief can quote
+  the note of each person on the task's Subjects ("PR by Octo, who owns
+  the deploy chart"). Search's `@someone` matches a person across all
+  their identities, not one channel's handle.
 - **Knowledge** gets an optional `about` edge (`hub:<id>` → Subject) in a
   later stage, so "what do we know about this repo or PR" is a `related`
   query. Knowledge stays free text. Nothing is pulled out of it
@@ -218,6 +277,12 @@ Each stage ships alone and leaves Riker working.
    derived. `riker-tools pr` adds a PR.
 4. **Mentions and queries.** Ingest writes `mentions` edges. Add
    `riker-tools related`/`subjects` and the brief's Subjects section.
+4a. **People.** Ingest writes identities and `authored_by`/
+   `review_requested` edges, backfilled from `messages`. Add the `people`
+   table, `person:me` from the gh login and Slack self id, merge
+   suggestions with the owner's yes/no, and `@person` in search and briefs.
+   Identities are cheap and can start writing as early as stage 1. People
+   and merging wait for this stage.
 5. **Drop the legacy tables** (`task_threads`, `task_links`,
    `project_links`) one release after stage 2 has shown no mismatches.
 
@@ -230,8 +295,8 @@ model.
 
 **Cut from the first slice:** mentions extraction, Notion, CI and Slack
 refresh, any action besides "open", status rollup, Knowledge edges,
-PR → issue/page edges, and the `related` query (`subjects` is enough at
-first).
+PR → issue/page edges, the `related` query (`subjects` is enough at
+first), and people beyond identity rows (no `people` table, no merging).
 
 ## Risks
 
@@ -250,6 +315,12 @@ first).
 - **Agents relating the wrong PR** used to overwrite quietly. Now it gets
   refused when the PR is held, which is better, but the wording has to name
   the holder and how to move the PR.
+- **Wrong person merges** attribute work to the wrong human. Only the
+  owner confirms merges, and an `identity_of` edge can be taken back.
+- **People data is personal.** It stays in the local `riker.db`, and none
+  of it goes to the published docs site (`site.test.ts` already fails on
+  Slack ids). Briefs carry names and notes only for people on that task's
+  Subjects.
 - **Dual write drift** in stages 1 and 2. Every legacy writer has to be
   covered. A boundary-style test can fail on any write to a legacy table
   outside `store.ts`.
@@ -271,6 +342,12 @@ first).
 5. **Notion**: is identity and title only acceptable for the first slice?
 6. **Names**: Subject for nodes (yours). Is "relation" fine for edges?
    "Link" is taken by `task_links` and `link-state.ts`.
-7. **RIKER-0835 ordering**: it can go ahead now on `createReview`'s path
+7. **Who links identities to a person?** My pick: Riker suggests and only
+   the owner confirms. The alternative also lets an agent or the Assistant
+   confirm when a source states the tie outright (a Slack profile that
+   names the GitHub login).
+8. **Teams**: is a GitHub team an identity that people are `member_of`
+   (my pick), or a person-like group of its own?
+9. **RIKER-0835 ordering**: it can go ahead now on `createReview`'s path
    through one `reviewTaskFor(pr)` function, which stage 2 re-bases onto
    `relate()`. Or should it wait for stage 2?

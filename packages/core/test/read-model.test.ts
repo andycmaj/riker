@@ -63,7 +63,10 @@ describe("table versions", () => {
     before = tableVersions();
     store.addTaskLink(t.id, "https://example.com", null, "you");
     store.removeTaskLink(t.id, "https://example.com");
-    expect(changedTables(before)).toEqual([Table.taskLinks]);
+    // A link is an edge to its Subject too.
+    expect(changedTables(before).sort()).toEqual(
+      [Table.taskLinks, Table.subjects, Table.edges].sort(),
+    );
   });
 
   test("a write from another connection shows in this one's versions", () => {

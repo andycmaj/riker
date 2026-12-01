@@ -3,6 +3,7 @@
 // else has committed.
 
 import { Database } from "bun:sqlite";
+import { backfillEdges, EDGES_SCHEMA } from "./edges";
 import { paths, ensureHome } from "./paths";
 import { costBefore } from "./session-log";
 
@@ -411,6 +412,7 @@ export function openDb(file = paths.db()): Database {
   db.exec("PRAGMA busy_timeout = 5000");
   db.exec("PRAGMA foreign_keys = ON");
   db.exec(SCHEMA);
+  db.exec(EDGES_SCHEMA);
   migrate(db);
   recordEvents(db);
   trackTables(db);
@@ -446,6 +448,8 @@ export const Table = {
   timers: "timers",
   digests: "digests",
   stories: "stories",
+  subjects: "subjects",
+  edges: "edges",
 } as const;
 export type Table = (typeof Table)[keyof typeof Table];
 
@@ -683,6 +687,18 @@ export function migrate(db: Database): void {
   }
   backfillTriage(db);
   remindersToTimers(db);
+  if (
+    [
+      "kv",
+      "tasks",
+      "task_threads",
+      "task_links",
+      "project_links",
+      "edges",
+    ].every((t) => columns(db, t).length > 0)
+  ) {
+    backfillEdges(db);
+  }
   // Watching is gone: a watched task stays as it was, an ordinary task.
   if (columns(db, "tasks").includes("watching")) {
     db.exec("ALTER TABLE tasks DROP COLUMN watching");

@@ -4,6 +4,7 @@
 
 import type { SQLQueryBindings } from "bun:sqlite";
 import { db, now } from "./db";
+import { syncEdges } from "./edges";
 import { noteReadBy, projectRepos, taskRef } from "./rows";
 import {
   ActionState,
@@ -174,6 +175,10 @@ export interface NewTask {
 }
 
 export function createTask(t: NewTask): TaskRow {
+  return batch(() => insertTask(t));
+}
+
+function insertTask(t: NewTask): TaskRow {
   const at = t.createdAt ?? now();
   const id = run(
     `INSERT INTO tasks (title, summary, kind, priority, repo, thread_key, channel, url, triage_reason, created_at, updated_at, project_id, branch, from_task_id, goal_id)
@@ -194,7 +199,22 @@ export function createTask(t: NewTask): TaskRow {
     t.fromTaskId ?? null,
     t.goalId ?? null,
   );
+  if (t.threadKey || t.url) {
+    mirrorTask(id);
+  }
   return getTask(id)!;
+}
+
+// The task's edges, from its thread, URL, linked threads and links: every
+// write to one of those ends here (core/edges.ts).
+function mirrorTask(taskId: number): void {
+  syncEdges(db(), { task: taskId });
+  changed();
+}
+
+function mirrorProject(projectId: number): void {
+  syncEdges(db(), { project: projectId });
+  changed();
 }
 
 export function getTask(id: number): TaskRow | null {
@@ -288,12 +308,15 @@ export function lastTaskForThread(threadKey: string): TaskRow | null {
 }
 
 export function linkThread(taskId: number, threadKey: string): void {
-  run(
-    "INSERT OR IGNORE INTO task_threads (task_id, thread_key, linked_at) VALUES (?, ?, ?)",
-    taskId,
-    threadKey,
-    now(),
-  );
+  batch(() => {
+    run(
+      "INSERT OR IGNORE INTO task_threads (task_id, thread_key, linked_at) VALUES (?, ?, ?)",
+      taskId,
+      threadKey,
+      now(),
+    );
+    mirrorTask(taskId);
+  });
 }
 
 export function threadsForTask(taskId: number): string[] {
@@ -312,6 +335,23 @@ export function addTaskLink(
   title: string | null,
   addedBy: string,
 ): TaskLinkRow {
+  return batch(() => {
+    putTaskLink(taskId, url, title, addedBy);
+    mirrorTask(taskId);
+    return one<TaskLinkRow>(
+      "SELECT * FROM task_links WHERE task_id = ? AND url = ?",
+      taskId,
+      url,
+    )!;
+  });
+}
+
+function putTaskLink(
+  taskId: number,
+  url: string,
+  title: string | null,
+  addedBy: string,
+): void {
   run(
     `INSERT INTO task_links (task_id, url, title, added_by, created_at) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT (task_id, url) DO UPDATE SET title = COALESCE(excluded.title, title)`,
@@ -321,11 +361,6 @@ export function addTaskLink(
     addedBy,
     now(),
   );
-  return one<TaskLinkRow>(
-    "SELECT * FROM task_links WHERE task_id = ? AND url = ?",
-    taskId,
-    url,
-  )!;
 }
 
 export function linksForTask(taskId: number): TaskLinkRow[] {
@@ -344,7 +379,10 @@ export function removeTaskLink(taskId: number, url: string): boolean {
   if (!had) {
     return false;
   }
-  run("DELETE FROM task_links WHERE id = ?", had.id);
+  batch(() => {
+    run("DELETE FROM task_links WHERE id = ?", had.id);
+    mirrorTask(taskId);
+  });
   return true;
 }
 
@@ -360,7 +398,14 @@ export function hasBranchTasks(repo: string): boolean {
 type TaskPatch = Partial<Omit<TaskRow, "id" | "created_at">>;
 
 export function updateTask(id: number, patch: TaskPatch): void {
-  patchRow<TaskRow>("tasks", id, patch, "updated_at");
+  if (!("url" in patch) && !("thread_key" in patch)) {
+    patchRow<TaskRow>("tasks", id, patch, "updated_at");
+    return;
+  }
+  batch(() => {
+    patchRow<TaskRow>("tasks", id, patch, "updated_at");
+    mirrorTask(id);
+  });
 }
 
 export function tasksWithRepo(repo: string): TaskRow[] {
@@ -590,6 +635,23 @@ export function addProjectLink(
   title: string | null,
   addedBy: string,
 ): ProjectLinkRow {
+  return batch(() => {
+    putProjectLink(projectId, url, title, addedBy);
+    mirrorProject(projectId);
+    return one<ProjectLinkRow>(
+      "SELECT * FROM project_links WHERE project_id = ? AND url = ?",
+      projectId,
+      url,
+    )!;
+  });
+}
+
+function putProjectLink(
+  projectId: number,
+  url: string,
+  title: string | null,
+  addedBy: string,
+): void {
   run(
     `INSERT INTO project_links (project_id, url, title, added_by, created_at) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT (project_id, url) DO UPDATE SET title = COALESCE(excluded.title, title)`,
@@ -599,11 +661,6 @@ export function addProjectLink(
     addedBy,
     now(),
   );
-  return one<ProjectLinkRow>(
-    "SELECT * FROM project_links WHERE project_id = ? AND url = ?",
-    projectId,
-    url,
-  )!;
 }
 
 export function linksForProject(projectId: number): ProjectLinkRow[] {
@@ -622,7 +679,10 @@ export function removeProjectLink(projectId: number, url: string): boolean {
   if (!had) {
     return false;
   }
-  run("DELETE FROM project_links WHERE id = ?", had.id);
+  batch(() => {
+    run("DELETE FROM project_links WHERE id = ?", had.id);
+    mirrorProject(projectId);
+  });
   return true;
 }
 

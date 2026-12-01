@@ -41,8 +41,8 @@ Three things follow from this:
 - Dedupe works through `openTaskForThread` plus `createReview`'s
   one-task-per-PR check. It covers only a PR that triage found as a thread.
   A PR attached as a plain `task_link` is invisible to it.
-- `pr_status.task_id` is the constraint that blocks several PRs on one
-  task.
+- `pr_status` has `task_id` as its primary key, so a task can hold only
+  one PR's status. That is why a task cannot have several PRs today.
 
 ## Proposal
 
@@ -83,7 +83,8 @@ subjects
   title        TEXT                  -- as last seen or given; never fetched for url:/file:
   url          TEXT                  -- what "open" opens
   state        TEXT                  -- the one word a row shows: open/draft/merged/closed, resolved...
-  meta         TEXT NOT NULL DEFAULT '{}'  -- per-type extras (author, base, channel name)
+  meta         TEXT NOT NULL DEFAULT '{}'
+               CHECK (json_valid(meta))    -- per-type extras (author, base, channel name)
   first_seen   TEXT NOT NULL
   fetched_at   TEXT                  -- null: never read from its source
   error        TEXT                  -- last read failed (stale mark, like pr_status.error)
@@ -123,13 +124,27 @@ and an identity belongs to at most one person. So a path such as
 is an ordinary walk of the graph, and from `person:7` you reach
 `slack:@U02ABC` and that person's Slack threads.
 
-**Merging is never silent.** Two identities are the same person only when
-the owner confirms it (`by: owner`). Riker *suggests* pairs: same display
-name across sources, a Slack profile field that names the GitHub login, or
-a Slack DM that links a PR the GitHub identity authored. A suggestion is an
-edge with `state: suggested`, shown for a yes/no. Readers ignore it until
-the owner confirms. A wrong merge would put one human's PRs on another
-human's name, which costs more than a missed merge.
+**Linking is deterministic. No model ever decides it.** Fixed rules in
+code (`core/people.ts`) run at ingest and on a clock, and each rule is
+either exact or fuzzy:
+
+- **Exact** rules confirm by themselves (`by: rule:<name>`, the evidence
+  kept on the edge). Examples: a source states the tie outright, as in a
+  Slack profile field that holds the GitHub login, or the same verified
+  email on both accounts. The owner's own identities come from the gh login
+  and the Slack self id.
+- **Fuzzy** rules only suggest (`state: suggested`). Examples: the same
+  display name on two sources, or a Slack DM that links a PR the GitHub
+  identity authored. Each suggestion becomes one proposal on a `kind:
+  system` task, following the doc proposals in `core/proposals.ts`. The
+  owner accepts or rejects it there. Accepting confirms the edge
+  (`by: owner`). Rejecting keeps a `not_identity_of` edge, so the same rule
+  never suggests that pair again.
+
+Readers ignore suggested edges. An agent or the Assistant can neither
+suggest nor confirm, and no move verb writes `identity_of`. Merging two
+humans by mistake puts one person's PRs on the other's name, which costs
+more than a missed merge. So everything fuzzy waits for the owner.
 
 The owner is a person with `me = 1`. Their gh login and Slack self id
 become `identity_of → person:me`, so checks like "is this review asked of
@@ -144,6 +159,9 @@ relations
   to_key    TEXT NOT NULL    -- <subject key>
   by        TEXT NOT NULL    -- triage | owner | agent RIKER-0841 | ingest | github
   note      TEXT             -- "where the review was asked"
+  state     TEXT NOT NULL DEFAULT 'confirmed'  -- confirmed | suggested (identity_of)
+  evidence  TEXT CHECK (evidence IS NULL OR json_valid(evidence))
+                             -- why a rule made it: {"rule":"slack-profile","value":"octo"}
   at        TEXT NOT NULL
   PRIMARY KEY (from_key, rel, to_key)
 ```
@@ -279,8 +297,9 @@ Each stage ships alone and leaves Riker working.
    `riker-tools related`/`subjects` and the brief's Subjects section.
 4a. **People.** Ingest writes identities and `authored_by`/
    `review_requested` edges, backfilled from `messages`. Add the `people`
-   table, `person:me` from the gh login and Slack self id, merge
-   suggestions with the owner's yes/no, and `@person` in search and briefs.
+   table, `person:me` from the gh login and Slack self id, the exact
+   linking rules, fuzzy suggestions as System task proposals, and
+   `@person` in search and briefs.
    Identities are cheap and can start writing as early as stage 1. People
    and merging wait for this stage.
 5. **Drop the legacy tables** (`task_threads`, `task_links`,
@@ -315,8 +334,10 @@ first), and people beyond identity rows (no `people` table, no merging).
 - **Agents relating the wrong PR** used to overwrite quietly. Now it gets
   refused when the PR is held, which is better, but the wording has to name
   the holder and how to move the PR.
-- **Wrong person merges** attribute work to the wrong human. Only the
-  owner confirms merges, and an `identity_of` edge can be taken back.
+- **Wrong person merges** attribute work to the wrong human. Only exact
+  rules link without the owner, each edge keeps its evidence, and an
+  `identity_of` edge can be taken back. An exact rule is only as good as
+  its source: a Slack profile field is whatever the person typed.
 - **People data is personal.** It stays in the local `riker.db`, and none
   of it goes to the published docs site (`site.test.ts` already fails on
   Slack ids). Briefs carry names and notes only for people on that task's
@@ -342,10 +363,10 @@ first), and people beyond identity rows (no `people` table, no merging).
 5. **Notion**: is identity and title only acceptable for the first slice?
 6. **Names**: Subject for nodes (yours). Is "relation" fine for edges?
    "Link" is taken by `task_links` and `link-state.ts`.
-7. **Who links identities to a person?** My pick: Riker suggests and only
-   the owner confirms. The alternative also lets an agent or the Assistant
-   confirm when a source states the tie outright (a Slack profile that
-   names the GitHub login).
+7. **Exact rules**: which rules may link with no yes from you? My pick is
+   the Slack profile field that names the GitHub login, and a verified email
+   that matches. Is anything else exact enough? Should even these go to the
+   System task the first time?
 8. **Teams**: is a GitHub team an identity that people are `member_of`
    (my pick), or a person-like group of its own?
 9. **RIKER-0835 ordering**: it can go ahead now on `createReview`'s path

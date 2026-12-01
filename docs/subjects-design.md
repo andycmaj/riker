@@ -1,0 +1,276 @@
+# Subjects: external entities as a graph (proposal)
+
+Status: proposal, waiting on the owner. Nothing here is built.
+
+A **Subject** is a thing outside Riker that work is about: a PR, an issue, a
+repo, a Slack thread, a Notion page, a doc or artifact, a CI run. Subjects
+are nodes. Tasks and projects are nodes too, but they stay in their own
+tables. **Relations** are the directed edges between any two of them. Every
+Subject has one key, so "a PR is in at most one open task" becomes a rule
+of the model and no longer one triage rule among many.
+
+## Today: what already acts like a node or an edge
+
+Riker already keeps a graph. It is spread over seven places, and each one
+reads its part in its own way.
+
+| Today | Acts as | Notes |
+| --- | --- | --- |
+| `messages.thread_key` (`github:o/r#N`, `github:o/r:<notif>`, `slack:<chan>:<ts>`, `slack:<chan>:dm`) | node key | The nearest thing to an identity. It is a string, and it has no row of its own. |
+| `messages.external_id` | node key (one message) | It is for dedupe at ingest, not for identity. |
+| `documents.ts` `docKey()` | node key (any URL) | Canonical URL: the PR `/files` tab, trailing slashes and case all fold into one key. |
+| `tasks.thread_key` | edge task → origin | It also routes replies. |
+| `task_threads` | edge task → thread (routes) | It only ever holds PRs today. `ON_THREAD` reads it for routing and dedupe. |
+| `task_links` | edge task → URL (does not route) | The meaning hides in the title (`REVIEW_LINK_TITLE` marks a review). |
+| `project_links` | edge project → URL | |
+| `tasks.url`, `tasks.repo` + `branch` | edge task → PR / repo | `taskPr()` guesses the one PR from five sources, in a set order. |
+| `pr_status` (PK `task_id`) | node state (a PR) | **One PR per task** is built into the key. |
+| `tasks.merged_at` | node state, kept on the task | This is why a task can be "merged". |
+| `task_blockers`, `tasks.from_task_id`, `ideas.made_task_id`, `tasks.goal_id` | task → task / goal edges | These are internal. They stay as they are. |
+| `hub` (Knowledge) | none | It has no tie to any Subject. |
+
+Three things follow from this:
+
+- `documents.ts` is already a read-time projection of the graph: one row
+  per address (a node) with every owner (an edge). It is the best evidence
+  that the model fits.
+- Dedupe works through `openTaskForThread` plus `createReview`'s
+  one-task-per-PR check. It covers only a PR that triage found as a thread.
+  A PR attached as a plain `task_link` is invisible to it.
+- `pr_status.task_id` is the constraint that blocks several PRs on one
+  task.
+
+## Proposal
+
+### 1. Identity: one canonical key per Subject
+
+The key is `<source>:<source-specific id>`, lowercase where the source
+ignores case. It is a readable string used as the primary key, with no
+surrogate id, so logs, briefs and agents can say it. **Where a thread key
+exists today, the Subject key is that same string**, so a backfill rewrites
+nothing.
+
+| Type | Key | Notes |
+| --- | --- | --- |
+| PR / issue | `github:owner/repo#N` | PRs and issues share GitHub's number space, so `#N` is unique. The type is a field. This is the same as today's thread key. |
+| Repo | `github:owner/repo` | |
+| CI run | `github:owner/repo/run/<id>` | Later. |
+| Slack thread | `slack:<channel>:<root ts>` | A thread is its root message. A permalink to a reply (`?thread_ts=`) maps to the thread. |
+| Slack DM | `slack:<channel>:dm` | Same as today. |
+| Notion page | `notion:<32-hex page id>` | Taken from any slug-id URL form. |
+| Other URL | `url:<docKey>` | Uses today's `docKey()`. Google Docs, claude.ai artifacts and the rest live here until they earn a source. |
+| File | `file:<abs path>` | |
+
+There is one door, `core/subjects.ts` `subjectKey(urlOrThreadKey)`. Each
+source plugin adds its own parser (below). `docKey()` and `taskPr()` call
+it. A table test holds the URL spellings each source has.
+
+### 2. Node types and fields
+
+```
+subjects
+  key          TEXT PRIMARY KEY      -- github:owner/repo#12
+  source       TEXT NOT NULL         -- github | slack | notion | url | file
+  type         TEXT NOT NULL         -- pr | issue | repo | thread | dm | page | doc | file | run
+  title        TEXT                  -- as last seen or given; never fetched for url:/file:
+  url          TEXT                  -- what "open" opens
+  state        TEXT                  -- the one word a row shows: open/draft/merged/closed, resolved...
+  meta         TEXT NOT NULL DEFAULT '{}'  -- per-type extras (author, base, channel name)
+  first_seen   TEXT NOT NULL
+  fetched_at   TEXT                  -- null: never read from its source
+  error        TEXT                  -- last read failed (stale mark, like pr_status.error)
+```
+
+Status that has a shape of its own stays in typed side tables keyed by
+Subject. `pr_status` is re-keyed to `subject_key` (checks, review,
+mergeable, queue, base). That re-key is the change that allows several PRs
+per task.
+
+### 3. Edges: types and direction
+
+```
+relations
+  from_key  TEXT NOT NULL    -- task:841 | project:3 | <subject key>
+  rel       TEXT NOT NULL
+  to_key    TEXT NOT NULL    -- <subject key>
+  by        TEXT NOT NULL    -- triage | owner | agent RIKER-0841 | ingest | github
+  note      TEXT             -- "where the review was asked"
+  at        TEXT NOT NULL
+  PRIMARY KEY (from_key, rel, to_key)
+```
+
+Tasks and projects are endpoints written as `task:<id>` and `project:<id>`.
+They do not become Subject rows: the existing tables remain their home.
+
+| rel | from → to | Routes replies? | Exclusive? | Replaces |
+| --- | --- | --- | --- | --- |
+| `works_on` | task → PR (also repo, branch) | yes | **yes** | `task_threads` PRs, `riker-tools pr`, `tasks.url` for PRs, `pr_status.task_id` |
+| `reviews` | task → PR | yes | **yes** | `REVIEW_LINK_TITLE` link + `branch: pr:N` |
+| `came_from` | task → subject | yes | no | `tasks.thread_key` (kept as a column for now) |
+| `follows` | task → subject | yes | no | `task_threads` non-PR rows, e.g. the Slack thread a review was asked in |
+| `refs` | task/project → subject | no | no | `task_links`, `project_links` |
+| `mentions` | subject → subject | no | no | new: a Slack thread or PR body that links a PR, ticket or doc |
+| `closes` / `tracks` / `stacked_on` | PR → issue / page / PR | no | no | new, read from the PR, later |
+
+Two properties replace ad hoc rules:
+
+- **Routing**: an incoming message goes to the open task that has a routing
+  edge to its Subject. `ON_THREAD` becomes one query over `relations`.
+- **Exclusivity**: a PR has at most one open task holding it through an
+  exclusive edge. One function, `relate()`, enforces this for triage, the
+  owner and agents alike. When the PR is already held, `relate()` returns
+  the holding task, and the caller joins that task (triage, RIKER-0835's
+  manual review) or tells the agent "held by RIKER-0xxx". SQLite cannot put
+  a partial unique index across two tables, so this is checked in code
+  inside the write transaction.
+
+### 4. Storage
+
+Both tables go in the same `riker.db`. Each gets `table_versions` triggers,
+so the read model invalidates on them. Riker does not need a graph
+database: the graph holds thousands of rows, and "what is connected to X"
+is a recursive CTE capped at depth 2. Undo: `onTask` snapshots cover the
+task's own edges, so a `relate` counts as a task change.
+
+### 5. How sources feed it and keep it fresh
+
+There is a new optional `RikerPlugin.subjects: SubjectSource`:
+
+```ts
+interface SubjectSource {
+  source: string;                       // "github"
+  icon: string;                         // glyph for the rail/popups
+  parse(urlOrKey: string): SubjectRef | null;   // recognise + canonicalise
+  refresh?(keys: string[]): Promise<SubjectUpdate[]>; // on the plugin's clock
+  actions: SubjectAction[];             // first slice: [{ name: "open" }]
+}
+```
+
+- **Ingest**: when a poller inserts a message, the engine upserts the
+  message's own Subject (its thread). Later it also adds `mentions` edges
+  from `urlsIn(body)`. Both are pure parsing, with no fetch.
+- **Refresh**: only the **live set** is refreshed: Subjects with a routing
+  or exclusive edge from an open task. GitHub keeps its 25-to-a-query
+  GraphQL read, now over PR Subjects instead of tasks. Every other Subject
+  shows what was last seen, and that staleness is by design. Notion has no
+  poller, and reading it would cost model calls, so Notion Subjects start as
+  identity and title only.
+- Core never imports a source. A key whose source has no plugin loaded
+  still shows and opens, through its `url`.
+
+### 6. How tasks and agents attach and query
+
+- **Moves**: `move link <ref> <url> [--as refs|follows|works_on|reviews]`
+  parses the URL into a Subject and relates it. `riker-tools pr <url>` is
+  `works_on` and adds a PR without replacing the earlier one. Refusals give
+  the reason in words ("held by RIKER-0812").
+- **Queries**: `riker-tools subjects [<ref>]` lists a task's Subjects with
+  their state. `riker-tools related <url|key>` lists the tasks and Subjects
+  connected to a URL or key, up to 2 hops. Triage reads the same
+  functions: the `slack review ask` rule asks "does this message's Subject
+  mention exactly one PR" in place of re-parsing text.
+- **Briefs** get one "Subjects" section (role, key, title, state), which
+  replaces the scattered `Link:` lines.
+- **Rail**: the PRs a task `works_on` are child rows under the task, each
+  with its own PR chip (checks, review, merge queue). Merged moves to the PR
+  row. A task is never "merged". Its phase reads the PRs (rollup later).
+  Other Subjects open in a popup from the task, with source icon, title,
+  state and role, and Enter on a row runs open. Child rows are copies in
+  the `@wins` sense: `t<id>/<key>`. They are left out of counts, and
+  `rowFor`/`baseKey` handle them.
+
+```
+ ▾ RIKER-0841 Subjects as a graph          working
+     github:andycmaj/riker#84              ● checks ✓ review …
+     github:andycmaj/riker#85              ● merged
+ ▸ RIKER-0835 Manual review tasks          idle
+```
+
+### 7. The existing link and knowledge features
+
+- **Task and project links** become `refs` edges, and the Docs tab
+  (`documents.ts`) becomes a query over `subjects` + `relations`. A
+  `DocOwner` *is* an edge, and the "source" column is `rel` + `by`. Docs
+  found in messages and notes also become `mentions`. The Docs tab is the
+  most natural first consumer.
+- **Knowledge** gets an optional `about` edge (`hub:<id>` → Subject) in a
+  later stage, so "what do we know about this repo or PR" is a `related`
+  query. Knowledge stays free text. Nothing is pulled out of it
+  automatically.
+
+## Staged migration
+
+Each stage ships alone and leaves Riker working.
+
+0. **Keys only.** Add `core/subjects.ts` with `subjectKey()` and a parser
+   per source, plus a table test. `docKey()` and `taskPr()` call it. No
+   storage changes.
+1. **Tables, backfill, dual write.** Create `subjects` and `relations`, and
+   backfill them from `tasks.thread_key`, `task_threads`, `task_links`,
+   `project_links`, `tasks.url` and `pr_status`. `linkThread`,
+   `addTaskLink` and `addProjectLink` also write edges. Readers stay as they
+   are. A test checks that the edges match the legacy tables.
+2. **Readers switch.** Routing, dedupe (`relate()` exclusivity), `taskPr`
+   and the Docs tab now read edges. RIKER-0835's manual review goes through
+   `relate(task, pr, reviews)`.
+3. **Several PRs per task.** `pr_status` is keyed by Subject. PR child rows
+   go on the rail. Merged moves to the PR, and `tasks.merged_at` becomes
+   derived. `riker-tools pr` adds a PR.
+4. **Mentions and queries.** Ingest writes `mentions` edges. Add
+   `riker-tools related`/`subjects` and the brief's Subjects section.
+5. **Drop the legacy tables** (`task_threads`, `task_links`,
+   `project_links`) one release after stage 2 has shown no mismatches.
+
+## First slice
+
+Stages 0 to 3, built for GitHub PRs and as plain URL identity for
+everything else. That delivers what the owner asked for (several PRs, across
+repos, as tree nodes with their own merge state) and moves dedupe into the
+model.
+
+**Cut from the first slice:** mentions extraction, Notion, CI and Slack
+refresh, any action besides "open", status rollup, Knowledge edges,
+PR → issue/page edges, and the `related` query (`subjects` is enough at
+first).
+
+## Risks
+
+- **Identity splits**: one entity reached through several URLs (Slack
+  permalink forms, Notion slug URLs, PR sub-tabs). A missed spelling makes
+  two nodes and quietly breaks dedupe. The table test per source is the
+  guard, and an alias table can come later.
+- **Repo rename or transfer** changes the key. This is rare. Accept it now
+  and add an alias table if it happens.
+- **Moving dedupe out of triage**: `createReview` brings a *done* review
+  task back when it is asked again. `relate()` needs the same policy, not
+  only an "open" check.
+- **Rail child rows** touch counting, keymap meaning per row
+  (`keymap.test.ts`) and selection. `@wins` copies are the precedent, but
+  this is the largest UI piece.
+- **Agents relating the wrong PR** used to overwrite quietly. Now it gets
+  refused when the PR is held, which is better, but the wording has to name
+  the holder and how to move the PR.
+- **Dual write drift** in stages 1 and 2. Every legacy writer has to be
+  covered. A boundary-style test can fail on any write to a legacy table
+  outside `store.ts`.
+
+## Questions for the owner
+
+1. **Which edges are exclusive?** I propose that only `works_on` and
+   `reviews` hold a PR (one open task). A `refs` to a PR another task holds
+   is allowed and shows "held by RIKER-0xxx", and it routes nothing. The
+   alternative is the LEARNED rule taken literally, where any mention counts.
+2. **Phase with several PRs**: the task is merged when every `works_on` PR
+   is merged, and closed-unmerged PRs are ignored? Or should the task-level
+   phase wait for the rollup work?
+3. **Rail**: show work PRs always as child rows (my pick), or collapsed
+   behind a toggle? Should `reviews` PRs show as a child row too, or does
+   the task row keep its chip for one review PR?
+4. **Slack granularity**: is the thread the node, with single replies not
+   being nodes (my pick)?
+5. **Notion**: is identity and title only acceptable for the first slice?
+6. **Names**: Subject for nodes (yours). Is "relation" fine for edges?
+   "Link" is taken by `task_links` and `link-state.ts`.
+7. **RIKER-0835 ordering**: it can go ahead now on `createReview`'s path
+   through one `reviewTaskFor(pr)` function, which stage 2 re-bases onto
+   `relate()`. Or should it wait for stage 2?

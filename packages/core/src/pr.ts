@@ -3,10 +3,10 @@
 // opens ghdash on it (components/use-pr-dash); @riker/github reads it on
 // its clock (pr-status.ts).
 
-import { parsePrUrl } from "./feedback";
 import type { Tone } from "./lanes";
 import { messageMeta } from "./meta";
 import * as store from "./store";
+import { githubItem, maybePr, parseSubject, SubjectType } from "./subjects";
 import {
   PrChecks,
   PrMergeable,
@@ -23,24 +23,22 @@ export interface PrRef {
   url: string;
 }
 
-const THREAD = /^github:([^/#]+\/[^/#]+)#(\d+)$/;
-
-function fromThread(key: string): PrRef | null {
-  const m = key.match(THREAD);
-  if (!m) {
+// A PR from a thread key (whose number may be a PR or an issue: the
+// caller knows which) or a URL (only a /pull/ one).
+function prFrom(input: string | null, thread: boolean): PrRef | null {
+  const ref = input ? parseSubject(input) : null;
+  if (!ref || !(thread ? maybePr(ref) : ref.type === SubjectType.pr)) {
     return null;
   }
-  const number = Number(m[2]);
-  return { repo: m[1], number, url: prUrl(m[1], number) };
+  const item = githubItem(ref);
+  return item ? { ...item, url: prUrl(item.repo, item.number) } : null;
 }
+
+const fromThread = (key: string) => prFrom(key, true);
+const fromUrl = (url: string | null) => prFrom(url, false);
 
 export function prUrl(repo: string, number: number): string {
   return `https://github.com/${repo}/pull/${number}`;
-}
-
-function fromUrl(url: string | null): PrRef | null {
-  const pr = url ? parsePrUrl(url) : null;
-  return pr ? { ...pr, url: prUrl(pr.repo, pr.number) } : null;
 }
 
 // The PR the work is about, most specific first: one its agent linked or

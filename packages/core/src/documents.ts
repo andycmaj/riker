@@ -6,11 +6,11 @@
 import { statSync } from "node:fs";
 import { basename } from "node:path";
 import { DOC_PURPOSE, docPath, DocName } from "./docs";
-import { parsePrUrl } from "./feedback";
 import { parseFiles } from "./files";
 import { linkTarget, type LinkTarget } from "./links";
 import { prUrl } from "./pr";
 import { taskRef } from "./rows";
+import { subjectKey } from "./subjects";
 import type { DocumentSources } from "./store";
 
 export const DocKind = {
@@ -99,22 +99,11 @@ export function urlsIn(text: string): string[] {
 }
 
 // One address however it was written: a scheme or host in capitals, a
-// trailing slash, a PR's /files tab are the same doc.
+// trailing slash, a PR's /files tab, a Slack reply's permalink are the same
+// doc, its Subject.
 export function docKey(target: LinkTarget): string {
-  if (target.type === "file") {
-    return `file:${target.path}`;
-  }
-  const pr = parsePrUrl(target.url);
-  if (pr) {
-    return prUrl(pr.repo, pr.number);
-  }
-  try {
-    const u = new URL(target.url);
-    const path = u.pathname.length > 1 ? u.pathname.replace(/\/+$/, "") : "";
-    return `${u.protocol}//${u.host}${path}${u.search}${u.hash}`;
-  } catch {
-    return target.url;
-  }
+  const stored = target.type === "file" ? target.path : target.url;
+  return subjectKey(stored) ?? stored;
 }
 
 const DOC_HOSTS = [

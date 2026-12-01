@@ -350,6 +350,33 @@ describe("the guide on a PR pushed to since its worktree was made", () => {
     expect(readFindings(paths.work(task.id))!.head).toBe(head);
   });
 
+  test("at the head but its base behind: the patch is taken again against the base as fetched", async () => {
+    // The PR it was stacked on merges into main, and the author rebases
+    // onto it. The owner's checkout is at the new head, but its origin/main
+    // is from before that merge: a patch against it would hold the merged
+    // PR's changes too, and pin notes to lines GitHub's diff does not have.
+    git(w.author, "checkout", "-q", "main");
+    writeFileSync(join(w.author, "stacked.ts"), "export const merged = 1;\n");
+    git(w.author, "add", ".");
+    git(w.author, "commit", "-qm", "the PR below, merged");
+    git(w.author, "push", "-q", "origin", "main");
+    git(w.author, "checkout", "-q", "feature");
+    git(w.author, "rebase", "-q", "main");
+    const head = w.push();
+    git(w.mine, "fetch", "-q", "origin", "refs/pull/40/head");
+    git(w.mine, "reset", "-q", "--hard", "FETCH_HEAD");
+    expect(git(w.mine, "rev-parse", "origin/main")).not.toBe(
+      git(w.author, "rev-parse", "main"),
+    );
+
+    const { engine, task } = asked(hubHead(w.hub).head);
+    const { result, turn } = await guide(engine, task.id);
+    expect(result.ok).toBe(true);
+    expect(turn.steps).toContain(`at the PR's head (${head.slice(0, 7)})`);
+    expect(prompts.join("\n")).toContain("export function div");
+    expect(prompts.join("\n")).not.toContain("stacked.ts");
+  });
+
   test("with no source that can tell the head (the sim): the worktree as it is, nothing said", async () => {
     w.more();
     const { engine, task } = asked(undefined);

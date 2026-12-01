@@ -18,6 +18,7 @@ import {
   capabilityGrant,
   declaredRules,
   grantedNote,
+  notionNote,
   pluginDir,
   pluginWidens,
   resolveCapability,
@@ -64,12 +65,12 @@ describe("capabilities", () => {
         );
       }
     }
-    // Only Claude Docs has a write capability.
+    // Only Claude Docs and Notion have a write capability.
     expect(
       Object.entries(CAPABILITIES)
         .filter(([, spec]) => spec.writes?.length)
         .map(([name]) => name),
-    ).toEqual(["docs.write"]);
+    ).toEqual(["docs.write", "notion.write"]);
   });
 
   test("grants are per role", () => {
@@ -171,9 +172,100 @@ describe("capabilities", () => {
     expect(
       capabilityAllow(
         "general",
-        withCaps({ grants: { general: ["notion.write"] } }),
+        withCaps({ grants: { general: ["notion.admin"] } }),
       ),
     ).toEqual([]);
+  });
+
+  test("notion.write grants page and comment writes beside the reads", () => {
+    expect(
+      capabilityAllow(
+        "manager",
+        withCaps({ grants: { manager: ["notion.write"] } }),
+      ),
+    ).toEqual([
+      "mcp__claude_ai_Notion__notion-fetch",
+      "mcp__claude_ai_Notion__notion-search",
+      "mcp__claude_ai_Notion__notion-get-comments",
+      "mcp__claude_ai_Notion__notion-create-pages",
+      "mcp__claude_ai_Notion__notion-update-page",
+      "mcp__claude_ai_Notion__notion-create-comment",
+    ]);
+  });
+
+  test("a notion.write override narrows or adds comment edits, never another write", () => {
+    const config = withCaps({
+      tools: {
+        "notion.write": [
+          "notion-fetch",
+          "notion-create-pages",
+          "notion-update-comment",
+          "notion-delete-pages",
+          "notion-move-pages",
+          "notion-duplicate-page",
+          "notion-calendar-create-events",
+        ],
+      },
+      grants: { manager: ["notion.write"] },
+    });
+    expect(capabilityAllow("manager", config)).toEqual([
+      "mcp__claude_ai_Notion__notion-fetch",
+      "mcp__claude_ai_Notion__notion-create-pages",
+      "mcp__claude_ai_Notion__notion-update-comment",
+    ]);
+  });
+
+  test("notion.write's writes hold only on the Notion connector", () => {
+    const config = withCaps({
+      servers: { "notion.write": "claude_ai_Slack" },
+      grants: { manager: ["notion.write"] },
+    });
+    expect(capabilityAllow("manager", config)).toEqual([
+      "mcp__claude_ai_Slack__notion-fetch",
+      "mcp__claude_ai_Slack__notion-search",
+      "mcp__claude_ai_Slack__notion-get-comments",
+    ]);
+  });
+
+  test("a manager holds the assistant's grants and its own; the assistant only its own", () => {
+    const config = withCaps({
+      grants: {
+        assistant: ["slack.read", "notion.read"],
+        manager: ["notion.write"],
+      },
+    });
+    const manager = capabilityAllow("manager", config);
+    expect(manager).toContain("mcp__claude_ai_Slack__slack_read_thread");
+    expect(manager).toContain("mcp__claude_ai_Notion__notion-update-page");
+    expect(manager.filter((r) => r.endsWith("notion-fetch"))).toHaveLength(1);
+    const assistant = capabilityAllow("assistant", config);
+    expect(assistant).toContain("mcp__claude_ai_Notion__notion-fetch");
+    expect(assistant.filter((r) => /notion-(create|update)/.test(r))).toEqual(
+      [],
+    );
+    expect(capabilityAllow("general", config)).toEqual([]);
+  });
+
+  test("notion.write is off by default: no role gets a Notion write", () => {
+    for (const role of ["general", "assistant", "manager"] as const) {
+      expect(
+        capabilityAllow(role, DEFAULT_CONFIG).filter((r) =>
+          r.includes("Notion"),
+        ),
+      ).toEqual([]);
+    }
+  });
+
+  test("the Notion note shows only to a role holding notion.write", () => {
+    const config = withCaps({
+      grants: { assistant: ["notion.read"], manager: ["notion.write"] },
+    });
+    expect(notionNote("assistant", config)).toBe("");
+    expect(notionNote("general", config)).toBe("");
+    const note = notionNote("manager", config);
+    expect(note).toContain("## Notion");
+    expect(note).toContain("only when the owner asks");
+    expect(note).toContain("move link RIKER-0000");
   });
 
   test("globs and bare servers never pass", () => {
@@ -440,6 +532,7 @@ describe("plugin and command capabilities", () => {
 
 describe("Claude Docs grants", () => {
   const DOCS = "mcp__claude_ai_Claude_Docs__";
+  const NOTION = "mcp__claude_ai_Notion__";
   const FILE = "/home/me/.riker/config.json";
 
   test("docs.read reads only; docs.write adds batch, create and update but not delete", () => {
@@ -540,6 +633,33 @@ describe("Claude Docs grants", () => {
       ),
     ).toContain("no capability in Riker grants it");
     expect(grantHint("Bash", "general", none, FILE)).toBeNull();
+    expect(
+      grantHint(`${NOTION}notion-update-page`, "manager", none, FILE),
+    ).toBe(
+      `${NOTION}notion-update-page: add "notion.write" to capabilities.grants.manager in ${FILE}.`,
+    );
+    expect(grantHint(`${NOTION}notion-fetch`, "manager", none, FILE)).toBe(
+      `${NOTION}notion-fetch: add "notion.read" to capabilities.grants.manager in ${FILE}.`,
+    );
+    expect(
+      grantHint(`${NOTION}notion-update-comment`, "manager", none, FILE),
+    ).toContain(
+      `list "notion-update-comment" in capabilities.tools["notion.write"]`,
+    );
+    expect(
+      grantHint(`${NOTION}notion-delete-pages`, "manager", none, FILE),
+    ).toContain("no capability in Riker grants it");
+    const viaAssistant = withCaps({ grants: { assistant: ["notion.write"] } });
+    expect(
+      grantHint(
+        `${NOTION}notion-update-comment`,
+        "manager",
+        viaAssistant,
+        FILE,
+      ),
+    ).toContain(
+      `"notion.write" is in capabilities.grants.assistant, but its tools leave "notion-update-comment" out`,
+    );
     expect(
       grantHint("mcp__someone_else__thing", "general", none, FILE),
     ).toBeNull();

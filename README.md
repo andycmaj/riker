@@ -302,7 +302,9 @@ The design and its limits are in [`docs/slack-remote.md`](docs/slack-remote.md).
 
 Agents and the Home assistant get no connector tools unless you grant them.
 `capabilities.grants` lists, per role (`general` for agents, `assistant` for
-Home), the capabilities that role may use:
+Home, `manager` for a project's manager), the capabilities that role may use.
+A manager has everything granted to `assistant` plus what `manager` lists, so
+a grant under `manager` reaches managers and not Home:
 
 - `slack.read`: read and search Slack through the claude.ai Slack connector
   (threads, channels, canvases, files, lists, profiles, search)
@@ -313,6 +315,11 @@ Home), the capabilities that role may use:
   it, list it in `capabilities.tools["docs.write"]` with the other tools.
 - `notion.read`: fetch and search Notion pages and read their comments, through
   the claude.ai Notion connector
+- `notion.write`: make and edit Notion pages and comment on them
+  (`notion-create-pages`, `notion-update-page`, `notion-create-comment`, plus
+  the reads above). Off unless you grant it. Deleting, moving, duplicating or
+  restoring pages is never allowed; `notion-update-comment` may be added in
+  `capabilities.tools["notion.write"]`.
 
 So to let task agents make docs (an artifact linked to the task) and the
 Assistant read them:
@@ -320,6 +327,15 @@ Assistant read them:
 ```json
 "capabilities": {
   "grants": { "general": ["docs.write"], "assistant": ["docs.read"] }
+}
+```
+
+To let project managers push notes, specs and status into Notion, and no
+one else:
+
+```json
+"capabilities": {
+  "grants": { "assistant": ["notion.read"], "manager": ["notion.write"] }
 }
 ```
 
@@ -333,16 +349,18 @@ denied without a prompt. A denied connector call shows under the turn with the
 grant that would allow it (`to allow mcp__claude_ai_Claude_Docs__batch: add
 "docs.write" to capabilities.grants.general in ~/.riker/config.json`), and every
 agent is told where grants live, so asking it how to enable one gets this
-answer. `docs.write` is the only write capability: there is none for sending,
-drafting, scheduling, reacting, or creating, editing or moving Slack or Notion
-pages. A send is only ever your press. `capabilities.servers` (capability to MCP server name, e.g. `"slack.read": "slack"`) and
+answer. `docs.write` and `notion.write` are the only write capabilities:
+there is none for sending, drafting, scheduling or reacting in Slack, or for
+deleting or moving Notion pages. A send is only ever your press. `capabilities.servers` (capability to MCP server name, e.g. `"slack.read": "slack"`) and
 `capabilities.tools` (capability to bare tool names) override the built-in
 mapping, for example to point at a different Slack server. These overrides
 still fail closed: an unknown capability grants nothing, and a tool name that
 looks like a write (send, post, update, delete, add, …) or isn't a plain name
-(a glob, say) is dropped with a warning in the log. The one exception is
-`docs.write`'s own Docs writes, and only on the Claude Docs connector: an
-override can narrow them or add `delete`, never add another write. The mapping
+(a glob, say) is dropped with a warning in the log. The exceptions are
+`docs.write`'s own Docs writes, only on the Claude Docs connector (an
+override can narrow them or add `delete`), and `notion.write`'s own page and
+comment writes, only on the Notion connector (an override can narrow them or
+add `notion-update-comment`); neither can add another write. The mapping
 lives in `packages/core/src/capabilities.ts`.
 
 ### Task actions

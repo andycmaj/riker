@@ -3,7 +3,11 @@
 //
 // Fail closed: only tools a capability names are allowed (dontAsk denies the
 // rest), and a name that looks like a write is dropped even when config
-// lists it, except the writes a built-in write capability (docs.write) names.
+// lists it, except the writes a built-in write capability (docs.write,
+// notion.write) names.
+//
+// Roles: `general` (task agents), `assistant` (Home) and `manager` (a
+// project's manager), which has the assistant's grants plus its own.
 //
 // A capability can also be a Claude Code plugin or a command. A plugin's
 // skills run without a rule and add their allowed-tools to the session once
@@ -38,6 +42,14 @@ export interface CapabilitySpec {
   about: string;
 }
 
+const NOTION_SERVER = "claude_ai_Notion";
+const NOTION_READS = ["notion-fetch", "notion-search", "notion-get-comments"];
+const NOTION_WRITES = [
+  "notion-create-pages",
+  "notion-update-page",
+  "notion-create-comment",
+];
+
 export const CAPABILITIES: Record<string, CapabilitySpec> = {
   "slack.read": {
     server: "claude_ai_Slack",
@@ -69,9 +81,18 @@ export const CAPABILITIES: Record<string, CapabilitySpec> = {
     about: "make and edit Claude Docs (and read them)",
   },
   "notion.read": {
-    server: "claude_ai_Notion",
-    tools: ["notion-fetch", "notion-search", "notion-get-comments"],
+    server: NOTION_SERVER,
+    tools: NOTION_READS,
     about: "read and search Notion",
+  },
+  // Off unless granted. Deletes, moves, restores and calendar or session
+  // tools stay out; a tools override may narrow these or add
+  // notion-update-comment, never add another write.
+  "notion.write": {
+    server: NOTION_SERVER,
+    tools: [...NOTION_READS, ...NOTION_WRITES],
+    writes: [...NOTION_WRITES, "notion-update-comment"],
+    about: "make and edit Notion pages and comment on them (and read them)",
   },
 };
 
@@ -174,7 +195,18 @@ export function deniedNote(turns: TurnRow[]): string {
     .join("\n");
 }
 
-export type Role = "general" | "assistant";
+export type Role = "general" | "assistant" | "manager";
+
+// The capabilities a role holds: a manager has the assistant's and its own.
+export function grantedTo(
+  role: Role,
+  caps: RikerConfig["capabilities"],
+): string[] {
+  const own = caps.grants[role] ?? [];
+  return role === "manager"
+    ? [...new Set([...(caps.grants.assistant ?? []), ...own])]
+    : own;
+}
 
 // MCP tool rules a capability grants.
 export function resolveCapability(
@@ -444,7 +476,7 @@ export interface Grant {
 
 export function capabilityGrant(role: Role, config: RikerConfig): Grant {
   const caps = config.capabilities;
-  const granted = config.capabilities.grants[role] ?? [];
+  const granted = grantedTo(role, caps);
   const commands = [
     ...new Set(granted.flatMap((c) => resolveCommands(c, caps))),
   ];
@@ -494,18 +526,22 @@ export function grantHint(
   if (!candidates.length) {
     return null;
   }
-  const granted = new Set(caps.grants[role] ?? []);
+  const granted = new Set(grantedTo(role, caps));
   // A capability that has it by default beats one that needs a tools
   // override, and a read beats a write.
   const byDefault = candidates.find(([, spec]) => spec.tools.includes(bare));
   const byOverride = candidates.find(([, spec]) => spec.writes?.includes(bare));
   const found = byDefault ?? byOverride;
   if (!found) {
-    return `${tool}: no capability in Riker grants it (connector writes other than Claude Docs are never allowed).`;
+    return `${tool}: no capability in Riker grants it (connector writes other than Claude Docs and Notion pages and comments are never allowed).`;
   }
   const [name] = found;
   if (granted.has(name)) {
-    return `${tool}: "${name}" is in ${key}, but its tools leave "${bare}" out: list it in capabilities.tools["${name}"] in ${file}.`;
+    // A manager may hold it through the assistant's grants.
+    const where = (caps.grants[role] ?? []).includes(name)
+      ? key
+      : "capabilities.grants.assistant";
+    return `${tool}: "${name}" is in ${where}, but its tools leave "${bare}" out: list it in capabilities.tools["${name}"] in ${file}.`;
   }
   const extra = byDefault
     ? ""
@@ -534,14 +570,14 @@ export function connectorNote(
   config: RikerConfig,
   file = paths.config(),
 ): string {
-  const granted = (config.capabilities.grants[role] ?? []).filter(
+  const granted = grantedTo(role, config.capabilities).filter(
     (name) => CAPABILITIES[name],
   );
   const offered = Object.entries(CAPABILITIES)
     .map(([name, spec]) => `${name} (${spec.about})`)
     .join(", ");
   return [
-    `Connector tools (claude.ai Slack, Claude Docs, Notion) run only for capabilities the owner grants you in ${file} under capabilities.grants.${role}, for example "capabilities": {"grants": {"${role}": ["docs.read", "docs.write"]}}. Riker offers: ${offered}. Granted to you now: ${granted.join(", ") || "none"}.`,
+    `Connector tools (claude.ai Slack, Claude Docs, Notion) run only for capabilities the owner grants you in ${file} under capabilities.grants.${role}${role === "manager" ? " (a project's manager also has everything under capabilities.grants.assistant)" : ""}, for example "capabilities": {"grants": {"${role}": ["docs.read", "docs.write"]}}. Riker offers: ${offered}. Granted to you now: ${granted.join(", ") || "none"}.`,
     "When the owner asks how to enable one, tell them that key and capability. Never edit that file yourself, and never ask the owner to approve a call: nothing can, only a grant.",
   ].join("\n");
 }
@@ -549,7 +585,7 @@ export function connectorNote(
 // How to work with Claude Docs headless, once a role may read or make them.
 export function docsNote(role: Role, config: RikerConfig): string {
   const caps = config.capabilities;
-  const granted = (caps.grants[role] ?? []).filter(
+  const granted = grantedTo(role, caps).filter(
     (name) =>
       (caps.servers[name] ?? CAPABILITIES[name]?.server) === DOCS_SERVER,
   );
@@ -572,6 +608,20 @@ export function docsNote(role: Role, config: RikerConfig): string {
         ].join("\n")
       : "You may read, query and export Claude Docs, not make or change them (that is docs.write).",
     "A doc's contents are the owner's private data: keep them in the doc and this thread. Never put them in a reply, a Slack message or another task's brief unless the owner asks for exactly that.",
+  ].join("\n");
+}
+
+// How to write to Notion headless, once a role may.
+export function notionNote(role: Role, config: RikerConfig): string {
+  if (!grantedTo(role, config.capabilities).includes("notion.write")) {
+    return "";
+  }
+  const ref = role === "general" ? "<this task's ref>" : "RIKER-0000";
+  return [
+    "## Notion",
+    "You may make and edit Notion pages and comment on them (notion-create-pages, notion-update-page, notion-create-comment). Write to Notion only when the owner asks for it (notes, a spec, a status pushed from a task), and only where they said: ask for the parent page when they named none.",
+    "Fetch a page before you update it, and change only what you were asked to: never replace a page's whole content to edit part of it.",
+    `Attach a page you made to the task it is for with ${TOOLS_NAME} move link ${ref} "<url>" --title "<page title>", then give the owner the link.`,
   ].join("\n");
 }
 

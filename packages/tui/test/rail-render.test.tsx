@@ -95,7 +95,7 @@ test("every task row shows its ref whole; the title is cut first", async () => {
   const engine = installFixture("demo");
   const setup = await testRender(() => <App engine={engine} />, {
     width: 140,
-    height: 51,
+    height: 90,
   });
   destroy = () => setup.renderer.destroy();
   await setup.renderOnce();
@@ -112,10 +112,10 @@ test("every task row shows its ref whole; the title is cut first", async () => {
 
   // Short title, whole; long title, cut before the ref; a nested row too.
   expect(row("Rotate staging certs")).toMatch(
-    /Rotate staging certs\s+RIKER-0008 /,
+    /Rotate staging certs\s+RIKER-0008\b/,
   );
-  expect(row("Badge printer quote")).toMatch(/…\s+RIKER-0007 /);
-  expect(row("CSV import fails")).toMatch(/…\s+RIKER-0006 /);
+  expect(row("Badge printer quote")).toMatch(/…\s+RIKER-0007\b/);
+  expect(row("CSV import fails")).toMatch(/…\s+RIKER-0006\b/);
   expect(rail.join("\n")).not.toMatch(/R[A-Z-]*\d*…/);
   // A PR's child row and a project row carry no ref.
   expect(row("northwind/ledger#219")).not.toContain("RIKER-");
@@ -142,7 +142,7 @@ async function demoRail() {
   const engine = installFixture("demo");
   const setup = await testRender(() => <App engine={engine} />, {
     width: 140,
-    height: 51,
+    height: 90,
   });
   destroy = () => setup.renderer.destroy();
   const settle = async () => {

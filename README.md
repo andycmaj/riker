@@ -81,6 +81,20 @@ riker                         # the release binary; from a checkout: bun dev
     replies go back as you. Scopes:
     `im:read mpim:read im:history mpim:history channels:history groups:history users:read chat:write`,
     plus `search:read` for mentions outside DMs.
+    - **Get one:** at <https://api.slack.com/apps>, *Create New App*, *From
+      a manifest*, pick the workspace and paste
+      [`docs/slack-app-manifest.json`](docs/slack-app-manifest.json) (the
+      scopes above, and the remote's). *Install to Workspace*, then copy
+      the *User OAuth Token* (`xoxp-`) from *OAuth & Permissions* into
+      `SLACK_TOKEN`. Some workspaces need an admin to approve the app.
+    - **Coming from `claude-mcp`:**
+      `bun packages/slack/script/compare-transports.ts [--hours 6]` polls
+      both ways over the same window and lists any message one found and
+      the other did not. Then set `slack.transport` to `token` and drop any
+      `slack.pollSeconds` and `remote.pollSeconds` you set for claude-mcp
+      (the defaults are 60s and 15s).
+    - Polling costs no model calls. Under `claude-mcp` every poll and remote
+      read is one: about 1,900 haiku turns a day with the remote on.
   - **`claude-mcp`** is for when you have no token. Riker runs a long-lived
     `claude -p` with a Slack MCP, such as the Slack connector added on
     claude.ai, and asks it each poll for new messages as JSON.

@@ -126,23 +126,21 @@ is yours to look at. The two never show at once, and share one pill.
 - New column `tasks.merged_at`. One lifecycle transition sets it,
   `workMerged(taskId, how)`, with a turn "merged (PR #12 / into main); ready
   to clean up". `mergeUndone(taskId)` clears it.
-- Detection runs on the GitHub clock for open coding tasks with a branch:
-  - PR: the current PR's state is merged (squash and rebase merges
-    included: GitHub says so).
-  - Local merge (the usual flow here: rebase, fast-forward local main):
-    through the Mux, in the repo's checkout, base = `origin/HEAD`'s branch,
-    else `main`. Merged when the branch has work (its tip is not the point
-    it was created from, read from the branch's reflog) and either its tip
-    is an ancestor of base, or a squash of it is already in base (`git
-    commit-tree` of the branch's tree on the merge base, then `git cherry`
-    base reports it `-`). No reflog and no PR: not checked.
-- New commits on the branch after the merge (it is no longer merged by
-  either test, or its task now points at a new open PR): `mergeUndone`, the
-  task is open (or review) again. A revert in base is not detected: the
-  branch is still in base. The owner reopens it with new work.
+- Detection runs on the GitHub clock, and at an agent's turn end, for open
+  tasks with a linked PR or a merged mark. Merged means the task's linked PR
+  is merged on GitHub (squash and rebase merges included: GitHub says so),
+  and nothing else. Git alone never says merged: a branch made from base
+  with no commits is level with it, and reading that as landed once offered
+  to clean up a worktree whose only copy of the work was uncommitted. No PR
+  linked, or one open, a draft or closed unmerged: not merged.
+- A mark with no merged PR behind it (no PR linked any more, or its task now
+  points at a new open PR): `mergeUndone`, the task is open (or review)
+  again. A PR linked but not read yet changes nothing. A revert in base is
+  not detected; the owner reopens it with new work.
 - Clean-up is the existing mark done (`d`): for a coding task it already
   kills the window and removes the worktree (`wt` keeps an unmerged branch,
-  so a squash-merged one stays; fine). Nothing is cleaned without the
+  so a squash-merged one stays, and refuses a dirty worktree, which done
+  reports as "worktree kept"). Nothing is cleaned without the
   owner's key; the merged turn says so.
 - Done stays the owner's (or the agent's `done`). Merged never closes.
 

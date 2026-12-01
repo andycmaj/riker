@@ -516,7 +516,7 @@ export function seedDemo(): void {
     });
     store.addBlocker(notes.id, exp, "you");
 
-    // 11. Its branch landed on main: ready to clean up.
+    // 11. Its PR merged: ready to clean up.
     const bump = store.createTask({
       title: "Bump pydantic to 2.9",
       kind: Kind.coding,
@@ -528,6 +528,22 @@ export function seedDemo(): void {
     store.updateTask(bump.id, {
       agent_state: AgentState.idle,
       merged_at: ago(15),
+    });
+    store.linkThread(bump.id, "github:northwind/ledger#215");
+    store.setPrStatus({
+      task_id: bump.id,
+      repo: "northwind/ledger",
+      number: 215,
+      url: "https://github.com/northwind/ledger/pull/215",
+      state: "merged",
+      checks: "pass",
+      review: "approved",
+      mergeable: "unknown",
+      queue: "none",
+      queue_position: null,
+      queue_reason: null,
+      fetched_at: ago(15),
+      error: null,
     });
 
     // 12. Approved and waiting in GitHub's merge queue, second in line.

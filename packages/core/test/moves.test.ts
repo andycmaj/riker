@@ -81,7 +81,6 @@ describe("the moves bus", () => {
       repo: "acme/api",
       branch: "deck",
     });
-    fake.merged.set("deck", false);
     fake.ahead.set("deck", 4);
     const move = ask("done", { task: store.taskRef(task.id) });
     await engine.drainMoves();

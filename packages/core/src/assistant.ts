@@ -90,6 +90,8 @@ export const LOOKUPS = [
   "Look things up (read straight from Riker):",
   "- tasks [words] [--all] [--project <name>]: open work, one line each",
   "- task RIKER-0000: one task in full, with its recent chat",
+  "- subjects RIKER-0000: the PRs, threads and docs a task has, how it has each (works_on, reviews, came_from, follows, refs) and their state",
+  "- related <url|key>: the tasks and Subjects within two edges of a PR, thread or doc (who else has it, what links it)",
   "- projects [--all]: projects and their repos",
   "- project <name>: one project in full: its brief, goals and how far each has come, docs, open work",
   "- repos [--scan]: every repo Riker knows, where it is checked out and whether that checkout is good, and checkouts on disk with no path in Riker. When the owner names a repo with no path, look here and offer what is on disk (move repo <owner/repo> --path <it>); never map one they did not pick.",

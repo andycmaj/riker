@@ -10,6 +10,7 @@ import { movesHelp } from "../src/assistant";
 import { codingBrief } from "../src/agents";
 import { taskDetail } from "../src/lookup";
 import { drainMoves, MOVE_STALE_MS, waitForMove } from "../src/moves";
+import { EdgeKind } from "../src/edges";
 import { setMux } from "../src/mux";
 import * as store from "../src/store";
 import { handleDone } from "../src/hooks";
@@ -1116,14 +1117,135 @@ describe("links", () => {
     expect(theirs.ok).toBe(false);
   });
 
-  test("lookups and the coding brief carry the links", async () => {
+  test("lookups and the coding brief carry the task's Subjects", async () => {
     const task = engine.desk.newTask("Plan the launch", Kind.coding);
     store.addTaskLink(task.id, doc, "the plan", "you");
-    expect(taskDetail(task)).toContain(`Link: the plan ${doc}`);
-    expect(codingBrief(config(), task)).toContain(`Link: the plan ${doc}`);
-    expect(movesHelp()).toContain(
-      "- move link RIKER-0000 <url> [--title <what it is, in a few words>]",
+    store.addEdge(
+      task.id,
+      EdgeKind.worksOn,
+      "https://github.com/acme/app/pull/7",
+      "you",
     );
+    const block = [
+      "Subjects:",
+      `- refs url:${doc} "the plan"`,
+      "- works_on github:acme/app#7 https://github.com/acme/app/pull/7",
+    ].join("\n");
+    expect(taskDetail(task)).toContain(block);
+    expect(codingBrief(config(), task)).toContain(block);
+    expect(codingBrief(config(), task)).not.toContain("Link:");
+    expect(movesHelp()).toContain(
+      "- move link RIKER-0000 <url> [--title <what it is, in a few words>] [--as <refs (default), follows, works_on or reviews>]",
+    );
+  });
+});
+
+describe("link --as", () => {
+  const pr = "https://github.com/acme/app/pull/12";
+  const thread = "https://acme.slack.com/archives/C1/p1700000000000100";
+
+  test("works_on holds a PR, and another task is refused with the holder", async () => {
+    const a = engine.desk.newTask("ship it", Kind.coding);
+    const b = engine.desk.newTask("also ship it", Kind.coding);
+    const ra = store.taskRef(a.id);
+    const rb = store.taskRef(b.id);
+    expect(
+      await engine.runMove("link", { task: ra, url: pr, as: "works_on" }),
+    ).toEqual({ ok: true, result: `linked ${pr} to ${ra} as works_on` });
+    expect(store.holderOf(pr)?.id).toBe(a.id);
+    const refused = await engine.runMove("link", {
+      task: rb,
+      url: pr,
+      as: "reviews",
+    });
+    expect(refused.ok).toBe(false);
+    expect(refused.result).toStartWith(
+      `${pr} is held by ${ra} (ship it): a pull request belongs to one open task.`,
+    );
+    expect(store.edgesOfTask(b.id)).toEqual([]);
+  });
+
+  test("refs to a held PR is allowed, routes nothing, and says who holds it", async () => {
+    const a = engine.desk.newTask("ship it", Kind.coding);
+    const b = engine.desk.newTask("read about it", Kind.general);
+    store.addEdge(a.id, EdgeKind.worksOn, pr, "you");
+    const rb = store.taskRef(b.id);
+    expect(await engine.runMove("link", { task: rb, url: pr })).toEqual({
+      ok: true,
+      result: `linked ${pr} to ${rb}; held by ${store.taskRef(a.id)}`,
+    });
+    expect(store.openTaskForThread("github:acme/app#12")?.id).toBe(a.id);
+  });
+
+  test("follows a Slack thread: its messages route to the task", async () => {
+    const t = engine.desk.newTask("watch the rollout", Kind.general);
+    const ref = store.taskRef(t.id);
+    const out = await engine.runMove("link", {
+      task: ref,
+      url: thread,
+      as: "follows",
+    });
+    expect(out).toEqual({
+      ok: true,
+      result: `linked ${thread} to ${ref} as follows`,
+    });
+    expect(store.openTaskForThread("slack:C1:1700000000.000100")?.id).toBe(
+      t.id,
+    );
+    expect(await engine.runMove("unlink", { task: ref, url: thread })).toEqual({
+      ok: true,
+      result: `unlinked ${thread} from ${ref}`,
+    });
+    expect(store.openTaskForThread("slack:C1:1700000000.000100")).toBeNull();
+  });
+
+  test("each kind takes only what it can hold", async () => {
+    const t = engine.desk.newTask("t", Kind.general);
+    const ref = store.taskRef(t.id);
+    for (const [as, url, why] of [
+      ["works_on", doc(), "--as works_on takes a GitHub pull request URL"],
+      ["reviews", thread, "--as reviews takes a GitHub pull request URL"],
+      [
+        "follows",
+        doc(),
+        "--as follows takes a PR, an issue or a Slack thread: messages arrive on those",
+      ],
+      [
+        "mentions",
+        pr,
+        "--as mentions is not one of refs, follows, works_on, reviews",
+      ],
+      [
+        "came_from",
+        pr,
+        "--as came_from is not one of refs, follows, works_on, reviews",
+      ],
+    ] as const) {
+      expect(await engine.runMove("link", { task: ref, url, as })).toEqual({
+        ok: false,
+        result: why,
+      });
+    }
+    expect(store.edgesOfTask(t.id)).toEqual([]);
+
+    function doc() {
+      return "https://docs.example.com/plan";
+    }
+  });
+
+  test("ctrl+z takes back a thread it followed and a PR it worked on", async () => {
+    const t = engine.desk.newTask("t", Kind.coding);
+    const ref = store.taskRef(t.id);
+    await engine.runMove("link", { task: ref, url: thread, as: "follows" });
+    await engine.runMove("link", { task: ref, url: pr, as: "works_on" });
+    expect(store.edgesOfTask(t.id).map((e) => e.kind)).toEqual([
+      "follows",
+      "works_on",
+    ]);
+    expect((await engine.desk.undo()).ok).toBe(true);
+    expect((await engine.desk.undo()).ok).toBe(true);
+    expect(store.edgesOfTask(t.id)).toEqual([]);
+    expect(store.linkedThreads(t.id)).toEqual([]);
   });
 });
 

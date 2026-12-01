@@ -126,6 +126,8 @@ function reads(desk: LiveCheck) {
     messages: [[T.messages], store.messagesForTask],
     message: [[T.messages], store.getMessage],
     taskLinks: [[T.taskLinks], store.linksForTask],
+    taskSubjects: [[T.edges, T.subjects], store.subjectsOfTask],
+    related: [[T.edges, T.subjects, T.tasks], store.related],
     timers: [[T.timers], store.timersForTask],
     pendingTimers: [[T.timers], store.pendingTimers],
     story: [[T.stories], store.currentStory],

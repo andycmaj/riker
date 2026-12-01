@@ -237,11 +237,13 @@ function parseNotion(input: string): SubjectRef | null {
 
 function parseFile(input: string): SubjectRef | null {
   let path: string | null = null;
-  if (input.startsWith("file:") && !input.startsWith("file://")) {
+  // A scheme is any case: FILE:///x is file:///x.
+  const scheme = input.slice(0, "file://".length).toLowerCase();
+  if (scheme.startsWith("file:") && scheme !== "file://") {
     path = input.slice("file:".length);
   } else if (isAbsolute(input)) {
     path = input;
-  } else if (input.startsWith("file://")) {
+  } else if (scheme === "file://") {
     try {
       const u = new URL(input);
       if (u.host && u.host !== "localhost") {

@@ -140,12 +140,17 @@ Tests live beside their package (`packages/<name>/test/`).
   own key; every spelling of a PR, Slack thread or Notion page folds into
   one). The `edges` table ties a task or project to them: `came_from`,
   `follows`, `works_on`, `reviews` (these four route a thread's
-  messages), `refs` (a link). Until the legacy tables go, `core/edges.ts`
+  messages), `refs` (a link); `mentions` goes Subject to Subject, what a
+  message's text links, written by `store.insertMessage` with the messages
+  that said it, and neither routes nor holds. Until the legacy tables go, `core/edges.ts`
   keeps the edges what `task_threads`, `task_links`, `project_links` and a
   task's `thread_key` and `url` say: write those only through `store.ts`
   (a test fails otherwise). `store.addEdge()` is how a task takes a PR:
   `works_on` and `reviews` hold it for one open task, and another is
-  refused with the holder.
+  refused with the holder; `move link --as` reaches it. Briefs carry a
+  task's Subjects as one section (`lookup.subjectsBlock`), and
+  `riker-tools subjects`/`related` (`store.related`, two edges either way)
+  read the graph.
 - **A task's PRs are `core/pr.ts`**: the ones it works on (several, across
   repos), else the one it reviews, came from or links. The engine reads
   every PR an open task holds (checks, reviews, merge queue) into
@@ -247,7 +252,8 @@ Tests live beside their package (`packages/<name>/test/`).
   review of, or tags, the owner or a team in `triage.reviewTeams` (who was
   asked is read at ingest, a tagged team from the comment); the
   `slack review ask` rule always makes one when a Slack DM, or a message
-  tagging the owner, links exactly one PR (whatever the model says); and a
+  tagging the owner, mentions exactly one PR (`store.mentionedBy` over it
+  and the messages it carries; whatever the model says); and a
   review the model finds elsewhere (`review_pr`) becomes one too. One task per PR: a later ask
   from either side joins it. A PR that asks or tags only teams not in that
   list is filed FYI with no model (`others' review`). An

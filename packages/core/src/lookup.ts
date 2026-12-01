@@ -23,7 +23,6 @@ import {
   type GoalRow,
   type ProjectLinkRow,
   type ProjectRow,
-  type TaskLinkRow,
   type TaskRow,
 } from "./types";
 
@@ -87,8 +86,52 @@ export function findTasks(filter: TaskFilter = {}): TaskRow[] {
   });
 }
 
-export function linkLine(l: TaskLinkRow | ProjectLinkRow): string {
+export function linkLine(l: ProjectLinkRow): string {
   return l.title ? `${l.title} ${l.url}` : l.url;
+}
+
+// One of a task's Subjects: how the task has it (its edges' kinds), its
+// key, what it is called and its state, and where it opens when the key
+// does not say.
+export function subjectLine(s: store.TaskSubject): string {
+  const { subject } = s;
+  const title = subject.title ?? s.note;
+  const opens =
+    subject.url && !subject.key.endsWith(subject.url) ? ` ${subject.url}` : "";
+  return [
+    `- ${s.kinds.join(", ")} ${subject.key}`,
+    title ? ` "${title}"` : "",
+    subject.state ? ` (${subject.state})` : "",
+    opens,
+  ].join("");
+}
+
+// Every Subject a task has, for a brief: what it came from, the threads it
+// follows, the PRs it holds, its links.
+export function subjectsBlock(taskId: number): string {
+  const lines = store.subjectsOfTask(taskId).map(subjectLine);
+  return lines.length ? ["Subjects:", ...lines].join("\n") : "";
+}
+
+// What a URL or key reaches within two edges: the tasks, then the Subjects.
+export function relatedText(urlOrKey: string): string {
+  const found = store.related(urlOrKey);
+  const hops = (n: number) => `${n} ${n === 1 ? "hop" : "hops"}`;
+  const head = found.start
+    ? `${found.start.key}${found.start.title ? ` "${found.start.title}"` : ""}${found.start.state ? ` (${found.start.state})` : ""}`
+    : `${urlOrKey}: not a Subject Riker has seen`;
+  const tasks = found.tasks.map((t) => `- ${hops(t.hops)}: ${taskLine(t)}`);
+  const subjects = found.subjects.map(
+    (s) =>
+      `- ${hops(s.hops)}: ${s.key}${s.title ? ` "${s.title}"` : ""}${s.state ? ` (${s.state})` : ""}`,
+  );
+  return [
+    head,
+    tasks.length ? ["Tasks:", ...tasks].join("\n") : "",
+    subjects.length ? ["Subjects:", ...subjects].join("\n") : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 // The board drops a task's notes when it closes; its detail keeps the latest.
@@ -105,8 +148,7 @@ export function taskDetail(
     t.summary ? labeled("Summary", t.summary) : "",
     t.repo ? `Repo: ${t.repo}${t.branch ? ` on ${t.branch}` : ""}` : "",
     t.worktree ? `Worktree: ${t.worktree}` : "",
-    t.url ? `Link: ${t.url}` : "",
-    ...store.linksForTask(t.id).map((l) => `Link: ${linkLine(l)}`),
+    subjectsBlock(t.id),
     t.waiting_on ? `Waiting on: ${t.waiting_on}` : "",
     t.agent_says ? `Agent says: ${t.agent_says}` : "",
     ...store

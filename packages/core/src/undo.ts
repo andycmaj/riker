@@ -39,6 +39,7 @@ const FIELDS = [
   "kind",
   "waiting_on",
   "story",
+  "url",
 ] as const;
 type Field = (typeof FIELDS)[number];
 
@@ -64,6 +65,8 @@ export interface TaskSnap {
   dependents: number[];
   win: boolean;
   links: Link[];
+  // Threads and PRs it follows or works on beyond the one it came from.
+  threads: string[];
   messages: Filed[];
   timers: Pending[];
 }
@@ -83,6 +86,8 @@ const PART_WORDS: Partial<Record<Part, string>> = {
   held: "start hold",
   timers: "timers",
   dependents: "blocked tasks",
+  threads: "followed threads",
+  url: "link",
 };
 
 export function snapshot(taskId: number, day: string): TaskSnap | null {
@@ -105,6 +110,7 @@ export function snapshot(taskId: number, day: string): TaskSnap | null {
     links: store
       .linksForTask(taskId)
       .map((l) => ({ url: l.url, title: l.title, added_by: l.added_by })),
+    threads: store.linkedThreads(taskId),
     messages: store.messagesForTask(taskId).map((m) => ({
       id: m.id,
       verdict: m.verdict,
@@ -138,6 +144,7 @@ const PARTS: Part[] = [
   "dependents",
   "win",
   "links",
+  "threads",
   "messages",
   "timers",
 ];
@@ -426,6 +433,18 @@ export async function revert(
       for (const l of before.links) {
         if (!had.has(l.url)) {
           store.addTaskLink(task.id, l.url, l.title, l.added_by);
+        }
+      }
+    }
+    if (has("threads")) {
+      for (const t of now.threads) {
+        if (!before.threads.includes(t)) {
+          store.unlinkThread(task.id, t);
+        }
+      }
+      for (const t of before.threads) {
+        if (!now.threads.includes(t)) {
+          store.linkThread(task.id, t);
         }
       }
     }

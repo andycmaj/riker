@@ -33,6 +33,7 @@ import { localDay, MAX_WINS, readFolds, writeFolds } from "./rail";
 import { isClosed } from "./rows";
 import type { RikerConfig, ConfigSource, NoiseRule } from "./config";
 import { now } from "./db";
+import { EdgeKind, type LinkKind } from "./edges";
 import { unmergedWork, type NotMerged } from "./merge";
 import * as projects from "./projects";
 import { applyProjectDoc, renderProjectDoc } from "./project-doc";
@@ -952,15 +953,24 @@ export class Desk {
     );
   }
 
-  link(taskId: number, url: string, title: string | null, by: string) {
+  // A task takes on a Subject: a link it refs, a thread it follows, a PR it
+  // works on or reviews. A PR another open task holds is refused, with the
+  // holder.
+  link(
+    taskId: number,
+    url: string,
+    title: string | null,
+    by: string,
+    as: LinkKind = EdgeKind.refs,
+  ): { heldBy: TaskRow } | null {
     return this.onTask("link", taskId, () =>
-      store.addTaskLink(taskId, url, title, by),
+      store.addEdge(taskId, as, url, by, title),
     );
   }
 
   unlink(taskId: number, url: string): boolean {
     return this.onTask("unlink", taskId, () =>
-      store.removeTaskLink(taskId, url),
+      store.unlinkSubject(taskId, url),
     );
   }
 

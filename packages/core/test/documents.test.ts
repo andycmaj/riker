@@ -15,11 +15,10 @@ import {
   nextProject,
   projectChoices,
   removable,
-  urlsIn,
 } from "../src/documents";
 import { DocName, docPath, ensureDocs } from "../src/docs";
 import { legacyEdges, type LegacyRows } from "../src/edges";
-import { linkTarget } from "../src/links";
+import { linkTarget, urlsIn } from "../src/links";
 import { paths } from "../src/paths";
 import * as store from "../src/store";
 import { Kind, NoteLabel, TurnRole, Verdict } from "../src/types";

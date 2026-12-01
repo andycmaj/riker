@@ -17,6 +17,7 @@ import { messageMeta, type GithubMeta } from "@riker/core/meta";
 import { docsBlock } from "@riker/core/prompts";
 import { guideOffer } from "@riker/core/guide-turn";
 import { EdgeKind } from "@riker/core/edges";
+import { SubjectType } from "@riker/core/subjects";
 import {
   REVIEW_LINK_BY,
   REVIEW_LINK_TITLE,
@@ -357,6 +358,8 @@ export interface Inbound {
   lastOnThread: TaskRow | null;
   // A DM is a stream of asks; any other thread is one conversation.
   dm: boolean;
+  // The message and the earlier ones whose text it carries (worker.ts).
+  carries: readonly number[];
   config: TriageConfig;
   // The model's verdict. Asked on first call and only then, so a message a
   // gate claims costs nothing.
@@ -462,10 +465,11 @@ const reviewAsk: TriageRule = {
   },
 };
 
-// A Slack message escalated to you (a DM, or one that tags you) that links
-// exactly one pull request asks you to look at it: a review task, whatever
-// the model says, as for a review GitHub asked of you. Two or more PR links
-// are left to the model, which names the one asked about (review_pr).
+// A Slack message escalated to you (a DM, or one that tags you) whose
+// Subject mentions exactly one pull request, from this message or the ones
+// it carries, asks you to look at it: a review task, whatever the model
+// says, as for a review GitHub asked of you. Two or more PRs are left to
+// the model, which names the one asked about (review_pr).
 const slackReviewAsk: TriageRule = {
   name: "slack review ask",
   handle: async (i) => {
@@ -480,7 +484,7 @@ const slackReviewAsk: TriageRule = {
     if (!why) {
       return pass("not a DM to you or a mention of you");
     }
-    const prs = prLinks(i.message.body);
+    const prs = mentionedPrs(i.carries);
     if (prs.length !== 1) {
       return pass(
         prs.length
@@ -743,7 +747,7 @@ export async function triage(
   message: MessageRow,
   deps: TriageDeps,
 ): Promise<TriageOutcome> {
-  const item = inbound(message, deps.config);
+  const item = inbound(message, deps.config, deps.batch ?? []);
   const { rule, outcome, steps } = await runChain(
     deps.rules ?? TRIAGE_RULES,
     item,
@@ -874,6 +878,7 @@ function linkDmReplies(taskId: number, message: MessageRow): void {
 function inbound(
   message: MessageRow,
   config: TriageConfig,
+  carried: readonly MessageRow[],
 ): Inbound & { asked(): Judged | null } {
   const openOnThread = store.openTaskForThread(message.thread_key);
   const lastOnThread =
@@ -912,6 +917,7 @@ function inbound(
     openOnThread,
     lastOnThread,
     dm,
+    carries: [...carried.map((m) => m.id), message.id],
     config,
     judged,
     asked: () => settled,
@@ -1139,18 +1145,14 @@ export function prFromUrl(url: string | null | undefined): ReviewPr | null {
   );
 }
 
-// The distinct pull requests a message's text links, in order.
-export function prLinks(text: string): ReviewPr[] {
-  const seen = new Map<string, ReviewPr>();
-  for (const m of text.matchAll(
-    /github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g,
-  )) {
-    const pr = prFromUrl(m[0]);
-    if (pr && !seen.has(pr.url)) {
-      seen.set(pr.url, pr);
-    }
-  }
-  return [...seen.values()];
+// The pull requests these messages linked, as ingest read them (their
+// thread's mentions edges).
+function mentionedPrs(messageIds: readonly number[]): ReviewPr[] {
+  return store
+    .mentionedBy(messageIds)
+    .filter((s) => s.type === SubjectType.pr)
+    .map((s) => prFromUrl(s.url))
+    .filter((pr): pr is ReviewPr => pr !== null);
 }
 
 // The pull request a GitHub notification is about.

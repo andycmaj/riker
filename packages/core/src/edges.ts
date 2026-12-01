@@ -4,9 +4,12 @@
 // the edges of the kinds here are what those rows say, by one mapping
 // (`legacyEdges`): the backfill runs it over every row once, and the store
 // runs it over one task or project after each write to them. `edgeDrift`
-// says where the two disagree. No store import: db.ts migrates with it.
+// says where the two disagree. A message's links are `mentions` edges
+// from its thread's Subject, which no legacy row says (`writeMentions`).
+// No store import: db.ts migrates with it.
 
 import type { Database } from "bun:sqlite";
+import { urlsIn } from "./links";
 import {
   maybePr,
   parseSubject,
@@ -27,6 +30,10 @@ export const EdgeKind = {
   follows: "follows",
   // A link attached to a task or a project: read by nothing, routes nothing.
   refs: "refs",
+  // A Subject whose text links another (a Slack thread or a PR body naming a
+  // PR, a ticket, a doc): from Subject to Subject, read from messages at
+  // ingest. Routes nothing, holds nothing.
+  mentions: "mentions",
 } as const;
 export type EdgeKind = (typeof EdgeKind)[keyof typeof EdgeKind];
 
@@ -44,6 +51,16 @@ export const HOLDING: readonly EdgeKind[] = [
   EdgeKind.worksOn,
   EdgeKind.reviews,
 ];
+
+// What a task may be given by hand (`move link --as`): what it came from is
+// set when it is made, and mentions are read from messages.
+export const LINK_KINDS = [
+  EdgeKind.refs,
+  EdgeKind.follows,
+  EdgeKind.worksOn,
+  EdgeKind.reviews,
+] as const;
+export type LinkKind = (typeof LINK_KINDS)[number];
 
 // Someone else's PR the owner was asked to review: triage marks it with a
 // link of its own when it files the review, since a task's URL or thread
@@ -226,7 +243,10 @@ export function readLegacy(
   };
 }
 
-const MIRRORED = Object.values(EdgeKind);
+// The kinds the legacy rows say: all but mentions, which messages say.
+const MIRRORED: readonly EdgeKind[] = Object.values(EdgeKind).filter(
+  (k) => k !== EdgeKind.mentions,
+);
 
 // Makes the edges from one task or project (or every one) what its legacy
 // rows say: missing edges are added, edges no row says any more go, and an
@@ -277,20 +297,128 @@ export function syncEdges(
 }
 
 // A Subject seen again keeps what it had; a PR or issue known only from a
-// thread key learns which it is, and an address to open, when told.
-export function upsertSubject(db: Database, ref: SubjectRef, at: string): void {
+// thread key learns which it is, and an address to open, when told. A title
+// is the one last seen.
+export function upsertSubject(
+  db: Database,
+  ref: SubjectRef,
+  at: string,
+  title: string | null = null,
+): void {
   db.query(
-    `INSERT INTO subjects (key, source, type, url, first_seen) VALUES (?, ?, ?, ?, ?)
+    `INSERT INTO subjects (key, source, type, url, first_seen, title) VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT (key) DO UPDATE SET
        type = CASE WHEN type = '${SubjectType.issueOrPr}' THEN excluded.type ELSE type END,
        url = CASE
          WHEN url IS NULL OR type = '${SubjectType.issueOrPr}' THEN COALESCE(excluded.url, url)
          ELSE url END,
-       first_seen = MIN(first_seen, excluded.first_seen)
+       first_seen = MIN(first_seen, excluded.first_seen),
+       title = COALESCE(excluded.title, title)
      WHERE (type = '${SubjectType.issueOrPr}' AND excluded.type != type)
         OR (url IS NULL AND excluded.url IS NOT NULL)
-        OR excluded.first_seen < first_seen`,
-  ).run(ref.key, ref.source, ref.type, ref.url, at);
+        OR excluded.first_seen < first_seen
+        OR (excluded.title IS NOT NULL AND excluded.title IS NOT title)`,
+  ).run(ref.key, ref.source, ref.type, ref.url, at, title);
+}
+
+// ── mentions ─────────────────────────────────────────────────────────────
+
+export interface MentionSource {
+  id: number;
+  thread_key: string;
+  body: string;
+  received_at: string;
+}
+
+// Pictures and uploads in a PR body or a Slack message are not things work
+// is about.
+const MEDIA = /\.(?:png|jpe?g|gif|svg|webp|mp4|mov)$/i;
+const UPLOADS =
+  /^https?:\/\/(?:github\.com\/user-attachments|[a-z-]*user-images\.githubusercontent\.com|files\.slack\.com)\//i;
+
+// The Subjects a text links, but `self` (a thread naming itself).
+export function mentionsIn(text: string, self: string | null): SubjectRef[] {
+  const out = new Map<string, SubjectRef>();
+  for (const url of urlsIn(text)) {
+    if (UPLOADS.test(url) || MEDIA.test(url.split(/[?#]/)[0]!)) {
+      continue;
+    }
+    const ref = parseSubject(url);
+    if (ref && ref.key !== self && !out.has(ref.key)) {
+      out.set(ref.key, ref);
+    }
+  }
+  return [...out.values()];
+}
+
+interface Evidence {
+  messages?: number[];
+}
+
+// A message's thread becomes a Subject, and each thing its text links a
+// `mentions` edge from it: parsing only, nothing fetched. An edge keeps
+// the messages that said it (evidence.messages), so a rule can ask what
+// one message linked, and its time is the first of them.
+export function writeMentions(
+  db: Database,
+  m: MentionSource,
+  title: string | null = null,
+): void {
+  const from = parseSubject(m.thread_key);
+  if (!from) {
+    return;
+  }
+  upsertSubject(db, from, m.received_at, title);
+  const had = db.query(
+    "SELECT evidence, at FROM edges WHERE from_key = ? AND kind = ? AND to_key = ?",
+  );
+  const put = db.query(
+    `INSERT OR REPLACE INTO edges (from_key, kind, to_key, by, note, at, evidence)
+     VALUES (?, ?, ?, 'ingest', NULL, ?, ?)`,
+  );
+  for (const to of mentionsIn(m.body, from.key)) {
+    upsertSubject(db, to, m.received_at);
+    const row = had.get(from.key, EdgeKind.mentions, to.key) as {
+      evidence: string | null;
+      at: string;
+    } | null;
+    const said = (JSON.parse(row?.evidence ?? "{}") as Evidence).messages;
+    const messages = [...new Set([...(said ?? []), m.id])];
+    const at = row && row.at < m.received_at ? row.at : m.received_at;
+    put.run(
+      from.key,
+      EdgeKind.mentions,
+      to.key,
+      at,
+      JSON.stringify({ messages }),
+    );
+  }
+}
+
+// Once per database: every stored message's thread and links.
+export const MENTIONS_BACKFILLED = "mentions.backfilled";
+
+export function backfillMentions(db: Database): void {
+  const done = db
+    .query("SELECT 1 FROM kv WHERE key = ?")
+    .get(MENTIONS_BACKFILLED);
+  if (done) {
+    return;
+  }
+  db.transaction(() => {
+    const rows = db
+      .query(
+        "SELECT id, thread_key, body, received_at FROM messages ORDER BY id",
+      )
+      .all() as MentionSource[];
+    for (const m of rows) {
+      writeMentions(db, m);
+    }
+    db.query("INSERT INTO kv (key, value) VALUES (?, ?)").run(
+      MENTIONS_BACKFILLED,
+      new Date().toISOString(),
+    );
+  })();
 }
 
 // Where the edges and the legacy rows disagree: an edge no row says, or a
@@ -343,8 +471,8 @@ CREATE TABLE IF NOT EXISTS subjects (
   error TEXT
 );
 
--- Typed ties from a task (task:<id>) or project (project:<id>) to a
--- Subject (core/edges.ts).
+-- Typed ties from a task (task:<id>), project (project:<id>) or Subject
+-- to a Subject (core/edges.ts).
 CREATE TABLE IF NOT EXISTS edges (
   from_key TEXT NOT NULL,
   kind TEXT NOT NULL,

@@ -64,3 +64,18 @@ export function isFile(path: string): boolean {
     return false;
   }
 }
+
+// http(s) and file: links, wherever they sit in text. Slack writes
+// <url|label>, Markdown (label)[url]: stop at either.
+const URL_IN_TEXT = /\b(?:https?|file):\/\/[^\s<>()[\]"'`|]+/gi;
+
+export function urlsIn(text: string): string[] {
+  const out = new Set<string>();
+  for (const m of text.matchAll(URL_IN_TEXT)) {
+    const url = m[0].replace(/[.,;:!?*_~]+$/, "");
+    if (linkTarget(url)) {
+      out.add(url);
+    }
+  }
+  return [...out];
+}

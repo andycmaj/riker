@@ -7,7 +7,9 @@ import { now } from "@riker/core/db";
 import { errorMessage, logger } from "@riker/core/log";
 import { paths } from "@riker/core/paths";
 import type { Connector, ConnectorContext } from "@riker/core/plugins";
+import { claimSlackSelf, runRules, seeSlackProfile } from "@riker/core/people";
 import * as store from "@riker/core/store";
+import { isSlackUser } from "@riker/core/subjects";
 import { TaskStatus } from "@riker/core/types";
 import { SendError } from "@riker/core/outbound";
 import { remoteConfig, slackConfig } from "./config";
@@ -16,6 +18,7 @@ import { remoteLink } from "./remote-links";
 import {
   EMPTY_CURSOR,
   type SlackCursor,
+  type SlackPollResult,
   type SlackReply,
   type SlackTransport,
 } from "./shared";
@@ -116,6 +119,7 @@ export class SlackConnector implements Connector {
       };
       const fresh = this.ctx.ingest(result.messages);
       store.kvSet(`slack.cursor.${slack.kind}`, JSON.stringify(result.cursor));
+      learnPeople(polled);
       done({ read: result.messages.length, fresh, ...polled.stats });
       this.ctx.setStatus({
         state: "ok",
@@ -132,6 +136,24 @@ export class SlackConnector implements Connector {
     } finally {
       this.polling = false;
     }
+  }
+}
+
+// What a poll says about people (core/people.ts): the owner's own account,
+// and the profiles it read, which the exact rules match on.
+function learnPeople(polled: SlackPollResult): void {
+  try {
+    if (polled.self && isSlackUser(polled.self)) {
+      claimSlackSelf(polled.self, null);
+    }
+    for (const p of polled.profiles ?? []) {
+      seeSlackProfile(p.id, p.name, p.email);
+    }
+    if (polled.self || polled.profiles?.length) {
+      runRules();
+    }
+  } catch (err) {
+    log.warn("people from the poll failed", { error: errorMessage(err) });
   }
 }
 

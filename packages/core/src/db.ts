@@ -5,6 +5,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { backfillEdges, backfillMentions, EDGES_SCHEMA } from "./edges";
+import { backfillIdentities, PEOPLE_SCHEMA } from "./identities";
 import { subjectKey } from "./subjects";
 import { paths, ensureHome } from "./paths";
 import { costBefore } from "./session-log";
@@ -485,6 +486,7 @@ export function openDb(file = paths.db()): Database {
   db.exec(SCHEMA);
   refuseNewer(db);
   db.exec(EDGES_SCHEMA);
+  db.exec(PEOPLE_SCHEMA);
   migrate(db);
   stampSchema(db);
   recordEvents(db);
@@ -523,6 +525,7 @@ export const Table = {
   stories: "stories",
   subjects: "subjects",
   edges: "edges",
+  people: "people",
 } as const;
 export type Table = (typeof Table)[keyof typeof Table];
 
@@ -775,6 +778,7 @@ export function migrate(db: Database): void {
   }
   if (["kv", "messages", "edges"].every((t) => columns(db, t).length > 0)) {
     backfillMentions(db);
+    backfillIdentities(db);
   }
   // Watching is gone: a watched task stays as it was, an ordinary task.
   if (columns(db, "tasks").includes("watching")) {

@@ -74,7 +74,7 @@ describe("notifications into messages", () => {
 });
 
 describe("review requests at ingest", () => {
-  test("who a review request asks is read off the PR, in the one call", async () => {
+  test("who a review request asks, and who opened the PR, are read off the PR, in the one call", async () => {
     const pullUrl = "https://api.github.com/repos/acme/ledger/pulls/231";
     const n: GhNotification = {
       id: "2",
@@ -110,7 +110,12 @@ describe("review requests at ingest", () => {
       };
     };
     const [m] = await pollGithub(null, api);
-    expect(m.meta?.requested).toEqual({ me: true, teams: ["acme/payments"] });
+    expect(m.meta?.requested).toEqual({
+      me: true,
+      users: ["me"],
+      teams: ["acme/payments"],
+    });
+    expect(m.meta?.openedBy).toBe("erin");
     expect(calls.filter((c) => c.startsWith("repos/"))).toEqual([
       "repos/acme/ledger/pulls/231",
     ]);

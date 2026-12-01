@@ -9,6 +9,7 @@ import {
   edgeDrift,
   EdgeKind,
   HOLDING,
+  PEOPLE_KINDS,
   type LinkKind,
   REVIEW_LINK_BY,
   REVIEW_LINK_TITLE,
@@ -17,6 +18,7 @@ import {
   upsertSubject,
   writeMentions,
 } from "./edges";
+import { writeIdentities } from "./identities";
 import { noteReadBy, projectRepos, taskRef } from "./rows";
 import {
   githubItem,
@@ -376,6 +378,7 @@ export interface SubjectRow {
 }
 
 const HOLDS = HOLDING.map((k) => `'${k}'`).join(", ");
+const PEOPLE = PEOPLE_KINDS.map((k) => `'${k}'`).join(", ");
 
 // The open task that holds a PR (works on it or reviews it), but `except`.
 export function holderOf(prKey: string, except?: number): TaskRow | null {
@@ -465,7 +468,8 @@ export function mentionedBy(messageIds: readonly number[]): SubjectRow[] {
 
 // Everything within `depth` edges of a Subject, either way along each edge:
 // the tasks (a task's own Subjects reach its other ones) and the Subjects,
-// nearest first. A walk passes through tasks and Subjects alike.
+// nearest first. A walk passes through tasks and Subjects alike, never
+// through people (core/people.ts reads those).
 export interface Related {
   start: SubjectRow | null;
   tasks: (TaskRow & { hops: number })[];
@@ -481,7 +485,7 @@ export function related(urlOrKey: string, depth = 2): Related {
        SELECT CASE WHEN e.from_key = w.node THEN e.to_key ELSE e.from_key END,
               w.hops + 1
        FROM walk w JOIN edges e ON e.from_key = w.node OR e.to_key = w.node
-       WHERE w.hops < ?
+       WHERE w.hops < ? AND e.kind NOT IN (${PEOPLE})
      )
      SELECT node, MIN(hops) AS hops FROM walk WHERE node != ?
      GROUP BY node ORDER BY hops, node`,
@@ -1075,7 +1079,8 @@ export interface NewMessage {
 
 // Returns null when the message was already stored: dedupe is the first gate.
 // Its thread is a Subject from here on, and what its text links is that
-// Subject's mentions (core/edges.ts), written before triage reads it.
+// Subject's mentions (core/edges.ts), written before triage reads it, with
+// the identities it names (core/identities.ts).
 export function insertMessage(m: NewMessage): MessageRow | null {
   const exists = one<{ id: number }>(
     "SELECT id FROM messages WHERE external_id = ?",
@@ -1096,6 +1101,14 @@ export function insertMessage(m: NewMessage): MessageRow | null {
       },
       m.subjectTitle ?? null,
     );
+    writeIdentities(db(), {
+      channel: m.channel,
+      thread_key: m.threadKey,
+      author: m.author,
+      author_name: m.authorName,
+      meta: m.meta ?? {},
+      received_at: m.receivedAt,
+    });
     return getMessage(id);
   });
 }

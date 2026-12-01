@@ -32,6 +32,10 @@ export const SubjectType = {
   page: "page",
   doc: "doc",
   file: "file",
+  // One account on one source (github:@octo, slack:@U02ABC).
+  identity: "identity",
+  // A GitHub team (github:@org/team): identities are member_of it.
+  team: "team",
 } as const;
 export type SubjectType = (typeof SubjectType)[keyof typeof SubjectType];
 
@@ -123,6 +127,63 @@ function parseGithub(input: string): SubjectRef | null {
     return githubNumber(repo, Number(m[4]), type);
   }
   return GH_REPO_ONLY.test(u.pathname) ? githubRepo(repo) : null;
+}
+
+// ── identities ──────────────────────────────────────────────────────────
+
+const GH_IDENTITY_KEY = /^github:@([a-z0-9-]+)$/i;
+const GH_TEAM_KEY = /^github:@([a-z0-9-]+)\/([a-z0-9._-]+)$/i;
+const SLACK_IDENTITY_KEY = /^slack:@([UW][A-Z0-9]+)$/;
+
+// A GitHub account, by login: GitHub ignores its case.
+export function githubIdentity(login: string): SubjectRef {
+  const l = login.toLowerCase();
+  return {
+    key: `github:@${l}`,
+    source: SubjectSource.github,
+    type: SubjectType.identity,
+    url: `https://github.com/${l}`,
+  };
+}
+
+// A GitHub team, as org/slug.
+export function githubTeam(orgSlug: string): SubjectRef {
+  const t = orgSlug.toLowerCase();
+  const [org, slug] = t.split("/");
+  return {
+    key: `github:@${t}`,
+    source: SubjectSource.github,
+    type: SubjectType.team,
+    url: `https://github.com/orgs/${org}/teams/${slug}`,
+  };
+}
+
+// A Slack account, by its user id: the display name changes, the id not.
+export function slackIdentity(userId: string): SubjectRef {
+  return {
+    key: `slack:@${userId}`,
+    source: SubjectSource.slack,
+    type: SubjectType.identity,
+    url: null,
+  };
+}
+
+// A Slack user id, not a bot's (B...) or a stand-in.
+export function isSlackUser(id: string): boolean {
+  return /^[UW][A-Z0-9]+$/.test(id);
+}
+
+function parseIdentity(input: string): SubjectRef | null {
+  const team = input.match(GH_TEAM_KEY);
+  if (team) {
+    return githubTeam(`${team[1]}/${team[2]}`);
+  }
+  const gh = input.match(GH_IDENTITY_KEY);
+  if (gh) {
+    return githubIdentity(gh[1]);
+  }
+  const slack = input.match(SLACK_IDENTITY_KEY);
+  return slack ? slackIdentity(slack[1]) : null;
 }
 
 // ── Slack ───────────────────────────────────────────────────────────────
@@ -320,6 +381,7 @@ function parseOtherKey(input: string): SubjectRef | null {
 
 // Most specific first: a URL no source knows is a plain url: Subject.
 const PARSERS: ((input: string) => SubjectRef | null)[] = [
+  parseIdentity,
   parseGithub,
   parseSlack,
   parseNotion,
@@ -374,6 +436,17 @@ export function taskNode(id: number): string {
 
 export function projectNode(id: number): string {
   return `project:${id}`;
+}
+
+// A human, Riker's own node (the people table): identities are identity_of
+// one.
+export function personNode(id: number): string {
+  return `person:${id}`;
+}
+
+export function personOf(node: string): number | null {
+  const m = node.match(/^person:(\d+)$/);
+  return m ? Number(m[1]) : null;
 }
 
 // The task a `task:<id>` endpoint names.

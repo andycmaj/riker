@@ -30,7 +30,7 @@ reads its part in its own way.
 | `hub` (Knowledge) | none | It has no tie to any Subject. |
 | `messages.author` / `author_name`, `search.ts` `Person {channel, handle, name}` | identity (one account on one source) | Per channel only. Nothing knows that a GitHub login and a Slack user are the same human. |
 | `tasks.waiting_on` | edge task → person | Free text. |
-| `config.triage.reviewTeams`, the gh login compare in `reviewIsYours` | identity (teams, the owner's own) | The owner's own login and teams are config strings. They are not identities. |
+| `config.triage.reviewTeams`, the gh login compare in `reviewIsYours` | identity (teams, the owner's own) | Stage 4a: the owner's accounts are `person:me`'s identities and their teams `member_of` edges; `reviewTeams` adds teams to watch. |
 | LEARNED.md "Your people" | person notes | Prose that nothing can join on. |
 
 Three things follow from this:
@@ -357,7 +357,6 @@ first), and people beyond identity rows (no `people` table, no merging).
   key), undo's link and followed-thread snapshot (`task_links`,
   `task_threads`) and the briefs' project docs (`project_links`). Each
   needs an edge reader before the tables go.
-- **Not built yet**: people (stage 4a).
 
 ## As built: stage 4
 
@@ -395,6 +394,69 @@ first), and people beyond identity rows (no `people` table, no merging).
 - **`RikerPlugin.subjects`** is not added: parsing stays in core (a stored
   key must resolve with its plugin off), PR refresh is `pr_status`, and no
   view yet shows a source's icon or runs an action besides open.
+
+## As built: stage 4a
+
+- **Identities** (`core/identities.ts`, no store import): an account is a
+  Subject of type `identity` (`github:@login` lowercased, `slack:@U…`),
+  a GitHub team one of type `team` (`github:@org/slug`). App logins
+  (`dependabot[bot]`), GitHub's stand-in author and Slack bots are no one.
+  `store.insertMessage` writes them beside the mentions: the author's
+  identity (a Slack one titled with the name it last went by), `authored_by`
+  from the thread when the message says who opened it (GitHub's
+  `meta.openedBy`, read when the item fetched is the PR or issue itself or
+  the PR was read; a Slack thread's root message) and `review_requested`
+  from a PR to each login and team `meta.requested` names (`users` beside
+  `me` and `teams`). Every stored message is backfilled once at open
+  (`kv` `identities.backfilled`).
+- **A PR read** (`@riker/github` `pr-status.ts` `prPeople`): the same
+  GraphQL batch asks `author`, `latestReviews` and `reviewRequests`
+  (still one point for 25 PRs) and `writePrPeople` writes `authored_by`,
+  `reviewed_by`, and replaces the PR's `review_requested` with whom it
+  asks now.
+- **People** (`core/people.ts`, the `people` table: name, note, `me`): a
+  person exists once a rule or the owner links an account to one.
+  `identity_of` edges keep `by` (`rule:gh-login`, `rule:slack-self`,
+  `rule:email`, `owner`) and their evidence. One person per identity, and
+  `link` never moves one another person holds; the owner's own accounts
+  are the exception, since the source says so.
+- **Exact rules**: the gh login (the GitHub connector, once a process) and
+  the Slack self id (`auth.test`, on each token poll) are `person:me`. The
+  same email on a Slack and a GitHub account links them. Slack's email
+  comes from `users.info` (needs `users:read.email`); GitHub's is the
+  public profile's, read three a poll only while some Slack account has an
+  email to match, so without the scope nothing is fetched and only
+  `person:me` links (decision 7). Two people already apart are never
+  joined.
+- **Fuzzy rule**: the same name on both sources (letters and digits, five
+  or more: Slack's name against GitHub's login or profile name) proposes
+  the pair on a System task of its own (`doc_proposals`, `doc: People`,
+  `source: rule`). `y` links them (`by: owner`); `x` writes
+  `not_identity_of` (GitHub to Slack), which every rule respects. A pair is
+  asked once. No suggested edge is written: the proposal is the
+  suggestion, so readers never see one.
+- **Who may write**: the connectors' rules and the owner's `y`. No move
+  verb, agent or the Assistant reaches `identity_of`.
+- **Teams** (decision 8): the GitHub connector reads `/user/teams` once a
+  process into `member_of` edges from the owner's login. `watchedTeams` in
+  triage is those teams but `triage.ignoreTeams`, plus
+  `triage.reviewTeams`. `reviewIsYours`, `reviewForOthers` and
+  `escalation` ask `askedMe`: a requested login that is one of the owner's
+  identities in the graph, or the ingest compare (`requested.me`) for rows
+  read before logins were kept.
+- **Readers**: `related` walks no people edge (`PEOPLE_KINDS`), or one
+  author would reach every PR they opened. Search: a message author's
+  identity brings its person's name and every name and handle they go by
+  (`namesByIdentity`), so `@jane` finds a row through any of her accounts
+  and says her name. Briefs (coding, a chat turn, a task action's context,
+  `riker-tools task`): `## People on this task` lists who opened, asks or
+  reviewed the task's Subjects and who wrote what was filed on it, by
+  person, never the owner. `riker-tools people` and `person <who>` read
+  them.
+- **Not built**: a Slack profile field naming the GitHub login (decision
+  7 settled on email alone), merging two people, renaming a
+  person or writing their note, and taking an `identity_of` back from the
+  TUI.
 
 ## Rolling out to other Riker homes
 
@@ -492,11 +554,14 @@ Releases:
    fetch.
 6. **Names**: Subject for nodes, edge for edges: the `edges` table, its
    `kind` column (`EdgeKind`) and `addEdge()`.
-7. **Exact identity rules** (stage 4a): the Slack profile field that names
-   the GitHub login and a matching verified email link with no yes, to
-   keep System task proposals few. Fuzzy matches still propose.
+7. **Exact identity rules** (stage 4a): a matching verified email links
+   with no yes, to keep System task proposals few; where the Slack token
+   cannot read emails, only the owner's own accounts link. Fuzzy matches
+   still propose.
 8. **Teams**: a GitHub team is an identity Subject that people's
-   identities are `member_of`.
+   identities are `member_of`. A team ask is the owner's when the team is
+   one their account is `member_of` (but `triage.ignoreTeams`) or is in
+   `triage.reviewTeams`.
 9. **Manual review**: stage 2 adds `reviewTaskFor(pr)` over
    `addEdge(task, pr, reviews)`; triage's reviews use it and a manual
    review builds on it.

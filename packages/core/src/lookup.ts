@@ -2,6 +2,7 @@
 // model reads back. The Assistant and agents look things up here before they
 // move anything.
 
+import { peopleBlock } from "./people";
 import type { RikerConfig } from "./config";
 import {
   journalSwitch,
@@ -149,6 +150,7 @@ export function taskDetail(
     t.repo ? `Repo: ${t.repo}${t.branch ? ` on ${t.branch}` : ""}` : "",
     t.worktree ? `Worktree: ${t.worktree}` : "",
     subjectsBlock(t.id),
+    peopleBlock(t.id) ?? "",
     t.waiting_on ? `Waiting on: ${t.waiting_on}` : "",
     t.agent_says ? `Agent says: ${t.agent_says}` : "",
     ...store

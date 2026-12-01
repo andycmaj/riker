@@ -7,7 +7,15 @@ import type {
   ConnectorContext,
   ConnectorState,
 } from "@riker/core/plugins";
-import { now } from "@riker/core/db";
+import { db, now } from "@riker/core/db";
+import { writeMembership } from "@riker/core/identities";
+import {
+  claimGithubLogin,
+  githubToProfile,
+  runRules,
+  seeGithubProfile,
+} from "@riker/core/people";
+import { githubIdentity } from "@riker/core/subjects";
 import { errorMessage, logger } from "@riker/core/log";
 import { prKey } from "@riker/core/pr";
 import * as store from "@riker/core/store";
@@ -44,6 +52,25 @@ export interface GithubOptions {
   clock?: GateClock;
 }
 
+// GitHub profiles read a poll, for the email rule.
+const PROFILE_READS = 3;
+
+interface GhTeam {
+  slug?: string;
+  organization?: { login?: string };
+}
+
+interface GhUser {
+  name?: string | null;
+  email?: string | null;
+}
+
+function unlessRateLimited(err: unknown): void {
+  if (ghTrouble(errorMessage(err)) === GhTrouble.rateLimit) {
+    throw err;
+  }
+}
+
 // A poll this slow is worth saying so on the status line.
 const SLOW_GITHUB_MS = 30_000;
 
@@ -71,6 +98,7 @@ export class GithubConnector implements Connector {
   readonly hint = "GitHub uses your gh login.";
   private polling = false;
   private login: string | null = null;
+  private teamsRead = false;
   private ctx!: ConnectorContext;
   private readonly client: GithubClient;
   private readonly api: GhApi;
@@ -212,12 +240,50 @@ export class GithubConnector implements Connector {
     const since =
       store.kvGet("github.since") ??
       new Date(Date.now() - 2 * 86400000).toISOString();
-    this.login ??= await ghLogin(api);
+    if (!this.login) {
+      this.login = await ghLogin(api);
+      claimGithubLogin(this.login);
+    }
     const fresh = this.ctx.ingest(
       await pollGithub(since, api, store.hasBranchTasks, this.login),
     );
     store.kvSet("github.since", startedAt);
+    await this.people(api, this.login);
     return fresh;
+  }
+
+  // What the people rules read (core/people.ts): the owner's teams, once a
+  // process, and a few profiles a poll, only while a Slack email waits for
+  // a match. A failed read is logged and not asked again this process; a
+  // rate limit stops the poll like any other.
+  private async people(api: GhApi, login: string): Promise<void> {
+    if (!this.teamsRead) {
+      this.teamsRead = true;
+      try {
+        const teams = (await api("user/teams?per_page=100")) as GhTeam[];
+        writeMembership(
+          db(),
+          githubIdentity(login).key,
+          teams
+            .map((t) => `${t.organization?.login ?? ""}/${t.slug ?? ""}`)
+            .filter((t) => /^[^/]+\/[^/]+$/.test(t)),
+          now(),
+        );
+      } catch (err) {
+        unlessRateLimited(err);
+        log.warn("teams read failed", { error: errorMessage(err) });
+      }
+    }
+    for (const who of githubToProfile(PROFILE_READS)) {
+      try {
+        const user = (await api(`users/${who}`)) as GhUser;
+        seeGithubProfile(who, user.name ?? null, user.email ?? null);
+      } catch (err) {
+        unlessRateLimited(err);
+        seeGithubProfile(who, null, null);
+      }
+    }
+    runRules();
   }
 
   // force (the owner's check now) skips a backoff, never a rate limit.

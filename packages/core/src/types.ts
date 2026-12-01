@@ -515,6 +515,9 @@ export const ProposalSource = {
   evolve: "evolve",
   // The onboarding interview's drafts.
   onboard: "onboard",
+  // A fixed rule in code (core/people.ts): two accounts that may be one
+  // person.
+  rule: "rule",
 } as const;
 export type ProposalSource =
   (typeof ProposalSource)[keyof typeof ProposalSource];

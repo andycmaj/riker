@@ -37,6 +37,7 @@ import {
   taskLine,
 } from "@riker/core/lookup";
 import { MOVES, waitForMove } from "@riker/core/moves";
+import { peopleText, personText } from "@riker/core/people";
 import { mux, setMux, socketFromEnv, TmuxMux } from "@riker/core/mux";
 import { runInPane } from "@riker/core/pane";
 import {
@@ -501,6 +502,34 @@ const subjects = defineCommand({
   },
 });
 
+const peopleList = defineCommand({
+  meta: {
+    name: "people",
+    description: "The people Riker knows and their accounts (read only)",
+  },
+  run() {
+    console.log(peopleText());
+  },
+});
+
+const person = defineCommand({
+  meta: {
+    name: "person",
+    description:
+      "One person: their accounts, teams, and what they opened, review or reviewed",
+  },
+  args: {
+    who: {
+      type: "positional",
+      required: true,
+      description: "p12, github:@login, slack:@U…, or a name or handle",
+    },
+  },
+  run({ args }) {
+    console.log(personText(String(args.who)));
+  },
+});
+
 const related = defineCommand({
   meta: {
     name: "related",
@@ -794,6 +823,8 @@ const main = defineCommand({
     task,
     subjects,
     related,
+    people: peopleList,
+    person,
     projects: projectsList,
     repos: reposList,
     project: projectShow,

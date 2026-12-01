@@ -3,6 +3,7 @@
 // (TurnRole.action) on the task. The owner's run goes now, not through the
 // pool: like a chat turn the owner asks for, it never waits its turn.
 
+import { peopleBlock } from "./people";
 import { envName } from "./brand";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -152,6 +153,7 @@ function actionPrompt(
     task.repo ? `Repo: ${task.repo}` : "",
     checkoutLine(task, cwd),
     subjectsBlock(task.id),
+    peopleBlock(task.id) ?? "",
     projectContext(task),
     forked
       ? "You are a copy of this task's agent session: what came before is the work so far. The agent itself carries on without you."

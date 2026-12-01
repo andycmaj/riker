@@ -2,6 +2,8 @@
 // clock into pr_status by the PR's Subject, 25 PRs to one GraphQL query.
 // The rail's words for it are core's (core/pr.ts).
 
+import { db } from "@riker/core/db";
+import { writePrPeople, type PrPeople } from "@riker/core/identities";
 import { errorMessage, logger } from "@riker/core/log";
 import { prKey, reviewedPr, taskPr, taskPrs, type PrRef } from "@riker/core/pr";
 import * as store from "@riker/core/store";
@@ -42,6 +44,18 @@ export interface GhPrView {
   mergeQueueEntry?: { position?: number; state?: string } | null;
   lastQueueEvent?: GhQueueEvent | null;
   headCommittedAt?: string | null;
+  // Who opened it, who has reviewed it, and whom it asks now.
+  author?: { login?: string } | null;
+  latestReviews?: { nodes?: ({ author?: { login?: string } | null } | null)[] };
+  reviewRequests?: {
+    nodes?: ({
+      requestedReviewer?: {
+        __typename?: string;
+        login?: string;
+        combinedSlug?: string;
+      } | null;
+    } | null)[];
+  };
   statusCheckRollup?: {
     __typename?: string;
     status?: string;
@@ -182,6 +196,13 @@ export const PR_BATCH = 25;
 
 const PR_FRAGMENT = `fragment pr on PullRequest {
   state isDraft reviewDecision mergeable baseRefName
+  author { login }
+  latestReviews(first: 20) { nodes { author { login } } }
+  reviewRequests(first: 20) { nodes { requestedReviewer {
+    __typename
+    ... on User { login }
+    ... on Team { combinedSlug }
+  } } }
   isInMergeQueue mergeQueueEntry { position state }
   timelineItems(last: 1, itemTypes: [ADDED_TO_MERGE_QUEUE_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT]) { nodes {
     __typename
@@ -274,6 +295,29 @@ export function prBatchVia(client: GithubClient): PrFetch {
   };
 }
 
+// The people a PR read names (core/identities.ts).
+export function prPeople(view: GhPrView): PrPeople {
+  const asked = (view.reviewRequests?.nodes ?? []).map(
+    (n) => n?.requestedReviewer,
+  );
+  const logins = (xs: (string | undefined)[]) =>
+    xs.filter((x): x is string => Boolean(x));
+  return {
+    author: view.author?.login ?? null,
+    reviewers: [
+      ...new Set(
+        logins((view.latestReviews?.nodes ?? []).map((n) => n?.author?.login)),
+      ),
+    ],
+    requestedUsers: logins(
+      asked.map((r) => (r?.__typename === "User" ? r.login : undefined)),
+    ),
+    requestedTeams: logins(
+      asked.map((r) => (r?.__typename === "Team" ? r.combinedSlug : undefined)),
+    ),
+  };
+}
+
 function setFromView(pr: PrRef, view: GhPrView): PrStatusRow {
   const row: PrStatusRow = {
     subject_key: prKey(pr),
@@ -283,6 +327,7 @@ function setFromView(pr: PrRef, view: GhPrView): PrStatusRow {
     error: null,
   };
   store.setPrStatus(row);
+  writePrPeople(db(), row.subject_key, prPeople(view), row.fetched_at);
   return row;
 }
 

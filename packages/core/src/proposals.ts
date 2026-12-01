@@ -34,6 +34,13 @@ import {
   type KnowledgePlan,
 } from "./knowledge";
 import { taskClosed } from "./lifecycle";
+import {
+  acceptPair,
+  pairText,
+  parsePair,
+  PEOPLE_DOC,
+  rejectPair,
+} from "./people";
 import { paths } from "./paths";
 import * as store from "./store";
 import {
@@ -261,7 +268,13 @@ export function acceptProposals(taskId: number): string {
   }
   const wrote: string[] = [];
   const held: string[] = [];
+  const linked: string[] = [];
   for (const p of open) {
+    if (p.doc === PEOPLE_DOC) {
+      linked.push(acceptPair(p));
+      store.setProposalStatus(p.id, ProposalStatus.accepted);
+      continue;
+    }
     if (p.doc === KNOWLEDGE_DOC) {
       const { done, skipped } = applyPlan(parsePlan(p.proposed));
       store.setProposalStatus(p.id, ProposalStatus.accepted);
@@ -300,6 +313,7 @@ export function acceptProposals(taskId: number): string {
     taskClosed(taskId);
   }
   return [
+    ...linked,
     ...(wrote.length ? [`wrote ${wrote.join(", ")}`] : []),
     ...(held.length ? [`${held.join(", ")} ${STALE}`] : []),
   ].join("; ");
@@ -307,10 +321,17 @@ export function acceptProposals(taskId: number): string {
 
 export function rejectProposals(taskId: number): string {
   const open = openOn(taskId);
+  const said: string[] = [];
   for (const p of open) {
+    if (p.doc === PEOPLE_DOC) {
+      said.push(rejectPair(p));
+    }
     store.setProposalStatus(p.id, ProposalStatus.rejected);
   }
   taskClosed(taskId);
+  if (said.length && open.every((p) => p.doc === PEOPLE_DOC)) {
+    return said.join("; ");
+  }
   if (store.kvGet(ONBOARD_TASK) === String(taskId) && open.length === 0) {
     return "onboarding skipped: the templates stay";
   }
@@ -451,6 +472,18 @@ export function writeReview(taskId: number): ReviewFiles | null {
   const parts: string[] = [];
   const stale: DocName[] = [];
   for (const p of open) {
+    if (p.doc === PEOPLE_DOC) {
+      const pair = parsePair(p.proposed);
+      parts.push(
+        fileDiff(
+          dir,
+          `${PEOPLE_DOC}.md`,
+          "",
+          pair ? `${pairText(pair)}\n` : "",
+        ),
+      );
+      continue;
+    }
     if (p.doc === KNOWLEDGE_DOC) {
       const { yours, proposed } = reviewTexts(parsePlan(p.proposed));
       parts.push(fileDiff(dir, `${KNOWLEDGE_DOC}.md`, yours, proposed));

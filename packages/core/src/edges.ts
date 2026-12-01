@@ -34,8 +34,34 @@ export const EdgeKind = {
   // PR, a ticket, a doc): from Subject to Subject, read from messages at
   // ingest. Routes nothing, holds nothing.
   mentions: "mentions",
+  // People (core/identities.ts, core/people.ts). Who opened a PR, issue or
+  // thread: Subject to identity.
+  authoredBy: "authored_by",
+  // Whom a PR asks to review, and who has: PR to identity or team.
+  reviewRequested: "review_requested",
+  reviewedBy: "reviewed_by",
+  // Identity to team.
+  memberOf: "member_of",
+  // Identity to person (person:<id>): at most one person per identity, and
+  // only a fixed rule or the owner writes one.
+  identityOf: "identity_of",
+  // The owner said these two identities are not one human: identity to
+  // identity, so no rule pairs them again.
+  notIdentityOf: "not_identity_of",
 } as const;
 export type EdgeKind = (typeof EdgeKind)[keyof typeof EdgeKind];
+
+// The people edges: who a Subject is by or asks, and who an account is.
+// A walk between Subjects (`related`) leaves them out, or one author would
+// reach every PR they opened.
+export const PEOPLE_KINDS: readonly EdgeKind[] = [
+  EdgeKind.authoredBy,
+  EdgeKind.reviewRequested,
+  EdgeKind.reviewedBy,
+  EdgeKind.memberOf,
+  EdgeKind.identityOf,
+  EdgeKind.notIdentityOf,
+];
 
 // A message on a Subject goes to the open task with one of these to it.
 export const ROUTING: readonly EdgeKind[] = [
@@ -243,10 +269,14 @@ export function readLegacy(
   };
 }
 
-// The kinds the legacy rows say: all but mentions, which messages say.
-const MIRRORED: readonly EdgeKind[] = Object.values(EdgeKind).filter(
-  (k) => k !== EdgeKind.mentions,
-);
+// The kinds the legacy rows say. Messages say the rest.
+const MIRRORED: readonly EdgeKind[] = [
+  EdgeKind.worksOn,
+  EdgeKind.reviews,
+  EdgeKind.cameFrom,
+  EdgeKind.follows,
+  EdgeKind.refs,
+];
 
 // Makes the edges from one task or project (or every one) what its legacy
 // rows say: missing edges are added, edges no row says any more go, and an

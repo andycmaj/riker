@@ -166,7 +166,12 @@ test("both rows are one task: selecting either marks the other; Next takes each 
     await press("n");
     const at = rail().find((l) => /^\s*▸/.test(l));
     if (at) {
-      seen.push(at.replace(/^\s*▸\s*\S\s*/, "").trim());
+      seen.push(
+        at
+          .replace(/^\s*▸\s*\S\s*/, "")
+          .replace(/\s+RIKER-\d+\s*$/, "")
+          .trim(),
+      );
     }
   }
   const zq = seen.filter((t) => t.startsWith("Zq") || t.includes(" Zq"));

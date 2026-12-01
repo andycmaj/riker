@@ -79,8 +79,8 @@ blocked, open.
 - Derived from `pr_status` (already refreshed on the GitHub clock by
   `core/pr.ts`). Phase review while the last read of the task's PR is open
   or draft. A PR you were asked to review (Code Reviews) is on you, so it
-  has no review phase. The row keeps its PR chip (what is in the way: conflict,
-  ci, changes, review, ready), so the lane need not repeat it.
+  has no review phase. Its PR's row keeps the chip (what is in the way:
+  conflict, ci, changes, review, ready), so the lane need not repeat it.
 - A closed, unmerged PR is no phase: the task is open again.
 
 ### The PR chip's ladder and the merge queue (AUG-0158)
@@ -162,7 +162,7 @@ as today):
 A start in flight is not a state: it is the desk's (`desk.isStarting`), in
 memory, from `s`, `move start` or a timer's resume until the start
 answers. Meanwhile the row's mark is the spinner, its word "starting
-agent…" (in place of the lane's word and the PR chip), and the Canvas
+agent…" (in place of the lane's word), and the Canvas
 header says "starting the agent…". A second start in that time is refused
 ("already starting"); a timer due then hands its line to the window that
 start makes. A failed start clears it, so `s` tries again, and one that
@@ -248,10 +248,11 @@ then the agent at rest, then whose it is.
 `saved` and the old `blocked` lane go. The legend reads `LANE_META`, so it
 follows. A lane with a `nerdMark` shows it only where the font is a Nerd
 Font (`laneMeta`, `core/glyphs.ts`: config `nerdFont`, else one installed),
-and its plain `mark` elsewhere. A sub line reads age, where it came from
-(or its PR chip), the lane's word, then the ref, which is left off whole
-when it does not fit: the word is what the owner acts on, and the Canvas
-header carries the ref. A blocked row's sub line names its blockers (`blocked by
+and its plain `mark` elsewhere. The title line ends with the task's ref,
+whole: the owner names tasks by it, so a long title is cut first. A sub
+line reads age, where it came from, then the lane's word, cut at its end.
+A task's PRs are rows of their own under it, one step in, each with its
+chip, so the task's row wears none. A blocked row's sub line names its blockers (`blocked by
 AUG-0012`); a stopped row's says why it ended; a ready row's says
 `yours to close` or `its agent closed it`; a working row whose task is
 already merged says `merged, agent working` (working outranks merged: an
@@ -324,7 +325,8 @@ Marks that change neither lifecycle nor agent state:
   promoted and has not run). Its sub line leads with `manager on`,
   `manager asks` or `manager working`. No manager, no mark: a project
   starts without one, and the owner's first line on its row makes it.
-- **PR chip**: what is in the way on its PR. Shown in any lane.
+- **PR chip**: what is in the way on a PR, on that PR's row under its task.
+  Shown in any lane.
 - **Win** (AUG-0050), new:
   - Table `wins(day, task_id, pinned_at)`, primary key `(day, task_id)`;
     `day` is the owner's local date. At most 5 per day, enforced in
@@ -384,8 +386,8 @@ the Due or Wins heading; one that is both shows in each. The rows are one task:
 - **Counts.** Each heading counts its own members, copies included
   (Tasks counts the task in its project; Wins `done/pinned`). The filter pills, the Canvas's overview and the
   project's `open` count each task once (copies left out).
-- **Look.** A copy is not nested and names its project (`◫ name`, with
-  or without a PR chip); a row wears `★` (Win) only where its heading
+- **Look.** A copy is not nested and names its project (`◫ name`), with
+  no PR rows under it; a row wears `★` (Win) only where its heading
   does not already say it. One line: the title is cut
   by the tags' width.
 - **Walking.** Up, down, top and bottom pass every shown row, copies

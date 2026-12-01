@@ -391,7 +391,7 @@ const taskActions: BindingSpec<HelpCtx>[] = [
   {
     key: "shift+p",
     cmd: Commands.PR_DASH,
-    desc: "its PR in ghdash, on the Canvas (again to close)",
+    desc: "the PR row's PR in ghdash, on the Canvas (several ask; again closes)",
     help: "PR",
     relevant: (c) => c.pr,
   },

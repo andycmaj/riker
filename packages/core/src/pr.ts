@@ -4,7 +4,7 @@
 // its clock (pr-status.ts).
 
 import type { Tone } from "./lanes";
-import { PR_CHILDREN_FROM, type RailPr, type RailPrs } from "./rail";
+import type { RailPr, RailPrs } from "./rail";
 import { messageMeta } from "./meta";
 import { EdgeKind, HOLDING } from "./edges";
 import * as store from "./store";
@@ -277,10 +277,9 @@ export function rollupState(states: (PrState | null)[]): PrState | null {
   return live.every((s) => s === PrState.merged) ? PrState.merged : null;
 }
 
-// Each task's PRs as the rail shows them: the PRs it works on, and the one
-// chip its row wears (its one work PR, else the PR it reviews, else a PR
-// linked to it; none when its work PRs are child rows). The lane reads
-// their state together.
+// Each task's PRs as the rail lists them: the PRs it works on, else the PR
+// it reviews, else the last PR linked to it; and the last read of its one
+// PR. The lane reads their state together.
 export function prsByTask(): {
   prs: Map<number, RailPrs>;
   states: Map<number, string>;
@@ -305,13 +304,12 @@ export function prsByTask(): {
   const states = new Map<number, string>();
   for (const [task, kinds] of by) {
     const work = kinds.get(EdgeKind.worksOn) ?? [];
-    const one =
-      work.length === 0
-        ? (kinds.get(EdgeKind.reviews) ?? kinds.get(EdgeKind.refs))?.at(-1)
-        : work.length < PR_CHILDREN_FROM
-          ? work[0]
-          : undefined;
-    prs.set(task, { chip: one?.status ?? null, work });
+    const other = (kinds.get(EdgeKind.reviews) ?? kinds.get(EdgeKind.refs))?.at(
+      -1,
+    );
+    const rows = work.length > 0 ? work : other ? [other] : [];
+    const one = rows.length === 1 ? rows[0] : undefined;
+    prs.set(task, { chip: one?.status ?? null, rows });
     const state =
       work.length > 0
         ? rollupState(work.map((w) => w.status?.state ?? null))

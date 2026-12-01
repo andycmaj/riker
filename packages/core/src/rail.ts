@@ -24,16 +24,13 @@ export interface RailPr {
   status: PrStatusRow | null;
 }
 
-// What a task's row says of its PRs: the one chip it wears (its one PR's
-// last read), and the PRs it works on, each a child row when there are two
-// or more (and then the row wears no chip).
+// A task's PRs as the rail lists them: each is a child row under the
+// task's own, so the task's row keeps its width for its title and ref.
+// The last read of its one PR, when it has one, still words its lane.
 export interface RailPrs {
   chip: PrStatusRow | null;
-  work: RailPr[];
+  rows: RailPr[];
 }
-
-// Two or more PRs a task works on show as child rows.
-export const PR_CHILDREN_FROM = 2;
 
 // A project as the rail shows it: what is open in it and what is running.
 export interface RailProject {
@@ -161,8 +158,8 @@ export type RailItem =
       copy: boolean;
       // Tags the row's place does not already say (no ★ under Wins).
       tags: Tag[];
-      // One PR of the several the task works on, as a row under the task's
-      // own: a copy whose key is `t<id>/<the PR's Subject key>`.
+      // One of the task's PRs, as a row under the task's own: a copy whose
+      // key is `t<id>/<the PR's Subject key>`.
       pr?: RailPr;
       // The last read of the PR whose chip the row wears.
       prStatus?: PrStatusRow | null;
@@ -444,19 +441,19 @@ export function buildRail(input: RailInput): RailSection[] {
   }
 
   sections.wins = winItems.filter(Boolean);
-  // A task's own row has its PRs under it when it works on several.
+  // A task's own row has its PRs under it.
   const withPrs = (items: RailItem[]): RailItem[] =>
     items.flatMap((item) => {
-      const work =
+      const prs =
         item.type === "task" && !item.copy
-          ? (input.prs?.get(item.task.id)?.work ?? [])
+          ? (input.prs?.get(item.task.id)?.rows ?? [])
           : [];
-      if (item.type !== "task" || work.length < PR_CHILDREN_FROM) {
+      if (item.type !== "task" || prs.length === 0) {
         return [item];
       }
       return [
         item,
-        ...work.map((pr): RailItem => ({
+        ...prs.map((pr): RailItem => ({
           ...item,
           key: prRowKey(item.task.id, pr.key),
           copy: true,

@@ -182,7 +182,7 @@ matched by plain rules (no model call), in the noise rules' shape:
   as one short line on the action turn's `progress` column
   (`guideProgressLine`, `core/guide-turn.ts`). The Canvas shows it above
   the turn's steps; the rail's sub line leads with it (`guide: batches 3/5
-  done, 2 running`), spinning, its PR chip set aside while it runs, then
+  done, 2 running`), spinning, then
   says `guide done` or `guide failed` for two minutes (`actionRailWord`,
   `core/rows.ts`, from the `latestActionTurns` read). A failed turn keeps
   the stage it stopped at. A run a trigger started writes the same turn,

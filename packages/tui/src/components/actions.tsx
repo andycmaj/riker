@@ -40,6 +40,7 @@ import {
   installHooks,
 } from "@riker/core/adopt";
 import { strayLabel, type Stray } from "@riker/core/strays";
+import { prChip, type PrRef } from "@riker/core/pr";
 import { baseKey, neighborKey, type RailItem } from "@riker/core/rail";
 import { actionAnswers, docLinks, isClosed, taskRef } from "@riker/core/rows";
 import { postComments } from "@riker/code-review-plannotator/guide";
@@ -84,7 +85,7 @@ import { actionTermId, type TaskActions } from "./task-actions";
 import { useAgentStart } from "./use-agent-start";
 import { useEditor } from "./use-editor";
 import { useDocReview } from "./use-doc-review";
-import { usePrDash } from "./use-pr-dash";
+import { prDashId, usePrDash } from "./use-pr-dash";
 import { useRepos } from "./use-repos";
 import { useViewer } from "./use-viewer";
 
@@ -763,6 +764,38 @@ export function useActions(dialogs: Dialogs) {
   })();
 
   // .: the actions that apply to this task.
+  // P on a PR's own row opens that PR. On the task's row, one PR opens
+  // straight away, several ask which rather than guess, and an open
+  // dashboard closes.
+  function prDash(task: TaskRow, which?: PrRef): false | void {
+    if (which) {
+      return togglePrDash(task, which);
+    }
+    const open = prDashId(task.id);
+    if (terminals.get(open)?.running) {
+      terminals.close(open);
+      return;
+    }
+    const work = riker.workPrs(task);
+    if (work.length < 2) {
+      return togglePrDash(task);
+    }
+    dialogs.show(() => (
+      <ChoiceModal
+        title={`PRs · ${taskRef(task.id)}`}
+        hint="Open one in ghdash, on the Canvas."
+        choices={work.map((w) => ({
+          label: `${w.pr.repo}#${w.pr.number}`,
+          hint: w.status
+            ? prChip(w.status).text.replace(/^#\d+ /, "")
+            : "not read yet",
+          run: () => void togglePrDash(task, w.pr),
+        }))}
+        onClose={dialogs.close}
+      />
+    ));
+  }
+
   function pickAction(task: TaskRow): false | void {
     const offered = actionsFor(desk.config(), task);
     const review = desk.hasGuideReview(task.id);
@@ -1532,7 +1565,12 @@ export function useActions(dialogs: Dialogs) {
         }
         info(item);
       },
-      [Commands.PR_DASH]: onTask(togglePrDash),
+      [Commands.PR_DASH]: () => {
+        const item = get();
+        return onTask((t) =>
+          prDash(t, item?.type === "task" ? item.pr : undefined),
+        )();
+      },
       [Commands.ACTIONS]: onTask(pickAction),
       ...Object.fromEntries(
         [...keys].map((name) => [
@@ -1582,7 +1620,7 @@ export function useActions(dialogs: Dialogs) {
     runAction,
     pickAction,
     openGuideReview,
-    togglePrDash,
+    prDash,
     editorId: editor.editorId,
   };
 }

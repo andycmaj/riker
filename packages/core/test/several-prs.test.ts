@@ -73,13 +73,13 @@ describe("a task with several PRs", () => {
     read(API, PrState.merged);
     read(WEB, PrState.open);
     const { prs, states } = prsByTask();
-    expect(prs.get(t.id)!.work.map((w) => [w.number, w.status?.state])).toEqual(
+    expect(prs.get(t.id)!.rows.map((w) => [w.number, w.status?.state])).toEqual(
       [
         [12, PrState.merged],
         [40, PrState.open],
       ],
     );
-    // Two or more are child rows: the task's row wears no chip.
+    // Two or more: no one PR's read words the task's lane.
     expect(prs.get(t.id)!.chip).toBeNull();
     expect(states.get(t.id)).toBe(PrState.open);
   });
@@ -136,7 +136,7 @@ describe("the rail", () => {
     });
   }
 
-  test("a task with two PRs has a child row for each, uncounted", () => {
+  test("a task's PRs are child rows, one or several, uncounted", () => {
     const t = twoPrTask();
     read(API, PrState.merged);
     const one = store.createTask({
@@ -158,16 +158,40 @@ describe("the rail", () => {
       `t${t.id}/github:acme/api#12`,
       `t${t.id}/github:acme/web#40`,
       `t${one.id}`,
+      `t${one.id}/github:acme/api#99`,
     ]);
     expect(tasks.count).toBe(2);
-    const [, api, web, single] = tasks.items;
+    const [, api, web, single, singlePr] = tasks.items;
     expect(isPrRow(api)).toBe(true);
     expect(api.type === "task" && api.prStatus?.state).toBe(PrState.merged);
     expect(web.type === "task" && web.prStatus).toBeNull();
-    // One PR: the task's own row wears its chip, no child rows.
+    // One PR: a child row too; the task's row keeps its read for the lane.
+    expect(isPrRow(singlePr)).toBe(true);
+    expect(singlePr.type === "task" && singlePr.pr?.number).toBe(99);
     expect(single.type === "task" && single.prStatus?.number).toBe(99);
     expect(baseKey(api.key)).toBe(`t${t.id}`);
     expect(rowFor(tasks.items, `t${t.id}`)?.key).toBe(`t${t.id}`);
+  });
+
+  test("a PR the task reviews, and no work PR, is a child row too", () => {
+    const t = store.createTask({
+      title: "review",
+      kind: Kind.coding,
+      channel: "github",
+    });
+    store.addEdge(
+      t.id,
+      EdgeKind.reviews,
+      "https://github.com/acme/web/pull/7",
+      "triage",
+    );
+    read("https://github.com/acme/web/pull/7", PrState.open);
+    const tasks = rail().find((s) => s.section === "tasks")!;
+    expect(tasks.items.map((i) => i.key)).toEqual([
+      `t${t.id}`,
+      `t${t.id}/github:acme/web#7`,
+    ]);
+    expect(tasks.count).toBe(1);
   });
 });
 

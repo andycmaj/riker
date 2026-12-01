@@ -359,6 +359,52 @@ first), and people beyond identity rows (no `people` table, no merging).
 - **Not built yet**: `move link --as`, `riker-tools subjects`/`related`,
   the brief's Subjects section (stage 4), people (stage 4a).
 
+## Rolling out to other Riker homes
+
+Every home migrates itself the first time any Riker process opens its
+`riker.db` (`openDb`): the TUI, a hook or `riker-tools`. Two steps run, in
+one transaction each:
+
+- **Edges**: the `subjects` and `edges` tables are made, and filled from
+  the legacy rows once (`kv` `edges.backfilled`). This only adds: an older
+  Riker ignores the new tables.
+- **`pr_status`**: the table is rebuilt, keyed by `subject_key` instead of
+  `task_id`. This is the one step an older Riker cannot live with: its
+  writes name `task_id` and fail.
+
+What can go wrong, and what covers it:
+
+1. **An old engine against a migrated database.** A hook or `riker-tools`
+   from the new version opens the database while the old TUI still runs,
+   and the old engine's `pr_status` writes start failing. The cover is to
+   quit Riker before upgrading, said in the release notes. A compiled
+   binary runs its hooks through itself, so they upgrade with it; a dev
+   checkout runs the main checkout's riker-tools, which upgrades on pull.
+2. **Old writers after the migration.** An agent session started before
+   the upgrade can still call an old `riker-tools pr`, which writes
+   `task_threads` with no edge. The cover is a `syncEdges` run at each
+   engine start, which makes the edges what the rows say again, with any
+   drift it repaired logged.
+3. **Going back a version.** After the `pr_status` rebuild, an older Riker
+   cannot write PR status. The cover is a copy of `riker.db` taken before
+   any migration that is not additive (`riker.db.before-<step>`), named in
+   the log and in `riker migrate --check`.
+4. **The next time.** A schema version in `kv`: a Riker that finds the
+   database newer than itself says so and stops before writing, rather than
+   failing write by write.
+
+Releases:
+
+- **N (this slice)**: the two steps above, plus the covers above: a backup
+  before the `pr_status` rebuild, a heal at engine start, and the schema
+  version. Release notes: quit Riker, upgrade, start.
+- **N+1**: the remaining readers move to edges. The engine logs
+  `edgeDrift` at start, and `riker migrate --check` shows it.
+- **N+2 (stage 5)**: the migration backs up, resyncs and checks that drift
+  is empty, then drops `task_threads`, `task_links` and `project_links`.
+  The schema version moves, so N and N+1 refuse this database instead of
+  breaking on it.
+
 ## Risks
 
 - **Identity splits**: one entity reached through several URLs (Slack

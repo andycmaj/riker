@@ -66,7 +66,7 @@ async function boot(
     () => <App engine={engine} clipboard={clipboard} />,
     {
       width: 160,
-      height: 45,
+      height: 51,
     },
   );
   destroy = () => setup.renderer.destroy();

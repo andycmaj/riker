@@ -47,7 +47,7 @@ function prState(id: number, state: "open" | "draft" | "closed" | "merged") {
   const url = "https://github.com/acme/api/pull/12";
   store.updateTask(id, { url });
   store.setPrStatus({
-    task_id: id,
+    subject_key: "github:acme/api#12",
     repo: "acme/api",
     number: 12,
     url,
@@ -190,7 +190,7 @@ describe("unmerged work at done", () => {
   function withPr(id: number, state: "open" | "closed" | "merged") {
     store.linkThread(id, "github:acme/api#7");
     store.setPrStatus({
-      task_id: id,
+      subject_key: "github:acme/api#7",
       repo: "acme/api",
       number: 7,
       url: "https://github.com/acme/api/pull/7",

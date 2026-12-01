@@ -1295,6 +1295,7 @@ export function useActions(dialogs: Dialogs) {
           const now = riker.task(task.id) ?? task;
           return docLinks({
             pr: riker.taskPr(now),
+            prs: riker.workPrs(now).map((w) => w.pr),
             source: now.url,
             task: riker.taskLinks(task.id),
             project: now.project_id ? riker.projectLinks(now.project_id) : [],

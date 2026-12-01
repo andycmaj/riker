@@ -8,7 +8,11 @@ import { githubPlugin } from "../src/index";
 import * as store from "@riker/core/store";
 import { Kind, PrState } from "@riker/core/types";
 import { FakeMux } from "@riker/core/test/support/fake-mux";
-import { freshHome, testConfig } from "@riker/core/test/support/helpers";
+import {
+  freshHome,
+  prStatusOf,
+  testConfig,
+} from "@riker/core/test/support/helpers";
 
 beforeEach(() => {
   freshHome();
@@ -208,7 +212,7 @@ describe("a task's PR at its turn's end", () => {
     const { github, calls } = fakeGithub({ prs: merged });
     await github.refreshTask(store.getTask(t.id)!);
     expect(calls).toEqual(["graphql"]);
-    expect(store.prStatus(t.id)?.state).toBe("merged");
+    expect(prStatusOf(t.id)?.state).toBe("merged");
     await github.refreshTask(store.getTask(t.id)!);
     expect(calls).toEqual(["graphql"]);
   });
@@ -238,7 +242,7 @@ describe("a task's PR at its turn's end", () => {
       "rate_limit",
       "repos/acme/ledger/pulls/8",
     ]);
-    expect(store.prStatus(t.id)).toMatchObject({
+    expect(prStatusOf(t.id)).toMatchObject({
       state: "merged",
       number: 8,
       error: null,
@@ -263,7 +267,7 @@ describe("a task's PR at its turn's end", () => {
       pulls: { "repos/acme/ledger/pulls/10": { state: "open", merged: false } },
     });
     await github.poll();
-    const before = store.prStatus(t.id);
+    const before = prStatusOf(t.id);
     expect(before?.state).toBe("open");
     limited = true;
     calls.length = 0;
@@ -273,7 +277,7 @@ describe("a task's PR at its turn's end", () => {
       "rate_limit",
       "repos/acme/ledger/pulls/10",
     ]);
-    expect(store.prStatus(t.id)).toEqual(before);
+    expect(prStatusOf(t.id)).toEqual(before);
   });
 });
 
@@ -336,6 +340,6 @@ describe("what one poll costs", () => {
       "notifications answered",
       "graphql answered",
     ]);
-    expect(store.prStatus(store.listTasks()[0]!.id)?.state).toBe(PrState.open);
+    expect(prStatusOf(store.listTasks()[0]!.id)?.state).toBe(PrState.open);
   });
 });

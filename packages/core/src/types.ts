@@ -441,8 +441,9 @@ export const PrQueue = {
 } as const;
 export type PrQueue = (typeof PrQueue)[keyof typeof PrQueue];
 
+// The last read of a PR, by its Subject key (github:owner/repo#N).
 export interface PrStatusRow {
-  task_id: number;
+  subject_key: string;
   repo: string;
   number: number;
   url: string;

@@ -4,10 +4,11 @@
 // its clock (pr-status.ts).
 
 import type { Tone } from "./lanes";
+import { PR_CHILDREN_FROM, type RailPr, type RailPrs } from "./rail";
 import { messageMeta } from "./meta";
 import { EdgeKind, HOLDING } from "./edges";
 import * as store from "./store";
-import { githubItem, SubjectType } from "./subjects";
+import { githubItem, subjectKey, SubjectType } from "./subjects";
 import {
   PrChecks,
   PrMergeable,
@@ -230,31 +231,121 @@ export function prLine(s: PrStatusRow): string {
     .join(" · ");
 }
 
-// The PR and its last read, when the read is of that PR.
-export function taskPrStatus(
-  task: TaskRow,
-): { pr: PrRef; status: PrStatusRow | null } | null {
-  const pr = taskPr(task);
-  if (!pr) {
-    return null;
-  }
-  const status = store.prStatus(task.id);
-  return { pr, status: status?.url === pr.url ? status : null };
+export function prKey(pr: PrRef): string {
+  return subjectKey(pr.url) ?? `github:${pr.repo.toLowerCase()}#${pr.number}`;
 }
 
-// What an open or draft PR says of a task's unmerged work (merge.ts
-// unmergedWork asks it); null for any other state or none read.
+export interface PrRead {
+  pr: PrRef;
+  status: PrStatusRow | null;
+}
+
+// The task's PR and its last read.
+export function taskPrStatus(task: TaskRow): PrRead | null {
+  const pr = taskPr(task);
+  return pr ? { pr, status: store.prStatus(prKey(pr)) } : null;
+}
+
+// The PRs a task's work is, each with its last read: the ones it works on,
+// else the one PR it has (a review, a PR link).
+export function workPrs(task: TaskRow): PrRead[] {
+  const prs = taskPrs(task);
+  const one = prs.length > 0 ? null : taskPr(task);
+  return (one ? [one] : prs).map((pr) => ({
+    pr,
+    status: store.prStatus(prKey(pr)),
+  }));
+}
+
+// Where several PRs stand together: merged once every one not closed is
+// merged, open while any is, closed when all are; null while one not
+// closed is unread.
+export function rollupState(states: (PrState | null)[]): PrState | null {
+  if (states.length === 0) {
+    return null;
+  }
+  const live = states.filter((s) => s !== PrState.closed);
+  if (live.length === 0) {
+    return PrState.closed;
+  }
+  if (live.includes(PrState.open)) {
+    return PrState.open;
+  }
+  if (live.includes(PrState.draft)) {
+    return PrState.draft;
+  }
+  return live.every((s) => s === PrState.merged) ? PrState.merged : null;
+}
+
+// Each task's PRs as the rail shows them: the PRs it works on, and the one
+// chip its row wears (its one work PR, else the PR it reviews, else a PR
+// linked to it; none when its work PRs are child rows). The lane reads
+// their state together.
+export function prsByTask(): {
+  prs: Map<number, RailPrs>;
+  states: Map<number, string>;
+} {
+  const by = new Map<number, Map<EdgeKind, RailPr[]>>();
+  for (const e of store.taskPrEdges()) {
+    const item = githubItem(e);
+    if (!item) {
+      continue;
+    }
+    const kinds = by.get(e.task_id) ?? new Map<EdgeKind, RailPr[]>();
+    const pr: RailPr = {
+      key: e.key,
+      ...item,
+      url: prUrl(item.repo, item.number),
+      status: e.status,
+    };
+    kinds.set(e.kind, [...(kinds.get(e.kind) ?? []), pr]);
+    by.set(e.task_id, kinds);
+  }
+  const prs = new Map<number, RailPrs>();
+  const states = new Map<number, string>();
+  for (const [task, kinds] of by) {
+    const work = kinds.get(EdgeKind.worksOn) ?? [];
+    const one =
+      work.length === 0
+        ? (kinds.get(EdgeKind.reviews) ?? kinds.get(EdgeKind.refs))?.at(-1)
+        : work.length < PR_CHILDREN_FROM
+          ? work[0]
+          : undefined;
+    prs.set(task, { chip: one?.status ?? null, work });
+    const state =
+      work.length > 0
+        ? rollupState(work.map((w) => w.status?.state ?? null))
+        : (one?.status?.state ?? null);
+    if (state) {
+      states.set(task, state);
+    }
+  }
+  return { prs, states };
+}
+
+export function prStatesByTask(): Map<number, string> {
+  return prsByTask().states;
+}
+
+const isOpen = (s: PrStatusRow) =>
+  s.state === PrState.open || s.state === PrState.draft;
+
+// What open or draft PRs say of a task's unmerged work (merge.ts
+// unmergedWork asks it); null when none is open or none was read.
 export function unmergedPr(task: TaskRow): string | null {
   if (task.merged_at) {
     return null;
   }
-  const s = taskPrStatus(task)?.status;
-  if (!s) {
+  const open = workPrs(task)
+    .map((w) => w.status)
+    .filter((s): s is PrStatusRow => s !== null && isOpen(s));
+  if (open.length === 0) {
     return null;
   }
-  if (s.state !== PrState.open && s.state !== PrState.draft) {
-    return null;
-  }
-  const what = s.state === PrState.draft ? "a draft" : "open";
-  return `PR #${s.number} is ${what}, not merged${s.error ? " (as of its last read)" : ""}`;
+  return open
+    .map((s) => {
+      const what = s.state === PrState.draft ? "a draft" : "open";
+      return `PR #${s.number} is ${what}, not merged${s.error ? " (as of its last read)" : ""}`;
+    })
+    .join("; ");
 }

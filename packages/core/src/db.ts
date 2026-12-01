@@ -4,8 +4,32 @@
 
 import { Database } from "bun:sqlite";
 import { backfillEdges, EDGES_SCHEMA } from "./edges";
+import { subjectKey } from "./subjects";
 import { paths, ensureHome } from "./paths";
 import { costBefore } from "./session-log";
+
+// The last read of each PR a task holds (checks, reviews, state), by its
+// Subject, for the rail and the Canvas's header. core/pr.ts finds a task's
+// PRs; @riker/github refreshes the rows.
+function prStatusDdl(name: string): string {
+  return `CREATE TABLE IF NOT EXISTS ${name} (
+  subject_key TEXT PRIMARY KEY,
+  repo TEXT NOT NULL,
+  number INTEGER NOT NULL,
+  url TEXT NOT NULL,
+  state TEXT NOT NULL,
+  checks TEXT NOT NULL,
+  review TEXT NOT NULL,
+  mergeable TEXT NOT NULL,
+  fetched_at TEXT NOT NULL,
+  error TEXT,
+  queue TEXT NOT NULL DEFAULT 'none',
+  queue_position INTEGER,
+  queue_reason TEXT,
+  base TEXT
+);`;
+}
+const PR_STATUS = prStatusDdl("pr_status");
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS tasks (
@@ -210,23 +234,7 @@ CREATE TABLE IF NOT EXISTS moves (
 );
 CREATE INDEX IF NOT EXISTS moves_status ON moves(status);
 
--- The last read of a task's PR (checks, reviews, state), for the rail and
--- the table's header. core/pr.ts finds the PR and refreshes the row.
-CREATE TABLE IF NOT EXISTS pr_status (
-  task_id INTEGER PRIMARY KEY REFERENCES tasks(id),
-  repo TEXT NOT NULL,
-  number INTEGER NOT NULL,
-  url TEXT NOT NULL,
-  state TEXT NOT NULL,
-  checks TEXT NOT NULL,
-  review TEXT NOT NULL,
-  mergeable TEXT NOT NULL,
-  fetched_at TEXT NOT NULL,
-  error TEXT,
-  queue TEXT NOT NULL DEFAULT 'none',
-  queue_position INTEGER,
-  queue_reason TEXT
-);
+${PR_STATUS}
 
 CREATE TABLE IF NOT EXISTS doc_proposals (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -687,6 +695,7 @@ export function migrate(db: Database): void {
   }
   backfillTriage(db);
   remindersToTimers(db);
+  prStatusBySubject(db);
   if (
     [
       "kv",
@@ -703,6 +712,49 @@ export function migrate(db: Database): void {
   if (columns(db, "tasks").includes("watching")) {
     db.exec("ALTER TABLE tasks DROP COLUMN watching");
   }
+}
+
+// pr_status rows keyed by task (task_id): each becomes its PR's row, the
+// latest read of a PR two tasks shared winning.
+function prStatusBySubject(db: Database): void {
+  if (!columns(db, "pr_status").includes("task_id")) {
+    return;
+  }
+  const rows = db
+    .query("SELECT * FROM pr_status ORDER BY fetched_at")
+    .all() as Record<string, string | number | null>[];
+  db.transaction(() => {
+    db.exec(prStatusDdl("pr_status_by_subject"));
+    const put = db.query(
+      `INSERT OR REPLACE INTO pr_status_by_subject (subject_key, repo, number, url, state, checks,
+         review, mergeable, fetched_at, error, queue, queue_position, queue_reason, base)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const r of rows) {
+      const key = subjectKey(String(r.url));
+      if (!key) {
+        continue;
+      }
+      put.run(
+        key,
+        r.repo,
+        r.number,
+        r.url,
+        r.state,
+        r.checks,
+        r.review,
+        r.mergeable,
+        r.fetched_at,
+        r.error,
+        r.queue ?? "none",
+        r.queue_position ?? null,
+        r.queue_reason ?? null,
+        r.base ?? null,
+      );
+    }
+    db.exec("DROP TABLE pr_status");
+    db.exec("ALTER TABLE pr_status_by_subject RENAME TO pr_status");
+  })();
 }
 
 // A spend row with no session holds its session's running total (claude -p

@@ -76,7 +76,7 @@ describe("finding a task's PR", () => {
 
 describe("words for it", () => {
   const row = (patch: Partial<PrStatusRow>): PrStatusRow => ({
-    task_id: 1,
+    subject_key: "github:acme/ledger#219",
     repo: "acme/ledger",
     number: 219,
     url: "u",
@@ -142,7 +142,7 @@ describe("what an open PR says at done", () => {
     const t = issueTask();
     linkPr(t.id, PR);
     store.setPrStatus({
-      task_id: t.id,
+      subject_key: "github:acme/ledger#230",
       repo: "acme/ledger",
       number: 230,
       url: PR,

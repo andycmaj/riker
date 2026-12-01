@@ -9,7 +9,7 @@ import { inboxCount, inboxRows, inboxRuns } from "./inbox";
 import { boardColumnOf, type BoardColumn } from "./lanes";
 import { projectProgress, projectSummary, railProjects } from "./lookup";
 import { perfOn, timing } from "./perf";
-import { taskPr, taskPrStatus } from "./pr";
+import { prsByTask, taskPr, taskPrStatus, workPrs } from "./pr";
 import { buildRail, localDay, type RailSection } from "./rail";
 import { spendReport } from "./spend";
 import * as store from "./store";
@@ -54,6 +54,7 @@ function rail(now: Date, pending: Set<number>): RailSection[] {
       asked.set(id, last.received_at);
     }
   }
+  const held = prsByTask();
   return buildRail({
     home: store.homeTask(),
     projects: railProjects(),
@@ -63,7 +64,8 @@ function rail(now: Date, pending: Set<number>): RailSection[] {
     asked,
     lastHeard,
     now,
-    prStates: store.prStates(),
+    prStates: held.states,
+    prs: held.prs,
     blockers: store.allBlockers(),
     wins: store.winsOn(localDay(now)),
     due: store.ringingTimers(),
@@ -135,6 +137,7 @@ function reads(desk: LiveCheck) {
       [T.tasks, T.edges, T.subjects, T.messages, T.prStatus],
       taskPrStatus,
     ],
+    workPrs: [[T.tasks, T.edges, T.subjects, T.messages, T.prStatus], workPrs],
     briefEditable: [[T.tasks, T.sessions], briefEditable],
     proposals: [[T.proposals], store.proposalsForTask],
     project: [[T.projects], store.getProject],

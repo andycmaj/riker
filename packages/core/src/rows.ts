@@ -112,7 +112,7 @@ export function actionRailWord(
   };
 }
 
-// What a story or journal reader lists to open, numbered: the task's PR,
+// What a story or journal reader lists to open, numbered: the task's PRs,
 // the thread it came from, its links, then its project's docs. One row per
 // URL, the first place it is named winning.
 export interface DocLink {
@@ -120,17 +120,22 @@ export interface DocLink {
   url: string;
 }
 
+type PrLink = { repo: string; number: number; url: string };
+
 export function docLinks(parts: {
-  pr?: { repo: string; number: number; url: string } | null;
+  pr?: PrLink | null;
+  // Every PR the task works on, the one `pr` among them or not.
+  prs?: PrLink[];
   source?: string | null;
   task?: { url: string; title: string | null }[];
   project?: { url: string; title: string | null }[];
 }): DocLink[] {
   const short = (u: string) => u.replace(/^(https?|file):\/\//, "");
   const all: DocLink[] = [
-    ...(parts.pr
-      ? [{ label: `PR ${parts.pr.repo}#${parts.pr.number}`, url: parts.pr.url }]
-      : []),
+    ...[...(parts.pr ? [parts.pr] : []), ...(parts.prs ?? [])].map((pr) => ({
+      label: `PR ${pr.repo}#${pr.number}`,
+      url: pr.url,
+    })),
     ...(parts.source ? [{ label: "thread", url: parts.source }] : []),
     ...(parts.task ?? []).map((l) => ({
       label: l.title ?? short(l.url),

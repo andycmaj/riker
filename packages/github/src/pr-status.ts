@@ -1,9 +1,9 @@
-// What GitHub says about each task's PR, read on the GitHub clock into
-// pr_status, 25 PRs to one GraphQL query. The rail's words for it are core's
-// (core/pr.ts).
+// What GitHub says about each PR an open task holds, read on the GitHub
+// clock into pr_status by the PR's Subject, 25 PRs to one GraphQL query.
+// The rail's words for it are core's (core/pr.ts).
 
 import { errorMessage, logger } from "@riker/core/log";
-import { taskPr, type PrRef } from "@riker/core/pr";
+import { prKey, reviewedPr, taskPr, taskPrs, type PrRef } from "@riker/core/pr";
 import * as store from "@riker/core/store";
 import type { GithubClient } from "./client";
 import {
@@ -274,9 +274,9 @@ export function prBatchVia(client: GithubClient): PrFetch {
   };
 }
 
-function setFromView(task: TaskRow, pr: PrRef, view: GhPrView): PrStatusRow {
+function setFromView(pr: PrRef, view: GhPrView): PrStatusRow {
   const row: PrStatusRow = {
-    task_id: task.id,
+    subject_key: prKey(pr),
     ...pr,
     ...readPrView(view),
     fetched_at: new Date().toISOString(),
@@ -286,52 +286,65 @@ function setFromView(task: TaskRow, pr: PrRef, view: GhPrView): PrStatusRow {
   return row;
 }
 
+// The PRs a task's status shows: every one it works on, the one it
+// reviews, and its one PR when it holds none.
+export function prsToRead(task: TaskRow): PrRef[] {
+  const out = new Map<string, PrRef>();
+  for (const pr of [...taskPrs(task), reviewedPr(task), taskPr(task)]) {
+    if (pr) {
+      out.set(prKey(pr), pr);
+    }
+  }
+  return [...out.values()];
+}
+
+// Every PR of the task, in one batch. A PR that errs is marked stale; the
+// first error is thrown once the rest are written.
 export async function refreshPrStatus(
   task: TaskRow,
   fetch: PrFetch,
-): Promise<PrStatusRow | null> {
-  const pr = taskPr(task);
-  if (!pr) {
-    return null;
+  only?: PrRef[],
+): Promise<PrStatusRow[]> {
+  const prs = only ?? prsToRead(task);
+  if (prs.length === 0) {
+    return [];
   }
-  const got = (await fetch([pr])).views.get(pr.url);
-  if (!got) {
-    throw new Error("not found");
+  const { views } = await fetch(prs);
+  const rows: PrStatusRow[] = [];
+  let failed: Error | null = null;
+  for (const pr of prs) {
+    const got = views.get(pr.url) ?? new Error("not found");
+    if (got instanceof Error) {
+      store.markPrStale(prKey(pr), got.message);
+      failed ??= got;
+      continue;
+    }
+    rows.push(setFromView(pr, got));
   }
-  if (got instanceof Error) {
-    throw got;
+  if (failed) {
+    throw failed;
   }
-  return setFromView(task, pr, got);
+  return rows;
 }
 
 // A closed PR can be reopened, but rarely: it is read again now and then.
 const CLOSED_EVERY_MS = 30 * 60_000;
 
-// Work still in front of the owner, whose PR can still change. A merged PR
-// is read once more only if the task now points at another PR.
-function wantsRefresh(task: TaskRow): PrRef | null {
-  if (task.status !== TaskStatus.open && task.status !== TaskStatus.later) {
-    return null;
-  }
-  const pr = taskPr(task);
-  if (!pr) {
-    return null;
-  }
-  const last = store.prStatus(task.id);
-  if (!last || last.url !== pr.url) {
-    return pr;
+// A PR of work still in front of the owner, which can still change. A
+// merged one is not read again.
+function wantsRefresh(pr: PrRef): boolean {
+  const last = store.prStatus(prKey(pr));
+  if (!last) {
+    return true;
   }
   if (last.state === PrState.merged) {
-    return null;
+    return false;
   }
-  if (
+  return !(
     last.state === PrState.closed &&
     !last.error &&
     Date.now() - Date.parse(last.fetched_at) < CLOSED_EVERY_MS
-  ) {
-    return null;
-  }
-  return pr;
+  );
 }
 
 // How a round of PR reads went, for the GitHub status line.
@@ -371,21 +384,23 @@ export async function refreshPrStatuses(
     budget: null,
   };
   // Two tasks can be about the same PR; it is read once.
-  const byUrl = new Map<string, { pr: PrRef; tasks: TaskRow[] }>();
+  const byKey = new Map<string, { pr: PrRef }>();
   for (const task of store.listTasks()) {
-    const pr = wantsRefresh(task);
-    if (!pr) {
+    if (task.status !== TaskStatus.open && task.status !== TaskStatus.later) {
       continue;
     }
-    if (gate && !gate.prAllowed(pr.url)) {
-      out.skipped++;
-      continue;
+    for (const pr of prsToRead(task)) {
+      if (byKey.has(prKey(pr)) || !wantsRefresh(pr)) {
+        continue;
+      }
+      if (gate && !gate.prAllowed(pr.url)) {
+        out.skipped++;
+        continue;
+      }
+      byKey.set(prKey(pr), { pr });
     }
-    const entry = byUrl.get(pr.url) ?? { pr, tasks: [] };
-    entry.tasks.push(task);
-    byUrl.set(pr.url, entry);
   }
-  const wanted = [...byUrl.values()];
+  const wanted = [...byKey.values()];
   for (let i = 0; i < wanted.length; i += PR_BATCH) {
     const chunk = wanted.slice(i, i + PR_BATCH);
     if (out.limited || (out.budget && out.budget.remaining < reserve)) {
@@ -408,31 +423,25 @@ export async function refreshPrStatuses(
       out.failed += chunk.length;
       out.error = message;
       for (const c of chunk) {
-        for (const t of c.tasks) {
-          store.markPrStale(t.id, message);
-        }
+        store.markPrStale(prKey(c.pr), message);
       }
       continue;
     }
     if (batch.budget) {
       out.budget = batch.budget;
     }
-    for (const { pr, tasks } of chunk) {
+    for (const { pr } of chunk) {
       const got = batch.views.get(pr.url) ?? new Error("not in the answer");
       if (got instanceof Error) {
         log.warn("pr status failed", { pr: pr.url, error: got.message });
         out.failed++;
         out.error = got.message;
         gate?.prFailed(pr.url);
-        for (const t of tasks) {
-          store.markPrStale(t.id, got.message);
-        }
+        store.markPrStale(prKey(pr), got.message);
         continue;
       }
       gate?.prSucceeded(pr.url);
-      for (const t of tasks) {
-        setFromView(t, pr, got);
-      }
+      setFromView(pr, got);
       out.ok++;
     }
   }
@@ -452,7 +461,6 @@ export interface GhRestPull {
 // rate limit. Writes only an end (merged, closed), over what was last read;
 // an open PR keeps its last full read. True when it wrote.
 export async function refreshPrEndRest(
-  task: TaskRow,
   pr: PrRef,
   api: (path: string) => Promise<unknown>,
 ): Promise<boolean> {
@@ -465,10 +473,9 @@ export async function refreshPrEndRest(
   if (!state) {
     return false;
   }
-  const last = store.prStatus(task.id);
-  const kept = last?.url === pr.url ? last : null;
+  const kept = store.prStatus(prKey(pr));
   store.setPrStatus({
-    task_id: task.id,
+    subject_key: prKey(pr),
     ...pr,
     state,
     checks: kept?.checks ?? PrChecks.none,

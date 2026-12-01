@@ -577,14 +577,18 @@ export function tasksForProject(projectId: number): TaskRow[] {
 
 // ── PR status (core/pr.ts reads GitHub; this keeps the last answer) ─────
 
-export function prStatus(taskId: number): PrStatusRow | null {
-  return one<PrStatusRow>("SELECT * FROM pr_status WHERE task_id = ?", taskId);
+export function prStatus(subjectKey: string): PrStatusRow | null {
+  return one<PrStatusRow>(
+    "SELECT * FROM pr_status WHERE subject_key = ?",
+    subjectKey,
+  );
 }
 
 // A read that changed nothing only moves fetched_at, without a redraw. The
-// base shows nowhere, so its change alone redraws nothing either.
+// base shows nowhere, so its change alone redraws nothing either. The PR's
+// Subject keeps the one word its rows show.
 export function setPrStatus(row: PrStatusRow): void {
-  const had = prStatus(row.task_id);
+  const had = prStatus(row.subject_key);
   const same =
     had !== null &&
     (
@@ -602,16 +606,16 @@ export function setPrStatus(row: PrStatusRow): void {
         "error",
       ] as const
     ).every((k) => had[k] === row[k]);
-  const sql = `INSERT INTO pr_status (task_id, repo, number, url, state, checks, review, mergeable,
+  const sql = `INSERT INTO pr_status (subject_key, repo, number, url, state, checks, review, mergeable,
        queue, queue_position, queue_reason, fetched_at, error, base)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (task_id) DO UPDATE SET repo = excluded.repo, number = excluded.number,
+     ON CONFLICT (subject_key) DO UPDATE SET repo = excluded.repo, number = excluded.number,
        url = excluded.url, state = excluded.state, checks = excluded.checks,
        review = excluded.review, mergeable = excluded.mergeable, queue = excluded.queue,
        queue_position = excluded.queue_position, queue_reason = excluded.queue_reason,
        fetched_at = excluded.fetched_at, error = excluded.error, base = excluded.base`;
   const params = [
-    row.task_id,
+    row.subject_key,
     row.repo,
     row.number,
     row.url,
@@ -630,19 +634,28 @@ export function setPrStatus(row: PrStatusRow): void {
     db()
       .query(sql)
       .run(...params);
-  } else {
-    run(sql, ...params);
+    return;
   }
+  batch(() => {
+    run(sql, ...params);
+    run(
+      "UPDATE subjects SET state = ?, fetched_at = ?, error = ? WHERE key = ?",
+      row.state,
+      row.fetched_at,
+      row.error,
+      row.subject_key,
+    );
+  });
 }
 
 // The last read failed: what the row says is kept, and marked stale. A row
 // already stale for the same reason is left alone, so a failing PR does not
 // wake the TUI every poll.
-export function markPrStale(taskId: number, error: string): void {
+export function markPrStale(subjectKey: string, error: string): void {
   run(
-    "UPDATE pr_status SET error = ? WHERE task_id = ? AND error IS NOT ?",
+    "UPDATE pr_status SET error = ? WHERE subject_key = ? AND error IS NOT ?",
     error,
-    taskId,
+    subjectKey,
     error,
   );
 }
@@ -1981,12 +1994,36 @@ export function taskSpendOn(taskId: number, day: string): SpendTotal {
 }
 
 // Task id -> its PR's last read state, for every task with one.
-export function prStates(): Map<number, string> {
-  return new Map(
-    all<{ task_id: number; state: string }>(
-      "SELECT task_id, state FROM pr_status",
-    ).map((r) => [r.task_id, r.state]),
+// Every task's edge to a PR (works on, reviews, a PR link), oldest first,
+// with the PR's last read.
+export function taskPrEdges(): {
+  task_id: number;
+  kind: EdgeKind;
+  key: string;
+  url: string | null;
+  source: string;
+  type: SubjectType;
+  status: PrStatusRow | null;
+}[] {
+  const rows = all<{
+    task_id: number;
+    kind: EdgeKind;
+    key: string;
+    url: string | null;
+    source: string;
+    type: SubjectType;
+  }>(
+    `SELECT CAST(substr(e.from_key, 6) AS INTEGER) AS task_id, e.kind, s.key, s.url, s.source, s.type
+     FROM edges e JOIN subjects s ON s.key = e.to_key
+     WHERE e.from_key LIKE 'task:%'
+       AND ((e.kind IN (${HOLDS}) AND s.type IN ('pr', 'issue-or-pr'))
+         OR (e.kind = '${EdgeKind.refs}' AND s.type = 'pr'))
+     ORDER BY e.at, e.rowid`,
   );
+  const statuses = new Map(
+    all<PrStatusRow>("SELECT * FROM pr_status").map((r) => [r.subject_key, r]),
+  );
+  return rows.map((r) => ({ ...r, status: statuses.get(r.key) ?? null }));
 }
 
 // ── task status (the row-level half; lifecycle.ts owns the agent's side) ─

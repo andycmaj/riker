@@ -51,7 +51,7 @@ describe("the moves bus", () => {
     const url = "https://github.com/acme/api/pull/7";
     store.linkThread(task.id, "github:acme/api#7");
     store.setPrStatus({
-      task_id: task.id,
+      subject_key: "github:acme/api#7",
       repo: "acme/api",
       number: 7,
       url,

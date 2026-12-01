@@ -260,7 +260,7 @@ describe("the guide action", () => {
       const made = codingTask(dir);
       store.updateTask(made.task.id, { url: PR });
       store.setPrStatus({
-        task_id: made.task.id,
+        subject_key: "github:acme/math#12",
         repo: "acme/math",
         number: 12,
         url: PR,
@@ -312,7 +312,7 @@ describe("the guide action", () => {
       const dir = stacked();
       answering(`\`\`\`json\n${JSON.stringify(ANSWER)}\n\`\`\``);
       const { engine, task } = stackedTask(dir, null);
-      store.markPrStale(task.id, "HTTP 502");
+      store.markPrStale("github:acme/math#12", "HTTP 502");
       const started = engine.desk.runAction(task.id, "guide");
       if ("error" in started) {
         throw new Error(started.error);

@@ -44,6 +44,7 @@ import { FakeMux } from "@riker/core/test/support/fake-mux";
 import {
   fakeBrain,
   freshHome,
+  prStatusOf,
   testConfig,
 } from "@riker/core/test/support/helpers";
 
@@ -258,7 +259,7 @@ describe("the engine on the sim", () => {
     }
     const feedback = unreadFeedback(work.id);
     expect(feedback.map((m) => m.author)).toEqual(["alice", "alice"]);
-    const pr = store.prStatus(work.id);
+    const pr = prStatusOf(work.id);
     expect(pr?.state).toBe(PrState.merged);
     expect(prChip(pr!).text).toBe("#1 merged");
     expect(store.getTask(work.id)?.merged_at).not.toBeNull();

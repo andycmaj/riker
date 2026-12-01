@@ -227,7 +227,7 @@ describe("capabilities", () => {
     ]);
   });
 
-  test("a manager holds the assistant's grants and its own; the assistant only its own", () => {
+  test("each role holds only its own grants: a manager inherits nothing from the assistant", () => {
     const config = withCaps({
       grants: {
         assistant: ["slack.read", "notion.read"],
@@ -235,9 +235,14 @@ describe("capabilities", () => {
       },
     });
     const manager = capabilityAllow("manager", config);
-    expect(manager).toContain("mcp__claude_ai_Slack__slack_read_thread");
     expect(manager).toContain("mcp__claude_ai_Notion__notion-update-page");
-    expect(manager.filter((r) => r.endsWith("notion-fetch"))).toHaveLength(1);
+    expect(manager.filter((r) => r.includes("Slack"))).toEqual([]);
+    expect(
+      capabilityAllow(
+        "manager",
+        withCaps({ grants: { assistant: ["slack.read"] } }),
+      ),
+    ).toEqual([]);
     const assistant = capabilityAllow("assistant", config);
     expect(assistant).toContain("mcp__claude_ai_Notion__notion-fetch");
     expect(assistant.filter((r) => /notion-(create|update)/.test(r))).toEqual(
@@ -649,16 +654,17 @@ describe("Claude Docs grants", () => {
     expect(
       grantHint(`${NOTION}notion-delete-pages`, "manager", none, FILE),
     ).toContain("no capability in Riker grants it");
-    const viaAssistant = withCaps({ grants: { assistant: ["notion.write"] } });
+    const assistantOnly = withCaps({ grants: { assistant: ["notion.write"] } });
     expect(
-      grantHint(
-        `${NOTION}notion-update-comment`,
-        "manager",
-        viaAssistant,
-        FILE,
-      ),
+      grantHint(`${NOTION}notion-update-page`, "manager", assistantOnly, FILE),
+    ).toBe(
+      `${NOTION}notion-update-page: add "notion.write" to capabilities.grants.manager in ${FILE}.`,
+    );
+    const managerHas = withCaps({ grants: { manager: ["notion.write"] } });
+    expect(
+      grantHint(`${NOTION}notion-update-comment`, "manager", managerHas, FILE),
     ).toContain(
-      `"notion.write" is in capabilities.grants.assistant, but its tools leave "notion-update-comment" out`,
+      `"notion.write" is in capabilities.grants.manager, but its tools leave "notion-update-comment" out`,
     );
     expect(
       grantHint("mcp__someone_else__thing", "general", none, FILE),

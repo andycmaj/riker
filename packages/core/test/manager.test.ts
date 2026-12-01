@@ -137,14 +137,17 @@ describe("a project's manager", () => {
     ).toEqual([]);
   });
 
-  test("a manager runs on the manager role: the assistant's grants plus its own", () => {
+  test("a manager runs on the manager role's own grants, none of the assistant's", () => {
     const p = project();
     const config = testConfig().get();
     const granted = {
       ...config,
       capabilities: {
         ...config.capabilities,
-        grants: { assistant: ["notion.read"], manager: ["notion.write"] },
+        grants: {
+          assistant: ["notion.read", "slack.read"],
+          manager: ["notion.write"],
+        },
       },
     };
     const call = managerCall(
@@ -164,6 +167,7 @@ describe("a project's manager", () => {
         "mcp__claude_ai_Notion__notion-create-comment",
       ]),
     );
+    expect((call.allow ?? []).filter((r) => r.includes("Slack"))).toEqual([]);
     expect(call.system).toContain("## Notion");
     expect(call.system).toContain("capabilities.grants.manager");
     expect(call.system).toContain("notion.write");

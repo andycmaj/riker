@@ -403,8 +403,8 @@ Tests live beside their package (`packages/<name>/test/`).
   sees it. A turn's path, its command line and what it costs in the prompt
   cache are `docs/assistant-lifecycle.md`.
 - **What a headless agent may call is `core/capabilities.ts`.** Config
-  grants each role (`general`, `assistant`, and `manager`, which has the
-  assistant's grants plus its own) capabilities: connector tools
+  grants each role (`general`, `assistant`, `manager`; none inherits
+  another's) capabilities: connector tools
   (`slack.read`), commands (`Bash(<cmd>:*)`) or a Claude Code plugin, loaded
   with `--plugin-dir` and its hooks off. A skill's `allowed-tools` join the
   allow list once it runs, so a plugin whose skills ask for more than its

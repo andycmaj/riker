@@ -7,7 +7,7 @@
 // notion.write) names.
 //
 // Roles: `general` (task agents), `assistant` (Home) and `manager` (a
-// project's manager), which has the assistant's grants plus its own.
+// project's manager). Each holds only what its own grants list names.
 //
 // A capability can also be a Claude Code plugin or a command. A plugin's
 // skills run without a rule and add their allowed-tools to the session once
@@ -196,17 +196,6 @@ export function deniedNote(turns: TurnRow[]): string {
 }
 
 export type Role = "general" | "assistant" | "manager";
-
-// The capabilities a role holds: a manager has the assistant's and its own.
-export function grantedTo(
-  role: Role,
-  caps: RikerConfig["capabilities"],
-): string[] {
-  const own = caps.grants[role] ?? [];
-  return role === "manager"
-    ? [...new Set([...(caps.grants.assistant ?? []), ...own])]
-    : own;
-}
 
 // MCP tool rules a capability grants.
 export function resolveCapability(
@@ -476,7 +465,7 @@ export interface Grant {
 
 export function capabilityGrant(role: Role, config: RikerConfig): Grant {
   const caps = config.capabilities;
-  const granted = grantedTo(role, caps);
+  const granted = config.capabilities.grants[role] ?? [];
   const commands = [
     ...new Set(granted.flatMap((c) => resolveCommands(c, caps))),
   ];
@@ -526,7 +515,7 @@ export function grantHint(
   if (!candidates.length) {
     return null;
   }
-  const granted = new Set(grantedTo(role, caps));
+  const granted = new Set(caps.grants[role] ?? []);
   // A capability that has it by default beats one that needs a tools
   // override, and a read beats a write.
   const byDefault = candidates.find(([, spec]) => spec.tools.includes(bare));
@@ -537,11 +526,7 @@ export function grantHint(
   }
   const [name] = found;
   if (granted.has(name)) {
-    // A manager may hold it through the assistant's grants.
-    const where = (caps.grants[role] ?? []).includes(name)
-      ? key
-      : "capabilities.grants.assistant";
-    return `${tool}: "${name}" is in ${where}, but its tools leave "${bare}" out: list it in capabilities.tools["${name}"] in ${file}.`;
+    return `${tool}: "${name}" is in ${key}, but its tools leave "${bare}" out: list it in capabilities.tools["${name}"] in ${file}.`;
   }
   const extra = byDefault
     ? ""
@@ -570,14 +555,14 @@ export function connectorNote(
   config: RikerConfig,
   file = paths.config(),
 ): string {
-  const granted = grantedTo(role, config.capabilities).filter(
+  const granted = (config.capabilities.grants[role] ?? []).filter(
     (name) => CAPABILITIES[name],
   );
   const offered = Object.entries(CAPABILITIES)
     .map(([name, spec]) => `${name} (${spec.about})`)
     .join(", ");
   return [
-    `Connector tools (claude.ai Slack, Claude Docs, Notion) run only for capabilities the owner grants you in ${file} under capabilities.grants.${role}${role === "manager" ? " (a project's manager also has everything under capabilities.grants.assistant)" : ""}, for example "capabilities": {"grants": {"${role}": ["docs.read", "docs.write"]}}. Riker offers: ${offered}. Granted to you now: ${granted.join(", ") || "none"}.`,
+    `Connector tools (claude.ai Slack, Claude Docs, Notion) run only for capabilities the owner grants you in ${file} under capabilities.grants.${role}, for example "capabilities": {"grants": {"${role}": ["docs.read", "docs.write"]}}. Riker offers: ${offered}. Granted to you now: ${granted.join(", ") || "none"}.`,
     "When the owner asks how to enable one, tell them that key and capability. Never edit that file yourself, and never ask the owner to approve a call: nothing can, only a grant.",
   ].join("\n");
 }
@@ -585,7 +570,7 @@ export function connectorNote(
 // How to work with Claude Docs headless, once a role may read or make them.
 export function docsNote(role: Role, config: RikerConfig): string {
   const caps = config.capabilities;
-  const granted = grantedTo(role, caps).filter(
+  const granted = (caps.grants[role] ?? []).filter(
     (name) =>
       (caps.servers[name] ?? CAPABILITIES[name]?.server) === DOCS_SERVER,
   );
@@ -613,7 +598,7 @@ export function docsNote(role: Role, config: RikerConfig): string {
 
 // How to write to Notion headless, once a role may.
 export function notionNote(role: Role, config: RikerConfig): string {
-  if (!grantedTo(role, config.capabilities).includes("notion.write")) {
+  if (!(config.capabilities.grants[role] ?? []).includes("notion.write")) {
     return "";
   }
   const ref = role === "general" ? "<this task's ref>" : "RIKER-0000";

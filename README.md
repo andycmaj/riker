@@ -181,7 +181,7 @@ read their own defaults under what you write:
   "theme": "default",
   "log": { "enabled": false, "level": "info" },
   "capabilities": {
-    "grants": { "general": ["slack.read", "docs.read", "notion.read"], "assistant": ["slack.read", "notion.read"] }
+    "grants": { "general": ["slack.read", "docs.read", "notion.read"], "assistant": ["slack.read", "notion.read"], "manager": ["slack.read", "notion.read"] }
   }
 }
 ```
@@ -303,8 +303,8 @@ The design and its limits are in [`docs/slack-remote.md`](docs/slack-remote.md).
 Agents and the Home assistant get no connector tools unless you grant them.
 `capabilities.grants` lists, per role (`general` for agents, `assistant` for
 Home, `manager` for a project's manager), the capabilities that role may use.
-A manager has everything granted to `assistant` plus what `manager` lists, so
-a grant under `manager` reaches managers and not Home:
+No role inherits another's: a manager gets only what `manager` lists, so list
+there every capability managers need (reads too):
 
 - `slack.read`: read and search Slack through the claude.ai Slack connector
   (threads, channels, canvases, files, lists, profiles, search)
@@ -331,11 +331,14 @@ Assistant read them:
 ```
 
 To let project managers push notes, specs and status into Notion, and no
-one else:
+one else (`notion.write` brings the Notion reads with it):
 
 ```json
 "capabilities": {
-  "grants": { "assistant": ["notion.read"], "manager": ["notion.write"] }
+  "grants": {
+    "assistant": ["slack.read", "notion.read"],
+    "manager": ["slack.read", "notion.write"]
+  }
 }
 ```
 

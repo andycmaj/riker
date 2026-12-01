@@ -168,8 +168,7 @@ export interface RikerConfig {
     plugins: Record<string, string>;
     // capability -> commands allowed on Bash ("plannotator annotate").
     commands: Record<string, string[]>;
-    // role -> capabilities. A manager has the assistant's grants plus its
-    // own.
+    // role -> capabilities; no role inherits another's.
     grants: { general?: string[]; assistant?: string[]; manager?: string[] };
   };
   // Task actions by name (core/task-actions.ts): a built-in changed field by

@@ -1,11 +1,11 @@
-# Subjects: external entities as a graph (proposal)
+# Subjects: external entities as a graph
 
-Status: proposal, waiting on the owner. Nothing here is built.
+Status: accepted (decisions below). Stages 0 to 3 are built.
 
 A **Subject** is a thing outside Riker that work is about: a PR, an issue, a
 repo, a Slack thread, a Notion page, a doc or artifact, a CI run. Subjects
 are nodes. Tasks and projects are nodes too, but they stay in their own
-tables. **Relations** are the directed edges between any two of them. Every
+tables. **Edges** are the directed edges between any two of them. Every
 Subject has one key, so "a PR is in at most one open task" becomes a rule
 of the model and no longer one triage rule among many.
 
@@ -153,9 +153,9 @@ me" read the graph and stop comparing config strings.
 ### 3. Edges: types and direction
 
 ```
-relations
+edges
   from_key  TEXT NOT NULL    -- task:841 | project:3 | <subject key>
-  rel       TEXT NOT NULL
+  kind      TEXT NOT NULL
   to_key    TEXT NOT NULL    -- <subject key>
   by        TEXT NOT NULL    -- triage | owner | agent RIKER-0841 | ingest | github
   note      TEXT             -- "where the review was asked"
@@ -163,13 +163,13 @@ relations
   evidence  TEXT CHECK (evidence IS NULL OR json_valid(evidence))
                              -- why a rule made it: {"rule":"slack-profile","value":"octo"}
   at        TEXT NOT NULL
-  PRIMARY KEY (from_key, rel, to_key)
+  PRIMARY KEY (from_key, kind, to_key)
 ```
 
 Tasks and projects are endpoints written as `task:<id>` and `project:<id>`.
 They do not become Subject rows: the existing tables remain their home.
 
-| rel | from → to | Routes replies? | Exclusive? | Replaces |
+| kind | from → to | Routes replies? | Exclusive? | Replaces |
 | --- | --- | --- | --- | --- |
 | `works_on` | task → PR (also repo, branch) | yes | **yes** | `task_threads` PRs, `riker-tools pr`, `tasks.url` for PRs, `pr_status.task_id` |
 | `reviews` | task → PR | yes | **yes** | `REVIEW_LINK_TITLE` link + `branch: pr:N` |
@@ -187,12 +187,11 @@ They do not become Subject rows: the existing tables remain their home.
 Two properties replace ad hoc rules:
 
 - **Routing**: an incoming message goes to the open task that has a routing
-  edge to its Subject. `ON_THREAD` becomes one query over `relations`.
+  edge to its Subject. `ON_THREAD` becomes one query over `edges`.
 - **Exclusivity**: a PR has at most one open task holding it through an
-  exclusive edge. One function, `relate()`, enforces this for triage, the
-  owner and agents alike. When the PR is already held, `relate()` returns
-  the holding task, and the caller joins that task (triage, RIKER-0835's
-  manual review) or tells the agent "held by RIKER-0xxx". SQLite cannot put
+  exclusive edge. One function, `addEdge()`, enforces this for triage, the
+  owner and agents alike. When the PR is already held, `addEdge()` returns
+  the holding task, and the caller joins that task (triage, a manual review) or tells the agent "held by RIKER-0xxx". SQLite cannot put
   a partial unique index across two tables, so this is checked in code
   inside the write transaction.
 
@@ -202,7 +201,7 @@ Both tables go in the same `riker.db`. Each gets `table_versions` triggers,
 so the read model invalidates on them. Riker does not need a graph
 database: the graph holds thousands of rows, and "what is connected to X"
 is a recursive CTE capped at depth 2. Undo: `onTask` snapshots cover the
-task's own edges, so a `relate` counts as a task change.
+task's own edges, so an `addEdge` counts as a task change.
 
 ### 5. How sources feed it and keep it fresh
 
@@ -261,8 +260,8 @@ interface SubjectSource {
 ### 7. The existing link and knowledge features
 
 - **Task and project links** become `refs` edges, and the Docs tab
-  (`documents.ts`) becomes a query over `subjects` + `relations`. A
-  `DocOwner` *is* an edge, and the "source" column is `rel` + `by`. Docs
+  (`documents.ts`) becomes a query over `subjects` + `edges`. A
+  `DocOwner` *is* an edge, and the "source" column is `kind` + `by`. Docs
   found in messages and notes also become `mentions`. The Docs tab is the
   most natural first consumer.
 - **People in LEARNED.md** ("Your people") stays prose the owner writes.
@@ -282,14 +281,14 @@ Each stage ships alone and leaves Riker working.
 0. **Keys only.** Add `core/subjects.ts` with `subjectKey()` and a parser
    per source, plus a table test. `docKey()` and `taskPr()` call it. No
    storage changes.
-1. **Tables, backfill, dual write.** Create `subjects` and `relations`, and
+1. **Tables, backfill, dual write.** Create `subjects` and `edges`, and
    backfill them from `tasks.thread_key`, `task_threads`, `task_links`,
    `project_links`, `tasks.url` and `pr_status`. `linkThread`,
    `addTaskLink` and `addProjectLink` also write edges. Readers stay as they
    are. A test checks that the edges match the legacy tables.
-2. **Readers switch.** Routing, dedupe (`relate()` exclusivity), `taskPr`
-   and the Docs tab now read edges. RIKER-0835's manual review goes through
-   `relate(task, pr, reviews)`.
+2. **Readers switch.** Routing, dedupe (`addEdge()` exclusivity), `taskPr`
+   and the Docs tab now read edges. Triage's reviews go through `reviewTaskFor(pr)` over
+   `addEdge(task, pr, reviews)`, which a manual review builds on.
 3. **Several PRs per task.** `pr_status` is keyed by Subject. PR child rows
    go on the rail. Merged moves to the PR, and `tasks.merged_at` becomes
    derived. `riker-tools pr` adds a PR.
@@ -326,7 +325,7 @@ first), and people beyond identity rows (no `people` table, no merging).
 - **Repo rename or transfer** changes the key. This is rare. Accept it now
   and add an alias table if it happens.
 - **Moving dedupe out of triage**: `createReview` brings a *done* review
-  task back when it is asked again. `relate()` needs the same policy, not
+  task back when it is asked again. `addEdge()` needs the same policy, not
   only an "open" check.
 - **Rail child rows** touch counting, keymap meaning per row
   (`keymap.test.ts`) and selection. `@wins` copies are the precedent, but
@@ -346,29 +345,28 @@ first), and people beyond identity rows (no `people` table, no merging).
   covered. A boundary-style test can fail on any write to a legacy table
   outside `store.ts`.
 
-## Questions for the owner
+## Decisions
 
-1. **Which edges are exclusive?** I propose that only `works_on` and
-   `reviews` hold a PR (one open task). A `refs` to a PR another task holds
-   is allowed and shows "held by RIKER-0xxx", and it routes nothing. The
-   alternative is the LEARNED rule taken literally, where any mention counts.
-2. **Phase with several PRs**: the task is merged when every `works_on` PR
-   is merged, and closed-unmerged PRs are ignored? Or should the task-level
-   phase wait for the rollup work?
-3. **Rail**: show work PRs always as child rows (my pick), or collapsed
-   behind a toggle? Should `reviews` PRs show as a child row too, or does
-   the task row keep its chip for one review PR?
-4. **Slack granularity**: is the thread the node, with single replies not
-   being nodes (my pick)?
-5. **Notion**: is identity and title only acceptable for the first slice?
-6. **Names**: Subject for nodes (yours). Is "relation" fine for edges?
-   "Link" is taken by `task_links` and `link-state.ts`.
-7. **Exact rules**: which rules may link with no yes from you? My pick is
-   the Slack profile field that names the GitHub login, and a verified email
-   that matches. Is anything else exact enough? Should even these go to the
-   System task the first time?
-8. **Teams**: is a GitHub team an identity that people are `member_of`
-   (my pick), or a person-like group of its own?
-9. **RIKER-0835 ordering**: it can go ahead now on `createReview`'s path
-   through one `reviewTaskFor(pr)` function, which stage 2 re-bases onto
-   `relate()`. Or should it wait for stage 2?
+1. **Exclusive edges**: only `works_on` and `reviews` hold a PR (one open
+   task). A `refs` to a PR another task holds is allowed, routes nothing,
+   and shows "held by RIKER-0xxx". A task holds a PR one way: `reviews`
+   replaces its own `works_on` and the other way round.
+2. **Merged with several PRs**: a task is merged when every `works_on` PR
+   is merged, closed-unmerged ones ignored, and at least one merged.
+   `tasks.merged_at` stays as the mark merge.ts writes from that.
+3. **Rail**: one work PR keeps today's chip on the task row. Two or more
+   get a child row each, with its own chip. A `reviews` PR stays the task
+   row's chip.
+4. **Slack**: the thread is the node; a reply's permalink folds into it.
+5. **Notion**: key and title only (`notion:<32 hex>` from any URL form), no
+   fetch.
+6. **Names**: Subject for nodes, edge for edges: the `edges` table, its
+   `kind` column (`EdgeKind`) and `addEdge()`.
+7. **Exact identity rules** (stage 4a): the Slack profile field that names
+   the GitHub login and a matching verified email link with no yes, to
+   keep System task proposals few. Fuzzy matches still propose.
+8. **Teams**: a GitHub team is an identity Subject that people's
+   identities are `member_of`.
+9. **Manual review**: stage 2 adds `reviewTaskFor(pr)` over
+   `addEdge(task, pr, reviews)`; triage's reviews use it and a manual
+   review builds on it.

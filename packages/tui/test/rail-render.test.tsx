@@ -86,37 +86,52 @@ test("the rail's only header is the filter pills; the inbox badge is at its foot
   expect(above).not.toContain("Work");
 });
 
-// The rail is narrow and a sub line is cut at its end. What the row's lane
-// says is what the owner acts on, so it comes before the ref, and a ref that
-// does not fit is left off (the Canvas header shows it once selected).
-test("a cut sub line keeps the lane's word and drops the ref whole", async () => {
+// The owner names tasks by their ref, so every task row shows it whole at
+// its title line's end; a long title is cut to make room, never the ref.
+// The sub line is cut at its end, so the lane's word comes last there.
+test("every task row shows its ref whole; the title is cut first", async () => {
   home = mkdtempSync(join(tmpdir(), "riker-rail-render-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
   const setup = await testRender(() => <App engine={engine} />, {
     width: 140,
-    height: 51,
+    height: 90,
   });
   destroy = () => setup.renderer.destroy();
   await setup.renderOnce();
   await Bun.sleep(40);
   await setup.renderOnce();
 
-  const lines = setup.captureCharFrame().split("\n");
-  const sub = (title: string) => {
-    const at = lines.findIndex((l) => l.includes(title));
-    return lines[at + 1].slice(0, 46);
-  };
-  // A row with a PR chip, and one without.
-  expect(sub("CSV import fails on a BOM")).toContain("ready to send");
-  expect(sub("Bump pydantic to 2.9")).toContain("merged, ready to close");
-  // A ref shows whole or not at all.
-  const rail = lines.map((l) => l.slice(0, 46)).join("\n");
-  expect(rail).not.toMatch(/· R[A-Z-]*\d*…/);
-  expect(sub("Badge printer quote from Marcus")).toContain(
-    "slipped · RIKER-0007",
+  const rail = setup
+    .captureCharFrame()
+    .split("\n")
+    .map((l) => l.slice(0, 46));
+  const row = (title: string) => rail.find((l) => l.includes(title)) ?? "";
+  const sub = (title: string) =>
+    rail[rail.findIndex((l) => l.includes(title)) + 1];
+
+  // Short title, whole; long title, cut before the ref; a nested row too.
+  expect(row("Rotate staging certs")).toMatch(
+    /Rotate staging certs\s+RIKER-0008\b/,
   );
-  // Too long for the ref: the lane's word stays, the ref goes.
+  expect(row("Badge printer quote")).toMatch(/…\s+RIKER-0007\b/);
+  expect(row("CSV import fails")).toMatch(/…\s+RIKER-0006\b/);
+  expect(rail.join("\n")).not.toMatch(/R[A-Z-]*\d*…/);
+  // A PR's child row and a project row carry no ref.
+  expect(row("northwind/ledger#219")).not.toContain("RIKER-");
+  expect(row("ledger fixes")).not.toContain("RIKER-");
+
+  // Every PR is a row of its own, one step in from its task's, one PR or
+  // several, so the task's row wears no PR chip.
+  const col = (text: string) => row(text).indexOf(text);
+  expect(col("↳ northwind/ledger#219")).toBe(col("↑ CSV import") + 2);
+  expect(col("↳ northwind/schemas#57")).toBe(col("↑ CSV import") + 2);
+  expect(row("northwind/ledger#215")).toContain("↳");
+  expect(sub("Bump pydantic")).not.toContain("#215");
+  expect(sub("northwind/ledger#215")).toContain("merged");
+
+  // A row with a PR chip, and one without: the lane's word stays.
+  expect(sub("CSV import fails on a")).toContain("ready to send");
   expect(sub("Rotate staging certs")).toContain("waiting on them");
   expect(sub("Rotate staging certs")).not.toContain("RIKER-");
 });
@@ -127,7 +142,7 @@ async function demoRail() {
   const engine = installFixture("demo");
   const setup = await testRender(() => <App engine={engine} />, {
     width: 140,
-    height: 51,
+    height: 90,
   });
   destroy = () => setup.renderer.destroy();
   const settle = async () => {
@@ -170,7 +185,7 @@ test("an urgent or important row carries a priority mark beside its title", asyn
   store.updateTask(8, { priority: "important" });
   await settle();
   const title = (t: string) => rail().find((l) => l.includes(t)) ?? "";
-  expect(title("September overtime by site")).toMatch(/◆ !! September/);
+  expect(title("September overtime")).toMatch(/◆ !! September/);
   expect(title("Rotate staging certs")).toMatch(/→ ! Rotate staging certs/);
   expect(title("Bump pydantic to 2.9")).not.toContain("!");
 });

@@ -51,7 +51,7 @@ import {
   mentionRef,
   suggestMentions,
 } from "@riker/core/mentions";
-import { PR_CHILDREN_FROM, type RailItem } from "@riker/core/rail";
+import type { RailItem } from "@riker/core/rail";
 import { isClosed, taskRef } from "@riker/core/rows";
 import {
   Channel,
@@ -357,7 +357,7 @@ function TaskHeader(props: { task: TaskRow; width: number }) {
   // it works on are a word each.
   const pr = createMemo(() => {
     const work = riker.workPrs(props.task);
-    if (work.length >= PR_CHILDREN_FROM) {
+    if (work.length > 1) {
       const chips = work.map((w) =>
         w.status
           ? { ...prChip(w.status), repo: w.pr.repo }

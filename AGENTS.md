@@ -165,11 +165,13 @@ Tests live beside their package (`packages/<name>/test/`).
   repos), else the one it reviews, came from or links. The engine reads
   every PR an open task holds (checks, reviews, merge queue) into
   `pr_status` by its Subject key on the GitHub clock, 25 PRs to one
-  GraphQL query; a task is merged once every work PR not closed is. The
-  rail's row shows its one PR's chip, or a child row per PR when it works
-  on two or more (copies keyed `t<id>/<PR key>`); the Canvas's header
-  shows them (marked stale when the last read failed), and `P` opens
-  ghdash on its PR in the Canvas (`components/use-pr-dash.tsx`).
+  GraphQL query; a task is merged once every work PR not closed is. On
+  the rail each PR is a child row under its task's, one step in, with its
+  own chip (copies keyed `t<id>/<PR key>`), so the task's row keeps its
+  width for its title and ref; the Canvas's header shows them (marked
+  stale when the last read failed). `P` opens ghdash in the Canvas
+  (`components/use-pr-dash.tsx`) on the PR row under the cursor, else
+  the task's one PR, else asks which.
 - **Every gh call goes through `@riker/github` `client.ts`** (the poll,
   PR status, the guide's review context, Send, an agent's `riker-tools
   gh-get`): `gh api -i`, so GitHub's

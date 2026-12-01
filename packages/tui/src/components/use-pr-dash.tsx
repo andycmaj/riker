@@ -1,13 +1,14 @@
 // ghdash (the PR dashboard) on the Canvas, in place of the task's chat or
-// agent terminal: one embedded terminal per task, on the task's PR. q in
-// ghdash or the key again gives the Canvas back.
+// agent terminal: one embedded terminal per task, on one of its PRs. q in
+// ghdash or the key again on that PR gives the Canvas back; the key on
+// another of its PRs moves the dashboard there.
 
 import { existsSync } from "node:fs";
 import { useFocus } from "@andycmaj/opentui-app";
 import { useToast } from "../context/toast";
 import { useRiker, ViewMode } from "../context/riker";
 import { useTerminals } from "../context/terminals";
-import { taskPr } from "@riker/core/pr";
+import { taskPr, type PrRef } from "@riker/core/pr";
 import { taskRef } from "@riker/core/rows";
 import type { TaskRow } from "@riker/core/types";
 
@@ -27,17 +28,23 @@ export function usePrDash() {
     }
   }
 
-  function togglePrDash(task: TaskRow): false | void {
-    const pr = taskPr(task);
+  // The PR each task's dashboard shows, so the key knows open from move.
+  const showing = new Map<number, string>();
+
+  function togglePrDash(task: TaskRow, which?: PrRef): false | void {
+    const pr = which ?? taskPr(task);
     if (!pr) {
       return false;
     }
     const id = prDashId(task.id);
     if (terminals.get(id)?.running) {
       terminals.close(id);
-      return;
+      if (showing.get(task.id) === pr.url) {
+        return;
+      }
     }
-    const bin = Bun.which("ghdash");
+    // Bun.which reads the PATH the process started with unless handed one.
+    const bin = Bun.which("ghdash", { PATH: process.env.PATH ?? "" });
     if (!bin) {
       showToast("ghdash is not on PATH", 4000, "error");
       return;
@@ -45,6 +52,7 @@ export function usePrDash() {
     riker.setMode(ViewMode.chat);
     riker.selectTask(task.id);
     closeOthers(task.id);
+    showing.set(task.id, pr.url);
     terminals.open({
       id,
       title: `${taskRef(task.id)} ${pr.repo}#${pr.number}`,

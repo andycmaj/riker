@@ -546,9 +546,9 @@ Releases:
 2. **Merged with several PRs**: a task is merged when every `works_on` PR
    is merged, closed-unmerged ones ignored, and at least one merged.
    `tasks.merged_at` stays as the mark merge.ts writes from that.
-3. **Rail**: one work PR keeps today's chip on the task row. Two or more
-   get a child row each, with its own chip. A `reviews` PR stays the task
-   row's chip.
+3. **Rail**: every PR a task works on gets a child row, with its own
+   chip, one PR or several; with none, the PR it reviews or links does.
+   The task row wears no chip.
 4. **Slack**: the thread is the node; a reply's permalink folds into it.
 5. **Notion**: key and title only (`notion:<32 hex>` from any URL form), no
    fetch.

@@ -60,8 +60,7 @@ const NEST = 2;
 const isNested = (item: RailItem) =>
   item.type === "task" && item.group !== null;
 
-// How a row reads. A task with a PR shows its age, the PR's chip in the
-// chip's color, then sub, in place of where the task came from.
+// How a row reads. A PR's row shows its chip in the chip's color, then sub.
 interface RowView {
   bar: ThemeColor;
   bar2: ThemeColor;
@@ -77,9 +76,9 @@ interface RowView {
   // A mark beside the title for priority, so it never rests on color alone.
   prio?: { mark: string; color: ThemeColor };
   sub: string;
-  // The task's ref, after sub when it fits whole: a cut ref reads as noise.
+  // The task's ref, at the title line's end. The owner names tasks by it,
+  // so the title is cut to make room and the ref never is.
   ref?: string;
-  lead?: string;
   chip?: { text: string; color: ThemeColor } | null;
 }
 
@@ -89,11 +88,6 @@ const PRIORITY_MARK: Record<Priority, string> = {
   important: "!",
   regular: "",
 };
-
-function withRef(sub: string, ref: string | undefined, room: number): string {
-  const full = ref ? `${sub} · ${ref}` : sub;
-  return full.length <= room ? full : sub;
-}
 
 export function Rail(props: { actions: TaskActions }) {
   const riker = useRiker();
@@ -390,7 +384,12 @@ function RailRow(props: {
   const bg = () =>
     lit() ? (props.focused ? theme().primary : theme().secondary) : undefined;
 
-  const subWidth = () => RAIL_WIDTH - 7 - (props.nested ? NEST : 0);
+  // A PR's row sits one step in from its task's.
+  const indent = () =>
+    ((props.nested ? 1 : 0) +
+      (props.item.type === "task" && props.item.pr ? 1 : 0)) *
+    NEST;
+  const subWidth = () => RAIL_WIDTH - 7 - indent();
   // What its lane says, with the one fact that lane is about: which tasks
   // block it, why its agent stopped, that it landed while its agent works.
   const laneWord = (item: Extract<RailItem, { type: "task" }>) => {
@@ -487,10 +486,6 @@ function RailRow(props: {
           item.lane === Lane.later && item.task.remind_at
             ? ageLabel(item.task.remind_at, now)
             : ageLabel(item.at, now);
-        // A running action's words lead and its PR chip waits: the row is
-        // narrow, and where the run is matters most while it runs.
-        const status = item.prStatus ?? null;
-        const chip = status && !acting && !starting ? prChip(status) : null;
         const project = projectChip(
           item.task.project_id ? riker.project(item.task.project_id) : null,
         );
@@ -516,26 +511,18 @@ function RailRow(props: {
               }
             : undefined,
           tags: item.tags.map((t) => TAG_MARK[t]).join(""),
-          // A copy under Wins or Watching is out of its project: it names it,
-          // PR chip or not. The lane's word comes before the ref: the line is
-          // cut at its end, and the ref is in the Canvas header once selected.
+          // Its PRs are rows of their own under it. A copy under Wins is out
+          // of its project: it names it. The line is cut at its end, so the
+          // lane's word comes last.
           sub:
             acting || starting
               ? word
-              : chip
-                ? [item.copy ? project : null, word].filter(Boolean).join(" · ")
-                : [
-                    age,
-                    (!props.nested && project) ||
-                      CHANNEL_WORD[item.task.channel],
-                    word,
-                  ].join(" · "),
+              : [
+                  age,
+                  (!props.nested && project) || CHANNEL_WORD[item.task.channel],
+                  word,
+                ].join(" · "),
           ref: taskRef(item.task.id),
-          lead: `${age} · `,
-          chip: chip && {
-            text: chip.text,
-            color: toneColor(theme(), chip.tone),
-          },
         };
       }
       case "project": {
@@ -607,7 +594,7 @@ function RailRow(props: {
   return (
     <box
       flexDirection="row"
-      marginLeft={props.nested ? NEST : 0}
+      marginLeft={indent()}
       marginBottom={1}
       onMouseDown={onPress(() => props.onPress())}
     >
@@ -636,11 +623,19 @@ function RailRow(props: {
               view().title,
               RAIL_WIDTH -
                 9 -
-                (props.nested ? NEST : 0) -
+                indent() -
                 (view().tags ? (view().tags ?? "").length + 1 : 0) -
-                (view().prio ? (view().prio?.mark.length ?? 0) + 1 : 0),
+                (view().prio ? (view().prio?.mark.length ?? 0) + 1 : 0) -
+                // The ref, the gap before it and its margin off the scrollbar.
+                (view().ref ? (view().ref ?? "").length + 2 : 0),
             )}
           </text>
+          <Show when={view().ref}>
+            <box flexGrow={1} />
+            <text fg={lit() ? selFg() : theme().textMuted} marginRight={1}>
+              {view().ref}
+            </text>
+          </Show>
         </box>
         <box flexDirection="row" gap={1}>
           <text bg={view().bar2}> </text>
@@ -648,35 +643,19 @@ function RailRow(props: {
             when={view().chip}
             fallback={
               <text fg={lit() ? selFg() : theme().textMuted}>
-                {truncate(
-                  withRef(view().sub, view().ref, subWidth()),
-                  subWidth(),
-                )}
+                {truncate(view().sub, subWidth())}
               </text>
             }
           >
             {(chip: Accessor<{ text: string; color: ThemeColor }>) => (
               <text fg={lit() ? selFg() : theme().textMuted}>
-                <span>{view().lead ?? ""}</span>
                 <span style={{ fg: lit() ? selFg() : chip().color }}>
                   {chip().text}
                 </span>
                 <span>
                   {(() => {
-                    const room = Math.max(
-                      0,
-                      subWidth() -
-                        (view().lead ?? "").length -
-                        chip().text.length,
-                    );
-                    return truncate(
-                      withRef(
-                        view().sub ? ` · ${view().sub}` : "",
-                        view().ref,
-                        room,
-                      ),
-                      room,
-                    );
+                    const room = Math.max(0, subWidth() - chip().text.length);
+                    return truncate(view().sub ? ` · ${view().sub}` : "", room);
                   })()}
                 </span>
               </text>

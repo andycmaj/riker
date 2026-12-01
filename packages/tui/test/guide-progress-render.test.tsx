@@ -101,9 +101,7 @@ test("a guide in batches shows its stage on the rail and the Canvas", async () =
   const railRow = (text: string) => {
     const rail = text.split("\n").map((l) => l.slice(0, 46));
     return (
-      rail[
-        rail.findIndex((l) => l.includes("CSV import fails on a BOM")) + 1
-      ] ?? ""
+      rail[rail.findIndex((l) => l.includes("CSV import fails on a")) + 1] ?? ""
     );
   };
 
@@ -137,7 +135,8 @@ test("a guide in batches shows its stage on the rail and the Canvas", async () =
   letGo();
   expect((await started.done).ok).toBe(true);
   shown = await frame("done");
-  expect(railRow(shown)).toContain("guide done · RIKER-0006");
+  expect(railRow(shown)).toContain("guide done");
+  expect(shown).toMatch(/CSV import fails on a.*RIKER-0006/);
   expect(railRow(shown)).not.toContain("running");
   expect(shown).not.toContain("▸ saving to Plannotator");
   expect(shown).toContain("Big change");

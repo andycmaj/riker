@@ -250,7 +250,7 @@ export function BoardMode() {
         if (!t) {
           return false;
         }
-        return shell.actions.togglePrDash(riker.task(t.id) ?? t);
+        return shell.actions.prDash(riker.task(t.id) ?? t);
       },
     },
     { target: p.target },

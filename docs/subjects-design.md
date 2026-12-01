@@ -278,18 +278,18 @@ interface SubjectSource {
 
 Each stage ships alone and leaves Riker working.
 
-0. **Keys only.** Add `core/subjects.ts` with `subjectKey()` and a parser
+0. **Keys only** (built). Add `core/subjects.ts` with `subjectKey()` and a parser
    per source, plus a table test. `docKey()` and `taskPr()` call it. No
    storage changes.
-1. **Tables, backfill, dual write.** Create `subjects` and `edges`, and
+1. **Tables, backfill, dual write** (built). Create `subjects` and `edges`, and
    backfill them from `tasks.thread_key`, `task_threads`, `task_links`,
    `project_links`, `tasks.url` and `pr_status`. `linkThread`,
    `addTaskLink` and `addProjectLink` also write edges. Readers stay as they
    are. A test checks that the edges match the legacy tables.
-2. **Readers switch.** Routing, dedupe (`addEdge()` exclusivity), `taskPr`
+2. **Readers switch** (built). Routing, dedupe (`addEdge()` exclusivity), `taskPr`
    and the Docs tab now read edges. Triage's reviews go through `reviewTaskFor(pr)` over
    `addEdge(task, pr, reviews)`, which a manual review builds on.
-3. **Several PRs per task.** `pr_status` is keyed by Subject. PR child rows
+3. **Several PRs per task** (built). `pr_status` is keyed by Subject. PR child rows
    go on the rail. Merged moves to the PR, and `tasks.merged_at` becomes
    derived. `riker-tools pr` adds a PR.
 4. **Mentions and queries.** Ingest writes `mentions` edges. Add
@@ -315,6 +315,49 @@ model.
 refresh, any action besides "open", status rollup, Knowledge edges,
 PR → issue/page edges, the `related` query (`subjects` is enough at
 first), and people beyond identity rows (no `people` table, no merging).
+
+## As built: stages 0 to 3
+
+- **Keys** (`core/subjects.ts`): `parseSubject()` and `subjectKey()`. The
+  parsers live in core, not in each plugin: a stored key has to resolve
+  with its plugin off, and `docKey()`, `taskPr()` and routing are core's.
+  `RikerPlugin.subjects` (refresh, icon, actions) waits for stage 4. A
+  thread key of any other channel (`timer:<id>`) is a Subject of that
+  source, keyed as it is, so every thread routes. The table test is
+  `packages/core/test/subjects.test.ts`.
+- **One mapping** (`core/edges.ts`): `legacyEdges()` says which edges the
+  legacy rows mean. A task's `thread_key` is `came_from`; its `url` is
+  `works_on` when it is a PR (`reviews` when a review link names it), else
+  `came_from`; a `task_threads` row is `works_on`/`reviews` for a PR, else
+  `follows`; a link is `refs` with its title as the edge's note. The
+  backfill runs it over every row once at open (`kv` `edges.backfilled`);
+  the store runs it over one task or project after each write to those
+  rows (`syncEdges`), so the edges always say what the rows say.
+  `edgeDrift()` names any disagreement, and a test fails on a write to a
+  legacy table outside `store.ts` (`migrate-home.ts` rewrites them, then
+  resyncs).
+- **Holding** (`store.addEdge()`): the one way a task takes on a Subject.
+  It refuses `works_on`/`reviews` to a PR another open task holds and
+  returns the holder; otherwise it writes the legacy rows that say the
+  edge. `reviewTaskFor(pr)` (`core/pr.ts`) is the join-or-reopen policy
+  triage's reviews use. `riker-tools pr` adds a PR and names the holder
+  when refused.
+- **Readers**: `openTaskForThread`/`lastTaskForThread` (routing),
+  `taskPr`/`taskPrs`/`reviewedPr`, the rail's review set and the Docs tab
+  read edges. Unlinking takes off every spelling of one Subject.
+- **Several PRs**: `pr_status` is keyed by `subject_key` (the migration
+  keeps the latest read of a PR two tasks shared), and a read writes the
+  Subject's `state`. The GitHub poll reads every PR an open task works on
+  or reviews, once each. `tasks.merged_at` stays the mark merge.ts writes:
+  with several work PRs, from them alone (decision 2). Two or more work
+  PRs are child rows (`t<id>/<PR key>`, copies, never counted); the
+  Canvas header and the story reader list them all.
+- **Still on the legacy rows** until stage 5: `feedback.ts`
+  (`threadsForTask` reads `task_threads`, and messages by their raw thread
+  key), undo's link snapshot and the briefs' link lines (`task_links`,
+  `project_links`). Each needs an edge reader before the tables go.
+- **Not built yet**: `move link --as`, `riker-tools subjects`/`related`,
+  the brief's Subjects section (stage 4), people (stage 4a).
 
 ## Risks
 

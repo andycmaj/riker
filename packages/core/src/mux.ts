@@ -156,25 +156,10 @@ export interface Mux {
   watch(onChange: () => void, signal: AbortSignal): Promise<void>;
   // A local or origin branch by that name.
   branchExists(repoPath: string, branch: string): Promise<boolean>;
-  // Whether the branch's work has landed in the repo's base branch: the base
-  // it landed in, false if it has not, null when git cannot say (no such
-  // branch, no reflog to tell where it started).
-  branchMerged(
-    repoPath: string,
-    branch: string,
-  ): Promise<string | false | null>;
   // How many of the branch's commits are not in the base (the local one or
   // origin's, whichever is ahead), null when git cannot say. A squash merge
-  // still counts its commits: ask branchMerged first.
+  // still counts its commits.
   branchAhead(repoPath: string, branch: string): Promise<number | null>;
-  // What branchMerged's answer rests on, per branch, in one cheap read: the
-  // base's name and tips and the branch's tip. Same key, same answer; a
-  // branch with no tip is left out (branchMerged would say null). Null when
-  // git cannot read the repo.
-  mergeKeys(
-    repoPath: string,
-    branches: string[],
-  ): Promise<Map<string, string> | null>;
   // What is at a path: gone, a checkout and its GitHub repos, a worktree.
   inspectCheckout(path: string): CheckoutState;
   // Main checkouts under the roots, depth folders down.
@@ -1108,69 +1093,6 @@ export class TmuxMux implements Mux {
     return false;
   }
 
-  // A branch with work on it (its tip is not where it was created) whose
-  // tip is in base, or whose squash is: the commit-tree of its tree on the
-  // merge base, which git cherry finds already applied (git-delete-squashed).
-  // The base is the local one or origin's, whichever is ahead: a PR merged
-  // on GitHub reaches origin/<base> with any fetch, while the checkout's own
-  // <base> waits for the owner's pull. Nothing here fetches.
-  async branchMerged(
-    repoPath: string,
-    branch: string,
-  ): Promise<string | false | null> {
-    const git = gitIn(repoPath);
-    const read = await baseTips(git, [branch]);
-    if (!read) {
-      return null;
-    }
-    const { base, local, remote } = read;
-    const tip = read.tips.get(branch);
-    if (!tip || (!local && !remote)) {
-      return null;
-    }
-    let baseTip = (local ?? remote)!;
-    let into = local ? base : `origin/${base}`;
-    if (local && remote && local !== remote) {
-      if ((await git("merge-base", "--is-ancestor", local, remote)) !== null) {
-        baseTip = remote;
-        into = `origin/${base}`;
-      }
-    }
-    const created = (
-      await git("reflog", "show", "--format=%H", `refs/heads/${branch}`)
-    )
-      ?.split("\n")
-      .filter(Boolean)
-      .at(-1);
-    if (!created) {
-      return null;
-    }
-    if (created === tip) {
-      return false;
-    }
-    if ((await git("merge-base", "--is-ancestor", tip, baseTip)) !== null) {
-      return into;
-    }
-    const forkPoint = await git("merge-base", baseTip, tip);
-    const tree = await git("rev-parse", `${tip}^{tree}`);
-    if (!forkPoint || !tree) {
-      return false;
-    }
-    const squash = await git(
-      "commit-tree",
-      tree,
-      "-p",
-      forkPoint,
-      "-m",
-      "riker: squash check",
-    );
-    if (!squash) {
-      return false;
-    }
-    const cherry = await git("cherry", baseTip, squash);
-    return cherry?.startsWith("-") ? into : false;
-  }
-
   async branchAhead(repoPath: string, branch: string): Promise<number | null> {
     const git = gitIn(repoPath);
     const read = await baseTips(git, [branch]);
@@ -1189,24 +1111,6 @@ export class TmuxMux implements Mux {
     }
     const count = await git("rev-list", "--count", `${baseTip}..${tip}`);
     return count === null ? null : Number(count);
-  }
-
-  async mergeKeys(
-    repoPath: string,
-    branches: string[],
-  ): Promise<Map<string, string> | null> {
-    const read = await baseTips(gitIn(repoPath), branches);
-    if (!read) {
-      return null;
-    }
-    const keys = new Map<string, string>();
-    for (const [branch, tip] of read.tips) {
-      keys.set(
-        branch,
-        `${tip} ${read.base} ${read.local ?? "-"} ${read.remote ?? "-"}`,
-      );
-    }
-    return keys;
   }
 
   inspectCheckout(path: string): CheckoutState {

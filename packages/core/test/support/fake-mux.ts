@@ -31,8 +31,6 @@ export class FakeMux implements Mux {
   removeFails: string | null = null;
   tagFails: string | null = null;
   branches = new Set<string>();
-  // Branch -> the base it landed in, or false; absent: git cannot say.
-  merged = new Map<string, string | false>();
   // Checkouts deleted after they were mapped.
   gone = new Set<string>();
   // What is at a path; any other path is a checkout with no GitHub remote.
@@ -239,36 +237,11 @@ export class FakeMux implements Mux {
     return this.branches.has(branch);
   }
 
-  // Every branchMerged asked, and the base's tip: moving it moves every key.
-  mergedAsked: string[] = [];
-  keysRead = 0;
-  baseTip = 1;
-
-  async branchMerged(
-    _repoPath: string,
-    branch: string,
-  ): Promise<string | false | null> {
-    this.mergedAsked.push(branch);
-    return this.merged.get(branch) ?? null;
-  }
-
   // Commits each branch has past the base; one not set, git cannot say.
   ahead = new Map<string, number>();
 
   async branchAhead(_repoPath: string, branch: string): Promise<number | null> {
     return this.ahead.get(branch) ?? null;
-  }
-
-  // A branch's tip is what the test says of it: setting merged is the refs
-  // moving.
-  async mergeKeys(
-    _repoPath: string,
-    branches: string[],
-  ): Promise<Map<string, string> | null> {
-    this.keysRead++;
-    return new Map(
-      branches.map((b) => [b, `${String(this.merged.get(b))} ${this.baseTip}`]),
-    );
   }
 
   inspectCheckout(path: string): CheckoutState {

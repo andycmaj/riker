@@ -184,11 +184,13 @@ export interface GoalRow {
   met_at: string | null;
 }
 
-export interface ProjectLinkRow {
-  id: number;
-  project_id: number;
+// A task's or project's links, as its refs edges say them: the Subject's
+// address (its first spelling), the edge's note as the title.
+export interface LinkRow {
+  subject_key: string;
   url: string;
   title: string | null;
+  // "you", "assistant", or "agent RIKER-0012".
   added_by: string;
   created_at: string;
 }
@@ -198,6 +200,9 @@ export interface MessageRow {
   channel: Channel;
   external_id: string;
   thread_key: string;
+  // The Subject its thread is (subjects.ts subjectKey), or the thread key
+  // when no source parses it.
+  subject_key: string;
   author: string;
   author_name: string;
   title: string;
@@ -391,16 +396,6 @@ export interface TimerRow {
   state: TimerState;
   created_at: string;
   fired_at: string | null;
-}
-
-export interface TaskLinkRow {
-  id: number;
-  task_id: number;
-  url: string;
-  title: string | null;
-  // "you", "assistant", or "agent RIKER-0012".
-  added_by: string;
-  created_at: string;
 }
 
 export const PrState = {

@@ -20,6 +20,7 @@ import { DocName, docPath, ensureDocs } from "../src/docs";
 import { legacyEdges, type LegacyRows } from "../src/edges";
 import { linkTarget, urlsIn } from "../src/links";
 import { paths } from "../src/paths";
+import { EdgeKind } from "../src/edges";
 import * as store from "../src/store";
 import { Kind, NoteLabel, TurnRole, Verdict } from "../src/types";
 import { freshHome } from "./support/helpers";
@@ -408,18 +409,19 @@ describe("from the store", () => {
       projectId: project.id,
     });
     const home = store.homeTask();
-    store.addTaskLink(home.id, "https://home.test/x", null, "you");
-    store.linkThread(task.id, "github:o/r#9");
+    store.addEdge(home.id, EdgeKind.refs, "https://home.test/x", "you", null);
+    store.addEdge(task.id, EdgeKind.follows, "github:o/r#9", "riker");
     const proof = join(paths.home(), "work", "proof.md");
     mkdirSync(dirname(proof), { recursive: true });
     writeFileSync(proof, "green");
-    store.addTaskLink(
+    store.addEdge(
       task.id,
+      EdgeKind.refs,
       proof,
-      "Proof",
       `agent ${store.taskRef(task.id)}`,
+      "Proof",
     );
-    store.addProjectLink(project.id, `file://${proof}`, null, "riker");
+    store.addProjectEdge(project.id, `file://${proof}`, "riker", null);
     const turn = store.addTurn({
       taskId: task.id,
       role: TurnRole.agent,

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { itemInfo } from "../src/info";
 import { Lane } from "../src/lanes";
 import type { RailItem } from "../src/rail";
+import { EdgeKind } from "../src/edges";
 import * as store from "../src/store";
 import { Kind, SessionKind } from "../src/types";
 import { freshHome } from "./support/helpers";
@@ -81,11 +82,12 @@ describe("task info", () => {
       channel: "github",
       url: "https://github.com/acme/api/issues/12",
     });
-    store.addTaskLink(
+    store.addEdge(
       t.id,
+      EdgeKind.refs,
       "https://claude.ai/code/artifact/abc",
-      "Design",
       "you",
+      "Design",
     );
     const rows = itemInfo(taskItem(store.getTask(t.id)!)).flatMap(
       (s) => s.rows,

@@ -19,6 +19,7 @@ import {
   parseStreamLine,
   type StreamAcc,
 } from "../src/brain";
+import { EdgeKind } from "../src/edges";
 import * as store from "../src/store";
 import {
   AgentState,
@@ -377,11 +378,12 @@ describe("artifact links", () => {
     ]);
 
     // A republish leaves a title someone set alone.
-    store.addTaskLink(
+    store.addEdge(
       t.id,
+      EdgeKind.refs,
       "https://claude.ai/code/artifact/0b7c-41aa",
-      "Release notes",
       "you",
+      "Release notes",
     );
     handleHook("made", publish, env);
     expect(linked(t.id)).toEqual([

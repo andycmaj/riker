@@ -19,6 +19,7 @@ import { openDb, useDb } from "../src/db";
 import { migrateHome, planHomeMigration } from "../src/migrate-home";
 import { TmuxMux } from "../src/mux";
 import { setToolsEntry, toolsEntry } from "../src/self";
+import { EdgeKind } from "../src/edges";
 import * as store from "../src/store";
 import { Kind, SessionKind, TurnRole } from "../src/types";
 import { freshHome } from "./support/helpers";
@@ -71,8 +72,13 @@ function seedAugHome(): { taskId: number; other: number } {
     repo: "andycmaj/aug-tools",
     url: "https://github.com/andycmaj/aug-tools/pull/3",
   });
-  store.linkThread(task.id, "github:andycmaj/aug#10");
-  store.linkThread(other.id, "github:andycmaj/aug-tools#3");
+  store.addEdge(task.id, EdgeKind.follows, "github:andycmaj/aug#10", "riker");
+  store.addEdge(
+    other.id,
+    EdgeKind.follows,
+    "github:andycmaj/aug-tools#3",
+    "riker",
+  );
   store.createProject({
     name: "aug-misc",
     tmuxSession: "aug-misc",

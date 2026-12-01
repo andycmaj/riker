@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { db } from "@riker/core/db";
 import { writeMembership } from "@riker/core/identities";
 import { claimGithubLogin } from "@riker/core/people";
-import { EdgeKind } from "@riker/core/edges";
+import { EdgeKind, ROUTING } from "@riker/core/edges";
 import { reviewedPr } from "@riker/core/pr";
 import { taskClosed } from "@riker/core/lifecycle";
 import * as store from "@riker/core/store";
@@ -24,6 +24,11 @@ import {
   config,
   testConfig,
 } from "@riker/core/test/support/helpers";
+
+// The Subjects a task hears from: what routes a message to it.
+const heard = (taskId: number) => [
+  ...new Set(store.edgesOfTask(taskId, ROUTING).map((e) => e.to_key)),
+];
 
 function slackDm(
   n: number,
@@ -912,7 +917,7 @@ describe("review requests become coding tasks", () => {
       branch: "pr:40",
     });
     expect(task.url).toBe("https://github.com/acme/api/pull/40");
-    expect(store.threadsForTask(task.id)).toContain("github:acme/api#40");
+    expect(heard(task.id)).toContain("github:acme/api#40");
     expect(store.linksForTask(task.id).map((l) => l.url)).toEqual([
       "https://github.com/acme/api/pull/40",
       "https://acme.slack.com/archives/C9/p100",
@@ -1056,7 +1061,7 @@ describe("review requests become coding tasks", () => {
       config: config(),
     });
     expect(out).toMatchObject({ verdict: "attached", taskId: first.taskId });
-    expect(store.threadsForTask(first.taskId!)).toContain("slack:C9:200.0");
+    expect(heard(first.taskId!)).toContain("slack:C9:200.0");
     expect(store.linksForTask(first.taskId!).map((l) => l.url)).toContain(
       "https://acme.slack.com/archives/C9/p200",
     );

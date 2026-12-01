@@ -61,7 +61,7 @@ describe("dual writes", () => {
 
   test("a PR its branch opened is the PR it works on", () => {
     const t = task({ threadKey: "github:Acme/App#3" });
-    store.linkThread(t.id, "github:Acme/App#9");
+    store.addEdge(t.id, EdgeKind.follows, "github:Acme/App#9", "riker");
     expect(edgesOf(`task:${t.id}`)).toEqual([
       "came_from github:acme/app#3",
       "works_on github:acme/app#9",
@@ -71,9 +71,14 @@ describe("dual writes", () => {
   test("a review asked in Slack reviews the PR, follows the ask, keeps the link", () => {
     const pr = "https://github.com/acme/app/pull/12";
     const t = task({ threadKey: "slack:D1:dm", url: pr });
-    store.addTaskLink(t.id, pr, REVIEW_LINK_TITLE, REVIEW_LINK_BY);
-    store.linkThread(t.id, "github:acme/app#12");
-    store.linkThread(t.id, "slack:D1:1700000000.000200");
+    store.addEdge(t.id, EdgeKind.refs, pr, REVIEW_LINK_BY, REVIEW_LINK_TITLE);
+    store.addEdge(t.id, EdgeKind.follows, "github:acme/app#12", "riker");
+    store.addEdge(
+      t.id,
+      EdgeKind.follows,
+      "slack:D1:1700000000.000200",
+      "riker",
+    );
     expect(edgesOf(`task:${t.id}`)).toEqual([
       "came_from slack:D1:dm",
       "follows slack:D1:1700000000.000200",
@@ -84,7 +89,13 @@ describe("dual writes", () => {
 
   test("a link is a refs edge with its title, and unlinking takes it off", () => {
     const t = task();
-    store.addTaskLink(t.id, "https://docs.google.com/d/x/", "the spec", "you");
+    store.addEdge(
+      t.id,
+      EdgeKind.refs,
+      "https://docs.google.com/d/x/",
+      "you",
+      "the spec",
+    );
     expect(edges()).toEqual([
       {
         from_key: `task:${t.id}`,
@@ -93,22 +104,22 @@ describe("dual writes", () => {
         note: "the spec",
       },
     ]);
-    store.removeTaskLink(t.id, "https://docs.google.com/d/x/");
+    store.removeEdge(t.id, EdgeKind.refs, "https://docs.google.com/d/x/");
     expect(edges()).toEqual([]);
   });
 
   test("a project link is the project's refs edge", () => {
     const p = store.createProject({ name: "p", tmuxSession: "p" });
-    store.addProjectLink(
+    store.addProjectEdge(
       p.id,
       "https://www.notion.so/a-0123456789abcdef0123456789abcdef",
-      "brief",
       "you",
+      "brief",
     );
     expect(edgesOf(`project:${p.id}`)).toEqual([
       "refs notion:0123456789abcdef0123456789abcdef",
     ]);
-    store.removeProjectLink(
+    store.removeProjectEdge(
       p.id,
       "https://www.notion.so/a-0123456789abcdef0123456789abcdef",
     );
@@ -156,20 +167,38 @@ describe("parity with the legacy tables", () => {
     });
     const review = "https://github.com/acme/app/pull/7";
     const c = task({ threadKey: "github:acme/app#7", url: review });
-    store.addTaskLink(c.id, review, REVIEW_LINK_TITLE, REVIEW_LINK_BY);
-    store.linkThread(a.id, "github:acme/app#2");
-    store.linkThread(a.id, "github:other/lib#40");
-    store.linkThread(b.id, "slack:D9:1700000000.000300");
-    store.addTaskLink(
-      b.id,
-      "https://acme.slack.com/archives/C1/p1700000001000000?thread_ts=1700000000.000100",
-      "same thread",
-      "you",
+    store.addEdge(
+      c.id,
+      EdgeKind.refs,
+      review,
+      REVIEW_LINK_BY,
+      REVIEW_LINK_TITLE,
     );
-    store.addTaskLink(b.id, "/tmp/plan.md", null, "agent RIKER-0002");
-    store.addTaskLink(a.id, "https://example.com/x", null, "you");
-    store.removeTaskLink(a.id, "https://example.com/x");
-    store.addProjectLink(p.id, "https://example.com/brief", "brief", "you");
+    store.addEdge(a.id, EdgeKind.follows, "github:acme/app#2", "riker");
+    store.addEdge(a.id, EdgeKind.follows, "github:other/lib#40", "riker");
+    store.addEdge(
+      b.id,
+      EdgeKind.follows,
+      "slack:D9:1700000000.000300",
+      "riker",
+    );
+    store.addEdge(
+      b.id,
+      EdgeKind.refs,
+      "https://acme.slack.com/archives/C1/p1700000001000000?thread_ts=1700000000.000100",
+      "you",
+      "same thread",
+    );
+    store.addEdge(
+      b.id,
+      EdgeKind.refs,
+      "/tmp/plan.md",
+      "agent RIKER-0002",
+      null,
+    );
+    store.addEdge(a.id, EdgeKind.refs, "https://example.com/x", "you", null);
+    store.removeEdge(a.id, EdgeKind.refs, "https://example.com/x");
+    store.addProjectEdge(p.id, "https://example.com/brief", "you", "brief");
     store.updateTask(b.id, {
       url: "https://acme.slack.com/archives/C1/p1700000000000100",
     });
@@ -280,7 +309,13 @@ describe("routing and holding read edges", () => {
 
   test("a link routes nothing", () => {
     const t = task();
-    store.addTaskLink(t.id, "https://github.com/acme/app/pull/4", null, "you");
+    store.addEdge(
+      t.id,
+      EdgeKind.refs,
+      "https://github.com/acme/app/pull/4",
+      "you",
+      null,
+    );
     expect(store.openTaskForThread("github:acme/app#4")).toBeNull();
     expect(store.holderOf("github:acme/app#4")).toBeNull();
   });
@@ -445,7 +480,13 @@ describe("what a task has, and what a Subject reaches", () => {
   test("a task's Subjects, each once with every kind it has", () => {
     const t = task({ threadKey: "github:acme/app#40" });
     store.addEdge(t.id, EdgeKind.worksOn, pr, "you");
-    store.addTaskLink(t.id, "https://docs.example.com/plan", "the plan", "you");
+    store.addEdge(
+      t.id,
+      EdgeKind.refs,
+      "https://docs.example.com/plan",
+      "you",
+      "the plan",
+    );
     expect(
       store
         .subjectsOfTask(t.id)
@@ -459,7 +500,13 @@ describe("what a task has, and what a Subject reaches", () => {
   test("related walks two edges either way, nearest first", () => {
     const holder = task({ title: "ship export" });
     store.addEdge(holder.id, EdgeKind.worksOn, pr, "you");
-    store.addTaskLink(holder.id, "https://docs.example.com/plan", null, "you");
+    store.addEdge(
+      holder.id,
+      EdgeKind.refs,
+      "https://docs.example.com/plan",
+      "you",
+      null,
+    );
     task({ title: "the ask", threadKey: "slack:C9:2.0" });
     store.insertMessage({
       channel: "slack",
@@ -473,7 +520,13 @@ describe("what a task has, and what a Subject reaches", () => {
     });
     // Three edges out: past the cap.
     const far = task({ title: "far", threadKey: "github:acme/app#3" });
-    store.addTaskLink(far.id, "https://far.example.com", null, "you");
+    store.addEdge(
+      far.id,
+      EdgeKind.refs,
+      "https://far.example.com",
+      "you",
+      null,
+    );
 
     const found = store.related(pr);
     expect(found.start?.key).toBe("github:acme/app#40");

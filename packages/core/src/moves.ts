@@ -1256,12 +1256,15 @@ export const MOVES: Record<string, MoveSpec> = {
     },
     run(_engine, _task, args, by) {
       const project = projectNamed(args.project);
-      const link = store.addProjectLink(
+      const link = store.addProjectEdge(
         project.id,
         checkUrl(args.url),
-        args.title?.trim() || null,
         by,
+        args.title?.trim() || null,
       );
+      if (!link) {
+        throw new MoveError(`${args.url} is not a link Riker can keep`);
+      }
       return `linked ${link.title ? `${link.title} (${link.url})` : link.url} to ${project.name}`;
     },
   },
@@ -1276,7 +1279,7 @@ export const MOVES: Record<string, MoveSpec> = {
     run(_engine, _task, args) {
       const project = projectNamed(args.project);
       const url = args.url.trim();
-      if (!store.removeProjectLink(project.id, url)) {
+      if (!store.removeProjectEdge(project.id, url)) {
         const links = store.linksForProject(project.id).map((l) => l.url);
         throw new MoveError(
           `${project.name} has no link ${url}${links.length ? `. Links: ${links.join(", ")}` : ""}`,

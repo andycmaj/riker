@@ -50,7 +50,7 @@ describe("the moves bus", () => {
   test("done on work whose PR is open closes it and says the PR is not merged", async () => {
     const task = engine.desk.newTask("Fix the build", Kind.general);
     const url = "https://github.com/acme/api/pull/7";
-    store.linkThread(task.id, "github:acme/api#7");
+    store.addEdge(task.id, EdgeKind.follows, "github:acme/api#7", "riker");
     store.setPrStatus({
       subject_key: "github:acme/api#7",
       repo: "acme/api",
@@ -973,7 +973,7 @@ describe("links", () => {
     ]);
   });
 
-  test("http and https attach, any case, stored as given", async () => {
+  test("http and https attach, any case, kept as their Subject's address", async () => {
     const task = engine.desk.newTask("Plan the launch", Kind.general);
     const ref = store.taskRef(task.id);
     const urls = [
@@ -982,14 +982,21 @@ describe("links", () => {
       "HTTPS://Docs.Example.com/Plan?x=1#Top",
       "Http://example.test/a%20b",
     ];
-    for (const url of urls) {
+    const kept = [
+      "http://intranet.test/spec",
+      "https://github.com/andycmaj/riker/pull/40",
+      "https://docs.example.com/Plan?x=1#Top",
+      "http://example.test/a%20b",
+    ];
+    for (const [i, url] of urls.entries()) {
       const out = await engine.runMove("link", {
         task: ref,
         url: `  ${url}\n`,
       });
       expect(out).toEqual({ ok: true, result: `linked ${url} to ${ref}` });
+      expect(store.linksForTask(task.id).at(-1)?.url).toBe(kept[i]);
     }
-    expect(store.linksForTask(task.id).map((l) => l.url)).toEqual(urls);
+    expect(store.linksForTask(task.id).map((l) => l.url)).toEqual(kept);
     for (const url of urls) {
       const out = await engine.runMove("unlink", { task: ref, url });
       expect(out.ok).toBe(true);
@@ -997,7 +1004,7 @@ describe("links", () => {
     expect(store.linksForTask(task.id)).toEqual([]);
   });
 
-  test("a file on disk attaches, by path or file: URL", async () => {
+  test("a file on disk attaches, by path or file: URL, as one link", async () => {
     const task = engine.desk.newTask("Prove the fix", Kind.general);
     const ref = store.taskRef(task.id);
     const proof = join(paths.home(), "work", "proof.md");
@@ -1014,11 +1021,7 @@ describe("links", () => {
         result: `linked Proof (${url}) to ${ref}`,
       });
     }
-    expect(store.linksForTask(task.id).map((l) => l.url)).toEqual([
-      proof,
-      `file://${proof}`,
-      `FILE://${proof}`,
-    ]);
+    expect(store.linksForTask(task.id).map((l) => l.url)).toEqual([proof]);
     const gone = join(paths.home(), "work", "nope.md");
     for (const url of [gone, `file://${gone}`, paths.home()]) {
       const out = await engine.runMove("link", { task: ref, url });
@@ -1119,7 +1122,7 @@ describe("links", () => {
 
   test("lookups and the coding brief carry the task's Subjects", async () => {
     const task = engine.desk.newTask("Plan the launch", Kind.coding);
-    store.addTaskLink(task.id, doc, "the plan", "you");
+    store.addEdge(task.id, EdgeKind.refs, doc, "you", "the plan");
     store.addEdge(
       task.id,
       EdgeKind.worksOn,

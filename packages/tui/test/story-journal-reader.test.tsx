@@ -16,6 +16,7 @@ import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import { writeJournal } from "@riker/core/journal";
+import { EdgeKind } from "@riker/core/edges";
 import * as store from "@riker/core/store";
 
 let destroy: (() => void) | undefined;
@@ -194,17 +195,18 @@ test("the reader lists the task's links and docs, and a number opens one", async
   const task = store
     .listTasks()
     .find((t) => t.title === "CSV import fails on a BOM")!;
-  store.addTaskLink(
+  store.addEdge(
     task.id,
+    EdgeKind.refs,
     "https://example.com/spec-0241",
-    "Spec doc 0241",
     "owner",
+    "Spec doc 0241",
   );
-  store.addProjectLink(
+  store.addProjectEdge(
     task.project_id!,
     "https://example.com/runbook-0241",
-    "Runbook 0241",
     "owner",
+    "Runbook 0241",
   );
   const opened = join(home!, "opened.txt");
   const opener = join(home!, "fake-opener.sh");

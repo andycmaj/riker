@@ -99,6 +99,7 @@ const SPELLINGS: [input: string, key: string | null][] = [
   ["/Users/me/notes/plan.md", "file:/Users/me/notes/plan.md"],
   ["file:///Users/me/notes/plan.md", "file:/Users/me/notes/plan.md"],
   ["file:/Users/me/notes/plan.md", "file:/Users/me/notes/plan.md"],
+  ["FILE:///Users/me/notes/plan.md", "file:/Users/me/notes/plan.md"],
   ["file://elsewhere/x.md", null],
   // Anything else on the web.
   [

@@ -7,6 +7,7 @@ import { Engine } from "../src/engine";
 import { checkMerges, unmergedWork } from "../src/merge";
 import { setMux, TmuxMux } from "../src/mux";
 import type { Connector } from "../src/plugins";
+import { EdgeKind } from "../src/edges";
 import * as store from "../src/store";
 import {
   AgentState,
@@ -187,13 +188,13 @@ describe("a turn's end", () => {
 });
 
 describe("unmerged work at done", () => {
-  function withPr(id: number, state: "open" | "closed" | "merged") {
-    store.linkThread(id, "github:acme/api#7");
+  function withPr(id: number, state: "open" | "closed" | "merged", n = 7) {
+    store.addEdge(id, EdgeKind.follows, `github:acme/api#${n}`, "riker");
     store.setPrStatus({
-      subject_key: "github:acme/api#7",
+      subject_key: `github:acme/api#${n}`,
       repo: "acme/api",
-      number: 7,
-      url: "https://github.com/acme/api/pull/7",
+      number: n,
+      url: `https://github.com/acme/api/pull/${n}`,
       state,
       checks: "pass",
       review: "none",
@@ -256,8 +257,8 @@ describe("unmerged work at done", () => {
     withPr(id, "open");
     expect(await ask(id)).toEqual({ why: "PR #7 is open, not merged" });
     const closed = branchTask("other");
-    withPr(closed, "closed");
-    expect(await ask(closed)).toEqual({ why: "PR #7 was closed, not merged" });
+    withPr(closed, "closed", 8);
+    expect(await ask(closed)).toEqual({ why: "PR #8 was closed, not merged" });
   });
 });
 

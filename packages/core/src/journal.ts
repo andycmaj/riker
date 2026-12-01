@@ -336,10 +336,10 @@ function writeAtomic(file: string, text: string): void {
 // The journal is a doc of its project, so every brief there names it.
 function register(project: ProjectRow, file: string): void {
   const url = `file://${file}`;
-  if (store.linksForProject(project.id).some((l) => l.url === url)) {
+  if (store.projectLink(project.id, url)) {
     return;
   }
-  store.addProjectLink(project.id, url, JOURNAL_LINK_TITLE, "riker");
+  store.addProjectEdge(project.id, url, "riker", JOURNAL_LINK_TITLE);
 }
 
 export function writeJournal(

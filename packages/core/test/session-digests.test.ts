@@ -450,9 +450,7 @@ describe("the journal", () => {
     expect(text).toContain(`${ref0}  merged`);
     expect(text).not.toContain("session ended");
     expect(text.indexOf("merged")).toBeLessThan(text.indexOf("Outcome:"));
-    expect(store.linksForProject(project.id).map((l) => l.url)).toEqual([
-      `file://${file}`,
-    ]);
+    expect(store.linksForProject(project.id).map((l) => l.url)).toEqual([file]);
     await journalTick(config());
     expect(store.linksForProject(project.id)).toHaveLength(1);
   });

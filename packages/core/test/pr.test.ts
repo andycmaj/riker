@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { linkPr } from "../src/feedback";
 import { prChip, prLine, taskPr, unmergedPr } from "../src/pr";
+import { EdgeKind } from "../src/edges";
 import * as store from "../src/store";
 import { Kind, TaskStatus, type PrStatusRow } from "../src/types";
 import { freshHome } from "./support/helpers";
@@ -62,13 +63,14 @@ describe("finding a task's PR", () => {
       kind: Kind.task,
       channel: "owner",
     });
-    store.addTaskLink(t.id, "https://notion.so/spec", "spec", "you");
+    store.addEdge(t.id, EdgeKind.refs, "https://notion.so/spec", "you", "spec");
     expect(taskPr(t)).toBeNull();
-    store.addTaskLink(
+    store.addEdge(
       t.id,
+      EdgeKind.refs,
       "https://github.com/a/b/pull/7#discussion_r1",
-      null,
       "you",
+      null,
     );
     expect(taskPr(t)?.url).toBe("https://github.com/a/b/pull/7");
   });

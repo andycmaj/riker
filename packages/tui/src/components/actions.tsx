@@ -8,6 +8,7 @@ import { createSignal, type Accessor, type JSX } from "solid-js";
 import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { isFile, linkTarget } from "@riker/core/links";
+import { subjectKey } from "@riker/core/subjects";
 import { copyToClipboard, useFocus } from "@andycmaj/opentui-app";
 import { useToast } from "../context/toast";
 import { Commands } from "../commands";
@@ -1376,7 +1377,7 @@ export function useActions(dialogs: Dialogs) {
                   !(
                     l.title === JOURNAL_LINK_TITLE &&
                     found &&
-                    l.url === `file://${found.file}`
+                    l.subject_key === subjectKey(found.file)
                   ),
               ),
           })

@@ -9,6 +9,7 @@ import {
   type ReadModel,
   type ReadName,
 } from "../src/read-model";
+import { EdgeKind } from "../src/edges";
 import * as store from "../src/store";
 import {
   Kind,
@@ -61,8 +62,8 @@ describe("table versions", () => {
     expect(changedTables(before)).toEqual([Table.tasks]);
 
     before = tableVersions();
-    store.addTaskLink(t.id, "https://example.com", null, "you");
-    store.removeTaskLink(t.id, "https://example.com");
+    store.addEdge(t.id, EdgeKind.refs, "https://example.com", "you", null);
+    store.removeEdge(t.id, EdgeKind.refs, "https://example.com");
     // A link is an edge to its Subject too.
     expect(changedTables(before).sort()).toEqual(
       [Table.taskLinks, Table.subjects, Table.edges].sort(),
@@ -114,7 +115,7 @@ describe("read model", () => {
       url: "https://github.com/o/r/pull/7",
     });
     const bare = task("bare");
-    store.linkThread(plain.id, "github:o/r#8");
+    store.addEdge(plain.id, EdgeKind.follows, "github:o/r#8", "riker");
     const message = store.insertMessage({
       channel: "github",
       externalId: "m1",
@@ -135,8 +136,8 @@ describe("read model", () => {
       cwd: "/",
       startedBy: "riker",
     });
-    store.addTaskLink(plain.id, "https://example.com", null, "you");
-    store.addProjectLink(project.id, "https://example.com/doc", null, "you");
+    store.addEdge(plain.id, EdgeKind.refs, "https://example.com", "you", null);
+    store.addProjectEdge(project.id, "https://example.com/doc", "you", null);
     store.addProposal({
       taskId: plain.id,
       doc: "PERSONA.md",

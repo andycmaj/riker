@@ -11,6 +11,7 @@ import {
   connectorNote,
   deniedNote,
   docsNote,
+  notionNote,
   GH_READS,
   grantedNote,
   SHELL_HOWTO,
@@ -48,13 +49,16 @@ export function docDraftsRule(): string {
 
 // riker-tools and gh's reads on the shell; a headless call cannot ask, so
 // anything else is denied unasked.
-export function assistantAllow(config: RikerConfig): string[] {
+export function assistantAllow(
+  config: RikerConfig,
+  role: "assistant" | "manager" = "assistant",
+): string[] {
   return [
     ...toolsRules(),
     ...GH_READS,
     ...READS,
     docDraftsRule(),
-    ...capabilityAllow("assistant", config),
+    ...capabilityAllow(role, config),
   ];
 }
 
@@ -115,6 +119,7 @@ export function assistantSystem(
     `Write is allowed only in ${docDraftsDir()}: a doc you hand in with propose_doc, or a brief with a line starting with #, goes there first, then --file <path>.`,
     connectorNote("assistant", config),
     docsNote("assistant", config),
+    notionNote("assistant", config),
     "",
     "## How you work",
     "- Look before you move: check a task or project exists rather than guess its ref or name.",

@@ -22,6 +22,7 @@ import {
   deniedNote,
   docsNote,
   grantedNote,
+  notionNote,
   SHELL_HOWTO,
 } from "./capabilities";
 import type { RikerConfig } from "./config";
@@ -53,12 +54,13 @@ export function managerSystem(
     `Change things (the running riker makes the move and prints one line back; a failure says why). Your moves reach only tasks in ${name} and tasks you made; a move that names a project is ${name}'s when you name none:`,
     movesHelp((verb) => !MANAGER_DENIED.has(verb)),
     ...(lines.length ? ["", ...lines] : []),
-    grantedNote("assistant", config),
+    grantedNote("manager", config),
     SHELL_HOWTO,
     ...checkoutLines(config, project),
     `Write is allowed only in ${docDraftsDir()}: a brief with a line starting with #, or a long standing, goes there first, then --file <path>.`,
-    connectorNote("assistant", config),
-    docsNote("assistant", config),
+    connectorNote("manager", config),
+    docsNote("manager", config),
+    notionNote("manager", config),
     "",
     "## How you work",
     `- Every turn opens with ${name} as it is now: its brief, goals, docs, open tasks and where each stands. Look a task up in full (task RIKER-0000) before you change it.`,
@@ -171,7 +173,7 @@ export function managerCall(
   BrainCall,
   "prompt" | "system" | "model" | "tools" | "allow" | "pluginDirs" | "env"
 > {
-  const grant = capabilityGrant("assistant", config);
+  const grant = capabilityGrant("manager", config);
   return {
     prompt: managerPrompt(
       turns,
@@ -183,7 +185,7 @@ export function managerCall(
     system: managerSystem(config, project, lines),
     model: managerModel(config),
     tools: [...ASSISTANT_TOOLS, ...grant.tools],
-    allow: assistantAllow(config),
+    allow: assistantAllow(config, "manager"),
     pluginDirs: grant.pluginDirs,
     env: {
       [envName("ASKED_BY")]: managerAsker(manager),

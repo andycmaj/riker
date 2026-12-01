@@ -403,7 +403,8 @@ Tests live beside their package (`packages/<name>/test/`).
   sees it. A turn's path, its command line and what it costs in the prompt
   cache are `docs/assistant-lifecycle.md`.
 - **What a headless agent may call is `core/capabilities.ts`.** Config
-  grants each role (`general`, `assistant`) capabilities: connector tools
+  grants each role (`general`, `assistant`, `manager`; none inherits
+  another's) capabilities: connector tools
   (`slack.read`), commands (`Bash(<cmd>:*)`) or a Claude Code plugin, loaded
   with `--plugin-dir` and its hooks off. A skill's `allowed-tools` join the
   allow list once it runs, so a plugin whose skills ask for more than its
@@ -411,7 +412,8 @@ Tests live beside their package (`packages/<name>/test/`).
   have every enabled plugin already. No role gets `gh api` (a prefix rule
   cannot keep `-X POST` off it): agents read GitHub with `riker-tools
   gh-get <path>`, always a GET. Writes are dropped (`WRITE_VERB`) except
-  `docs.write`'s own Claude Docs writes. A denied connector call gets a
+  `docs.write`'s own Claude Docs writes and `notion.write`'s Notion page and
+  comment writes, each only on its own connector. A denied connector call gets a
   `grant:` step naming the config key (`grantHint`), and `connectorNote`
   tells every headless agent where grants live.
 - **A connection in progress is `core/link-state.ts`**: connecting,

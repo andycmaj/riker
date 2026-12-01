@@ -534,12 +534,18 @@ async function freshen(
   });
   steps.push(synced.line);
   store.updateTurn(turn.id, { steps: JSON.stringify(steps) });
-  if (!synced.moved) {
+  // The sync fetches the base too: a worktree already at the head can still
+  // have been planned against a base from before the PR below it merged,
+  // whose diff holds that PR's changes and lines GitHub's diff does not.
+  const patch = guidePatch(task, cwd);
+  if (!synced.moved && "error" in patch) {
     return { plan, synced };
   }
-  const patch = guidePatch(task, cwd);
   if ("error" in patch) {
     throw new Error(patch.error);
+  }
+  if (!synced.moved && patch.mergeBase === plan.patch.mergeBase) {
+    return { plan, synced };
   }
   return { plan: { patch, batches: planBatches(patch, cwd) }, synced };
 }

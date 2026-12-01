@@ -253,6 +253,15 @@ function ownersOf(src: DocumentSources): DocOwner[] {
       // A Subject's own links: the messages they came from are read below.
       case EdgeKind.mentions:
         break;
+      // People are not documents; the source only reads tasks' and
+      // projects' edges, which never have these kinds.
+      case EdgeKind.authoredBy:
+      case EdgeKind.reviewRequested:
+      case EdgeKind.reviewedBy:
+      case EdgeKind.memberOf:
+      case EdgeKind.identityOf:
+      case EdgeKind.notIdentityOf:
+        break;
       case EdgeKind.follows:
         add({
           ...seen,

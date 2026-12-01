@@ -264,6 +264,11 @@ export function answerRest(s: SimState, path: string): unknown {
   if (route === "user") {
     return { login: s.me };
   }
+  // The owner is in no team: review asks of one count only through
+  // triage.reviewTeams, as the sim's config says.
+  if (route === "user/teams") {
+    return [];
+  }
   if (route === "rate_limit") {
     const reset = Math.floor(Date.now() / 1000) + 3600;
     return {
@@ -366,11 +371,28 @@ export function reviewDecision(p: SimPull): string {
   return "REVIEW_REQUIRED";
 }
 
-export function toGqlPr(p: SimPull): GqlPr {
+export function toGqlPr(p: SimPull, org: string): GqlPr {
   return {
     state: p.state,
     isDraft: p.draft,
     reviewDecision: reviewDecision(p),
+    author: { login: p.author },
+    latestReviews: {
+      nodes: p.reviews.map((r) => ({ author: { login: r.user } })),
+    },
+    reviewRequests: {
+      nodes: [
+        ...p.requested.map((login) => ({
+          requestedReviewer: { __typename: "User", login },
+        })),
+        ...(p.teams ?? []).map((slug) => ({
+          requestedReviewer: {
+            __typename: "Team",
+            combinedSlug: `${org}/${slug}`,
+          },
+        })),
+      ],
+    },
     mergeable: p.state === PullState.open ? "MERGEABLE" : "UNKNOWN",
     isInMergeQueue: false,
     mergeQueueEntry: null,
@@ -419,7 +441,9 @@ export function answerGraphql(s: SimState, prs: PrRef[]): GqlAnswer {
       return;
     }
     const p = s.pulls.find((x) => x.number === pr.number);
-    data[alias] = { pullRequest: p ? toGqlPr(p) : null };
+    data[alias] = {
+      pullRequest: p ? toGqlPr(p, s.repo.split("/")[0]!) : null,
+    };
     if (!p) {
       errors.push({
         message: `Could not resolve to a PullRequest with the number of ${pr.number}.`,

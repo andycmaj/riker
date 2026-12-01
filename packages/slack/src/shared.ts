@@ -35,6 +35,16 @@ export interface SlackPollResult {
   cursor: SlackCursor;
   // What the poll cost, for the perf line (claude-mcp: rounds and calls).
   stats?: Record<string, number>;
+  // The owner's own user id, when the transport knows it.
+  self?: string;
+  // Profiles read this poll: email only where the token may read it.
+  profiles?: SlackProfile[];
+}
+
+export interface SlackProfile {
+  id: string;
+  name: string | null;
+  email: string | null;
 }
 
 export interface SlackTransport {

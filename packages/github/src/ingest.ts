@@ -5,6 +5,7 @@
 
 import { ghTrouble, GhTrouble } from "./gate";
 import { mapLimit } from "@riker/core/concurrent";
+import type { ReviewRequested } from "@riker/core/meta";
 import type { NewMessage } from "@riker/core/store";
 
 // A detail that cannot be read is left out; a rate limit stops the poll,
@@ -53,12 +54,14 @@ export function reviewRequested(
   pull: GhPull,
   repo: string,
   me: string,
-): { me: boolean; teams: string[] } {
+): ReviewRequested {
   const org = repo.split("/")[0] ?? "";
+  const users = (pull.requested_reviewers ?? [])
+    .map((u) => u.login)
+    .filter((login): login is string => Boolean(login));
   return {
-    me: (pull.requested_reviewers ?? []).some(
-      (u) => u.login?.toLowerCase() === me.toLowerCase(),
-    ),
+    me: users.some((u) => u.toLowerCase() === me.toLowerCase()),
+    users,
     teams: (pull.requested_teams ?? [])
       .map((t) => t.slug)
       .filter((slug): slug is string => Boolean(slug))
@@ -91,7 +94,9 @@ export function toMessage(
   item: GhItem | null,
   me: string,
   head: string | null = null,
-  requested: { me: boolean; teams: string[] } | null = null,
+  requested: ReviewRequested | null = null,
+  // Who opened the PR or issue, when what was read says.
+  openedBy: string | null = null,
 ): NewMessage | null {
   const repo = n.repository.full_name;
   const number = numberFromUrl(n.subject.url);
@@ -124,6 +129,7 @@ export function toMessage(
       reason: n.reason,
       ...(head ? { head } : {}),
       ...(requested ? { requested } : {}),
+      ...(openedBy ? { openedBy } : {}),
     },
   };
 }
@@ -188,7 +194,9 @@ async function notificationMessage(
   // branch, and for who a review request asks. The detail already read
   // may be the PR itself.
   let head: string | null = null;
-  let requested: { me: boolean; teams: string[] } | null = null;
+  let requested: ReviewRequested | null = null;
+  // The item read is the PR or issue itself unless it is a comment.
+  let openedBy = detail === n.subject.url ? (item?.user?.login ?? null) : null;
   const review = n.reason === "review_requested";
   if (
     n.subject.type === "PullRequest" &&
@@ -202,6 +210,7 @@ async function notificationMessage(
           : await api(n.subject.url.replace("https://api.github.com/", ""))
       ) as GhPull;
       head = pull.head?.ref ?? null;
+      openedBy = pull.user?.login ?? openedBy;
       if (review) {
         requested = reviewRequested(pull, n.repository.full_name, me);
       }
@@ -209,5 +218,5 @@ async function notificationMessage(
       head = unlessLimited(err);
     }
   }
-  return toMessage(n, item, me, head, requested);
+  return toMessage(n, item, me, head, requested, openedBy);
 }

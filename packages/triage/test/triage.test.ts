@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { db } from "@riker/core/db";
+import { writeMembership } from "@riker/core/identities";
+import { claimGithubLogin } from "@riker/core/people";
 import { EdgeKind } from "@riker/core/edges";
 import { reviewedPr } from "@riker/core/pr";
 import { taskClosed } from "@riker/core/lifecycle";
@@ -675,7 +678,7 @@ describe("review requests become coding tasks", () => {
   beforeEach(() => freshHome());
 
   function reviewAsk(
-    requested: { me: boolean; teams: string[] } | null,
+    requested: { me: boolean; users?: string[]; teams: string[] } | null,
     n = 1,
   ): MessageRow {
     return store.insertMessage({
@@ -785,6 +788,47 @@ describe("review requests become coding tasks", () => {
     const steps = store.triageSteps(lastRun(m.id).id);
     expect(steps.find((s) => s.rule === "review ask")?.reason).toBe(
       "asked of acme/everyone, not a team you watch",
+    );
+  });
+
+  test("asked of one of your accounts in the graph: yours, whatever the ingest compare said", async () => {
+    claimGithubLogin("andy");
+    fakeBrain(() => verdict("fyi"));
+    const out = await triage(
+      reviewAsk({ me: false, users: ["Andy"], teams: [] }),
+      { config: config() },
+    );
+    expect(out.verdict).toBe("coding");
+    expect(out.reason).toBe("a review requested from you");
+  });
+
+  test("asked of a team you are in: yours, unless triage.ignoreTeams leaves it out", async () => {
+    claimGithubLogin("andy");
+    writeMembership(
+      db(),
+      "github:@andy",
+      ["acme/payments", "acme/everyone"],
+      "2026-11-05T00:00:00Z",
+    );
+    testConfig().update((c) => ({
+      ...c,
+      triage: { ...c.triage, reviewTeams: [], ignoreTeams: ["everyone"] },
+    }));
+    fakeBrain(() => verdict("fyi"));
+    const ignored = await triage(
+      reviewAsk({ me: false, teams: ["acme/everyone"] }, 1),
+      { config: config() },
+    );
+    expect(ignored).toMatchObject({
+      verdict: "fyi",
+      reason: "review requested of acme/everyone, not a team you watch",
+    });
+    const mine = await triage(
+      reviewAsk({ me: false, teams: ["acme/payments"] }, 2),
+      { config: config() },
+    );
+    expect(mine.reason).toBe(
+      "a review requested from acme/payments, a team you watch",
     );
   });
 

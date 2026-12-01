@@ -44,6 +44,9 @@ function fakeGithub(options: {
     if (path === "user") {
       return { login: "me" };
     }
+    if (path.startsWith("user/teams")) {
+      return [{ slug: "reviewers", organization: { login: "acme" } }];
+    }
     if (options.pulls && path in options.pulls) {
       return options.pulls[path];
     }
@@ -282,7 +285,7 @@ describe("a task's PR at its turn's end", () => {
 });
 
 describe("what one poll costs", () => {
-  test("a quiet poll on many PRs: login once a process, notifications once, 25 PRs a query", async () => {
+  test("a quiet poll on many PRs: login and teams once a process, notifications once, 25 PRs a query", async () => {
     for (let n = 1; n <= 60; n++) {
       prTask(n);
     }
@@ -294,6 +297,7 @@ describe("what one poll costs", () => {
       "graphql",
       "notifications",
       "user",
+      "user/teams",
     ]);
     calls.length = 0;
     await github.poll();

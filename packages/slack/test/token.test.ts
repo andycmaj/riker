@@ -32,7 +32,13 @@ function fakeSlack(opts: {
           })),
         };
       case "users.info":
-        return { ok: true, user: { real_name: `Person ${params.user}` } };
+        return {
+          ok: true,
+          user: {
+            real_name: `Person ${params.user}`,
+            profile: params.user === "U1" ? { email: "one@acme.com" } : {},
+          },
+        };
       case "search.messages":
         return { ok: true, messages: { matches: [] } };
       case "conversations.replies":
@@ -91,6 +97,14 @@ describe("a token poll on a big workspace", () => {
       // Only the people who wrote something: a quiet DM's name is not asked.
       "users.info": 2,
     });
+    // Who I am, and each profile read, for the people rules.
+    expect(first.self).toBe("UME");
+    expect(
+      first.profiles?.toSorted((a, b) => a.id.localeCompare(b.id)),
+    ).toEqual([
+      { id: "U1", name: "Person U1", email: "one@acme.com" },
+      { id: "U3", name: "Person U3", email: null },
+    ]);
     expect(slack.most()).toBeGreaterThan(1);
     expect(slack.most()).toBeLessThanOrEqual(13);
     // In a fixed order: DMs, channels, then threads.

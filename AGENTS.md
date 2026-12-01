@@ -151,6 +151,16 @@ Tests live beside their package (`packages/<name>/test/`).
   task's Subjects as one section (`lookup.subjectsBlock`), and
   `riker-tools subjects`/`related` (`store.related`, two edges either way)
   read the graph.
+- **People are `core/people.ts`** (docs/subjects-design.md, stage 4a): an
+  account (`github:@login`, `slack:@U…`, a team `github:@org/slug`) is an
+  identity Subject, written with `authored_by`/`review_requested`/
+  `reviewed_by`/`member_of` edges by `core/identities.ts` at ingest and
+  from each PR read. A person (`people`, `person:<id>`, the owner's row
+  `me`) holds identities through `identity_of`, which only fixed rules
+  (the gh login, the Slack self id, one email on both) and the owner's `y`
+  on a "Same person?" System task write: never a model, a move verb, an
+  agent or the Assistant. Triage asks the graph whether a review is the
+  owner's (`askedMe`, `watchedTeams`). `related` walks no people edge.
 - **A task's PRs are `core/pr.ts`**: the ones it works on (several, across
   repos), else the one it reviews, came from or links. The engine reads
   every PR an open task holds (checks, reviews, merge queue) into
@@ -249,14 +259,16 @@ Tests live beside their package (`packages/<name>/test/`).
   one project, else the one the model named). A pull request review is
   coding, on the PR's repo and `pr:N`, with a guided Plannotator review as
   its brief: the `review ask` rule always makes one when a PR requests a
-  review of, or tags, the owner or a team in `triage.reviewTeams` (who was
-  asked is read at ingest, a tagged team from the comment); the
+  review of, or tags, the owner or a team they watch (`watchedTeams`: the ones
+  their account is `member_of` but `triage.ignoreTeams`, and
+  `triage.reviewTeams`; who was asked is read at ingest, a tagged team
+  from the comment); the
   `slack review ask` rule always makes one when a Slack DM, or a message
   tagging the owner, mentions exactly one PR (`store.mentionedBy` over it
   and the messages it carries; whatever the model says); and a
   review the model finds elsewhere (`review_pr`) becomes one too. One task per PR: a later ask
-  from either side joins it. A PR that asks or tags only teams not in that
-  list is filed FYI with no model (`others' review`). An
+  from either side joins it. A PR that asks or tags only teams they do
+  not watch is filed FYI with no model (`others' review`). An
   unmapped repo is said on the task, never guessed; Start asks.
 - **Wins history is `task_events`** (triggers in `core/db.ts`, read by
   `core/wins-board.ts`): what happened to a task, kept after its columns

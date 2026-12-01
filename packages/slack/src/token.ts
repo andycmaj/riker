@@ -11,6 +11,7 @@ import {
   type PollContext,
   type SlackCursor,
   type SlackPollResult,
+  type SlackProfile,
   type SlackReply,
   type SlackTransport,
 } from "./shared";
@@ -126,6 +127,7 @@ export async function pollSlack(
   };
   const { me, team } = input.who ?? (await whoAmI(api));
   const names = input.names ?? new Map<string, string>();
+  const profiles: SlackProfile[] = [];
   const nameOf = async (id: string | undefined): Promise<string> => {
     if (!id) {
       return "someone";
@@ -136,10 +138,22 @@ export async function pollSlack(
     }
     try {
       const info = (await api("users.info", { user: id })) as {
-        user?: { real_name?: string; name?: string };
+        user?: {
+          real_name?: string;
+          name?: string;
+          is_bot?: boolean;
+          profile?: { email?: string };
+        };
       };
       const name = info.user?.real_name || info.user?.name || id;
       names.set(id, name);
+      if (!info.user?.is_bot) {
+        profiles.push({
+          id,
+          name: name === id ? null : name,
+          email: info.user?.profile?.email ?? null,
+        });
+      }
       return name;
     } catch {
       return id;
@@ -352,7 +366,7 @@ export async function pollSlack(
     }
   }
 
-  return { messages: out, cursor };
+  return { messages: out, cursor, self: me, profiles };
 }
 
 export async function slackPost(

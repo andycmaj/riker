@@ -17,10 +17,15 @@ export interface GithubMeta {
   // A review request: who the PR still asks, read when it arrived. Null
   // when it was not read (another reason, or the call failed).
   requested: ReviewRequested | null;
+  // Who opened the PR or issue, when what was read says (the item itself,
+  // or the PR read for its review request).
+  openedBy: string | null;
 }
 
 export interface ReviewRequested {
   me: boolean;
+  // Logins of the people asked. Empty in rows read before they were kept.
+  users: string[];
   // org/team-slug
   teams: string[];
 }
@@ -49,11 +54,12 @@ function requestedOf(v: unknown): ReviewRequested | null {
     return null;
   }
   const r = v as Record<string, unknown>;
+  const strings = (x: unknown) =>
+    Array.isArray(x) ? x.filter((t): t is string => typeof t === "string") : [];
   return {
     me: r.me === true,
-    teams: Array.isArray(r.teams)
-      ? r.teams.filter((t): t is string => typeof t === "string")
-      : [],
+    users: strings(r.users),
+    teams: strings(r.teams),
   };
 }
 
@@ -74,6 +80,7 @@ export function messageMeta(message: MessageRow): MessageMeta {
         reason: str(raw.reason),
         head: str(raw.head),
         requested: requestedOf(raw.requested),
+        openedBy: str(raw.openedBy),
       };
     case "slack":
       return {

@@ -9,6 +9,7 @@ import { GithubGate, type GhRemaining } from "../src/gate";
 import {
   PR_BATCH,
   prBatchQuery,
+  prPeople,
   readPrBatch,
   readPrView,
   refreshPrStatus,
@@ -350,6 +351,40 @@ describe("refreshing", () => {
     asked.length = 0;
     await refreshPrStatuses({ fetch, gate });
     expect(asked).toHaveLength(2);
+  });
+});
+
+describe("the people a PR read names", () => {
+  test("who opened it, who reviewed it once each, and whom it asks, users and teams apart", () => {
+    expect(
+      prPeople({
+        author: { login: "erin" },
+        latestReviews: {
+          nodes: [
+            { author: { login: "sam" } },
+            { author: { login: "sam" } },
+            null,
+          ],
+        },
+        reviewRequests: {
+          nodes: [
+            { requestedReviewer: { __typename: "User", login: "me" } },
+            {
+              requestedReviewer: {
+                __typename: "Team",
+                combinedSlug: "acme/payments",
+              },
+            },
+            { requestedReviewer: { __typename: "Mannequin" } },
+          ],
+        },
+      }),
+    ).toEqual({
+      author: "erin",
+      reviewers: ["sam"],
+      requestedUsers: ["me"],
+      requestedTeams: ["acme/payments"],
+    });
   });
 });
 

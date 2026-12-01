@@ -8,6 +8,7 @@ import { documents } from "./documents";
 import { inboxCount, inboxRows, inboxRuns } from "./inbox";
 import { boardColumnOf, type BoardColumn } from "./lanes";
 import { projectProgress, projectSummary, railProjects } from "./lookup";
+import { namesByIdentity } from "./people";
 import { perfOn, timing } from "./perf";
 import { prsByTask, taskPr, taskPrStatus, workPrs } from "./pr";
 import { buildRail, localDay, type RailSection } from "./rail";
@@ -98,6 +99,7 @@ function searchSources(taskIds: number[]) {
   return {
     messages: store.messagesForTasks(taskIds),
     turns: store.turnsForTasks(taskIds),
+    people: namesByIdentity(),
   };
 }
 
@@ -149,7 +151,10 @@ function reads(desk: LiveCheck) {
     projectProgress: [[T.tasks, T.goals], projectProgress],
     knowledge: [[T.knowledge], store.listKnowledge],
     notes: [[T.notes, T.tasks], store.listNotes],
-    searchSources: [[T.messages, T.turns], searchSources],
+    searchSources: [
+      [T.messages, T.turns, T.edges, T.subjects, T.people],
+      searchSources,
+    ],
     closedTasks: [[T.tasks], store.closedTasks],
     rail: [
       [

@@ -34,7 +34,8 @@ export interface NoiseRule {
 export interface EscalateRules {
   // GitHub notification reasons (assign, mention, review_requested, ...).
   // A review requested only of a team, or a team's @org/team tag, counts
-  // only for a team in github.reviewTeams.
+  // only for a team you watch (triage.reviewTeams, or one you are in that
+  // triage.ignoreTeams leaves out).
   github: string[];
   // Slack: a direct message, a message that mentions you.
   slack: ("dm" | "mention")[];
@@ -114,10 +115,14 @@ export interface RikerConfig {
     // waits in the Inbox under "needs you", and m makes it a task.
     escalate: EscalateRules;
     // GitHub teams whose review asks are yours, as org/team-slug (or a bare
-    // slug for any org). A PR that requests a review of one of them or of
-    // you, or tags one of them or you, always becomes a review task
-    // (@riker/triage). Read from github.reviewTeams in an older file.
+    // slug for any org), besides the teams GitHub says you are in. A PR
+    // that requests a review of one of them or of you, or tags one of them
+    // or you, always becomes a review task (@riker/triage). Read from
+    // github.reviewTeams in an older file.
     reviewTeams: string[];
+    // Teams you are in whose review asks are not yours (an org-wide team
+    // every PR asks): left out of the ones GitHub says you are in.
+    ignoreTeams: string[];
   };
   theme: "default" | "terminal" | "mono" | "tokyo-night";
   // Whether the terminal's font is a Nerd Font, for marks like merged's
@@ -215,6 +220,7 @@ export const DEFAULT_CONFIG: RikerConfig = {
       slack: ["dm", "mention"],
     },
     reviewTeams: [],
+    ignoreTeams: [],
   },
   theme: "default",
   log: { enabled: false, level: "info" },

@@ -13,7 +13,13 @@ import type { RikerConfig, EscalateRules, NoiseRule } from "@riker/core/config";
 import { logger } from "@riker/core/log";
 import { DocName, forPrompt, head } from "@riker/core/docs";
 import { parsePrUrl } from "@riker/core/feedback";
-import { messageMeta, type GithubMeta } from "@riker/core/meta";
+import {
+  messageMeta,
+  type GithubMeta,
+  type ReviewRequested,
+} from "@riker/core/meta";
+import { myIdentities, myTeams } from "@riker/core/people";
+import { githubIdentity } from "@riker/core/subjects";
 import { docsBlock } from "@riker/core/prompts";
 import { guideOffer } from "@riker/core/guide-turn";
 import { EdgeKind } from "@riker/core/edges";
@@ -443,7 +449,7 @@ const afterClose: TriageRule = {
 };
 
 // A pull request that asks a review of you, or of a team you watch
-// (triage.reviewTeams), or tags either, is always a review task. Who was
+// (watchedTeams), or tags either, is always a review task. Who was
 // asked is read at ingest and a tagged team from the comment, so the claim
 // needs no model; the model's verdict, when there is one, only gives its
 // words.
@@ -454,7 +460,7 @@ const reviewAsk: TriageRule = {
     if (!pr) {
       return pass("not a pull request");
     }
-    const yours = reviewIsYours(i.message, i.config.triage.reviewTeams);
+    const yours = reviewIsYours(i.message, watchedTeams(i.config));
     if (!yours.ok) {
       return pass(yours.error);
     }
@@ -479,7 +485,7 @@ const slackReviewAsk: TriageRule = {
     const why = escalation(
       i.message,
       i.config.triage.escalate,
-      i.config.triage.reviewTeams,
+      watchedTeams(i.config),
     );
     if (!why) {
       return pass("not a DM to you or a mention of you");
@@ -515,7 +521,7 @@ const othersReview: TriageRule = {
     if (!prOf(message)) {
       return pass("not a pull request");
     }
-    const whose = reviewForOthers(message, config.triage.reviewTeams);
+    const whose = reviewForOthers(message, watchedTeams(config));
     return whose
       ? ok(fileFyi(message, whose))
       : pass("not known to be someone else's");
@@ -575,14 +581,14 @@ const GITHUB_WHY: Record<string, string> = {
 
 // Why this message may make a task without the owner, or null: it waits in
 // the Inbox for them (whyHeld says why). Config's triage.escalate is the
-// list, and triage.reviewTeams the teams (as the review ask rule reads
-// them); anything that is neither GitHub nor Slack was asked for by hand.
+// list, and watchedTeams the teams (as the review ask rule reads them); anything that is neither GitHub nor Slack was asked for by hand.
 // A PR's review ask or tag of you or a watched team, and a Slack DM or tag
 // of you linking one PR, never get here: a review ask rule made its task.
 export function escalation(
   message: MessageRow,
   rules: EscalateRules,
   teams: readonly string[],
+  mine: readonly string[] = myIdentities(),
 ): string | null {
   const meta = messageMeta(message);
   if (meta.channel === "slack") {
@@ -601,7 +607,7 @@ export function escalation(
   if (reason === "review_requested" && meta.requested) {
     // GitHub says "review requested" for a team you are on too; the PR says
     // whom it asked.
-    if (meta.requested.me) {
+    if (askedMe(meta.requested, mine)) {
       return GITHUB_WHY.review_requested!;
     }
     const team = meta.requested.teams.find((t) => watchedTeam(t, teams));
@@ -623,10 +629,10 @@ function whyHeld(message: MessageRow): string {
     return "no escalation rule";
   }
   if (meta.reason === "review_requested" && meta.requested) {
-    return `review requested of ${meta.requested.teams.join(", ") || "someone else"}, not a team in triage.reviewTeams`;
+    return `review requested of ${meta.requested.teams.join(", ") || "someone else"}, not a team you watch`;
   }
   if (meta.reason === "team_mention") {
-    return "mentions a team not in triage.reviewTeams";
+    return "mentions a team you do not watch";
   }
   return `GitHub says ${meta.reason ?? "nothing"}, which you do not escalate`;
 }
@@ -639,7 +645,7 @@ const escalate: TriageRule = {
     const why = escalation(
       message,
       config.triage.escalate,
-      config.triage.reviewTeams,
+      watchedTeams(config),
     );
     if (why) {
       return pass(`${why}: it becomes a task`);
@@ -1183,6 +1189,31 @@ export function requestedPr(message: MessageRow): ReviewPr | null {
     : null;
 }
 
+// The teams whose review asks are the owner's: the ones config names
+// (triage.reviewTeams), and the ones the owner's accounts are member_of
+// (core/people.ts) but triage.ignoreTeams.
+export function watchedTeams(config: TriageConfig): string[] {
+  const ignore = config.triage.ignoreTeams ?? [];
+  return [
+    ...new Set([
+      ...config.triage.reviewTeams,
+      ...myTeams().filter((t) => !watchedTeam(t, ignore)),
+    ]),
+  ];
+}
+
+// A review request names the owner: one of their accounts (the graph), or,
+// in a row read before the asked logins were kept, the login compare made
+// at ingest.
+export function askedMe(
+  asked: ReviewRequested,
+  mine: readonly string[],
+): boolean {
+  return (
+    asked.me || asked.users.some((u) => mine.includes(githubIdentity(u).key))
+  );
+}
+
 // "org/slug" names one team, a bare slug that team in any org.
 function watchedTeam(team: string, watched: readonly string[]): boolean {
   const have = team.toLowerCase();
@@ -1205,6 +1236,7 @@ export function taggedTeams(body: string): string[] {
 export function reviewIsYours(
   message: MessageRow,
   watched: readonly string[],
+  mine: readonly string[] = myIdentities(),
 ): Result<string, string> {
   const meta = messageMeta(message) as GithubMeta;
   if (meta.reason === "mention") {
@@ -1229,7 +1261,7 @@ export function reviewIsYours(
   if (!asked) {
     return err("who was asked is not known");
   }
-  if (asked.me) {
+  if (askedMe(asked, mine)) {
     return ok("a review requested from you");
   }
   const team = asked.teams.find((t) => watchedTeam(t, watched));
@@ -1249,6 +1281,7 @@ export function reviewIsYours(
 export function reviewForOthers(
   message: MessageRow,
   watched: readonly string[],
+  mine: readonly string[] = myIdentities(),
 ): string | null {
   const meta = messageMeta(message) as GithubMeta;
   if (meta.reason === "team_mention") {
@@ -1261,8 +1294,12 @@ export function reviewForOthers(
   if (meta.reason !== "review_requested" || !meta.requested) {
     return null;
   }
-  const { me, teams } = meta.requested;
-  if (me || !teams.length || teams.some((t) => watchedTeam(t, watched))) {
+  const { teams } = meta.requested;
+  if (
+    askedMe(meta.requested, mine) ||
+    !teams.length ||
+    teams.some((t) => watchedTeam(t, watched))
+  ) {
     return null;
   }
   return `review requested of ${teams.join(", ")}, not a team you watch`;

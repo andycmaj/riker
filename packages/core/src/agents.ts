@@ -49,6 +49,7 @@ import { ARTIFACT_TOOLS, linkMadeArtifact } from "./hooks";
 import { AGENT_MOVES } from "./moves";
 import { errorMessage, logger } from "./log";
 import { projectContext, subjectsBlock } from "./lookup";
+import { peopleBlock } from "./people";
 import { docDraftsDir, paths } from "./paths";
 import { ONBOARD_START, onboardBrief } from "./onboard";
 import { TOOLS_NAME, toolsCommand, toolsEnv, toolsRules } from "./self";
@@ -267,6 +268,7 @@ export function turnPrompt(
     task.triage_reason ? `Triage said: ${task.triage_reason}` : "",
     `Came from: ${where}`,
     subjectsBlock(task.id),
+    peopleBlock(task.id) ?? "",
     projectContext(task),
     task.kind === Kind.reply
       ? "Triage expects a short reply to settle this."
@@ -881,6 +883,7 @@ export function codingBrief(config: RikerConfig, task: TaskRow): string {
   const ref = store.taskRef(task.id);
   const project = projectContext(task);
   const story = storySwitch(config, task).on ? storyBlock(task.id) : null;
+  const people = peopleBlock(task.id);
   return [
     forPrompt(config, DocName.coding),
     "",
@@ -907,6 +910,7 @@ export function codingBrief(config: RikerConfig, task: TaskRow): string {
     task.summary,
     subjectsBlock(task.id),
     "",
+    ...(people ? [people, ""] : []),
     ...(story ? [story, ""] : []),
     ...(left > 0
       ? [

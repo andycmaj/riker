@@ -7,6 +7,7 @@
 // say a lot, and a word only they used is the weakest reason to show a row.
 
 import { SECTION_TITLES, type RailItem, type RailSection } from "./rail";
+import { authorIdentity } from "./people";
 import { taskRef, type SearchTurn } from "./store";
 import { laneOf } from "./lanes";
 import {
@@ -23,6 +24,10 @@ interface Person {
   channel: Channel | null;
   handle: string;
   name: string;
+  // The person this account is (core/people.ts), and every name and handle
+  // they go by on any source, so @jane finds her GitHub threads too.
+  who?: string;
+  aliases?: string[];
 }
 
 interface Content {
@@ -74,7 +79,7 @@ function githubNumber(
   return m ? { n: Number(m[2]), where: `${m[1]}#${m[2]}` } : null;
 }
 
-function personOf(m: MessageRow): Person | null {
+function personOf(m: MessageRow, people: PeopleNames): Person | null {
   if (m.from_me || m.channel === Channel.owner) {
     return null;
   }
@@ -82,10 +87,13 @@ function personOf(m: MessageRow): Person | null {
   if (m.author === m.channel) {
     return null;
   }
+  const key = authorIdentity(m.channel, m.author);
+  const known = key ? people.get(key) : undefined;
   return {
     channel: m.channel,
     handle: m.author,
     name: m.author_name || m.author,
+    ...(known ? { who: known.who, aliases: known.names } : {}),
   };
 }
 
@@ -141,10 +149,14 @@ function quote(text: string, word: string): string {
   return `"${start > 0 ? "…" : ""}${cut}${start + QUOTE_CHARS < text.length ? "…" : ""}"`;
 }
 
+type PeopleNames = Map<string, { who: string; names: string[] }>;
+
 export interface SearchSources {
   // What is filed to each task on the rail, for its people and words.
   messages: Map<number, MessageRow[]>;
   turns?: Map<number, SearchTurn[]>;
+  // Each identity's person and the names they go by (namesByIdentity).
+  people?: PeopleNames;
 }
 
 export function searchIndex(
@@ -226,7 +238,10 @@ function taskDoc(
 ): SearchDoc {
   const t = item.task;
   const filed = sources.messages.get(t.id) ?? [];
-  const people = filed.map(personOf).filter((p): p is Person => !!p);
+  const names = sources.people ?? new Map();
+  const people = filed
+    .map((m) => personOf(m, names))
+    .filter((p): p is Person => !!p);
   if (t.waiting_on) {
     people.push({
       channel: null,
@@ -289,6 +304,9 @@ function personWhy(p: Person): string {
   if (!p.channel) {
     return `waiting on ${p.name}`;
   }
+  if (p.who) {
+    return p.who;
+  }
   // A display name when the channel has one (Slack), else the handle.
   return p.name !== p.handle
     ? `${p.channel} ${p.name}`
@@ -298,9 +316,9 @@ function personWhy(p: Person): string {
 function personMatch(doc: SearchDoc, word: string, base: number): Match | null {
   let best: Match | null = null;
   for (const p of doc.people) {
-    const scores = [textScore(p.name, word), textScore(p.handle, word)].filter(
-      (n): n is number => n !== null,
-    );
+    const scores = [p.name, p.handle, ...(p.aliases ?? [])]
+      .map((t) => textScore(t, word))
+      .filter((n): n is number => n !== null);
     if (scores.length === 0) {
       continue;
     }

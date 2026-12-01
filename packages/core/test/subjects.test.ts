@@ -119,7 +119,12 @@ const SPELLINGS: [input: string, key: string | null][] = [
   ["riker", null],
   ["ftp://example.com/x", null],
   ["slack:C024BE91L", null],
-  ["github:@octo", null],
+  // Identities and teams.
+  ["github:@Octo", "github:@octo"],
+  ["github:@Acme/Reviewers", "github:@acme/reviewers"],
+  ["slack:@U02ABC", "slack:@U02ABC"],
+  ["slack:@B02ABC", null],
+  ["github:@", null],
 ];
 
 describe("subjectKey", () => {

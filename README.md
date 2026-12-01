@@ -189,12 +189,14 @@ read their own defaults under what you write:
 `repos` maps a repository to its local checkout (a file from before it
 moved is read from `github.repos`); a coding task gets a
 worktree of it (Riker asks for the path the first time a repo is unmapped).
-A pull request that requests a review of you, or of a team in
-`triage.reviewTeams` (`org/team-slug`, or a bare slug for any org; once
-`github.reviewTeams`), or tags
+A pull request that requests a review of you, or of a team you watch, or tags
 you or one of those teams in a comment, always becomes a coding task on the
 PR's branch (`pr:N`) whose brief is a guided Plannotator review; other review
-asks the triage model finds are coding tasks too.
+asks the triage model finds are coding tasks too. The teams you watch are the
+ones GitHub says you are in, read once a run, and any in
+`triage.reviewTeams` (`org/team-slug`, or a bare slug for any org; once
+`github.reviewTeams`). `triage.ignoreTeams` leaves out teams you are in whose
+asks are not yours, such as an org-wide team every PR asks.
 `worktreeCommand` makes that worktree: `{repo_path}`, `{create}` (`-c` for a new
 branch) and `{branch}` are filled in, and it must print wt's JSON or a path on
 its last line. Swap in your own alias, or add `--no-hooks`. `tmuxSocket` puts
@@ -231,10 +233,21 @@ starts each manager on a new session at its next turn.
 `triage.escalate` says what else may become a task without you. On GitHub
 that is the notification reasons listed (by default: assigned to you, a
 mention of you, a review requested of you). A review requested only of a
-team, or an `@org/team` tag, counts only for a team in `triage.reviewTeams`.
+team, or an `@org/team` tag, counts only for a team you watch.
 On Slack it is a DM to you or a message that mentions you. Anything else the model calls work is
 held in the Inbox as "needs you", and `m` there makes the task its verdict
 describes.
+
+Riker keeps who it sees: each GitHub login, team and Slack user a message or
+a PR names is an account, and one person can have several. Your own are you
+from the start (your gh login and Slack user). A Slack and a GitHub account
+with the same email are linked by themselves: that needs the Slack token's
+`users:read.email` scope, and without it nothing is read for it. The same name
+on both only asks you, on a System task ("Same person? ...": `y` links them,
+`x` keeps them apart for good). No model and no agent links anyone. `@jane`
+in search finds what any of Jane's accounts wrote on, and briefs name the
+people on a task's PRs and threads. `riker-tools people` and
+`riker-tools person <who>` show them. It all stays in `riker.db`.
 
 ### Talk to the Assistant from Slack
 

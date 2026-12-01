@@ -20,7 +20,7 @@ import { unreadFeedback } from "@riker/core/feedback";
 import { pollGithub } from "@riker/github/ingest";
 import { setMux } from "@riker/core/mux";
 import { prChip, type PrRef } from "@riker/core/pr";
-import { prBatchQuery, readPrView } from "@riker/github/pr-status";
+import { prBatchQuery, prPeople, readPrView } from "@riker/github/pr-status";
 import * as store from "@riker/core/store";
 import { Kind, PrChecks, PrReview, PrState } from "@riker/core/types";
 import {
@@ -205,6 +205,24 @@ describe("PR status, through readPrBatch and readPrView", () => {
     expect((await status(1)).review).toBe(PrReview.approved);
     happen(s, { type: "merge" });
     expect((await status(1)).state).toBe(PrState.merged);
+  });
+
+  test("names who opened, reviewed and is asked, through prPeople", async () => {
+    const s = happen(simState(), {
+      type: "pr-open",
+      by: "bob",
+      team: "reviewers",
+    });
+    happen(s, { type: "review", by: "alice", verdict: "comment" });
+    const got = (await simPrFetch(file)([ref(1)])).views.get(ref(1).url);
+    if (!got || got instanceof Error) {
+      throw got ?? new Error("missing");
+    }
+    expect(prPeople(got)).toMatchObject({
+      author: "bob",
+      reviewers: ["alice"],
+      requestedTeams: [`${s.repo.split("/")[0]}/reviewers`],
+    });
   });
 
   test("a PR or repo the sim does not have comes back as an error, per PR", async () => {

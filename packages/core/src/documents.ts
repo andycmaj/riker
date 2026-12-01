@@ -7,7 +7,7 @@ import { statSync } from "node:fs";
 import { basename } from "node:path";
 import { DOC_PURPOSE, docPath, DocName } from "./docs";
 import { parseFiles } from "./files";
-import { linkTarget, type LinkTarget } from "./links";
+import { linkTarget, urlsIn, type LinkTarget } from "./links";
 import { prUrl } from "./pr";
 import { taskRef } from "./rows";
 import { EdgeKind } from "./edges";
@@ -87,21 +87,6 @@ export function removable(owner: DocOwner): boolean {
   return (
     owner.source === DocSource.link || owner.source === DocSource.projectLink
   );
-}
-
-// http(s) and file: links, wherever they sit in text. Slack writes
-// <url|label>, Markdown (label)[url]: stop at either.
-const URL_IN_TEXT = /\b(?:https?|file):\/\/[^\s<>()[\]"'`|]+/gi;
-
-export function urlsIn(text: string): string[] {
-  const out = new Set<string>();
-  for (const m of text.matchAll(URL_IN_TEXT)) {
-    const url = m[0].replace(/[.,;:!?*_~]+$/, "");
-    if (linkTarget(url)) {
-      out.add(url);
-    }
-  }
-  return [...out];
 }
 
 // One address however it was written: a scheme or host in capitals, a
@@ -264,6 +249,9 @@ function ownersOf(src: DocumentSources): DocOwner[] {
           stored: e.url,
           note: "where the task came from",
         });
+        break;
+      // A Subject's own links: the messages they came from are read below.
+      case EdgeKind.mentions:
         break;
       case EdgeKind.follows:
         add({

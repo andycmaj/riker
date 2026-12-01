@@ -30,7 +30,9 @@ import {
   findTasks,
   projectDetail,
   projectLine,
+  relatedText,
   statusLine,
+  subjectsBlock,
   taskDetail,
   taskLine,
 } from "@riker/core/lookup";
@@ -472,6 +474,50 @@ const task = defineCommand({
   },
 });
 
+const subjects = defineCommand({
+  meta: {
+    name: "subjects",
+    description:
+      "A task's Subjects (PRs, threads, docs) with how it has each and its state",
+  },
+  args: {
+    ref: {
+      type: "positional",
+      required: false,
+      description: "RIKER-0012 (default: this agent's task)",
+    },
+  },
+  async run({ args }) {
+    const id = args.ref
+      ? store.parseTaskRef(String(args.ref))
+      : (await env()).taskId;
+    const row = id ? store.getTask(id) : null;
+    if (!row) {
+      console.error(`no task ${args.ref}`);
+      process.exit(1);
+    }
+    console.log(taskLine(row));
+    console.log(subjectsBlock(row.id) || "no Subjects");
+  },
+});
+
+const related = defineCommand({
+  meta: {
+    name: "related",
+    description: "The tasks and Subjects within two edges of a URL or key",
+  },
+  args: {
+    target: {
+      type: "positional",
+      required: true,
+      description: "a URL, or a Subject key (github:owner/repo#12)",
+    },
+  },
+  run({ args }) {
+    console.log(relatedText(String(args.target)));
+  },
+});
+
 const projectsList = defineCommand({
   meta: { name: "projects", description: "List projects and their repos" },
   args: { all: { type: "boolean", description: "include archived" } },
@@ -746,6 +792,8 @@ const main = defineCommand({
     notes,
     tasks,
     task,
+    subjects,
+    related,
     projects: projectsList,
     repos: reposList,
     project: projectShow,

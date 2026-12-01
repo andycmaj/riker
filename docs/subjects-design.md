@@ -1,6 +1,6 @@
 # Subjects: external entities as a graph
 
-Status: accepted (decisions below). Stages 0 to 3 are built.
+Status: accepted (decisions below). Stages 0 to 4 are built.
 
 A **Subject** is a thing outside Riker that work is about: a PR, an issue, a
 repo, a Slack thread, a Notion page, a doc or artifact, a CI run. Subjects
@@ -292,7 +292,7 @@ Each stage ships alone and leaves Riker working.
 3. **Several PRs per task** (built). `pr_status` is keyed by Subject. PR child rows
    go on the rail. Merged moves to the PR, and `tasks.merged_at` becomes
    derived. `riker-tools pr` adds a PR.
-4. **Mentions and queries.** Ingest writes `mentions` edges. Add
+4. **Mentions and queries** (built). Ingest writes `mentions` edges. Add
    `riker-tools related`/`subjects` and the brief's Subjects section.
 4a. **People.** Ingest writes identities and `authored_by`/
    `review_requested` edges, backfilled from `messages`. Add the `people`
@@ -354,10 +354,47 @@ first), and people beyond identity rows (no `people` table, no merging).
   Canvas header and the story reader list them all.
 - **Still on the legacy rows** until stage 5: `feedback.ts`
   (`threadsForTask` reads `task_threads`, and messages by their raw thread
-  key), undo's link snapshot and the briefs' link lines (`task_links`,
-  `project_links`). Each needs an edge reader before the tables go.
-- **Not built yet**: `move link --as`, `riker-tools subjects`/`related`,
-  the brief's Subjects section (stage 4), people (stage 4a).
+  key), undo's link and followed-thread snapshot (`task_links`,
+  `task_threads`) and the briefs' project docs (`project_links`). Each
+  needs an edge reader before the tables go.
+- **Not built yet**: people (stage 4a).
+
+## As built: stage 4
+
+- **Mentions** (`core/edges.ts` `writeMentions`): `store.insertMessage`
+  makes the message's thread a Subject (a GitHub PR's title, when the
+  source says it, as `NewMessage.subjectTitle`) and, in the same write,
+  one `mentions` edge from it to each Subject its text links (`urlsIn`,
+  then `parseSubject`): parsing only. A thread naming itself, pictures and
+  uploads are left out. One edge per pair; its `evidence` keeps every
+  message that said it (`{"messages": [ids]}`) and its time is the first,
+  so a reader can ask what one message linked though its DM has linked
+  others before. Mentions neither route nor hold, and are not one of the
+  kinds the legacy rows mirror, so `edgeDrift` never sees them. Every
+  stored message is backfilled once at open (`kv` `mentions.backfilled`).
+- **`move link <ref> <url> [--as refs|follows|works_on|reviews]`**: through
+  `store.addEdge()` (`desk.link`). `works_on`/`reviews` take a PR, `follows`
+  a PR, issue or Slack thread; a held PR is refused naming the holder,
+  and a `refs` to one says who holds it. `addEdge` records the parsed URL,
+  so a PR known only by a thread key learns it is a PR. `unlink` takes off
+  links and followed threads alike (`store.unlinkSubject`); undo covers
+  followed threads and the task's URL.
+- **Queries**: `store.subjectsOfTask` (each Subject once, with every kind
+  the task has to it) and `store.related(urlOrKey, depth = 2)`, a recursive
+  CTE walking edges either way through tasks and Subjects alike;
+  `store.mentionedBy(messageIds)` reads mentions by their evidence.
+  `riker-tools subjects [<ref>]` and `related <url|key>` print them
+  (`lookup.ts`), and the read model has `taskSubjects` and `related`.
+- **Briefs**: the coding brief, a chat turn's prompt, a task action's
+  context and `riker-tools task` carry one `Subjects:` section (kinds, key,
+  title, state, and the address when the key does not say it) where the
+  `Link:` lines were. Project docs stay as they are.
+- **Triage**: `slack review ask` asks `mentionedBy` for the PRs this
+  message and the ones it carries linked (`Inbound.carries`); `prLinks`
+  is gone.
+- **`RikerPlugin.subjects`** is not added: parsing stays in core (a stored
+  key must resolve with its plugin off), PR refresh is `pr_status`, and no
+  view yet shows a source's icon or runs an action besides open.
 
 ## Rolling out to other Riker homes
 

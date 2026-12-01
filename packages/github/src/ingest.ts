@@ -116,6 +116,7 @@ export function toMessage(
     url: item?.html_url ?? n.repository.html_url,
     receivedAt: n.updated_at,
     fromMe: author.toLowerCase() === me.toLowerCase(),
+    subjectTitle: number ? n.subject.title : null,
     meta: {
       repo,
       number,

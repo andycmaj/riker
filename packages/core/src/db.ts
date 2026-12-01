@@ -4,7 +4,7 @@
 
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
-import { backfillEdges, EDGES_SCHEMA } from "./edges";
+import { backfillEdges, backfillMentions, EDGES_SCHEMA } from "./edges";
 import { subjectKey } from "./subjects";
 import { paths, ensureHome } from "./paths";
 import { costBefore } from "./session-log";
@@ -772,6 +772,9 @@ export function migrate(db: Database): void {
     ].every((t) => columns(db, t).length > 0)
   ) {
     backfillEdges(db);
+  }
+  if (["kv", "messages", "edges"].every((t) => columns(db, t).length > 0)) {
+    backfillMentions(db);
   }
   // Watching is gone: a watched task stays as it was, an ordinary task.
   if (columns(db, "tasks").includes("watching")) {

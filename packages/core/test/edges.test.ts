@@ -6,10 +6,12 @@ import {
   EDGES_BACKFILLED,
   edgeDrift,
   EdgeKind,
+  MENTIONS_BACKFILLED,
   REVIEW_LINK_BY,
   REVIEW_LINK_TITLE,
   syncEdges,
 } from "../src/edges";
+import { relatedText, taskLine } from "../src/lookup";
 import * as store from "../src/store";
 import { Kind } from "../src/types";
 import { freshHome } from "./support/helpers";
@@ -312,4 +314,206 @@ describe("routing and holding read edges", () => {
     // Not a hold: anyone may keep a link to it.
     expect(store.addEdge(b.id, EdgeKind.refs, pr, "you")).toBeNull();
   });
+});
+
+describe("mentions", () => {
+  const pr = "https://github.com/Acme/App/pull/40";
+  let n = 0;
+
+  function message(threadKey: string, body: string, extra = {}) {
+    n++;
+    return store.insertMessage({
+      channel: "slack",
+      externalId: `m${n}`,
+      threadKey,
+      author: "U3",
+      authorName: "Priya",
+      title: "#payments",
+      body,
+      receivedAt: `2026-11-0${n}T12:00:00.000Z`,
+      ...extra,
+    })!;
+  }
+
+  function evidence(from: string, to: string): unknown {
+    const row = db()
+      .query(
+        "SELECT evidence FROM edges WHERE from_key = ? AND kind = 'mentions' AND to_key = ?",
+      )
+      .get(from, to) as { evidence: string } | null;
+    return row && JSON.parse(row.evidence);
+  }
+
+  beforeEach(() => {
+    n = 0;
+  });
+
+  test("a message's links are mentions from its thread, read at ingest", () => {
+    const m = message(
+      "slack:C9:1700000000.000100",
+      `look at <${pr}|#40>, the spec https://notion.so/Spec-0123456789abcdef0123456789abcdef and ![shot](https://github.com/user-attachments/assets/abc) https://example.com/a.png`,
+    );
+    expect(edgesOf("slack:C9:1700000000.000100")).toEqual([
+      "mentions github:acme/app#40",
+      "mentions notion:0123456789abcdef0123456789abcdef",
+    ]);
+    expect(store.subject("github:acme/app#40")).toMatchObject({
+      type: "pr",
+      url: pr,
+    });
+    expect(store.subject("slack:C9:1700000000.000100")).toMatchObject({
+      type: "thread",
+    });
+    expect(store.mentionedBy([m.id]).map((s) => s.key)).toEqual([
+      "github:acme/app#40",
+      "notion:0123456789abcdef0123456789abcdef",
+    ]);
+  });
+
+  test("a PR body naming itself mentions nothing; its title names the Subject", () => {
+    message("github:Acme/App#40", `closes #3, see ${pr}/files`, {
+      channel: "github",
+      subjectTitle: "speed up export",
+    });
+    expect(edgesOf("github:acme/app#40")).toEqual([]);
+    expect(store.subject("github:acme/app#40")?.title).toBe("speed up export");
+  });
+
+  test("one edge per pair, keeping every message that said it and the first time", () => {
+    const a = message("slack:D1:dm", `can you look at ${pr}?`);
+    const b = message("slack:D1:dm", `and https://github.com/acme/app/pull/41`);
+    const c = message("slack:D1:dm", `ping on ${pr}`);
+    expect(evidence("slack:D1:dm", "github:acme/app#40")).toEqual({
+      messages: [a.id, c.id],
+    });
+    const at = db()
+      .query("SELECT at FROM edges WHERE to_key = 'github:acme/app#40'")
+      .get();
+    expect(at).toEqual({ at: a.received_at });
+    // What one message linked, though the DM has mentioned two PRs.
+    expect(store.mentionedBy([b.id]).map((s) => s.key)).toEqual([
+      "github:acme/app#41",
+    ]);
+    expect(store.mentionedBy([a.id, b.id]).map((s) => s.key)).toEqual([
+      "github:acme/app#40",
+      "github:acme/app#41",
+    ]);
+  });
+
+  test("mentions route nothing, hold nothing, and leave no drift", () => {
+    const t = task({ threadKey: "slack:C9:1700000000.000100" });
+    message("slack:C9:1700000000.000100", `review ${pr} please`);
+    expect(store.openTaskForThread("github:acme/app#40")).toBeNull();
+    expect(store.holderOf("github:acme/app#40")).toBeNull();
+    const other = task();
+    expect(store.addEdge(other.id, EdgeKind.worksOn, pr, "you")).toBeNull();
+    expect(edgeDrift(db())).toEqual({ extra: [], missing: [] });
+    syncEdges(db());
+    expect(edgesOf("slack:C9:1700000000.000100")).toEqual([
+      "mentions github:acme/app#40",
+    ]);
+    expect(edgesOf(`task:${t.id}`)).toEqual([
+      "came_from slack:C9:1700000000.000100",
+    ]);
+  });
+
+  test("a database with messages from before mentions gets them once, at open", () => {
+    const file = join(process.env.RIKER_HOME!, "old.db");
+    const old = openDb(file);
+    old.query("DELETE FROM kv WHERE key = ?").run(MENTIONS_BACKFILLED);
+    old
+      .query(
+        `INSERT INTO messages (channel, external_id, thread_key, author, author_name, title, body, received_at)
+         VALUES ('slack', 'x1', 'slack:C9:1.0', 'U3', 'Priya', 't', ?, '2026-01-01')`,
+      )
+      .run(`see ${pr}`);
+    old.close();
+    const reopened = openDb(file);
+    useDb(reopened);
+    expect(edgesOf("slack:C9:1.0")).toEqual(["mentions github:acme/app#40"]);
+    reopened.exec("DELETE FROM edges WHERE kind = 'mentions'");
+    reopened.close();
+    const again = openDb(file);
+    useDb(again);
+    expect(edgesOf("slack:C9:1.0")).toEqual([]);
+  });
+});
+
+describe("what a task has, and what a Subject reaches", () => {
+  const pr = "https://github.com/acme/app/pull/40";
+
+  test("a task's Subjects, each once with every kind it has", () => {
+    const t = task({ threadKey: "github:acme/app#40" });
+    store.addEdge(t.id, EdgeKind.worksOn, pr, "you");
+    store.addTaskLink(t.id, "https://docs.example.com/plan", "the plan", "you");
+    expect(
+      store
+        .subjectsOfTask(t.id)
+        .map((s) => [s.subject.key, s.kinds, s.note, s.subject.type]),
+    ).toEqual([
+      ["github:acme/app#40", ["came_from", "works_on"], null, "pr"],
+      ["url:https://docs.example.com/plan", ["refs"], "the plan", "doc"],
+    ]);
+  });
+
+  test("related walks two edges either way, nearest first", () => {
+    const holder = task({ title: "ship export" });
+    store.addEdge(holder.id, EdgeKind.worksOn, pr, "you");
+    store.addTaskLink(holder.id, "https://docs.example.com/plan", null, "you");
+    task({ title: "the ask", threadKey: "slack:C9:2.0" });
+    store.insertMessage({
+      channel: "slack",
+      externalId: "s1",
+      threadKey: "slack:C9:2.0",
+      author: "U3",
+      authorName: "Priya",
+      title: "#payments",
+      body: `can someone look at ${pr} and https://github.com/acme/app/issues/3`,
+      receivedAt: "2026-11-01T12:00:00.000Z",
+    });
+    // Three edges out: past the cap.
+    const far = task({ title: "far", threadKey: "github:acme/app#3" });
+    store.addTaskLink(far.id, "https://far.example.com", null, "you");
+
+    const found = store.related(pr);
+    expect(found.start?.key).toBe("github:acme/app#40");
+    expect(found.tasks.map((t) => [t.title, t.hops])).toEqual([
+      ["ship export", 1],
+      ["the ask", 2],
+    ]);
+    expect(found.subjects.map((s) => [s.key, s.hops])).toEqual([
+      ["slack:C9:2.0", 1],
+      ["github:acme/app#3", 2],
+      ["url:https://docs.example.com/plan", 2],
+    ]);
+    expect(store.related(pr, 3).tasks.map((t) => t.title)).toContain("far");
+  });
+
+  test("a URL nothing has is reached by nothing", () => {
+    expect(store.related("https://nowhere.example.com")).toEqual({
+      start: null,
+      tasks: [],
+      subjects: [],
+    });
+  });
+});
+
+test("related reads as lines: the start, its tasks, its Subjects", () => {
+  const t = task({ title: "ship export" });
+  store.addEdge(
+    t.id,
+    EdgeKind.worksOn,
+    "https://github.com/acme/app/pull/40",
+    "you",
+  );
+  expect(relatedText("https://github.com/acme/app/pull/40/files")).toBe(
+    [
+      "github:acme/app#40",
+      "Tasks:",
+      `- 1 hop: ${taskLine(store.getTask(t.id)!)}`,
+    ].join("\n"),
+  );
+  expect(relatedText("github:acme/app#9")).toBe(
+    "github:acme/app#9: not a Subject Riker has seen",
+  );
 });

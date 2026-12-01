@@ -962,6 +962,45 @@ describe("review requests become coding tasks", () => {
     expect(lastRule(two.id)).toBe("judged fyi");
   });
 
+  function dmLinking(n: number, body: string) {
+    return store.insertMessage({
+      channel: "slack",
+      externalId: `slack:D8:${n}`,
+      threadKey: "slack:D8:dm",
+      author: "U3",
+      authorName: "Priya",
+      title: "DM with Priya",
+      body,
+      receivedAt: new Date(Date.UTC(2026, 10, 5, 12, n)).toISOString(),
+      meta: { channel: "D8", ts: `${n}00.0`, dm: true },
+    })!;
+  }
+
+  test("a DM's earlier PRs do not count: the PR this message links is the ask", async () => {
+    fakeBrain(() => verdict("fyi"));
+    const first = dmLinking(
+      1,
+      "fyi https://github.com/acme/api/pull/40 merged",
+    );
+    await triage(first, { config: config() });
+    const ask = dmLinking(
+      2,
+      "could you look at https://github.com/acme/api/pull/41?",
+    );
+    const out = await triage(ask, { config: config() });
+    expect(lastRule(ask.id)).toBe("slack review ask");
+    expect(store.getTask(out.taskId!)).toMatchObject({ branch: "pr:41" });
+  });
+
+  test("a burst carries the PR its first line linked", async () => {
+    fakeBrain(() => verdict("fyi"));
+    const link = dmLinking(3, "https://github.com/acme/api/pull/42");
+    const ask = dmLinking(4, "can you review this today?");
+    const out = await triage(ask, { config: config(), batch: [link] });
+    expect(lastRule(ask.id)).toBe("slack review ask");
+    expect(store.getTask(out.taskId!)).toMatchObject({ branch: "pr:42" });
+  });
+
   test("one task per PR: a Slack tag joins the review GitHub asked for", async () => {
     fakeBrain(() =>
       verdict("task", { review_pr: "https://github.com/acme/api/pull/40" }),

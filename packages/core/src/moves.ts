@@ -23,7 +23,14 @@ import {
 } from "./timers";
 import { findProject, projectLine } from "./lookup";
 import { actionNamed, actionsFor, ActionVia } from "./task-actions";
+import { EdgeKind, HOLDING, LINK_KINDS, type LinkKind } from "./edges";
 import { checkLink } from "./links";
+import {
+  parseSubject,
+  SubjectSource,
+  SubjectType,
+  subjectKey,
+} from "./subjects";
 import { docDraftsDir } from "./paths";
 import * as repos from "./repos";
 import * as store from "./store";
@@ -256,6 +263,35 @@ function checkRepo(repo: string): string {
 }
 
 // A web address, or a file on disk that opens in $EDITOR (core/links.ts).
+// Holding a PR takes a PR, and following takes something messages arrive
+// on: a PR or issue, a Slack thread or DM.
+const FOLLOWABLE: readonly string[] = [
+  SubjectType.pr,
+  SubjectType.issue,
+  SubjectType.thread,
+  SubjectType.dm,
+];
+
+function linkKind(as: string | undefined, url: string): LinkKind {
+  const kind = (as?.trim() || EdgeKind.refs) as LinkKind;
+  if (!LINK_KINDS.includes(kind)) {
+    throw new MoveError(`--as ${as} is not one of ${LINK_KINDS.join(", ")}`);
+  }
+  const ref = parseSubject(url);
+  if (HOLDING.includes(kind) && ref?.type !== SubjectType.pr) {
+    throw new MoveError(`--as ${kind} takes a GitHub pull request URL`);
+  }
+  if (
+    kind === EdgeKind.follows &&
+    (!ref || ref.source === SubjectSource.url || !FOLLOWABLE.includes(ref.type))
+  ) {
+    throw new MoveError(
+      "--as follows takes a PR, an issue or a Slack thread: messages arrive on those",
+    );
+  }
+  return kind;
+}
+
 function checkUrl(url: string): string {
   const out = checkLink(url);
   if (out instanceof Error) {
@@ -872,7 +908,7 @@ export const MOVES: Record<string, MoveSpec> = {
     },
   },
   link: {
-    help: "Attach a URL to the task (a doc, a Slack thread, a ticket elsewhere)",
+    help: "Attach a URL to the task: a doc or ticket it refs, a thread it follows (its replies come here), a PR it works on or reviews",
     task: true,
     positional: "url",
     args: {
@@ -881,26 +917,43 @@ export const MOVES: Record<string, MoveSpec> = {
         required: true,
       },
       title: { help: "what it is, in a few words" },
+      as: {
+        help: "refs (default), follows, works_on or reviews",
+      },
     },
     run(desk, task, args, by) {
-      const link = desk.link(
-        task!.id,
-        checkUrl(args.url),
-        args.title?.trim() || null,
-        by,
-      );
-      return `linked ${link.title ? `${link.title} (${link.url})` : link.url} to ${ref(task)}`;
+      const url = checkUrl(args.url);
+      const as = linkKind(args.as, url);
+      const title = args.title?.trim() || null;
+      const held = desk.link(task!.id, url, title, by, as);
+      if (held) {
+        const holder = held.heldBy;
+        throw new MoveError(
+          `${url} is held by ${ref(holder)} (${holder.title}): a pull request belongs to one open task. Unlink it from ${ref(holder)} or close that task first, or link it --as refs.`,
+        );
+      }
+      const key = subjectKey(url);
+      const holder =
+        as === EdgeKind.refs && key ? store.holderOf(key, task!.id) : null;
+      return [
+        `linked ${title ? `${title} (${url})` : url} to ${ref(task)}`,
+        as === EdgeKind.refs ? "" : ` as ${as}`,
+        holder ? `; held by ${ref(holder)}` : "",
+      ].join("");
     },
   },
   unlink: {
-    help: "Take a URL off the task",
+    help: "Take a URL off the task: a link, a thread it follows, a PR it works on or reviews",
     task: true,
     positional: "url",
     args: { url: { help: "the URL, as it was attached", required: true } },
     run(desk, task, args) {
       const url = args.url.trim();
       if (!desk.unlink(task!.id, url)) {
-        const links = store.linksForTask(task!.id).map((l) => l.url);
+        const links = [
+          ...store.linksForTask(task!.id).map((l) => l.url),
+          ...store.linkedThreads(task!.id),
+        ];
         throw new MoveError(
           `${ref(task)} has no link ${url}${links.length ? `. Links: ${links.join(", ")}` : ""}`,
         );

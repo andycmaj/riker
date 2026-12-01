@@ -19,7 +19,7 @@ import type { RikerConfig } from "./config";
 import { now } from "./db";
 import type { MadeFile } from "./files";
 import { errorMessage, logger } from "./log";
-import { linkLine, projectContext } from "./lookup";
+import { projectContext, subjectsBlock } from "./lookup";
 import { mux } from "./mux";
 import { paths } from "./paths";
 import { labeled } from "./rows";
@@ -151,7 +151,7 @@ function actionPrompt(
     task.summary ? labeled("Brief", task.summary) : "",
     task.repo ? `Repo: ${task.repo}` : "",
     checkoutLine(task, cwd),
-    ...store.linksForTask(task.id).map((l) => `Link: ${linkLine(l)}`),
+    subjectsBlock(task.id),
     projectContext(task),
     forked
       ? "You are a copy of this task's agent session: what came before is the work so far. The agent itself carries on without you."

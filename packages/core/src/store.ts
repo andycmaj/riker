@@ -9,10 +9,13 @@ import {
   edgeDrift,
   EdgeKind,
   HOLDING,
+  type LinkKind,
   REVIEW_LINK_BY,
   REVIEW_LINK_TITLE,
   ROUTING,
   syncEdges,
+  upsertSubject,
+  writeMentions,
 } from "./edges";
 import { noteReadBy, projectRepos, taskRef } from "./rows";
 import {
@@ -20,8 +23,9 @@ import {
   maybePr,
   parseSubject,
   subjectKey,
-  taskNode,
   type SubjectType,
+  taskNode,
+  taskOf,
 } from "./subjects";
 import {
   ActionState,
@@ -421,6 +425,90 @@ export function subject(key: string): SubjectRow | null {
   return one<SubjectRow>("SELECT * FROM subjects WHERE key = ?", key);
 }
 
+// A Subject a task has, with every kind of edge it has to it (oldest
+// first) and the note one of them carries (a link's title).
+export interface TaskSubject {
+  subject: SubjectRow;
+  kinds: EdgeKind[];
+  note: string | null;
+}
+
+export function subjectsOfTask(taskId: number): TaskSubject[] {
+  const out = new Map<string, TaskSubject>();
+  for (const e of edgesOfTask(taskId)) {
+    const had = out.get(e.to_key);
+    if (had) {
+      had.kinds.push(e.kind);
+      had.note ??= e.note;
+    } else {
+      out.set(e.to_key, { subject: e.subject, kinds: [e.kind], note: e.note });
+    }
+  }
+  return [...out.values()];
+}
+
+// What a message (and the ones it carries) linked: its thread's mentions
+// that those messages said, oldest first.
+export function mentionedBy(messageIds: readonly number[]): SubjectRow[] {
+  return all<SubjectRow>(
+    `SELECT s.* FROM subjects s JOIN (
+       SELECT e.to_key, MIN(e.at) AS at, MIN(e.rowid) AS n
+       FROM edges e, json_each(e.evidence, '$.messages') said
+       WHERE e.kind = '${EdgeKind.mentions}'
+         AND said.value IN (SELECT value FROM json_each(?))
+       GROUP BY e.to_key
+     ) m ON m.to_key = s.key
+     ORDER BY m.at, m.n`,
+    JSON.stringify(messageIds),
+  );
+}
+
+// Everything within `depth` edges of a Subject, either way along each edge:
+// the tasks (a task's own Subjects reach its other ones) and the Subjects,
+// nearest first. A walk passes through tasks and Subjects alike.
+export interface Related {
+  start: SubjectRow | null;
+  tasks: (TaskRow & { hops: number })[];
+  subjects: (SubjectRow & { hops: number })[];
+}
+
+export function related(urlOrKey: string, depth = 2): Related {
+  const key = keyOf(urlOrKey.trim());
+  const reached = all<{ node: string; hops: number }>(
+    `WITH RECURSIVE walk(node, hops) AS (
+       SELECT ?, 0
+       UNION
+       SELECT CASE WHEN e.from_key = w.node THEN e.to_key ELSE e.from_key END,
+              w.hops + 1
+       FROM walk w JOIN edges e ON e.from_key = w.node OR e.to_key = w.node
+       WHERE w.hops < ?
+     )
+     SELECT node, MIN(hops) AS hops FROM walk WHERE node != ?
+     GROUP BY node ORDER BY hops, node`,
+    key,
+    depth,
+    key,
+  );
+  const hops = new Map(reached.map((r) => [r.node, r.hops]));
+  const taskIds = reached
+    .map((r) => taskOf(r.node))
+    .filter((id): id is number => id !== null);
+  const tasks = all<TaskRow>(
+    `SELECT * FROM tasks WHERE id IN (SELECT value FROM json_each(?)) AND ${WORK}`,
+    JSON.stringify(taskIds),
+  ).map((t) => ({ ...t, hops: hops.get(taskNode(t.id))! }));
+  const subjects = all<SubjectRow>(
+    "SELECT * FROM subjects WHERE key IN (SELECT value FROM json_each(?))",
+    JSON.stringify(reached.map((r) => r.node)),
+  ).map((s) => ({ ...s, hops: hops.get(s.key)! }));
+  const near = <T extends { hops: number }>(a: T, b: T) => a.hops - b.hops;
+  return {
+    start: subject(key),
+    tasks: tasks.sort((a, b) => near(a, b) || b.id - a.id),
+    subjects: subjects.sort((a, b) => near(a, b) || a.key.localeCompare(b.key)),
+  };
+}
+
 // The one way a task takes on a Subject by an edge: a PR it works on or
 // reviews (held by one open task at most: refused with the holder when
 // another has it), a thread it follows, a link it refs. A task holds a PR
@@ -429,7 +517,7 @@ export function subject(key: string): SubjectRow | null {
 // what is written; the edges follow them.
 export function addEdge(
   taskId: number,
-  kind: Exclude<EdgeKind, "came_from">,
+  kind: LinkKind,
   urlOrKey: string,
   by: string,
   note: string | null = null,
@@ -471,6 +559,8 @@ export function addEdge(
       putTaskLink(taskId, urlOrKey, note, by);
     }
     mirrorTask(taskId);
+    // A thread key cannot say a PR from an issue; the URL given can.
+    upsertSubject(db(), ref, now());
     return null;
   });
 }
@@ -486,6 +576,25 @@ export function linkThread(taskId: number, threadKey: string): void {
       taskId,
       threadKey,
       now(),
+    );
+    mirrorTask(taskId);
+  });
+}
+
+// The threads linked to a task beyond the one it came from, as stored.
+export function linkedThreads(taskId: number): string[] {
+  return all<{ thread_key: string }>(
+    "SELECT thread_key FROM task_threads WHERE task_id = ? ORDER BY linked_at",
+    taskId,
+  ).map((r) => r.thread_key);
+}
+
+export function unlinkThread(taskId: number, threadKey: string): void {
+  batch(() => {
+    run(
+      "DELETE FROM task_threads WHERE task_id = ? AND thread_key = ?",
+      taskId,
+      threadKey,
     );
     mirrorTask(taskId);
   });
@@ -551,6 +660,33 @@ export function removeTaskLink(taskId: number, url: string): boolean {
   batch(() => {
     for (const id of ids) {
       run("DELETE FROM task_links WHERE id = ?", id);
+    }
+    mirrorTask(taskId);
+  });
+  return true;
+}
+
+// Every tie to one Subject a task was given, links and followed threads,
+// comes off; what it came from stays.
+export function unlinkSubject(taskId: number, url: string): boolean {
+  const key = subjectKey(url);
+  const threads = linkedThreads(taskId).filter(
+    (t) => t === url || (key !== null && subjectKey(t) === key),
+  );
+  const links = sameSubject(linksForTask(taskId), url);
+  if (threads.length + links.length === 0) {
+    return false;
+  }
+  batch(() => {
+    for (const id of links) {
+      run("DELETE FROM task_links WHERE id = ?", id);
+    }
+    for (const t of threads) {
+      run(
+        "DELETE FROM task_threads WHERE task_id = ? AND thread_key = ?",
+        taskId,
+        t,
+      );
     }
     mirrorTask(taskId);
   });
@@ -933,9 +1069,13 @@ export interface NewMessage {
   receivedAt: string;
   fromMe?: boolean;
   meta?: Record<string, unknown>;
+  // What the thread itself is called (a PR's title), when the source says.
+  subjectTitle?: string | null;
 }
 
 // Returns null when the message was already stored: dedupe is the first gate.
+// Its thread is a Subject from here on, and what its text links is that
+// Subject's mentions (core/edges.ts), written before triage reads it.
 export function insertMessage(m: NewMessage): MessageRow | null {
   const exists = one<{ id: number }>(
     "SELECT id FROM messages WHERE external_id = ?",
@@ -944,7 +1084,24 @@ export function insertMessage(m: NewMessage): MessageRow | null {
   if (exists) {
     return null;
   }
-  const id = run(
+  return batch(() => {
+    const id = putMessage(m);
+    writeMentions(
+      db(),
+      {
+        id,
+        thread_key: m.threadKey,
+        body: m.body,
+        received_at: m.receivedAt,
+      },
+      m.subjectTitle ?? null,
+    );
+    return getMessage(id);
+  });
+}
+
+function putMessage(m: NewMessage): number {
+  return run(
     `INSERT INTO messages (channel, external_id, thread_key, author, author_name, title, body, url, received_at, from_me, meta)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     m.channel,
@@ -959,7 +1116,6 @@ export function insertMessage(m: NewMessage): MessageRow | null {
     m.fromMe ? 1 : 0,
     JSON.stringify(m.meta ?? {}),
   );
-  return getMessage(id);
 }
 
 export function getMessage(id: number): MessageRow | null {

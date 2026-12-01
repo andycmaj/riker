@@ -5,15 +5,16 @@
 
 import type { Tone } from "./lanes";
 import { messageMeta } from "./meta";
-import { REVIEW_LINK_BY } from "./edges";
+import { EdgeKind, HOLDING } from "./edges";
 import * as store from "./store";
-import { githubItem, maybePr, parseSubject, SubjectType } from "./subjects";
+import { githubItem, SubjectType } from "./subjects";
 import {
   PrChecks,
   PrMergeable,
   PrQueue,
   PrReview,
   PrState,
+  TaskStatus,
   type PrStatusRow,
   type TaskRow,
 } from "./types";
@@ -24,45 +25,50 @@ export interface PrRef {
   url: string;
 }
 
-// A PR from a thread key (whose number may be a PR or an issue: the
-// caller knows which) or a URL (only a /pull/ one).
-function prFrom(input: string | null, thread: boolean): PrRef | null {
-  const ref = input ? parseSubject(input) : null;
-  if (!ref || !(thread ? maybePr(ref) : ref.type === SubjectType.pr)) {
-    return null;
-  }
-  const item = githubItem(ref);
-  return item ? { ...item, url: prUrl(item.repo, item.number) } : null;
-}
-
-const fromThread = (key: string) => prFrom(key, true);
-const fromUrl = (url: string | null) => prFrom(url, false);
-
 export function prUrl(repo: string, number: number): string {
   return `https://github.com/${repo}/pull/${number}`;
 }
 
-// The PR the work is about, most specific first: one its agent linked or
-// its branch pushed (task_threads only ever holds PRs), its own URL, the
-// thread it came from when that thread is a PR (a review request), then a
-// PR link attached by hand.
+// A Subject that is, or may be, a PR: its repo as GitHub spells it.
+function prOf(s: store.SubjectRow): PrRef | null {
+  if (s.type !== SubjectType.pr && s.type !== SubjectType.issueOrPr) {
+    return null;
+  }
+  const item = githubItem(s);
+  return item ? { ...item, url: prUrl(item.repo, item.number) } : null;
+}
+
+// The PRs a task works on, oldest first.
+export function taskPrs(task: TaskRow): PrRef[] {
+  return store
+    .edgesOfTask(task.id, [EdgeKind.worksOn])
+    .map((e) => prOf(e.subject))
+    .filter((pr): pr is PrRef => pr !== null);
+}
+
+// The PR the work is about, most specific first: the latest one it holds
+// (works on or reviews), the thread it came from when that thread is a PR
+// (a review request), then the latest PR link attached by hand.
 export function taskPr(task: TaskRow): PrRef | null {
-  const linked = store
-    .threadsForTask(task.id)
-    .filter((k) => k !== task.thread_key);
-  for (const key of linked.reverse()) {
-    const pr = fromThread(key);
+  const edges = store.edgesOfTask(task.id).reverse();
+  for (const e of edges) {
+    const pr = HOLDING.includes(e.kind) ? prOf(e.subject) : null;
     if (pr) {
       return pr;
     }
   }
-  const own = fromUrl(task.url);
-  if (own) {
-    return own;
-  }
-  if (task.thread_key) {
-    const pr = fromThread(task.thread_key);
-    const first = pr ? store.firstMessageOnThread(task.thread_key) : null;
+  for (const e of edges) {
+    if (e.kind !== EdgeKind.cameFrom) {
+      continue;
+    }
+    const pr = prOf(e.subject);
+    if (pr && e.subject.type === SubjectType.pr) {
+      return pr;
+    }
+    const first =
+      pr && task.thread_key
+        ? store.firstMessageOnThread(task.thread_key)
+        : null;
     if (pr && first) {
       const meta = messageMeta(first);
       if (meta.channel === "github" && meta.type === "PullRequest") {
@@ -70,8 +76,11 @@ export function taskPr(task: TaskRow): PrRef | null {
       }
     }
   }
-  for (const link of store.linksForTask(task.id).reverse()) {
-    const pr = fromUrl(link.url);
+  for (const e of edges) {
+    const pr =
+      e.kind === EdgeKind.refs && e.subject.type === SubjectType.pr
+        ? prOf(e.subject)
+        : null;
     if (pr) {
       return pr;
     }
@@ -81,16 +90,22 @@ export function taskPr(task: TaskRow): PrRef | null {
 
 export { REVIEW_LINK_BY, REVIEW_LINK_TITLE } from "./edges";
 
-export function reviewedPr(task: TaskRow): PrRef | null {
-  for (const link of store.linksForTask(task.id)) {
-    if (link.added_by === REVIEW_LINK_BY) {
-      const pr = fromUrl(link.url);
-      if (pr) {
-        return pr;
-      }
-    }
+// The task a review of this PR belongs to: the open one on it (holding it,
+// or hearing from it), else the last one when it was done, so a review asked
+// again brings it back. A manual review asks the same.
+export function reviewTaskFor(prKey: string): TaskRow | null {
+  const open = store.holderOf(prKey) ?? store.openTaskForThread(prKey);
+  if (open) {
+    return open;
   }
-  return null;
+  const last = store.lastTaskForThread(prKey);
+  return last?.status === TaskStatus.done ? last : null;
+}
+
+// Someone else's PR the owner was asked to review.
+export function reviewedPr(task: TaskRow): PrRef | null {
+  const edge = store.edgesOfTask(task.id, [EdgeKind.reviews]).pop();
+  return edge ? prOf(edge.subject) : null;
 }
 
 // The merge queue's mark: past review, on its way to merged.

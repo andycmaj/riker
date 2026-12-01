@@ -9,7 +9,7 @@ import { inboxCount, inboxRows, inboxRuns } from "./inbox";
 import { boardColumnOf, type BoardColumn } from "./lanes";
 import { projectProgress, projectSummary, railProjects } from "./lookup";
 import { perfOn, timing } from "./perf";
-import { REVIEW_LINK_BY, taskPr, taskPrStatus } from "./pr";
+import { taskPr, taskPrStatus } from "./pr";
 import { buildRail, localDay, type RailSection } from "./rail";
 import { spendReport } from "./spend";
 import * as store from "./store";
@@ -43,7 +43,7 @@ function rail(now: Date, pending: Set<number>): RailSection[] {
       lastHeard.set(t.id, heard.received_at);
     }
   }
-  const reviews = store.tasksFromReviewRequests(REVIEW_LINK_BY);
+  const reviews = store.tasksFromReviewRequests();
   // A review has waited since someone last asked or wrote on it.
   const asked = new Map<number, string>();
   for (const id of reviews) {
@@ -130,9 +130,9 @@ function reads(desk: LiveCheck) {
     latestSession: [[T.sessions], store.latestSession],
     isLive: [[T.sessions, T.tasks], (task: TaskRow) => desk.isLive(task)],
     prStatus: [[T.prStatus], store.prStatus],
-    taskPr: [[T.tasks, T.taskThreads, T.messages, T.taskLinks], taskPr],
+    taskPr: [[T.tasks, T.edges, T.subjects, T.messages], taskPr],
     taskPrStatus: [
-      [T.tasks, T.taskThreads, T.messages, T.taskLinks, T.prStatus],
+      [T.tasks, T.edges, T.subjects, T.messages, T.prStatus],
       taskPrStatus,
     ],
     briefEditable: [[T.tasks, T.sessions], briefEditable],
@@ -156,6 +156,8 @@ function reads(desk: LiveCheck) {
         T.taskBlockers,
         T.wins,
         T.taskLinks,
+        T.edges,
+        T.subjects,
       ],
       rail,
     ],
@@ -164,16 +166,7 @@ function reads(desk: LiveCheck) {
     board: [[T.tasks], board],
     inbox: [[T.messages, T.ideas], inboxRows],
     documents: [
-      [
-        T.taskLinks,
-        T.projectLinks,
-        T.projects,
-        T.tasks,
-        T.taskThreads,
-        T.turns,
-        T.notes,
-        T.messages,
-      ],
+      [T.edges, T.subjects, T.projects, T.tasks, T.turns, T.notes, T.messages],
       () => documents(store.documentSources()),
     ],
     inboxCount: [[T.messages, T.ideas], inboxCount],
@@ -190,6 +183,8 @@ function reads(desk: LiveCheck) {
         T.moves,
         T.prStatus,
         T.taskBlockers,
+        T.edges,
+        T.subjects,
       ],
       winsDay,
     ],
@@ -202,9 +197,9 @@ function reads(desk: LiveCheck) {
         T.sessions,
         T.spend,
         T.prStatus,
-        T.taskThreads,
+        T.edges,
+        T.subjects,
         T.messages,
-        T.taskLinks,
       ],
       winDetail,
     ],

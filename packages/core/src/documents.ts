@@ -10,7 +10,13 @@ import { parseFiles } from "./files";
 import { linkTarget, type LinkTarget } from "./links";
 import { prUrl } from "./pr";
 import { taskRef } from "./rows";
-import { subjectKey } from "./subjects";
+import { EdgeKind } from "./edges";
+import {
+  githubItem,
+  projectOf as projectNode,
+  subjectKey,
+  taskOf,
+} from "./subjects";
 import type { DocumentSources } from "./store";
 
 export const DocKind = {
@@ -197,8 +203,6 @@ function derivedTitle(target: LinkTarget, kind: DocKind): string {
   return target.url.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/+$/, "");
 }
 
-const THREAD = /^github:([^/#]+\/[^/#]+)#(\d+)$/;
-
 function mtimeIso(path: string): string | null {
   try {
     return statSync(path).mtime.toISOString();
@@ -225,56 +229,67 @@ function ownersOf(src: DocumentSources): DocOwner[] {
     });
   };
 
-  for (const l of src.taskLinks) {
-    add({
-      source: DocSource.link,
-      taskId: l.task_id,
-      stored: l.url,
-      title: l.title,
-      by: l.added_by,
-      at: l.created_at,
-      note: null,
-    });
-  }
-  for (const l of src.projectLinks) {
-    add({
-      source: DocSource.projectLink,
-      taskId: null,
-      projectId: l.project_id,
-      stored: l.url,
-      title: l.title,
-      by: l.added_by,
-      at: l.created_at,
-      note: null,
-    });
-  }
-  for (const t of src.tasks) {
-    if (t.url) {
-      add({
-        source: DocSource.thread,
-        taskId: t.id,
-        stored: t.url,
-        title: null,
-        by: null,
-        at: t.created_at,
-        note: "where the task came from",
-      });
-    }
-  }
-  for (const th of src.threads) {
-    const m = th.thread_key.match(THREAD);
-    if (!m) {
+  for (const e of src.edges) {
+    if (!e.url) {
       continue;
     }
-    add({
-      source: DocSource.pr,
-      taskId: th.task_id,
-      stored: prUrl(m[1], Number(m[2])),
-      title: null,
-      by: null,
-      at: th.linked_at,
-      note: "its pull request",
+    const taskId = taskOf(e.from_key);
+    const projectId = projectNode(e.from_key);
+    const seen = { taskId, by: null, title: null, at: e.at };
+    // A PR as its pull request page, whatever the thread key said.
+    const item = githubItem({
+      key: e.to_key,
+      source: e.source,
+      type: e.type,
+      url: e.url,
     });
+    const pr = item ? prUrl(item.repo, item.number) : e.url;
+    switch (e.kind) {
+      case EdgeKind.refs:
+        add({
+          source: taskId === null ? DocSource.projectLink : DocSource.link,
+          taskId,
+          projectId,
+          stored: e.url,
+          title: e.note,
+          by: e.by,
+          at: e.at,
+          note: null,
+        });
+        break;
+      case EdgeKind.cameFrom:
+        add({
+          ...seen,
+          source: DocSource.thread,
+          stored: e.url,
+          note: "where the task came from",
+        });
+        break;
+      case EdgeKind.follows:
+        add({
+          ...seen,
+          source: DocSource.thread,
+          stored: e.url,
+          note: "a thread it follows",
+        });
+        break;
+      case EdgeKind.worksOn:
+        add({
+          ...seen,
+          source: DocSource.pr,
+          stored: pr,
+          note: "its pull request",
+        });
+        break;
+      case EdgeKind.reviews:
+        add({
+          ...seen,
+          source: DocSource.pr,
+          stored: pr,
+          note: "the pull request to review",
+        });
+        break;
+    }
   }
   for (const turn of src.made) {
     for (const f of parseFiles(turn.files)) {

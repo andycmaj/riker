@@ -278,12 +278,19 @@ const pr = defineCommand({
   args: { url: { type: "positional", required: true } },
   async run({ args }) {
     const { taskId } = await env();
-    const key = linkPr(taskId, String(args.url));
-    if (!key) {
+    const linked = linkPr(taskId, String(args.url));
+    if (!linked) {
       console.error(`not a GitHub pull request URL: ${args.url}`);
       process.exit(2);
     }
-    console.log(`linked ${key} to ${store.taskRef(taskId)}`);
+    if ("heldBy" in linked) {
+      const holder = linked.heldBy;
+      console.error(
+        `${args.url} is held by ${store.taskRef(holder.id)} (${holder.title}); a PR belongs to one open task. Ask the owner to move it, or close ${store.taskRef(holder.id)} first.`,
+      );
+      process.exit(3);
+    }
+    console.log(`linked ${linked.key} to ${store.taskRef(taskId)}`);
   },
 });
 

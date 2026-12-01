@@ -37,7 +37,8 @@ export type SubjectType = (typeof SubjectType)[keyof typeof SubjectType];
 
 export interface SubjectRef {
   key: string;
-  source: SubjectSource;
+  // One of SubjectSource, or another channel's thread key prefix.
+  source: string;
   type: SubjectType;
   // What "open" opens; null when the key alone cannot say (a Slack thread
   // key carries no workspace).
@@ -126,7 +127,8 @@ function parseGithub(input: string): SubjectRef | null {
 
 // ── Slack ───────────────────────────────────────────────────────────────
 
-const SLACK_KEY = /^slack:([A-Z0-9]+):(dm|\d+\.\d+)$/;
+// A ts, or dm; fixtures and old rows carry other words there.
+const SLACK_KEY = /^slack:([A-Z0-9]+):(\S+)$/;
 // /archives/<channel>/p<ts without its dot>
 const SLACK_PATH = /^\/archives\/([A-Z0-9]+)(?:\/p(\d{7,}))?\/?$/;
 
@@ -300,6 +302,20 @@ function hostOf(u: URL): string {
   return u.host.toLowerCase().replace(/^www\./, "");
 }
 
+// Another channel's thread key (timer:<id>) is a thread of that source,
+// keyed as it is, so a message on it routes like any other. A source this
+// file parses never falls through to here.
+const OTHER_KEY = /^([a-z][a-z0-9-]*):(\S+)$/;
+const PARSED: ReadonlySet<string> = new Set(Object.values(SubjectSource));
+
+function parseOtherKey(input: string): SubjectRef | null {
+  const m = input.match(OTHER_KEY);
+  if (!m || PARSED.has(m[1]) || m[2].startsWith("//")) {
+    return null;
+  }
+  return { key: input, source: m[1], type: SubjectType.thread, url: null };
+}
+
 // Most specific first: a URL no source knows is a plain url: Subject.
 const PARSERS: ((input: string) => SubjectRef | null)[] = [
   parseGithub,
@@ -307,6 +323,7 @@ const PARSERS: ((input: string) => SubjectRef | null)[] = [
   parseNotion,
   parseFile,
   parseUrl,
+  parseOtherKey,
 ];
 
 export function parseSubject(urlOrKey: string): SubjectRef | null {

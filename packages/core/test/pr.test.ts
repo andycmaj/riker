@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { linkPr } from "../src/feedback";
 import { prChip, prLine, taskPr, unmergedPr } from "../src/pr";
 import * as store from "../src/store";
-import { Kind, type PrStatusRow } from "../src/types";
+import { Kind, TaskStatus, type PrStatusRow } from "../src/types";
 import { freshHome } from "./support/helpers";
 
 beforeEach(() => freshHome());
@@ -134,6 +134,11 @@ describe("what an open PR says at done", () => {
     state: PrStatusRow["state"],
     patch: Partial<PrStatusRow> = {},
   ) {
+    // One open task holds a PR: the last case's lets go of it.
+    const held = store.holderOf(PR);
+    if (held) {
+      store.updateTask(held.id, { status: TaskStatus.done });
+    }
     const t = issueTask();
     linkPr(t.id, PR);
     store.setPrStatus({

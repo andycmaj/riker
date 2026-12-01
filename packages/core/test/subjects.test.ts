@@ -110,6 +110,9 @@ const SPELLINGS: [input: string, key: string | null][] = [
     "url:https://docs.google.com/document/d/abc/edit",
   ],
   ["url:https://example.com/a/", "url:https://example.com/a"],
+  // Another channel's thread key, and the words old rows carry for a ts.
+  ["timer:12", "timer:12"],
+  ["slack:C1:two", "slack:C1:two"],
   // Not a Subject.
   ["", null],
   ["  ", null],

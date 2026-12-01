@@ -268,3 +268,48 @@ test("only the store writes the legacy tables", () => {
   }
   expect(offenders).toEqual([]);
 });
+
+describe("routing and holding read edges", () => {
+  test("a message on a PR finds the task that holds it, however its repo is cased", () => {
+    const t = task({ url: "https://github.com/Acme/App/pull/4" });
+    expect(store.openTaskForThread("github:acme/app#4")?.id).toBe(t.id);
+    expect(store.openTaskForThread("github:ACME/APP#4")?.id).toBe(t.id);
+  });
+
+  test("a link routes nothing", () => {
+    const t = task();
+    store.addTaskLink(t.id, "https://github.com/acme/app/pull/4", null, "you");
+    expect(store.openTaskForThread("github:acme/app#4")).toBeNull();
+    expect(store.holderOf("github:acme/app#4")).toBeNull();
+  });
+
+  test("reviewing a PR replaces working on it, and back", () => {
+    const t = task();
+    const pr = "https://github.com/acme/app/pull/4";
+    expect(store.addEdge(t.id, EdgeKind.worksOn, pr, "you")).toBeNull();
+    expect(store.addEdge(t.id, EdgeKind.reviews, pr, "you")).toBeNull();
+    expect(edgesOf(`task:${t.id}`)).toEqual([
+      "refs github:acme/app#4",
+      "reviews github:acme/app#4",
+    ]);
+    expect(store.addEdge(t.id, EdgeKind.worksOn, pr, "you")).toBeNull();
+    expect(edgesOf(`task:${t.id}`)).toEqual(["works_on github:acme/app#4"]);
+    expect(edgeDrift(db())).toEqual({ extra: [], missing: [] });
+  });
+
+  test("a held PR is refused to another open task, by either kind", () => {
+    const a = task();
+    const b = task();
+    const pr = "https://github.com/acme/app/pull/4";
+    store.addEdge(a.id, EdgeKind.reviews, pr, "triage review");
+    expect(store.addEdge(b.id, EdgeKind.worksOn, pr, "you")?.heldBy.id).toBe(
+      a.id,
+    );
+    expect(
+      store.addEdge(b.id, EdgeKind.follows, "github:acme/app#4", "you")?.heldBy
+        .id,
+    ).toBe(a.id);
+    // Not a hold: anyone may keep a link to it.
+    expect(store.addEdge(b.id, EdgeKind.refs, pr, "you")).toBeNull();
+  });
+});

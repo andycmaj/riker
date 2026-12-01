@@ -8,7 +8,8 @@ import {
   unreadFeedback,
 } from "../src/feedback";
 import * as store from "../src/store";
-import { Kind, SessionKind } from "../src/types";
+import { taskPrs } from "../src/pr";
+import { Kind, SessionKind, TaskStatus } from "../src/types";
 import { freshHome } from "./support/helpers";
 
 beforeEach(() => freshHome());
@@ -67,10 +68,43 @@ describe("linking a PR to its task", () => {
       { repo: "acme/ledger", number: 230 },
     );
     expect(linkPr(t.id, "https://github.com/acme/ledger/issues/9")).toBeNull();
-    expect(linkPr(t.id, "https://github.com/acme/ledger/pull/230")).toBe(
-      "github:acme/ledger#230",
-    );
+    expect(linkPr(t.id, "https://github.com/acme/ledger/pull/230")).toEqual({
+      key: "github:acme/ledger#230",
+    });
     expect(store.openTaskForThread("github:acme/ledger#230")?.id).toBe(t.id);
+  });
+
+  test("a task adds a PR beside the one it had, across repos", () => {
+    const t = branchTask();
+    linkPr(t.id, "https://github.com/acme/ledger/pull/230");
+    linkPr(t.id, "https://github.com/acme/api/pull/12");
+    expect(taskPrs(store.getTask(t.id)!).map((p) => p.url)).toEqual([
+      "https://github.com/acme/ledger/pull/230",
+      "https://github.com/acme/api/pull/12",
+    ]);
+    expect(store.openTaskForThread("github:acme/api#12")?.id).toBe(t.id);
+  });
+
+  test("a PR another open task holds is refused, naming the holder", () => {
+    const holder = branchTask();
+    linkPr(holder.id, "https://github.com/acme/ledger/pull/230");
+    const other = store.createTask({
+      title: "other",
+      kind: Kind.coding,
+      channel: "owner",
+    });
+    const linked = linkPr(other.id, "https://github.com/acme/ledger/pull/230");
+    expect(linked && "heldBy" in linked ? linked.heldBy.id : null).toBe(
+      holder.id,
+    );
+    expect(taskPrs(store.getTask(other.id)!)).toEqual([]);
+    // Closed, it lets go.
+    store.updateTask(holder.id, { status: TaskStatus.done });
+    expect(linkPr(other.id, "https://github.com/acme/ledger/pull/230")).toEqual(
+      {
+        key: "github:acme/ledger#230",
+      },
+    );
   });
 });
 

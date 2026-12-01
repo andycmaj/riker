@@ -81,6 +81,29 @@ riker                         # the release binary; from a checkout: bun dev
     replies go back as you. Scopes:
     `im:read mpim:read im:history mpim:history channels:history groups:history users:read chat:write`,
     plus `search:read` for mentions outside DMs.
+    - **Get a token:**
+      1. At <https://api.slack.com/apps>: *Create New App*, *From a
+         manifest*, pick the workspace and paste
+         [`docs/slack-app-manifest.json`](docs/slack-app-manifest.json)
+         (the scopes above, and the remote's `im:write`, `groups:read`,
+         `channels:read`). Some workspaces need an admin to approve it.
+      2. *Install to Workspace*, then copy the *User OAuth Token*
+         (`xoxp-...`) from *OAuth & Permissions*.
+      3. Export it as `SLACK_TOKEN` where riker starts (your shell
+         profile). Riker keeps it out of every agent's environment;
+         `slack.token` in config.json works too, but agents can read that
+         file.
+    - **Coming from `claude-mcp`:**
+      1. `bun packages/slack/script/compare-transports.ts [--hours 6]`
+         polls both ways over the same window and lists any message only
+         one found, or that they read differently. It writes nothing.
+      2. Set `slack.transport` to `token` and remove the
+         `slack.pollSeconds` and `remote.pollSeconds` you set for
+         claude-mcp: a written value wins over the token defaults (60s and
+         15s), and a token poll costs nothing to make more often.
+      3. Restart riker.
+    - Polling costs no model calls. Under `claude-mcp` every poll and remote
+      read is one: about 1,900 haiku turns a day with the remote on.
   - **`claude-mcp`** is for when you have no token. Riker runs a long-lived
     `claude -p` with a Slack MCP, such as the Slack connector added on
     claude.ai, and asks it each poll for new messages as JSON.

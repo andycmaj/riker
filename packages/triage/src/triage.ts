@@ -821,6 +821,42 @@ function followLead(
 
 const DM_THREAD = /:dm$/;
 
+// A DM runs on for days across topics, so the model reads only the stretch
+// this message belongs to: back to the first quiet hour.
+export const DM_GAP_MS = 60 * 60 * 1000;
+
+export function earlierOnThread(
+  thread: MessageRow[],
+  message: MessageRow,
+  dm: boolean,
+): MessageRow[] {
+  const before = thread.filter(
+    (m) => m.id !== message.id && m.received_at <= message.received_at,
+  );
+  if (!dm) {
+    return before;
+  }
+  let start = before.length;
+  let next = Date.parse(message.received_at);
+  while (start > 0) {
+    const at = Date.parse(before[start - 1]!.received_at);
+    if (next - at > DM_GAP_MS) {
+      break;
+    }
+    next = at;
+    start--;
+  }
+  return before.slice(start);
+}
+
+// A top-level DM message is its own thread's parent: a reply to it lands on
+// slack:<channel>:<ts>, its external id, so the task holds that key too.
+function linkDmReplies(taskId: number, message: MessageRow): void {
+  if (DM_THREAD.test(message.thread_key)) {
+    store.linkThread(taskId, message.external_id);
+  }
+}
+
 function inbound(
   message: MessageRow,
   config: TriageConfig,
@@ -835,9 +871,13 @@ function inbound(
     (verdict ??= askVerdict(
       message,
       // What is being triaged right now is the message itself, not earlier.
-      store
-        .messagesForThread(message.thread_key)
-        .filter((m) => m.state !== MessageState.triaging),
+      earlierOnThread(
+        store
+          .messagesForThread(message.thread_key)
+          .filter((m) => m.state !== MessageState.triaging),
+        message,
+        dm,
+      ),
       // Only a DM offers its open task as a same-ask candidate.
       dm ? openOnThread : null,
       config,
@@ -909,6 +949,7 @@ function attach(
       store.reopen(task.id);
     }
     store.updateTask(task.id, { waiting_on: null });
+    linkDmReplies(task.id, message);
     finishSuperseded(task.id);
   });
   if (isLive(task)) {
@@ -1036,6 +1077,7 @@ function createFromVerdict(
       createdAt: message.received_at,
     });
     store.fileMessage(message.id, answer.verdict, answer.reason, created.id);
+    linkDmReplies(created.id, message);
     store.addTurn({
       taskId: created.id,
       role: TurnRole.incoming,
@@ -1285,6 +1327,7 @@ function createReview(
     // Marked as a review of someone else's PR: the guide opens it in
     // Plannotator's PR mode, where the owner posts their review to GitHub.
     store.addTaskLink(created.id, pr.url, REVIEW_LINK_TITLE, REVIEW_LINK_BY);
+    linkDmReplies(created.id, message);
     // Asked for in Slack: the PR's own thread is the task's too, so its
     // reviews and CI come back here, and the ask stays a link.
     if (message.thread_key !== prThread) {

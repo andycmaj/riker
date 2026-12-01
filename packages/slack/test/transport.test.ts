@@ -3,8 +3,10 @@ import { DEFAULT_CONFIG, mergeConfig } from "@riker/core/config";
 import {
   ClaudeMcpTransport,
   discoverSlackTools,
+  ownLineWanted,
   PersistentClaude,
   polledToRaw,
+  type PolledMessage,
   type ProcLike,
 } from "../src/claude-mcp";
 import { McpTransport } from "../src/mcp";
@@ -282,7 +284,7 @@ describe("claude-mcp transport", () => {
     transport.stop();
   });
 
-  test("the reader is asked for one round of lookups, and no search for my own lines", () => {
+  test("the reader is asked for one round of lookups, my own DM lines among them", () => {
     const argv = new ClaudeMcpTransport({ model: "haiku" }).readArgv({
       server: "claude_ai_Slack",
       read: ["mcp__claude_ai_Slack__slack_read_channel"],
@@ -292,7 +294,8 @@ describe("claude-mcp transport", () => {
     const system = argv[argv.indexOf("--append-system-prompt") + 1]!;
     expect(system).toContain("in a single step");
     expect(system).toContain("in parallel");
-    expect(system).toContain("no search for my own messages");
+    expect(system).toContain("from:<@MY_ID>");
+    expect(system).not.toContain("no search for my own messages");
   });
 
   test("no Slack server: polling says how to fix it", async () => {
@@ -423,5 +426,39 @@ describe("one message shape", () => {
       }),
     );
     expect(m.threadKey).toBe("slack:D1:dm");
+  });
+});
+
+describe("claude-mcp own lines", () => {
+  const ctx = {
+    cursor: { channels: {}, threads: {} },
+    watchChannels: ["C1"],
+    trackedThreads: ["C2:100.0"],
+    firstLookSeconds: 86400,
+  };
+  const line = (m: Partial<PolledMessage>): PolledMessage => ({
+    channel: "C9",
+    is_dm: false,
+    ts: "200.0",
+    user_name: "me",
+    text: "hi",
+    from_me: true,
+    ...m,
+  });
+
+  test("the owner's DM lines, and lines in watched channels or tracked threads, are kept", () => {
+    expect(ownLineWanted(line({ channel: "D1", is_dm: true }), ctx)).toBe(true);
+    expect(ownLineWanted(line({ channel: "C1" }), ctx)).toBe(true);
+    expect(
+      ownLineWanted(line({ channel: "C2", thread_ts: "100.0" }), ctx),
+    ).toBe(true);
+    expect(ownLineWanted(line({ from_me: false }), ctx)).toBe(true);
+  });
+
+  test("the owner's line anywhere else is dropped", () => {
+    expect(ownLineWanted(line({}), ctx)).toBe(false);
+    expect(
+      ownLineWanted(line({ channel: "C2", thread_ts: "999.0" }), ctx),
+    ).toBe(false);
   });
 });

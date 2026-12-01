@@ -206,6 +206,24 @@ export class Engine {
   // The brain docs at start: the SOUL rename, shipped updates, the
   // onboarding offer (not on the fixture day). A failure costs a notice,
   // never the start.
+  // Edges an older Riker's riker-tools left out of step with the link
+  // tables (an agent started before an upgrade) are made right at start.
+  private healEdges(): void {
+    try {
+      const drift = store.healEdges();
+      const n = drift.extra.length + drift.missing.length;
+      if (n > 0) {
+        log.warn("edges repaired", {
+          missing: drift.missing.length,
+          extra: drift.extra.length,
+          first: [...drift.missing, ...drift.extra].slice(0, 5),
+        });
+      }
+    } catch (err) {
+      log.error("edge repair failed", { error: errorMessage(err) });
+    }
+  }
+
   private syncDocs(): void {
     try {
       syncDocs({ offer: !this.options.offline });
@@ -215,6 +233,7 @@ export class Engine {
   }
 
   start(): void {
+    this.healEdges();
     this.syncDocs();
     if (!this.options.offline) {
       this.refreshInstalls();

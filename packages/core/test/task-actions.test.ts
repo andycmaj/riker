@@ -50,7 +50,7 @@ import {
   type TaskRow,
 } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
-import { config, freshHome, testConfig } from "./support/helpers";
+import { config, freshHome, prStatusOf, testConfig } from "./support/helpers";
 
 let engine: Engine;
 let mux: FakeMux;
@@ -180,7 +180,7 @@ describe("the base an action is taken against", () => {
 
   function prStatus(taskId: number, patch: Partial<PrStatusRow> = {}) {
     store.setPrStatus({
-      task_id: taskId,
+      subject_key: `github:acme/ledger#${patch.number ?? 230}`,
       repo: "acme/ledger",
       number: 230,
       url: PR,
@@ -221,8 +221,8 @@ describe("the base an action is taken against", () => {
   test("a read that failed keeps the base the one before it said", () => {
     const t = task(Kind.coding, { url: PR });
     prStatus(t.id, { base: "stack-2-parser" });
-    store.markPrStale(t.id, "HTTP 502");
-    expect(store.prStatus(t.id)!.error).toBe("HTTP 502");
+    store.markPrStale("github:acme/ledger#230", "HTTP 502");
+    expect(prStatusOf(t.id)!.error).toBe("HTTP 502");
     expect(actionBase(t)).toBe("stack-2-parser");
   });
 

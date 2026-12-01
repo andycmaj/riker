@@ -63,7 +63,10 @@ describe("table versions", () => {
     before = tableVersions();
     store.addTaskLink(t.id, "https://example.com", null, "you");
     store.removeTaskLink(t.id, "https://example.com");
-    expect(changedTables(before)).toEqual([Table.taskLinks]);
+    // A link is an edge to its Subject too.
+    expect(changedTables(before).sort()).toEqual(
+      [Table.taskLinks, Table.subjects, Table.edges].sort(),
+    );
   });
 
   test("a write from another connection shows in this one's versions", () => {
@@ -183,9 +186,10 @@ describe("read model", () => {
       story: (r) => r.story(plain.id),
       latestSession: (r) => r.latestSession(plain.id),
       isLive: (r) => r.isLive(plain),
-      prStatus: (r) => r.prStatus(withPr.id),
+      prStatus: (r) => r.prStatus("github:o/r#7"),
       taskPr: (r) => [r.taskPr(plain), r.taskPr(withPr), r.taskPr(bare)],
       taskPrStatus: (r) => [r.taskPrStatus(plain), r.taskPrStatus(bare)],
+      workPrs: (r) => [r.workPrs(plain), r.workPrs(withPr)],
       briefEditable: (r) => r.briefEditable(plain.id),
       proposals: (r) => r.proposals(plain.id),
       project: (r) => r.project(project.id),

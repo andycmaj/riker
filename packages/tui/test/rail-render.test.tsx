@@ -64,7 +64,7 @@ test("the rail's only header is the filter pills; the inbox badge is at its foot
   const engine = installFixture("demo");
   const setup = await testRender(() => <App engine={engine} />, {
     width: 140,
-    height: 45,
+    height: 51,
   });
   destroy = () => setup.renderer.destroy();
   await setup.renderOnce();
@@ -95,7 +95,7 @@ test("a cut sub line keeps the lane's word and drops the ref whole", async () =>
   const engine = installFixture("demo");
   const setup = await testRender(() => <App engine={engine} />, {
     width: 140,
-    height: 45,
+    height: 51,
   });
   destroy = () => setup.renderer.destroy();
   await setup.renderOnce();
@@ -127,7 +127,7 @@ async function demoRail() {
   const engine = installFixture("demo");
   const setup = await testRender(() => <App engine={engine} />, {
     width: 140,
-    height: 45,
+    height: 51,
   });
   destroy = () => setup.renderer.destroy();
   const settle = async () => {

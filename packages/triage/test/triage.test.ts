@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { EdgeKind } from "@riker/core/edges";
 import { reviewedPr } from "@riker/core/pr";
 import { taskClosed } from "@riker/core/lifecycle";
 import * as store from "@riker/core/store";
@@ -976,6 +977,27 @@ describe("review requests become coding tasks", () => {
     expect(store.linksForTask(first.taskId!).map((l) => l.url)).toContain(
       "https://acme.slack.com/archives/C9/p200",
     );
+  });
+
+  test("one task per PR: a review asked for a PR a task works on joins that task", async () => {
+    fakeBrain(() =>
+      verdict("task", { review_pr: "https://github.com/acme/api/pull/40" }),
+    );
+    const mine = store.createTask({
+      title: "speed up export",
+      kind: "coding",
+      channel: "owner",
+    });
+    store.addEdge(
+      mine.id,
+      EdgeKind.worksOn,
+      "https://github.com/acme/api/pull/40",
+      "agent",
+    );
+    const out = await triage(slackAsk({ mention: true }), {
+      config: config(),
+    });
+    expect(out).toMatchObject({ verdict: "attached", taskId: mine.id });
   });
 
   test("one task per PR: GitHub's request joins the review a Slack tag made", async () => {

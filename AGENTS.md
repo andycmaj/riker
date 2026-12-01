@@ -135,12 +135,26 @@ Tests live beside their package (`packages/<name>/test/`).
   stale ones at start, but only those made for its own `RIKER_HOME`. Scripts
   it writes are embedded (`with { type: "text" }`) so the compiled binary
   carries them. Setup a user would otherwise do by hand goes here.
-- **A task's PR is `core/pr.ts`**: found from its linked threads (the PR
-  its agent or branch opened), its URL, a PR thread it came from, or a PR
-  link. The engine reads each one's checks, reviews and merge queue entry
-  into `pr_status` on the GitHub clock, 25 PRs to one GraphQL query; the rail and the Canvas's
-  header show it (marked stale when the last read failed), and `P` opens
-  ghdash on it in the Canvas (`components/use-pr-dash.tsx`).
+- **Things outside Riker are Subjects** (docs/subjects-design.md): one
+  key each from `core/subjects.ts` `subjectKey()` (a thread key is its
+  own key; every spelling of a PR, Slack thread or Notion page folds into
+  one). The `edges` table ties a task or project to them: `came_from`,
+  `follows`, `works_on`, `reviews` (these four route a thread's
+  messages), `refs` (a link). Until the legacy tables go, `core/edges.ts`
+  keeps the edges what `task_threads`, `task_links`, `project_links` and a
+  task's `thread_key` and `url` say: write those only through `store.ts`
+  (a test fails otherwise). `store.addEdge()` is how a task takes a PR:
+  `works_on` and `reviews` hold it for one open task, and another is
+  refused with the holder.
+- **A task's PRs are `core/pr.ts`**: the ones it works on (several, across
+  repos), else the one it reviews, came from or links. The engine reads
+  every PR an open task holds (checks, reviews, merge queue) into
+  `pr_status` by its Subject key on the GitHub clock, 25 PRs to one
+  GraphQL query; a task is merged once every work PR not closed is. The
+  rail's row shows its one PR's chip, or a child row per PR when it works
+  on two or more (copies keyed `t<id>/<PR key>`); the Canvas's header
+  shows them (marked stale when the last read failed), and `P` opens
+  ghdash on its PR in the Canvas (`components/use-pr-dash.tsx`).
 - **Every gh call goes through `@riker/github` `client.ts`** (the poll,
   PR status, the guide's review context, Send, an agent's `riker-tools
   gh-get`): `gh api -i`, so GitHub's
@@ -192,7 +206,8 @@ Tests live beside their package (`packages/<name>/test/`).
   Task actions (`components/task-actions.ts`, the key handlers on a row) act
   on the cursor row from the rail and on the selected row from the Canvas,
   and `select()` moves both. A Win or Due task has a second row under
-  its heading (`t<id>@wins`, `copy: true`): `selectedKey` is always the
+  its heading (`t<id>@wins`, `copy: true`), and a task's PR child rows
+  are copies too (`t<id>/<PR key>`, `pr` set): `selectedKey` is always the
   task's `t<id>`, the cursor a row key, so find rows with `rowFor` and
   compare with `baseKey`, and leave copies out of anything that counts or
   lists tasks (rail-status-design.md, Listed twice).

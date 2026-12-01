@@ -18,6 +18,7 @@ import {
   urlsIn,
 } from "../src/documents";
 import { DocName, docPath, ensureDocs } from "../src/docs";
+import { legacyEdges, type LegacyRows } from "../src/edges";
 import { linkTarget } from "../src/links";
 import { paths } from "../src/paths";
 import * as store from "../src/store";
@@ -26,44 +27,77 @@ import { freshHome } from "./support/helpers";
 
 beforeEach(() => freshHome());
 
+interface LegacyTask {
+  id: number;
+  title: string;
+  url: string | null;
+  project_id: number | null;
+  created_at: string;
+}
+
+// What is stored as the legacy rows say it, as the edges they make.
 function sources(
-  patch: Partial<store.DocumentSources> = {},
+  patch: Partial<Omit<store.DocumentSources, "edges" | "tasks">> & {
+    tasks?: LegacyTask[];
+    taskLinks?: LegacyRows["taskLinks"];
+    projectLinks?: LegacyRows["projectLinks"];
+    threads?: LegacyRows["threads"];
+  } = {},
 ): store.DocumentSources {
+  const tasks = patch.tasks ?? [
+    {
+      id: 10,
+      title: "Fix the rail",
+      url: null,
+      project_id: 1,
+      created_at: "2026-11-01T00:00:00Z",
+    },
+    {
+      id: 11,
+      title: "Plan launch",
+      url: null,
+      project_id: 2,
+      created_at: "2026-11-02T00:00:00Z",
+    },
+    {
+      id: 12,
+      title: "Loose end",
+      url: null,
+      project_id: null,
+      created_at: "2026-11-03T00:00:00Z",
+    },
+  ];
+  const edges = legacyEdges({
+    tasks: tasks.map((t) => ({ ...t, thread_key: null })),
+    threads: patch.threads ?? [],
+    taskLinks: patch.taskLinks ?? [],
+    projectLinks: patch.projectLinks ?? [],
+  }).map((e) => ({
+    from_key: e.from,
+    kind: e.kind,
+    to_key: e.to.key,
+    by: e.by,
+    note: e.note,
+    at: e.at,
+    source: e.to.source,
+    type: e.to.type,
+    url: e.to.url,
+  }));
   return {
-    taskLinks: [],
-    projectLinks: [],
+    edges,
     projects: [
       { id: 1, name: "Riker", status: "active" },
       { id: 2, name: "Launch", status: "active" },
     ],
-    tasks: [
-      {
-        id: 10,
-        title: "Fix the rail",
-        url: null,
-        project_id: 1,
-        created_at: "2026-11-01T00:00:00Z",
-      },
-      {
-        id: 11,
-        title: "Plan launch",
-        url: null,
-        project_id: 2,
-        created_at: "2026-11-02T00:00:00Z",
-      },
-      {
-        id: 12,
-        title: "Loose end",
-        url: null,
-        project_id: null,
-        created_at: "2026-11-03T00:00:00Z",
-      },
-    ],
-    threads: [],
-    made: [],
-    notes: [],
-    messages: [],
-    ...patch,
+    tasks: tasks.map(({ id, title, project_id, created_at }) => ({
+      id,
+      title,
+      project_id,
+      created_at,
+    })),
+    made: patch.made ?? [],
+    notes: patch.notes ?? [],
+    messages: patch.messages ?? [],
   };
 }
 
@@ -134,7 +168,6 @@ describe("building the list", () => {
         ],
         projectLinks: [
           {
-            id: 1,
             project_id: 2,
             url: "https://www.notion.so/Spec",
             title: null,
@@ -153,7 +186,7 @@ describe("building the list", () => {
     expect(
       row.owners.map((o) => [o.source, o.taskId, o.projectId, o.stored]),
     ).toEqual([
-      [DocSource.link, 11, 2, "HTTPS://WWW.NOTION.SO/Spec/"],
+      [DocSource.link, 11, 2, "https://www.notion.so/Spec"],
       [DocSource.link, 10, 1, "https://www.notion.so/Spec"],
       [DocSource.projectLink, null, 2, "https://www.notion.so/Spec"],
     ]);
@@ -196,9 +229,7 @@ describe("building the list", () => {
     // One owner per task, and it is the link someone attached: that can come off.
     expect(rows[0].owners).toHaveLength(1);
     expect(rows[0].owners[0].source).toBe(DocSource.link);
-    expect(rows[0].owners[0].stored).toBe(
-      "https://github.com/o/r/pull/7/files",
-    );
+    expect(rows[0].owners[0].stored).toBe("https://github.com/o/r/pull/7");
   });
 
   test("untitled links get a name from the address", () => {

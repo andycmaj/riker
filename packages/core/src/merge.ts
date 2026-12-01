@@ -10,7 +10,7 @@ import type { RikerConfig } from "./config";
 import { mergeUndone, workMerged } from "./lifecycle";
 import { errorMessage, logger } from "./log";
 import { mux } from "./mux";
-import { taskPrStatus, unmergedPr } from "./pr";
+import { rollupState, unmergedPr, workPrs } from "./pr";
 import { repoPath } from "./repos";
 import * as store from "./store";
 import { PrState, TaskStatus, type TaskRow } from "./types";
@@ -18,24 +18,28 @@ import { PrState, TaskStatus, type TaskRow } from "./types";
 const log = logger("merge");
 
 // The words for how it landed, false when it has not, null when nothing can
-// say yet (a PR linked but not read).
+// say yet (a PR linked but not read). Several PRs land together: once every
+// one not closed is merged.
 export function landed(task: TaskRow): string | false | null {
-  const linked = taskPrStatus(task);
-  if (!linked) {
+  const reads = workPrs(task);
+  if (reads.length === 0) {
     return false;
   }
-  const pr = linked.status;
-  if (!pr) {
-    return null;
+  const state = rollupState(reads.map((r) => r.status?.state ?? null));
+  if (state === PrState.merged) {
+    const merged = reads
+      .filter((r) => r.status?.state === PrState.merged)
+      .map((r) => `#${r.pr.number}`);
+    return `(PR ${merged.join(", ")})`;
   }
-  return pr.state === PrState.merged ? `(PR #${pr.number})` : false;
+  return state === null ? null : false;
 }
 
 function wantsCheck(task: TaskRow): boolean {
   if (task.status !== TaskStatus.open && task.status !== TaskStatus.later) {
     return false;
   }
-  return !!task.merged_at || !!taskPrStatus(task);
+  return !!task.merged_at || workPrs(task).length > 0;
 }
 
 // One task: true when its merged mark changed.
@@ -94,14 +98,18 @@ export async function unmergedWork(
   if (task.merged_at) {
     return null;
   }
-  const pr = taskPrStatus(task)?.status ?? null;
-  if (pr?.state === PrState.merged) {
+  const reads = workPrs(task);
+  const state = rollupState(reads.map((r) => r.status?.state ?? null));
+  if (state === PrState.merged) {
     return null;
   }
-  if (pr?.state === PrState.closed) {
-    return { why: `PR #${pr.number} was closed, not merged` };
+  if (state === PrState.closed) {
+    const closed = reads.map((r) => `#${r.pr.number}`).join(", ");
+    return {
+      why: `PR ${closed} ${reads.length > 1 ? "were" : "was"} closed, not merged`,
+    };
   }
-  if (pr) {
+  if (reads.some((r) => r.status)) {
     return { why: unmergedPr(task) };
   }
   const path = repoPath(config, task.repo);

@@ -11,8 +11,29 @@ import {
   TaskStatus,
   type Priority,
   type ProjectRow,
+  type PrStatusRow,
   type TaskRow,
 } from "./types";
+
+// One PR a task works on, as its child row shows it.
+export interface RailPr {
+  key: string;
+  repo: string;
+  number: number;
+  url: string;
+  status: PrStatusRow | null;
+}
+
+// What a task's row says of its PRs: the one chip it wears (its one PR's
+// last read), and the PRs it works on, each a child row when there are two
+// or more (and then the row wears no chip).
+export interface RailPrs {
+  chip: PrStatusRow | null;
+  work: RailPr[];
+}
+
+// Two or more PRs a task works on show as child rows.
+export const PR_CHILDREN_FROM = 2;
 
 // A project as the rail shows it: what is open in it and what is running.
 export interface RailProject {
@@ -140,6 +161,11 @@ export type RailItem =
       copy: boolean;
       // Tags the row's place does not already say (no ★ under Wins).
       tags: Tag[];
+      // One PR of the several the task works on, as a row under the task's
+      // own: a copy whose key is `t<id>/<the PR's Subject key>`.
+      pr?: RailPr;
+      // The last read of the PR whose chip the row wears.
+      prStatus?: PrStatusRow | null;
     }
   | ({ type: "project"; key: string; at: string } & RailProject);
 
@@ -154,9 +180,16 @@ export function baseKey(key: string | null): string | null {
   if (key === null) {
     return null;
   }
-  const at = key.indexOf("@");
-  return at === -1 ? key : key.slice(0, at);
+  const m = key.match(/^t\d+(?=[@/])/);
+  return m ? m[0] : key;
 }
+
+export const prRowKey = (taskId: number, prKey: string) =>
+  `${taskKey(taskId)}/${prKey}`;
+
+// A task's PR child row: listed, never counted.
+export const isPrRow = (item: RailItem) =>
+  item.type === "task" && item.pr !== undefined;
 
 // The row a key stands for: that row, else its task's own row, else the
 // first copy of it (a done Win sits only under Wins).
@@ -214,6 +247,8 @@ export interface RailInput {
   now: Date;
   // Task id -> its PR's last read state.
   prStates?: Map<number, string>;
+  // Task id -> its PRs.
+  prs?: Map<number, RailPrs>;
   // Task id -> the open tasks it waits on.
   blockers?: Map<number, number[]>;
   // Today's Wins, in the order they were pinned.
@@ -331,6 +366,7 @@ export function buildRail(input: RailInput): RailSection[] {
       group: null,
       copy: false,
       tags: [],
+      prStatus: input.prs?.get(task.id)?.chip ?? null,
     };
     // A Win is listed under Wins for the day, done ones too (the box shows
     // how the day went), as well as where it sits.
@@ -408,18 +444,41 @@ export function buildRail(input: RailInput): RailSection[] {
   }
 
   sections.wins = winItems.filter(Boolean);
+  // A task's own row has its PRs under it when it works on several.
+  const withPrs = (items: RailItem[]): RailItem[] =>
+    items.flatMap((item) => {
+      const work =
+        item.type === "task" && !item.copy
+          ? (input.prs?.get(item.task.id)?.work ?? [])
+          : [];
+      if (item.type !== "task" || work.length < PR_CHILDREN_FROM) {
+        return [item];
+      }
+      return [
+        item,
+        ...work.map((pr): RailItem => ({
+          ...item,
+          key: prRowKey(item.task.id, pr.key),
+          copy: true,
+          tags: [],
+          pr,
+          prStatus: pr.status,
+        })),
+      ];
+    });
   return (Object.keys(sections) as Section[])
     .map((section): RailSection => {
-      const items =
+      const items = withPrs(
         section === Section.tasks
           ? [...grouped, ...sorted(loose)]
           : section === Section.wins
             ? sections.wins
-            : sorted(sections[section]);
+            : sorted(sections[section]),
+      );
       return {
         section,
         items,
-        count: items.filter((i) => i.type !== "project").length,
+        count: items.filter((i) => i.type !== "project" && !isPrRow(i)).length,
         ...(section === Section.wins
           ? {
               done: items.filter(

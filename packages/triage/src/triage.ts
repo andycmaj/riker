@@ -16,7 +16,12 @@ import { parsePrUrl } from "@riker/core/feedback";
 import { messageMeta, type GithubMeta } from "@riker/core/meta";
 import { docsBlock } from "@riker/core/prompts";
 import { guideOffer } from "@riker/core/guide-turn";
-import { REVIEW_LINK_BY, REVIEW_LINK_TITLE } from "@riker/core/pr";
+import { EdgeKind } from "@riker/core/edges";
+import {
+  REVIEW_LINK_BY,
+  REVIEW_LINK_TITLE,
+  reviewTaskFor,
+} from "@riker/core/pr";
 import { finishSuperseded, holdForStart } from "@riker/core/lifecycle";
 import { err, ok, type Result } from "@riker/core/result";
 import { projectRepos } from "@riker/core/rows";
@@ -308,7 +313,16 @@ export function linkByBranch(message: MessageRow): number | null {
   if (!task || task.thread_key === message.thread_key) {
     return null;
   }
-  store.linkThread(task.id, message.thread_key);
+  // A PR another open task holds stays with that task.
+  const refused = store.addEdge(
+    task.id,
+    EdgeKind.worksOn,
+    message.thread_key,
+    "github",
+  );
+  if (refused) {
+    return null;
+  }
   if (!task.url && message.url) {
     store.updateTask(task.id, { url: message.url });
   }
@@ -1301,10 +1315,7 @@ function createReview(
   // One task per PR, wherever it was asked: a later ask (a Slack tag, the
   // GitHub request after it) joins the task the first one made, and brings
   // a closed one back.
-  const last = store.lastTaskForThread(prThread);
-  const existing =
-    store.openTaskForThread(prThread) ??
-    (last?.status === TaskStatus.done ? last : null);
+  const existing = reviewTaskFor(prThread);
   if (existing) {
     return joinReview(message, existing, prThread, config);
   }
@@ -1326,7 +1337,13 @@ function createReview(
     });
     // Marked as a review of someone else's PR: the guide opens it in
     // Plannotator's PR mode, where the owner posts their review to GitHub.
-    store.addTaskLink(created.id, pr.url, REVIEW_LINK_TITLE, REVIEW_LINK_BY);
+    store.addEdge(
+      created.id,
+      EdgeKind.reviews,
+      pr.url,
+      REVIEW_LINK_BY,
+      REVIEW_LINK_TITLE,
+    );
     linkDmReplies(created.id, message);
     // Asked for in Slack: the PR's own thread is the task's too, so its
     // reviews and CI come back here, and the ask stays a link.

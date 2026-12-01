@@ -4,7 +4,7 @@ import { prChip, prLine, prQueueWord } from "@riker/core/pr";
 import * as store from "@riker/core/store";
 import type { Tone } from "@riker/core/lanes";
 import { Kind, type PrStatusRow } from "@riker/core/types";
-import { freshHome } from "@riker/core/test/support/helpers";
+import { freshHome, prStatusOf } from "@riker/core/test/support/helpers";
 import { GithubGate, type GhRemaining } from "../src/gate";
 import {
   PR_BATCH,
@@ -141,13 +141,45 @@ describe("refreshing", () => {
     });
     expect(r).toMatchObject({ asked: 1, ok: 1, failed: 0 });
     expect(asked).toEqual(["https://github.com/acme/ledger/pull/230"]);
-    expect(store.prStatus(t.id)).toMatchObject({
+    expect(prStatusOf(t.id)).toMatchObject({
       number: 230,
       state: "open",
       review: "approved",
       checks: "none",
       error: null,
     });
+  });
+
+  test("reads every PR a task works on, each into its own row, once", async () => {
+    const t = issueTask();
+    linkPr(t.id, "https://github.com/acme/ledger/pull/230");
+    linkPr(t.id, "https://github.com/acme/api/pull/7");
+    const asked: string[] = [];
+    const r = await refreshPrStatuses({
+      fetch: byUrl(async (url) => {
+        asked.push(url);
+        return {
+          state: url.endsWith("/7") ? "MERGED" : "OPEN",
+          statusCheckRollup: [],
+        };
+      }),
+    });
+    expect(r).toMatchObject({ asked: 2, ok: 2, failed: 0 });
+    expect(asked.sort()).toEqual([
+      "https://github.com/acme/api/pull/7",
+      "https://github.com/acme/ledger/pull/230",
+    ]);
+    expect(store.prStatus("github:acme/ledger#230")?.state).toBe("open");
+    expect(store.prStatus("github:acme/api#7")?.state).toBe("merged");
+    // A merged PR is not read again.
+    asked.length = 0;
+    await refreshPrStatuses({
+      fetch: byUrl(async (url) => {
+        asked.push(url);
+        return { state: "OPEN", statusCheckRollup: [] };
+      }),
+    });
+    expect(asked).toEqual(["https://github.com/acme/ledger/pull/230"]);
   });
 
   test("keeps the branch a PR merges into, and a failed read keeps the last one", async () => {
@@ -160,13 +192,13 @@ describe("refreshing", () => {
         statusCheckRollup: [],
       })),
     });
-    expect(store.prStatus(t.id)?.base).toBe("stack-2-parser");
+    expect(prStatusOf(t.id)?.base).toBe("stack-2-parser");
     await refreshPrStatuses({
       fetch: byUrl(async () => {
         throw new Error("HTTP 502");
       }),
     });
-    expect(store.prStatus(t.id)).toMatchObject({
+    expect(prStatusOf(t.id)).toMatchObject({
       base: "stack-2-parser",
       error: "HTTP 502",
     });
@@ -218,8 +250,8 @@ describe("refreshing", () => {
       }),
     });
     expect(r).toMatchObject({ ok: 1, failed: 1, error: "no auth" });
-    expect(store.prStatus(b.id)?.number).toBe(2);
-    expect(store.prStatus(a.id)).toBeNull();
+    expect(prStatusOf(b.id)?.number).toBe(2);
+    expect(prStatusOf(a.id)).toBeNull();
   });
 
   test("all of them in one call, not one call each", async () => {
@@ -239,7 +271,7 @@ describe("refreshing", () => {
     await refreshPrStatuses({
       fetch: byUrl(async () => ({ state: "OPEN", reviewDecision: "APPROVED" })),
     });
-    expect(prChip(store.prStatus(t.id)!).text).toBe("#7 ✓ approved");
+    expect(prChip(prStatusOf(t.id)!).text).toBe("#7 ✓ approved");
     const r = await refreshPrStatuses({
       fetch: async () => {
         throw new Error(
@@ -249,7 +281,7 @@ describe("refreshing", () => {
     });
     expect(r).toMatchObject({ asked: 1, ok: 0, failed: 1, limited: null });
     expect(r.error).toContain("502");
-    const row = store.prStatus(t.id)!;
+    const row = prStatusOf(t.id)!;
     expect(row.review).toBe("approved");
     expect(row.error).toContain("502");
     expect(prChip(row)).toEqual({
@@ -258,7 +290,7 @@ describe("refreshing", () => {
     });
     expect(prLine(row)).toContain("stale, last read failed: HTTP 502");
     await refreshPrStatuses({ fetch: byUrl(async () => ({ state: "OPEN" })) });
-    expect(store.prStatus(t.id)!.error).toBeNull();
+    expect(prStatusOf(t.id)!.error).toBeNull();
   });
 
   test("a rate limit stops the round: no more calls after it", async () => {
@@ -444,7 +476,7 @@ describe("the merge status ladder, from GitHub's answer", () => {
   const read = (pr: Record<string, unknown>): PrStatusRow => {
     const batch = readPrBatch([ref], { data: { p0: { pullRequest: pr } } });
     return {
-      task_id: 1,
+      subject_key: `github:${ref.repo}#${ref.number}`,
       ...ref,
       ...readPrView(batch.views.get(ref.url) as GhPrView),
       fetched_at: "",
@@ -598,7 +630,7 @@ describe("the merge status ladder, from GitHub's answer", () => {
         }),
       ),
     });
-    expect(store.prStatus(t.id)).toMatchObject({
+    expect(prStatusOf(t.id)).toMatchObject({
       queue: "queued",
       queue_position: 1,
     });
@@ -611,7 +643,7 @@ describe("the merge status ladder, from GitHub's answer", () => {
     });
     off();
     expect(woke).toBe(1);
-    expect(store.prStatus(t.id)).toMatchObject({
+    expect(prStatusOf(t.id)).toMatchObject({
       queue: "removed",
       queue_position: null,
       queue_reason: "Failed status checks",

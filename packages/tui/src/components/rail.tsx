@@ -420,7 +420,7 @@ function RailRow(props: {
     }
     // Past review: its PR waits in GitHub's merge queue, or was put out.
     if (item.lane === Lane.review) {
-      const queued = prQueueWord(riker.prStatus(item.task.id));
+      const queued = prQueueWord(item.prStatus ?? null);
       if (queued) {
         return queued;
       }
@@ -432,6 +432,25 @@ function RailRow(props: {
     const now = riker.now();
     switch (item.type) {
       case "task": {
+        // One of the task's PRs, under its row: where it stands alone.
+        if (item.pr) {
+          const chip = item.pr.status ? prChip(item.pr.status) : null;
+          const muted = theme().borderSubtle ?? theme().textMuted;
+          return {
+            bar: muted,
+            bar2: muted,
+            mark: "↳",
+            markColor: theme().textMuted,
+            title: `${item.pr.repo}#${item.pr.number}`,
+            titleColor: theme().textMuted,
+            sub: chip ? "" : "not read yet",
+            // Its number is the title already.
+            chip: chip && {
+              text: chip.text.replace(/^#\d+ /, ""),
+              color: toneColor(theme(), chip.tone),
+            },
+          };
+        }
         if (item.task.kind === Kind.home) {
           const working = item.task.agent_state === AgentState.working;
           return {
@@ -468,10 +487,9 @@ function RailRow(props: {
           item.lane === Lane.later && item.task.remind_at
             ? ageLabel(item.task.remind_at, now)
             : ageLabel(item.at, now);
-        // The last read only: finding the PR anew is a few queries a row.
         // A running action's words lead and its PR chip waits: the row is
         // narrow, and where the run is matters most while it runs.
-        const status = riker.prStatus(item.task.id);
+        const status = item.prStatus ?? null;
         const chip = status && !acting && !starting ? prChip(status) : null;
         const project = projectChip(
           item.task.project_id ? riker.project(item.task.project_id) : null,
@@ -528,7 +546,7 @@ function RailRow(props: {
         let ready = 0;
         if (folded) {
           for (const i of riker.items()) {
-            if (i.type !== "task" || i.group !== item.project.id) {
+            if (i.type !== "task" || i.group !== item.project.id || i.pr) {
               continue;
             }
             if (i.lane === Lane.waiting) {
@@ -652,7 +670,11 @@ function RailRow(props: {
                         chip().text.length,
                     );
                     return truncate(
-                      withRef(` · ${view().sub}`, view().ref, room),
+                      withRef(
+                        view().sub ? ` · ${view().sub}` : "",
+                        view().ref,
+                        room,
+                      ),
                       room,
                     );
                   })()}

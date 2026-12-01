@@ -2,6 +2,9 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb, useDb } from "../../src/db";
+import { taskPrStatus } from "../../src/pr";
+import * as store from "../../src/store";
+import type { PrStatusRow } from "../../src/types";
 import { setBrain, type BrainCall, type BrainResult } from "../../src/brain";
 import {
   DEFAULT_CONFIG,
@@ -68,4 +71,10 @@ export function fakeBrain(
 // The test's config with room for this many agents at once.
 export function withLimit(maxActiveAgents: number): ConfigSource {
   return fixedConfig({ ...current.get(), maxActiveAgents });
+}
+
+// The last read of a task's PR, as its rail row and Canvas show it.
+export function prStatusOf(taskId: number): PrStatusRow | null {
+  const task = store.getTask(taskId);
+  return task ? (taskPrStatus(task)?.status ?? null) : null;
 }

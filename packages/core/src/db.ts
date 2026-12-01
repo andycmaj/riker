@@ -3,8 +3,34 @@
 // else has committed.
 
 import { Database } from "bun:sqlite";
+import { existsSync } from "node:fs";
+import { backfillEdges, EDGES_SCHEMA } from "./edges";
+import { subjectKey } from "./subjects";
 import { paths, ensureHome } from "./paths";
 import { costBefore } from "./session-log";
+
+// The last read of each PR a task holds (checks, reviews, state), by its
+// Subject, for the rail and the Canvas's header. core/pr.ts finds a task's
+// PRs; @riker/github refreshes the rows.
+function prStatusDdl(name: string): string {
+  return `CREATE TABLE IF NOT EXISTS ${name} (
+  subject_key TEXT PRIMARY KEY,
+  repo TEXT NOT NULL,
+  number INTEGER NOT NULL,
+  url TEXT NOT NULL,
+  state TEXT NOT NULL,
+  checks TEXT NOT NULL,
+  review TEXT NOT NULL,
+  mergeable TEXT NOT NULL,
+  fetched_at TEXT NOT NULL,
+  error TEXT,
+  queue TEXT NOT NULL DEFAULT 'none',
+  queue_position INTEGER,
+  queue_reason TEXT,
+  base TEXT
+);`;
+}
+const PR_STATUS = prStatusDdl("pr_status");
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS tasks (
@@ -209,23 +235,7 @@ CREATE TABLE IF NOT EXISTS moves (
 );
 CREATE INDEX IF NOT EXISTS moves_status ON moves(status);
 
--- The last read of a task's PR (checks, reviews, state), for the rail and
--- the table's header. core/pr.ts finds the PR and refreshes the row.
-CREATE TABLE IF NOT EXISTS pr_status (
-  task_id INTEGER PRIMARY KEY REFERENCES tasks(id),
-  repo TEXT NOT NULL,
-  number INTEGER NOT NULL,
-  url TEXT NOT NULL,
-  state TEXT NOT NULL,
-  checks TEXT NOT NULL,
-  review TEXT NOT NULL,
-  mergeable TEXT NOT NULL,
-  fetched_at TEXT NOT NULL,
-  error TEXT,
-  queue TEXT NOT NULL DEFAULT 'none',
-  queue_position INTEGER,
-  queue_reason TEXT
-);
+${PR_STATUS}
 
 CREATE TABLE IF NOT EXISTS doc_proposals (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -402,6 +412,68 @@ CREATE INDEX IF NOT EXISTS stories_task ON stories(task_id);
 
 let shared: Database | undefined;
 
+// The shape of riker.db this Riker writes, bumped by a migration an older
+// Riker cannot live with (pr_status by Subject is 1). A database stamped
+// newer than this is refused before anything writes to it, so an older
+// Riker says so instead of failing write by write.
+export const SCHEMA_VERSION = 1;
+export const SCHEMA_KEY = "schema.version";
+
+export class NewerSchema extends Error {}
+
+export function schemaVersion(db: Database): number {
+  const row = db
+    .query("SELECT value FROM kv WHERE key = ?")
+    .get(SCHEMA_KEY) as {
+    value: string;
+  } | null;
+  return row ? Number(row.value) || 0 : 0;
+}
+
+function refuseNewer(db: Database): void {
+  const found = schemaVersion(db);
+  if (found > SCHEMA_VERSION) {
+    throw new NewerSchema(
+      `riker.db was opened by a newer Riker (schema ${found}; this one knows ${SCHEMA_VERSION}). Upgrade Riker, or restore a backup of riker.db.`,
+    );
+  }
+}
+
+function stampSchema(db: Database): void {
+  if (schemaVersion(db) < SCHEMA_VERSION) {
+    db.query(
+      "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+    ).run(SCHEMA_KEY, String(SCHEMA_VERSION));
+  }
+}
+
+// A copy of the database before a step an older Riker cannot undo, beside
+// it, once per step: VACUUM INTO reads a consistent copy, WAL and all.
+// Where it went is kept in kv for `riker migrate --check`.
+export const BACKUP_KEY = "schema.backups";
+
+function backupBefore(db: Database, step: string): void {
+  const file = db.filename;
+  if (!file || file === ":memory:") {
+    return;
+  }
+  const to = `${file}.before-${step}`;
+  if (!existsSync(to)) {
+    db.query("VACUUM INTO ?").run(to);
+  }
+  const row = db
+    .query("SELECT value FROM kv WHERE key = ?")
+    .get(BACKUP_KEY) as {
+    value: string;
+  } | null;
+  const kept: string[] = row ? (JSON.parse(row.value) as string[]) : [];
+  if (!kept.includes(to)) {
+    db.query(
+      "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+    ).run(BACKUP_KEY, JSON.stringify([...kept, to]));
+  }
+}
+
 export function openDb(file = paths.db()): Database {
   if (file !== ":memory:") {
     ensureHome();
@@ -411,7 +483,10 @@ export function openDb(file = paths.db()): Database {
   db.exec("PRAGMA busy_timeout = 5000");
   db.exec("PRAGMA foreign_keys = ON");
   db.exec(SCHEMA);
+  refuseNewer(db);
+  db.exec(EDGES_SCHEMA);
   migrate(db);
+  stampSchema(db);
   recordEvents(db);
   trackTables(db);
   return db;
@@ -446,6 +521,8 @@ export const Table = {
   timers: "timers",
   digests: "digests",
   stories: "stories",
+  subjects: "subjects",
+  edges: "edges",
 } as const;
 export type Table = (typeof Table)[keyof typeof Table];
 
@@ -683,10 +760,67 @@ export function migrate(db: Database): void {
   }
   backfillTriage(db);
   remindersToTimers(db);
+  prStatusBySubject(db);
+  if (
+    [
+      "kv",
+      "tasks",
+      "task_threads",
+      "task_links",
+      "project_links",
+      "edges",
+    ].every((t) => columns(db, t).length > 0)
+  ) {
+    backfillEdges(db);
+  }
   // Watching is gone: a watched task stays as it was, an ordinary task.
   if (columns(db, "tasks").includes("watching")) {
     db.exec("ALTER TABLE tasks DROP COLUMN watching");
   }
+}
+
+// pr_status rows keyed by task (task_id): each becomes its PR's row, the
+// latest read of a PR two tasks shared winning.
+function prStatusBySubject(db: Database): void {
+  if (!columns(db, "pr_status").includes("task_id")) {
+    return;
+  }
+  backupBefore(db, "pr-status-by-subject");
+  const rows = db
+    .query("SELECT * FROM pr_status ORDER BY fetched_at")
+    .all() as Record<string, string | number | null>[];
+  db.transaction(() => {
+    db.exec(prStatusDdl("pr_status_by_subject"));
+    const put = db.query(
+      `INSERT OR REPLACE INTO pr_status_by_subject (subject_key, repo, number, url, state, checks,
+         review, mergeable, fetched_at, error, queue, queue_position, queue_reason, base)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const r of rows) {
+      const key = subjectKey(String(r.url));
+      if (!key) {
+        continue;
+      }
+      put.run(
+        key,
+        r.repo,
+        r.number,
+        r.url,
+        r.state,
+        r.checks,
+        r.review,
+        r.mergeable,
+        r.fetched_at,
+        r.error,
+        r.queue ?? "none",
+        r.queue_position ?? null,
+        r.queue_reason ?? null,
+        r.base ?? null,
+      );
+    }
+    db.exec("DROP TABLE pr_status");
+    db.exec("ALTER TABLE pr_status_by_subject RENAME TO pr_status");
+  })();
 }
 
 // A spend row with no session holds its session's running total (claude -p

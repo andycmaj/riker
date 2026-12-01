@@ -264,7 +264,7 @@ describe("rail", () => {
       "the pull request to review",
       REVIEW_LINK_BY,
     );
-    const reviews = store.tasksFromReviewRequests(REVIEW_LINK_BY);
+    const reviews = store.tasksFromReviewRequests();
     expect([...reviews].sort((a, b) => a - b)).toEqual(
       [tagged.id, early.id].sort((a, b) => a - b),
     );

@@ -100,9 +100,8 @@ function seedAugHome(): { taskId: number; other: number } {
   });
   db.run("UPDATE sessions SET started_by = 'aug' WHERE id = 's1'");
   db.run(
-    `INSERT INTO pr_status (task_id, repo, number, url, state, checks, review, mergeable, fetched_at)
-     VALUES (?, 'andycmaj/aug', 10, 'https://github.com/andycmaj/aug/pull/10', 'open', 'pass', 'none', 'yes', '2026-11-21')`,
-    [task.id],
+    `INSERT INTO pr_status (subject_key, repo, number, url, state, checks, review, mergeable, fetched_at)
+     VALUES ('github:andycmaj/aug#10', 'andycmaj/aug', 10, 'https://github.com/andycmaj/aug/pull/10', 'open', 'pass', 'none', 'yes', '2026-11-21')`,
   );
   db.close();
   return { taskId: task.id, other: other.id };
@@ -174,6 +173,7 @@ describe("the move", () => {
       "db: update 1 task_threads.thread_key github:andycmaj/aug to github:andycmaj/riker",
       "db: update 1 tasks.url https://github.com/andycmaj/aug to https://github.com/andycmaj/riker",
       "db: update 1 pr_status.url https://github.com/andycmaj/aug to https://github.com/andycmaj/riker",
+      "db: update 1 pr_status.subject_key github:andycmaj/aug to github:andycmaj/riker",
       "db: update 1 projects.repos andycmaj/aug to andycmaj/riker",
       "config.json: github.repos andycmaj/aug becomes andycmaj/riker (/w/aug)",
     ]);

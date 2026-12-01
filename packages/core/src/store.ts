@@ -4,7 +4,25 @@
 
 import type { SQLQueryBindings } from "bun:sqlite";
 import { db, now } from "./db";
+import {
+  EDGES_DRIFT_KEY,
+  edgeDrift,
+  EdgeKind,
+  HOLDING,
+  REVIEW_LINK_BY,
+  REVIEW_LINK_TITLE,
+  ROUTING,
+  syncEdges,
+} from "./edges";
 import { noteReadBy, projectRepos, taskRef } from "./rows";
+import {
+  githubItem,
+  maybePr,
+  parseSubject,
+  subjectKey,
+  taskNode,
+  type SubjectType,
+} from "./subjects";
 import {
   ActionState,
   AgentState,
@@ -174,6 +192,10 @@ export interface NewTask {
 }
 
 export function createTask(t: NewTask): TaskRow {
+  return batch(() => insertTask(t));
+}
+
+function insertTask(t: NewTask): TaskRow {
   const at = t.createdAt ?? now();
   const id = run(
     `INSERT INTO tasks (title, summary, kind, priority, repo, thread_key, channel, url, triage_reason, created_at, updated_at, project_id, branch, from_task_id, goal_id)
@@ -194,7 +216,22 @@ export function createTask(t: NewTask): TaskRow {
     t.fromTaskId ?? null,
     t.goalId ?? null,
   );
+  if (t.threadKey || t.url) {
+    mirrorTask(id);
+  }
   return getTask(id)!;
+}
+
+// The task's edges, from its thread, URL, linked threads and links: every
+// write to one of those ends here (core/edges.ts).
+function mirrorTask(taskId: number): void {
+  syncEdges(db(), { task: taskId });
+  changed();
+}
+
+function mirrorProject(projectId: number): void {
+  syncEdges(db(), { project: projectId });
+  changed();
 }
 
 export function getTask(id: number): TaskRow | null {
@@ -267,33 +304,191 @@ export function ensureManager(projectId: number): TaskRow {
   });
 }
 
-// A task owns its own thread plus any linked to it (task_threads).
-const ON_THREAD =
-  "(thread_key = ? OR id IN (SELECT task_id FROM task_threads WHERE thread_key = ?))";
+// A task is on a thread when it has a routing edge to the thread's
+// Subject: where it came from, a thread it follows, a PR it holds.
+const ROUTES = ROUTING.map((k) => `'${k}'`).join(", ");
+const ON_SUBJECT = `('task:' || id) IN (SELECT from_key FROM edges WHERE to_key = ? AND kind IN (${ROUTES}))`;
+
+function keyOf(threadKey: string): string {
+  return subjectKey(threadKey) ?? threadKey;
+}
 
 export function openTaskForThread(threadKey: string): TaskRow | null {
   return one<TaskRow>(
-    `SELECT * FROM tasks WHERE ${ON_THREAD} AND status IN ('open','later') ORDER BY id DESC LIMIT 1`,
-    threadKey,
-    threadKey,
+    `SELECT * FROM tasks WHERE ${ON_SUBJECT} AND status IN ('open','later') ORDER BY id DESC LIMIT 1`,
+    keyOf(threadKey),
   );
 }
 
 export function lastTaskForThread(threadKey: string): TaskRow | null {
   return one<TaskRow>(
-    `SELECT * FROM tasks WHERE ${ON_THREAD} ORDER BY id DESC LIMIT 1`,
-    threadKey,
-    threadKey,
+    `SELECT * FROM tasks WHERE ${ON_SUBJECT} ORDER BY id DESC LIMIT 1`,
+    keyOf(threadKey),
   );
 }
 
-export function linkThread(taskId: number, threadKey: string): void {
-  run(
-    "INSERT OR IGNORE INTO task_threads (task_id, thread_key, linked_at) VALUES (?, ?, ?)",
-    taskId,
-    threadKey,
-    now(),
+// ── edges (core/edges.ts) ────────────────────────────────────────────────
+
+// The edges made what the link tables say again, where a Riker older than
+// them wrote those tables (an agent's riker-tools from before an upgrade).
+// What disagreed is kept in kv for `riker migrate --check`.
+
+export function healEdges(): { extra: string[]; missing: string[] } {
+  const drift = edgeDrift(db());
+  if (drift.extra.length + drift.missing.length > 0) {
+    batch(() => {
+      syncEdges(db());
+      changed();
+    });
+  }
+  kvSet(
+    EDGES_DRIFT_KEY,
+    JSON.stringify({
+      at: now(),
+      extra: drift.extra.length,
+      missing: drift.missing.length,
+    }),
   );
+  return drift;
+}
+
+export interface EdgeRow {
+  from_key: string;
+  kind: EdgeKind;
+  to_key: string;
+  by: string;
+  note: string | null;
+  at: string;
+}
+
+export interface SubjectRow {
+  key: string;
+  source: string;
+  type: SubjectType;
+  title: string | null;
+  url: string | null;
+  state: string | null;
+  first_seen: string;
+}
+
+const HOLDS = HOLDING.map((k) => `'${k}'`).join(", ");
+
+// The open task that holds a PR (works on it or reviews it), but `except`.
+export function holderOf(prKey: string, except?: number): TaskRow | null {
+  return one<TaskRow>(
+    `SELECT * FROM tasks WHERE ('task:' || id) IN (
+       SELECT from_key FROM edges WHERE to_key = ? AND kind IN (${HOLDS}))
+     AND status IN ('open','later') AND id != ? ORDER BY id DESC LIMIT 1`,
+    keyOf(prKey),
+    except ?? -1,
+  );
+}
+
+// A task's edges to Subjects, oldest first, with what each one reaches.
+export function edgesOfTask(
+  taskId: number,
+  kinds?: readonly EdgeKind[],
+): (EdgeRow & { subject: SubjectRow })[] {
+  const rows = all<EdgeRow & SubjectRow>(
+    `SELECT e.from_key, e.kind, e.to_key, e.by, e.note, e.at,
+       s.key, s.source, s.type, s.title, s.url, s.state, s.first_seen
+     FROM edges e JOIN subjects s ON s.key = e.to_key
+     WHERE e.from_key = ? ORDER BY e.at, e.rowid`,
+    taskNode(taskId),
+  );
+  return rows
+    .filter((r) => !kinds || kinds.includes(r.kind))
+    .map((r) => ({
+      from_key: r.from_key,
+      kind: r.kind,
+      to_key: r.to_key,
+      by: r.by,
+      note: r.note,
+      at: r.at,
+      subject: {
+        key: r.key,
+        source: r.source,
+        type: r.type,
+        title: r.title,
+        url: r.url,
+        state: r.state,
+        first_seen: r.first_seen,
+      },
+    }));
+}
+
+export function subject(key: string): SubjectRow | null {
+  return one<SubjectRow>("SELECT * FROM subjects WHERE key = ?", key);
+}
+
+// The one way a task takes on a Subject by an edge: a PR it works on or
+// reviews (held by one open task at most: refused with the holder when
+// another has it), a thread it follows, a link it refs. A task holds a PR
+// one way, so reviewing replaces working on and the other way round, and
+// following a PR is working on it. The legacy rows that say the edge are
+// what is written; the edges follow them.
+export function addEdge(
+  taskId: number,
+  kind: Exclude<EdgeKind, "came_from">,
+  urlOrKey: string,
+  by: string,
+  note: string | null = null,
+): { heldBy: TaskRow } | null {
+  const ref = parseSubject(urlOrKey);
+  const task = getTask(taskId);
+  if (!ref || !task) {
+    return null;
+  }
+  const as =
+    kind === EdgeKind.follows && maybePr(ref) ? EdgeKind.worksOn : kind;
+  return batch(() => {
+    if (HOLDING.includes(as)) {
+      const holder = holderOf(ref.key, taskId);
+      if (holder) {
+        return { heldBy: holder };
+      }
+    }
+    const item = githubItem(ref);
+    // The thread key a message on it carries: GitHub's own spelling.
+    const threadKey = item ? `github:${item.repo}#${item.number}` : ref.key;
+    if (as === EdgeKind.worksOn) {
+      for (const l of linksForTask(taskId)) {
+        if (l.added_by === REVIEW_LINK_BY && subjectKey(l.url) === ref.key) {
+          run("DELETE FROM task_links WHERE id = ?", l.id);
+        }
+      }
+      if (task.thread_key === threadKey && !task.url && ref.url) {
+        patchRow<TaskRow>("tasks", taskId, { url: ref.url }, "updated_at");
+      } else {
+        linkThread(taskId, threadKey);
+      }
+    } else if (as === EdgeKind.reviews) {
+      const url = item ? prUrlOf(item.repo, item.number) : urlOrKey;
+      putTaskLink(taskId, url, note ?? REVIEW_LINK_TITLE, REVIEW_LINK_BY);
+    } else if (as === EdgeKind.follows) {
+      linkThread(taskId, threadKey);
+    } else {
+      putTaskLink(taskId, urlOrKey, note, by);
+    }
+    mirrorTask(taskId);
+    return null;
+  });
+}
+
+function prUrlOf(repo: string, number: number): string {
+  return `https://github.com/${repo}/pull/${number}`;
+}
+
+export function linkThread(taskId: number, threadKey: string): void {
+  batch(() => {
+    run(
+      "INSERT OR IGNORE INTO task_threads (task_id, thread_key, linked_at) VALUES (?, ?, ?)",
+      taskId,
+      threadKey,
+      now(),
+    );
+    mirrorTask(taskId);
+  });
 }
 
 export function threadsForTask(taskId: number): string[] {
@@ -312,6 +507,23 @@ export function addTaskLink(
   title: string | null,
   addedBy: string,
 ): TaskLinkRow {
+  return batch(() => {
+    putTaskLink(taskId, url, title, addedBy);
+    mirrorTask(taskId);
+    return one<TaskLinkRow>(
+      "SELECT * FROM task_links WHERE task_id = ? AND url = ?",
+      taskId,
+      url,
+    )!;
+  });
+}
+
+function putTaskLink(
+  taskId: number,
+  url: string,
+  title: string | null,
+  addedBy: string,
+): void {
   run(
     `INSERT INTO task_links (task_id, url, title, added_by, created_at) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT (task_id, url) DO UPDATE SET title = COALESCE(excluded.title, title)`,
@@ -321,11 +533,6 @@ export function addTaskLink(
     addedBy,
     now(),
   );
-  return one<TaskLinkRow>(
-    "SELECT * FROM task_links WHERE task_id = ? AND url = ?",
-    taskId,
-    url,
-  )!;
 }
 
 export function linksForTask(taskId: number): TaskLinkRow[] {
@@ -335,17 +542,29 @@ export function linksForTask(taskId: number): TaskLinkRow[] {
   );
 }
 
+// Every link to the same Subject comes off, however it was written.
 export function removeTaskLink(taskId: number, url: string): boolean {
-  const had = one<{ id: number }>(
-    "SELECT id FROM task_links WHERE task_id = ? AND url = ?",
-    taskId,
-    url,
-  );
-  if (!had) {
+  const ids = sameSubject(linksForTask(taskId), url);
+  if (ids.length === 0) {
     return false;
   }
-  run("DELETE FROM task_links WHERE id = ?", had.id);
+  batch(() => {
+    for (const id of ids) {
+      run("DELETE FROM task_links WHERE id = ?", id);
+    }
+    mirrorTask(taskId);
+  });
   return true;
+}
+
+function sameSubject(
+  rows: { id: number; url: string }[],
+  url: string,
+): number[] {
+  const key = subjectKey(url);
+  return rows
+    .filter((r) => r.url === url || (key !== null && subjectKey(r.url) === key))
+    .map((r) => r.id);
 }
 
 export function hasBranchTasks(repo: string): boolean {
@@ -360,7 +579,14 @@ export function hasBranchTasks(repo: string): boolean {
 type TaskPatch = Partial<Omit<TaskRow, "id" | "created_at">>;
 
 export function updateTask(id: number, patch: TaskPatch): void {
-  patchRow<TaskRow>("tasks", id, patch, "updated_at");
+  if (!("url" in patch) && !("thread_key" in patch)) {
+    patchRow<TaskRow>("tasks", id, patch, "updated_at");
+    return;
+  }
+  batch(() => {
+    patchRow<TaskRow>("tasks", id, patch, "updated_at");
+    mirrorTask(id);
+  });
 }
 
 export function tasksWithRepo(repo: string): TaskRow[] {
@@ -376,14 +602,18 @@ export function tasksForProject(projectId: number): TaskRow[] {
 
 // ── PR status (core/pr.ts reads GitHub; this keeps the last answer) ─────
 
-export function prStatus(taskId: number): PrStatusRow | null {
-  return one<PrStatusRow>("SELECT * FROM pr_status WHERE task_id = ?", taskId);
+export function prStatus(subjectKey: string): PrStatusRow | null {
+  return one<PrStatusRow>(
+    "SELECT * FROM pr_status WHERE subject_key = ?",
+    subjectKey,
+  );
 }
 
 // A read that changed nothing only moves fetched_at, without a redraw. The
-// base shows nowhere, so its change alone redraws nothing either.
+// base shows nowhere, so its change alone redraws nothing either. The PR's
+// Subject keeps the one word its rows show.
 export function setPrStatus(row: PrStatusRow): void {
-  const had = prStatus(row.task_id);
+  const had = prStatus(row.subject_key);
   const same =
     had !== null &&
     (
@@ -401,16 +631,16 @@ export function setPrStatus(row: PrStatusRow): void {
         "error",
       ] as const
     ).every((k) => had[k] === row[k]);
-  const sql = `INSERT INTO pr_status (task_id, repo, number, url, state, checks, review, mergeable,
+  const sql = `INSERT INTO pr_status (subject_key, repo, number, url, state, checks, review, mergeable,
        queue, queue_position, queue_reason, fetched_at, error, base)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (task_id) DO UPDATE SET repo = excluded.repo, number = excluded.number,
+     ON CONFLICT (subject_key) DO UPDATE SET repo = excluded.repo, number = excluded.number,
        url = excluded.url, state = excluded.state, checks = excluded.checks,
        review = excluded.review, mergeable = excluded.mergeable, queue = excluded.queue,
        queue_position = excluded.queue_position, queue_reason = excluded.queue_reason,
        fetched_at = excluded.fetched_at, error = excluded.error, base = excluded.base`;
   const params = [
-    row.task_id,
+    row.subject_key,
     row.repo,
     row.number,
     row.url,
@@ -429,19 +659,28 @@ export function setPrStatus(row: PrStatusRow): void {
     db()
       .query(sql)
       .run(...params);
-  } else {
-    run(sql, ...params);
+    return;
   }
+  batch(() => {
+    run(sql, ...params);
+    run(
+      "UPDATE subjects SET state = ?, fetched_at = ?, error = ? WHERE key = ?",
+      row.state,
+      row.fetched_at,
+      row.error,
+      row.subject_key,
+    );
+  });
 }
 
 // The last read failed: what the row says is kept, and marked stale. A row
 // already stale for the same reason is left alone, so a failing PR does not
 // wake the TUI every poll.
-export function markPrStale(taskId: number, error: string): void {
+export function markPrStale(subjectKey: string, error: string): void {
   run(
-    "UPDATE pr_status SET error = ? WHERE task_id = ? AND error IS NOT ?",
+    "UPDATE pr_status SET error = ? WHERE subject_key = ? AND error IS NOT ?",
     error,
-    taskId,
+    subjectKey,
     error,
   );
 }
@@ -487,17 +726,19 @@ export function getProject(id: number): ProjectRow | null {
 // (core/documents.ts): read in one go so the view is one read. Archived
 // projects and closed tasks count; Home does not.
 export interface DocumentSources {
-  taskLinks: TaskLinkRow[];
-  projectLinks: ProjectLinkRow[];
+  // Every edge from a task or project, with the Subject's address.
+  edges: (EdgeRow & {
+    source: string;
+    type: SubjectType;
+    url: string | null;
+  })[];
   projects: { id: number; name: string; status: string }[];
   tasks: {
     id: number;
     title: string;
-    url: string | null;
     project_id: number | null;
     created_at: string;
   }[];
-  threads: { task_id: number; thread_key: string; linked_at: string }[];
   made: { task_id: number; files: string; started_at: string }[];
   notes: {
     task_id: number | null;
@@ -515,16 +756,15 @@ export interface DocumentSources {
 
 export function documentSources(): DocumentSources {
   return {
-    taskLinks: all<TaskLinkRow>("SELECT * FROM task_links ORDER BY id"),
-    projectLinks: all<ProjectLinkRow>(
-      "SELECT * FROM project_links ORDER BY id",
+    edges: all(
+      `SELECT e.from_key, e.kind, e.to_key, e.by, e.note, e.at, s.source, s.type, s.url
+       FROM edges e JOIN subjects s ON s.key = e.to_key
+       WHERE e.from_key LIKE 'task:%' OR e.from_key LIKE 'project:%'
+       ORDER BY e.at, e.rowid`,
     ),
     projects: all("SELECT id, name, status FROM projects ORDER BY id"),
     tasks: all(
-      `SELECT id, title, url, project_id, created_at FROM tasks WHERE ${WORK} ORDER BY id`,
-    ),
-    threads: all(
-      "SELECT task_id, thread_key, linked_at FROM task_threads ORDER BY linked_at",
+      `SELECT id, title, project_id, created_at FROM tasks WHERE ${WORK} ORDER BY id`,
     ),
     made: all(
       "SELECT task_id, files, started_at FROM turns WHERE files != '[]' ORDER BY id",
@@ -590,6 +830,23 @@ export function addProjectLink(
   title: string | null,
   addedBy: string,
 ): ProjectLinkRow {
+  return batch(() => {
+    putProjectLink(projectId, url, title, addedBy);
+    mirrorProject(projectId);
+    return one<ProjectLinkRow>(
+      "SELECT * FROM project_links WHERE project_id = ? AND url = ?",
+      projectId,
+      url,
+    )!;
+  });
+}
+
+function putProjectLink(
+  projectId: number,
+  url: string,
+  title: string | null,
+  addedBy: string,
+): void {
   run(
     `INSERT INTO project_links (project_id, url, title, added_by, created_at) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT (project_id, url) DO UPDATE SET title = COALESCE(excluded.title, title)`,
@@ -599,11 +856,6 @@ export function addProjectLink(
     addedBy,
     now(),
   );
-  return one<ProjectLinkRow>(
-    "SELECT * FROM project_links WHERE project_id = ? AND url = ?",
-    projectId,
-    url,
-  )!;
 }
 
 export function linksForProject(projectId: number): ProjectLinkRow[] {
@@ -614,15 +866,16 @@ export function linksForProject(projectId: number): ProjectLinkRow[] {
 }
 
 export function removeProjectLink(projectId: number, url: string): boolean {
-  const had = one<{ id: number }>(
-    "SELECT id FROM project_links WHERE project_id = ? AND url = ?",
-    projectId,
-    url,
-  );
-  if (!had) {
+  const ids = sameSubject(linksForProject(projectId), url);
+  if (ids.length === 0) {
     return false;
   }
-  run("DELETE FROM project_links WHERE id = ?", had.id);
+  batch(() => {
+    for (const id of ids) {
+      run("DELETE FROM project_links WHERE id = ?", id);
+    }
+    mirrorProject(projectId);
+  });
   return true;
 }
 
@@ -997,12 +1250,12 @@ export function pendingAction(
 // Tasks a review ask filed: GitHub's review request, or the PR link triage
 // marks a review with (`markedBy`, core/pr.ts), so a tag or a Slack ask
 // counts too.
-export function tasksFromReviewRequests(markedBy?: string): Set<number> {
+export function tasksFromReviewRequests(): Set<number> {
   return new Set(
     all<{ task_id: number }>(
       `SELECT DISTINCT task_id FROM messages WHERE task_id IS NOT NULL AND channel = 'github' AND json_extract(meta, '$.reason') = 'review_requested'
-       UNION SELECT task_id FROM task_links WHERE added_by = ?`,
-      markedBy ?? "",
+       UNION SELECT CAST(substr(from_key, 6) AS INTEGER) FROM edges
+         WHERE kind = '${EdgeKind.reviews}' AND from_key LIKE 'task:%'`,
     ).map((r) => r.task_id),
   );
 }
@@ -1766,12 +2019,36 @@ export function taskSpendOn(taskId: number, day: string): SpendTotal {
 }
 
 // Task id -> its PR's last read state, for every task with one.
-export function prStates(): Map<number, string> {
-  return new Map(
-    all<{ task_id: number; state: string }>(
-      "SELECT task_id, state FROM pr_status",
-    ).map((r) => [r.task_id, r.state]),
+// Every task's edge to a PR (works on, reviews, a PR link), oldest first,
+// with the PR's last read.
+export function taskPrEdges(): {
+  task_id: number;
+  kind: EdgeKind;
+  key: string;
+  url: string | null;
+  source: string;
+  type: SubjectType;
+  status: PrStatusRow | null;
+}[] {
+  const rows = all<{
+    task_id: number;
+    kind: EdgeKind;
+    key: string;
+    url: string | null;
+    source: string;
+    type: SubjectType;
+  }>(
+    `SELECT CAST(substr(e.from_key, 6) AS INTEGER) AS task_id, e.kind, s.key, s.url, s.source, s.type
+     FROM edges e JOIN subjects s ON s.key = e.to_key
+     WHERE e.from_key LIKE 'task:%'
+       AND ((e.kind IN (${HOLDS}) AND s.type IN ('pr', 'issue-or-pr'))
+         OR (e.kind = '${EdgeKind.refs}' AND s.type = 'pr'))
+     ORDER BY e.at, e.rowid`,
   );
+  const statuses = new Map(
+    all<PrStatusRow>("SELECT * FROM pr_status").map((r) => [r.subject_key, r]),
+  );
+  return rows.map((r) => ({ ...r, status: statuses.get(r.key) ?? null }));
 }
 
 // ── task status (the row-level half; lifecycle.ts owns the agent's side) ─

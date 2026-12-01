@@ -9,7 +9,7 @@ import { inboxCount, inboxRows, inboxRuns } from "./inbox";
 import { boardColumnOf, type BoardColumn } from "./lanes";
 import { projectProgress, projectSummary, railProjects } from "./lookup";
 import { perfOn, timing } from "./perf";
-import { REVIEW_LINK_BY, taskPr, taskPrStatus } from "./pr";
+import { prsByTask, taskPr, taskPrStatus, workPrs } from "./pr";
 import { buildRail, localDay, type RailSection } from "./rail";
 import { spendReport } from "./spend";
 import * as store from "./store";
@@ -43,7 +43,7 @@ function rail(now: Date, pending: Set<number>): RailSection[] {
       lastHeard.set(t.id, heard.received_at);
     }
   }
-  const reviews = store.tasksFromReviewRequests(REVIEW_LINK_BY);
+  const reviews = store.tasksFromReviewRequests();
   // A review has waited since someone last asked or wrote on it.
   const asked = new Map<number, string>();
   for (const id of reviews) {
@@ -54,6 +54,7 @@ function rail(now: Date, pending: Set<number>): RailSection[] {
       asked.set(id, last.received_at);
     }
   }
+  const held = prsByTask();
   return buildRail({
     home: store.homeTask(),
     projects: railProjects(),
@@ -63,7 +64,8 @@ function rail(now: Date, pending: Set<number>): RailSection[] {
     asked,
     lastHeard,
     now,
-    prStates: store.prStates(),
+    prStates: held.states,
+    prs: held.prs,
     blockers: store.allBlockers(),
     wins: store.winsOn(localDay(now)),
     due: store.ringingTimers(),
@@ -130,11 +132,12 @@ function reads(desk: LiveCheck) {
     latestSession: [[T.sessions], store.latestSession],
     isLive: [[T.sessions, T.tasks], (task: TaskRow) => desk.isLive(task)],
     prStatus: [[T.prStatus], store.prStatus],
-    taskPr: [[T.tasks, T.taskThreads, T.messages, T.taskLinks], taskPr],
+    taskPr: [[T.tasks, T.edges, T.subjects, T.messages], taskPr],
     taskPrStatus: [
-      [T.tasks, T.taskThreads, T.messages, T.taskLinks, T.prStatus],
+      [T.tasks, T.edges, T.subjects, T.messages, T.prStatus],
       taskPrStatus,
     ],
+    workPrs: [[T.tasks, T.edges, T.subjects, T.messages, T.prStatus], workPrs],
     briefEditable: [[T.tasks, T.sessions], briefEditable],
     proposals: [[T.proposals], store.proposalsForTask],
     project: [[T.projects], store.getProject],
@@ -156,6 +159,8 @@ function reads(desk: LiveCheck) {
         T.taskBlockers,
         T.wins,
         T.taskLinks,
+        T.edges,
+        T.subjects,
       ],
       rail,
     ],
@@ -164,16 +169,7 @@ function reads(desk: LiveCheck) {
     board: [[T.tasks], board],
     inbox: [[T.messages, T.ideas], inboxRows],
     documents: [
-      [
-        T.taskLinks,
-        T.projectLinks,
-        T.projects,
-        T.tasks,
-        T.taskThreads,
-        T.turns,
-        T.notes,
-        T.messages,
-      ],
+      [T.edges, T.subjects, T.projects, T.tasks, T.turns, T.notes, T.messages],
       () => documents(store.documentSources()),
     ],
     inboxCount: [[T.messages, T.ideas], inboxCount],
@@ -190,6 +186,8 @@ function reads(desk: LiveCheck) {
         T.moves,
         T.prStatus,
         T.taskBlockers,
+        T.edges,
+        T.subjects,
       ],
       winsDay,
     ],
@@ -202,9 +200,9 @@ function reads(desk: LiveCheck) {
         T.sessions,
         T.spend,
         T.prStatus,
-        T.taskThreads,
+        T.edges,
+        T.subjects,
         T.messages,
-        T.taskLinks,
       ],
       winDetail,
     ],

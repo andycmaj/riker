@@ -9,7 +9,7 @@ import type {
 } from "@riker/core/plugins";
 import { now } from "@riker/core/db";
 import { errorMessage, logger } from "@riker/core/log";
-import { taskPr } from "@riker/core/pr";
+import { prKey } from "@riker/core/pr";
 import * as store from "@riker/core/store";
 import { PrState, type TaskRow } from "@riker/core/types";
 import { GithubClient } from "./client";
@@ -29,6 +29,7 @@ import { githubConfig } from "./config";
 import { ghLogin, pollGithub, type GhApi } from "./ingest";
 import {
   prBatchVia,
+  prsToRead,
   refreshPrEndRest,
   refreshPrStatus,
   refreshPrStatuses,
@@ -113,46 +114,54 @@ export class GithubConnector implements Connector {
     return this.poll(true);
   }
 
-  // Its agent's turn just ended: its PR is read now, through the same gate
-  // as the clock (a PR backing off waits). One GraphQL point; while GraphQL
-  // is paused, REST says whether it merged, since a merge should not wait
-  // out a rate limit. A PR already read as merged is not read again.
+  // Its agent's turn just ended: its PRs are read now, through the same
+  // gate as the clock (a PR backing off waits). One GraphQL point; while
+  // GraphQL is paused, REST says whether each merged, since a merge should
+  // not wait out a rate limit. A PR already read as merged is not read again.
   async refreshTask(task: TaskRow): Promise<void> {
     if (!githubConfig.of(this.ctx.config.get()).enabled) {
       return;
     }
-    const pr = taskPr(task);
-    if (!pr) {
-      return;
-    }
-    const last = store.prStatus(task.id);
-    if (last?.url === pr.url && last.state === PrState.merged) {
-      return;
-    }
     const gate = this.githubGate();
-    if (!gate.prAllowed(pr.url)) {
+    const prs = prsToRead(task).filter(
+      (pr) =>
+        store.prStatus(prKey(pr))?.state !== PrState.merged &&
+        gate.prAllowed(pr.url),
+    );
+    if (prs.length === 0) {
       return;
     }
     const rest = async () => {
       if (gate.pause(GhBudget.rest)) {
         return;
       }
-      await refreshPrEndRest(task, pr, this.api);
+      for (const pr of prs) {
+        await refreshPrEndRest(pr, this.api);
+      }
     };
     if (gate.pause(GhBudget.graphql)) {
       return rest();
     }
     try {
-      await refreshPrStatus(task, this.prs);
-      gate.prSucceeded(pr.url);
+      await refreshPrStatus(task, this.prs, prs);
+      for (const pr of prs) {
+        gate.prSucceeded(pr.url);
+      }
     } catch (err) {
       const message = errorMessage(err);
       if (ghTrouble(message) === GhTrouble.rateLimit) {
         await this.githubLimited(GhBudget.graphql);
         return rest();
       }
-      gate.prFailed(pr.url);
-      store.markPrStale(task.id, message);
+      for (const pr of prs) {
+        const last = store.prStatus(prKey(pr));
+        if (!last || last.error) {
+          gate.prFailed(pr.url);
+          store.markPrStale(prKey(pr), message);
+        } else {
+          gate.prSucceeded(pr.url);
+        }
+      }
       log.warn("pr status at turn end failed", {
         task: task.id,
         error: message,

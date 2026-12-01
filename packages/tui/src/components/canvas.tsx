@@ -51,7 +51,7 @@ import {
   mentionRef,
   suggestMentions,
 } from "@riker/core/mentions";
-import type { RailItem } from "@riker/core/rail";
+import { PR_CHILDREN_FROM, type RailItem } from "@riker/core/rail";
 import { isClosed, taskRef } from "@riker/core/rows";
 import {
   Channel,
@@ -353,8 +353,30 @@ function TaskHeader(props: { task: TaskRow; width: number }) {
       ? truncate(`timers · ${lines.join(" · ")}`, Math.max(20, props.width - 4))
       : null;
   });
-  // The task's PR as of the last read; P opens it in ghdash.
+  // The task's PR as of the last read; P opens it in ghdash. Several PRs
+  // it works on are a word each.
   const pr = createMemo(() => {
+    const work = riker.workPrs(props.task);
+    if (work.length >= PR_CHILDREN_FROM) {
+      const chips = work.map((w) =>
+        w.status
+          ? { ...prChip(w.status), repo: w.pr.repo }
+          : {
+              text: `#${w.pr.number} not read yet`,
+              tone: "muted" as const,
+              repo: w.pr.repo,
+            },
+      );
+      const words = chips.map((c) => `${c.repo.split("/")[1]}${c.text}`);
+      const open = chips.find((c) => c.tone !== "accent");
+      return {
+        text: truncate(
+          `PRs · ${words.join(" · ")}  (P ghdash)`,
+          Math.max(20, props.width - 4),
+        ),
+        tone: open?.tone ?? ("accent" as const),
+      };
+    }
     const found = riker.taskPrStatus(props.task);
     if (!found) {
       return null;

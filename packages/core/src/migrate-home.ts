@@ -6,6 +6,7 @@
 // scratch AUG_HOME, is used as it is.
 
 import { Database } from "bun:sqlite";
+import { syncEdges } from "./edges";
 import {
   existsSync,
   lstatSync,
@@ -213,6 +214,7 @@ const CHANGES: Change[] = [
       ["messages", "thread_key", OLD_THREAD, NEW_THREAD],
       ["tasks", "url", OLD_URL, NEW_URL],
       ["pr_status", "url", OLD_URL, NEW_URL],
+      ["pr_status", "subject_key", OLD_THREAD, NEW_THREAD],
       ["task_links", "url", OLD_URL, NEW_URL],
     ] as const
   ).map(([table, column, old, now]) => ({
@@ -291,6 +293,10 @@ function dbSteps(file: string, dry: boolean): string[] {
         lines.push(
           `${dry ? "update" : "updated"} ${projects.length} projects.repos ${LEGACY.repo} to ${REPO}`,
         );
+      }
+      // The edges say what the rows rewritten above say now.
+      if (!dry && hasTable(db, "edges")) {
+        syncEdges(db);
       }
     };
     if (dry) {

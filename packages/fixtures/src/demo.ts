@@ -301,7 +301,7 @@ export function seedDemo(): void {
       queue_reason: "held for you: press Start",
     });
     store.setPrStatus({
-      task_id: review,
+      subject_key: "github:northwind/web#88",
       repo: "northwind/web",
       number: 88,
       url: "https://github.com/northwind/web/pull/88",
@@ -403,12 +403,29 @@ export function seedDemo(): void {
     // Its agent opened PR #219; CI went red after a rebase.
     store.linkThread(csv, "github:northwind/ledger#219");
     store.setPrStatus({
-      task_id: csv,
+      subject_key: "github:northwind/ledger#219",
       repo: "northwind/ledger",
       number: 219,
       url: "https://github.com/northwind/ledger/pull/219",
       state: "open",
       checks: "fail",
+      review: "approved",
+      mergeable: "clean",
+      queue: "none",
+      queue_position: null,
+      queue_reason: null,
+      fetched_at: ago(5),
+      error: null,
+    });
+    // The importer's schema change went first, in its own repo, and merged.
+    store.linkThread(csv, "github:northwind/schemas#57");
+    store.setPrStatus({
+      subject_key: "github:northwind/schemas#57",
+      repo: "northwind/schemas",
+      number: 57,
+      url: "https://github.com/northwind/schemas/pull/57",
+      state: "merged",
+      checks: "pass",
       review: "approved",
       mergeable: "clean",
       queue: "none",
@@ -531,7 +548,7 @@ export function seedDemo(): void {
     });
     store.linkThread(bump.id, "github:northwind/ledger#215");
     store.setPrStatus({
-      task_id: bump.id,
+      subject_key: "github:northwind/ledger#215",
       repo: "northwind/ledger",
       number: 215,
       url: "https://github.com/northwind/ledger/pull/215",
@@ -558,7 +575,7 @@ export function seedDemo(): void {
     store.updateTask(retry.id, { agent_state: AgentState.idle });
     store.linkThread(retry.id, "github:northwind/web#91");
     store.setPrStatus({
-      task_id: retry.id,
+      subject_key: "github:northwind/web#91",
       repo: "northwind/web",
       number: 91,
       url: "https://github.com/northwind/web/pull/91",

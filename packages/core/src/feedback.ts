@@ -4,7 +4,9 @@
 
 import { toolsCommand } from "./self";
 import * as store from "./store";
-import type { MessageRow } from "./types";
+import { EdgeKind } from "./edges";
+import { parseSubject, SubjectType } from "./subjects";
+import type { MessageRow, TaskRow } from "./types";
 
 export function parsePrUrl(
   url: string,
@@ -13,20 +15,27 @@ export function parsePrUrl(
   return m ? { repo: m[1], number: Number(m[2]) } : null;
 }
 
-export function linkPr(taskId: number, url: string): string | null {
-  const pr = parsePrUrl(url);
+// A PR the task works on, beside any it had: refused, with its holder, when
+// another open task holds it.
+export function linkPr(
+  taskId: number,
+  url: string,
+): { key: string } | { heldBy: TaskRow } | null {
+  const ref = parseSubject(url);
   const task = store.getTask(taskId);
-  if (!pr || !task) {
+  if (!ref || ref.type !== SubjectType.pr || !task) {
     return null;
   }
-  const key = `github:${pr.repo}#${pr.number}`;
-  if (task.thread_key !== key) {
-    store.linkThread(taskId, key);
-  }
-  if (!task.url) {
-    store.updateTask(taskId, { url });
-  }
-  return key;
+  return store.batch(() => {
+    const refused = store.addEdge(taskId, EdgeKind.worksOn, url, "agent");
+    if (refused) {
+      return refused;
+    }
+    if (!store.getTask(taskId)?.url && ref.url) {
+      store.updateTask(taskId, { url: ref.url });
+    }
+    return { key: ref.key };
+  });
 }
 
 const cursorKey = (taskId: number) => `feedback.${taskId}`;

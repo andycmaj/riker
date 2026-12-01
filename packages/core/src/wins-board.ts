@@ -7,7 +7,7 @@
 import { laneOf, type Lane } from "./lanes";
 import { localDay } from "./rail";
 import { isClosed, parseTaskRef } from "./rows";
-import { taskPrStatus } from "./pr";
+import { prStatesByTask, taskPrStatus } from "./pr";
 import * as store from "./store";
 import {
   Kind,
@@ -161,7 +161,7 @@ export function winsDay(day: string, now: Date): WinsDay {
   const events = store.eventsBetween(from, to);
   const counts = store.turnCountsBetween(from, to);
   const pending = isToday ? store.tasksWithPendingAction() : new Set<number>();
-  const prStates = isToday ? store.prStates() : new Map<number, string>();
+  const prStates = isToday ? prStatesByTask() : new Map<number, string>();
   const blockers = isToday ? store.allBlockers() : new Map<number, number[]>();
 
   const tasks = new Map<number, TaskRow | null>();

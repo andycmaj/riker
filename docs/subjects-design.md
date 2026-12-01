@@ -395,11 +395,15 @@ What can go wrong, and what covers it:
 
 Releases:
 
-- **N (this slice)**: the two steps above, plus the covers above: a backup
-  before the `pr_status` rebuild, a heal at engine start, and the schema
-  version. Release notes: quit Riker, upgrade, start.
-- **N+1**: the remaining readers move to edges. The engine logs
-  `edgeDrift` at start, and `riker migrate --check` shows it.
+- **N (this slice)**: the two steps above and all four covers. The backup
+  is taken before the `pr_status` rebuild (`db.ts` `backupBefore`). The
+  heal runs at each engine start and in `riker migrate`
+  (`store.healEdges`, its count kept in `kv` `edges.drift`). The schema
+  version is `SCHEMA_VERSION` (1). `riker migrate --check` reads all of it
+  without writing (`core/db-report.ts`). Release notes: quit Riker,
+  upgrade, start.
+- **N+1**: the remaining readers move to edges, and every home starts
+  N+1 with no drift.
 - **N+2 (stage 5)**: the migration backs up, resyncs and checks that drift
   is empty, then drops `task_threads`, `task_links` and `project_links`.
   The schema version moves, so N and N+1 refuse this database instead of

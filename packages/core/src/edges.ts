@@ -359,6 +359,9 @@ CREATE TABLE IF NOT EXISTS edges (
 CREATE INDEX IF NOT EXISTS edges_to ON edges(to_key, kind);
 `;
 
+// What the last engine start found out of step and repaired (store.healEdges).
+export const EDGES_DRIFT_KEY = "edges.drift";
+
 // Once per database: the edges every legacy row already says.
 export const EDGES_BACKFILLED = "edges.backfilled";
 

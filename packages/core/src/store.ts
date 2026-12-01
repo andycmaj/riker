@@ -5,6 +5,8 @@
 import type { SQLQueryBindings } from "bun:sqlite";
 import { db, now } from "./db";
 import {
+  EDGES_DRIFT_KEY,
+  edgeDrift,
   EdgeKind,
   HOLDING,
   REVIEW_LINK_BY,
@@ -326,6 +328,29 @@ export function lastTaskForThread(threadKey: string): TaskRow | null {
 }
 
 // ── edges (core/edges.ts) ────────────────────────────────────────────────
+
+// The edges made what the link tables say again, where a Riker older than
+// them wrote those tables (an agent's riker-tools from before an upgrade).
+// What disagreed is kept in kv for `riker migrate --check`.
+
+export function healEdges(): { extra: string[]; missing: string[] } {
+  const drift = edgeDrift(db());
+  if (drift.extra.length + drift.missing.length > 0) {
+    batch(() => {
+      syncEdges(db());
+      changed();
+    });
+  }
+  kvSet(
+    EDGES_DRIFT_KEY,
+    JSON.stringify({
+      at: now(),
+      extra: drift.extra.length,
+      missing: drift.missing.length,
+    }),
+  );
+  return drift;
+}
 
 export interface EdgeRow {
   from_key: string;

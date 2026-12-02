@@ -239,6 +239,8 @@ test("Inbox: a click on a filter pill filters by it", async () => {
   await s.click("FYI 3");
   expect(s.frame()).not.toContain("Ruth Okafor");
   expect(s.frame()).toContain("Gail Moreno");
+  // The filter is the module's: leave it where other files' tests expect it.
+  await s.click("actionable");
 });
 
 test("Columns: a click on a card puts the cursor on it", async () => {

@@ -3,7 +3,15 @@
 // headings between groups, a row of filter pills and a search prompt. Each
 // view brings its rows' cells and what an open row shows.
 
-import { createEffect, createSignal, For, on, Show, type JSX } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  on,
+  Show,
+  type JSX,
+} from "solid-js";
 import type { ScrollBoxRenderable } from "@opentui/core";
 import {
   contrastingForeground,
@@ -137,6 +145,25 @@ export function selColor(theme: ReturnType<typeof useTheme>, on: boolean) {
     on ? contrastingForeground(theme.primary) : c;
 }
 
+// The most entries drawn at once, around the cursor. opentui caps the native
+// text buffers alive at once (65,534) and every cell is one, so a list of
+// thousands drawn whole ran out of them. The window follows the cursor.
+export const LIST_WINDOW = 120;
+
+// The entries [start, end) to draw: the whole list when it is short, else a
+// window centred on the cursor's entry.
+export function listWindow(
+  n: number,
+  at: number,
+  size = LIST_WINDOW,
+): [number, number] {
+  if (n <= size) {
+    return [0, n];
+  }
+  const start = Math.max(0, Math.min(n - size, at - Math.floor(size / 2)));
+  return [start, start + size];
+}
+
 export function ExpandList<T>(props: {
   // Unique per view: rows are found by id to scroll them into view.
   id: string;
@@ -155,6 +182,34 @@ export function ExpandList<T>(props: {
   const theme = useTheme();
   let scrollRef: ScrollBoxRenderable | undefined;
   const rowId = (key: string) => `${props.id}-${key}`;
+
+  // Entries by key. Views rebuild their entries with fresh objects on every
+  // store write; For over these strings keeps each drawn entry in place, so
+  // a write or a cursor move does not remake every row's text.
+  const keyed = createMemo(() => {
+    const byKey = new Map<string, ListEntry<T>>();
+    const keys: string[] = [];
+    for (const e of props.entries) {
+      const k = "heading" in e ? `h:${e.key}` : `r:${props.rowKey(e.row)}`;
+      if (!byKey.has(k)) {
+        byKey.set(k, e);
+        keys.push(k);
+      }
+    }
+    return { byKey, keys };
+  });
+  const span = createMemo(
+    () => {
+      const { keys } = keyed();
+      const at = props.selected ? keys.indexOf(`r:${props.selected}`) : 0;
+      return listWindow(keys.length, Math.max(0, at));
+    },
+    undefined,
+    { equals: (a, b) => a[0] === b[0] && a[1] === b[1] },
+  );
+  const shown = createMemo(() => keyed().keys.slice(span()[0], span()[1]));
+  const above = () => span()[0];
+  const below = () => keyed().keys.length - span()[1];
 
   createEffect(
     on(
@@ -176,16 +231,35 @@ export function ExpandList<T>(props: {
       flexBasis={0}
       paddingRight={props.paddingRight}
     >
-      <For each={props.entries}>
-        {(entry) => {
-          if ("heading" in entry) {
-            return entry.heading();
+      <Show when={above() > 0}>
+        <text fg={theme.textMuted} paddingLeft={props.indent}>
+          {`… ${above()} more above`}
+        </text>
+      </Show>
+      <For each={shown()}>
+        {(k) => {
+          // The latest entry under this key; kept while the key leaves.
+          const entry = createMemo<ListEntry<T>>(
+            (prev) => keyed().byKey.get(k) ?? prev,
+            keyed().byKey.get(k)!,
+          );
+          if (k.startsWith("h:")) {
+            return (
+              <>
+                {(
+                  entry() as Extract<ListEntry<T>, { heading: unknown }>
+                ).heading()}
+              </>
+            );
           }
-          const key = () => props.rowKey(entry.row);
-          const sel = () => props.selected === key();
+          const key = k.slice(2);
+          const row = () => (entry() as { row: T }).row;
+          // Only the rows the cursor leaves or lands on redraw on a move.
+          const sel = createMemo(() => props.selected === key);
+          const open = createMemo(() => props.openKey === key);
           return (
             <box
-              id={rowId(key())}
+              id={rowId(key)}
               flexDirection="column"
               paddingLeft={props.indent}
             >
@@ -193,17 +267,20 @@ export function ExpandList<T>(props: {
                 flexDirection="row"
                 gap={1}
                 backgroundColor={sel() ? theme.primary : undefined}
-                onMouseDown={onPress(() => props.onPress?.(key()))}
+                onMouseDown={onPress(() => props.onPress?.(key))}
               >
-                {props.row(entry.row, sel())}
+                {props.row(row(), sel())}
               </box>
-              <Show when={props.openKey === key()}>
-                {props.detail(entry.row)}
-              </Show>
+              <Show when={open()}>{props.detail(row())}</Show>
             </box>
           );
         }}
       </For>
+      <Show when={below() > 0}>
+        <text fg={theme.textMuted} paddingLeft={props.indent}>
+          {`… ${below()} more below`}
+        </text>
+      </Show>
     </scrollbox>
   );
 }

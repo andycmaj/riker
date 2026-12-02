@@ -189,3 +189,20 @@ test("an urgent or important row carries a priority mark beside its title", asyn
   expect(title("Rotate staging certs")).toMatch(/→ ! Rotate staging certs/);
   expect(title("Bump pydantic to 2.9")).not.toContain("!");
 });
+
+// A Code Review task is one node: its PR's ref and subject for a title, no
+// "Review" wording and no task ref, and its PR's chip leading the sub line
+// in place of a child row.
+test("a Code Review task is one row: PR ref and subject, the PR's chip, no ref", async () => {
+  const { rail } = await demoRail();
+  const lines = rail();
+  const at = lines.findIndex((l) => l.includes("web#88: Add dark mode"));
+  expect(at).toBeGreaterThanOrEqual(0);
+  expect(lines[at]).not.toContain("Review");
+  expect(lines[at]).not.toContain("RIKER-");
+  // Checks pending: the chip says so, without the number the title has.
+  expect(lines[at + 1]).toMatch(/● ci · /);
+  expect(lines[at + 1]).not.toContain("#88");
+  // No child row for its PR.
+  expect(lines.join("\n")).not.toContain("↳ northwind/web#88");
+});

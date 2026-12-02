@@ -337,7 +337,9 @@ Marks that change neither lifecycle nor agent state:
     the owner's focus.
   - A Win is listed under Wins and stays where it sits (its project, Code
     Reviews, For later): see **Listed twice** below. Under Wins it is not
-    nested, with its project chip; in its project it wears `★`. It keeps
+    nested, and its sub line is only its age and its lane's word (no
+    project chip or channel: the row stays short); in its project it wears
+    `★`. It keeps
     its lane mark. A Win done today stays under Wins so the day's box shows
     progress (its only row: a done task has no other); the heading says
     `Wins (2/5)`, done of pinned.

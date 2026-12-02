@@ -163,6 +163,12 @@ export type RailItem =
       pr?: RailPr;
       // The last read of the PR whose chip the row wears.
       prStatus?: PrStatusRow | null;
+      // A Code Review task (filed by a review request): the rail draws it
+      // with its own compact row.
+      review?: boolean;
+      // The one PR a Code Review task reviews, worn on the task's own row
+      // instead of as a child row under it.
+      reviewPr?: RailPr;
     }
   | ({ type: "project"; key: string; at: string } & RailProject);
 
@@ -274,6 +280,48 @@ export function isSlipped(
   return now.getTime() - Date.parse(since) > SLIPPED_AFTER_MS;
 }
 
+// A Code Review task's PR, when it has just the one: on its own row.
+function reviewFields(
+  prs: RailPrs | undefined,
+): Pick<TaskItem, "review" | "reviewPr" | "prStatus"> {
+  const one = prs?.rows.length === 1 ? prs.rows[0] : undefined;
+  return one
+    ? { review: true, reviewPr: one, prStatus: one.status }
+    : { review: true };
+}
+
+// How a Code Review task's row is titled: the PR it reviews and the PR's
+// subject, "ledger#12345: subject", with the "Review ..." wording and any
+// second mention of the PR left out. The stored title is not changed. With
+// no PR known, the first repo#N the title names stands for it; with none,
+// the title less its leading "Review".
+export function reviewTitle(
+  title: string,
+  pr?: { repo: string; number: number } | null,
+): string {
+  const named = title.match(/([\w.-]+(?:\/[\w.-]+)?)#(\d+)\b/);
+  const ref = pr
+    ? { repo: pr.repo, number: pr.number }
+    : named
+      ? { repo: named[1], number: Number(named[2]) }
+      : null;
+  const unprefixed = (t: string) =>
+    t.replace(/^\s*(?:re-?)?review(?:ing)?\b\s*(?:of\s+)?[:\-–—]?\s*/i, "");
+  if (!ref) {
+    return unprefixed(title).trim() || title;
+  }
+  const short = `${ref.repo.split("/").pop()}#${ref.number}`;
+  // Any spelling of this PR's ref: owner/repo#N, repo#N, #N.
+  const mention = `(?:[\\w.-]+(?:/[\\w.-]+)?)?#${ref.number}(?!\\d)`;
+  const subject = unprefixed(title)
+    .replace(/^\s*PR\b\s*/i, "")
+    .replace(new RegExp(`\\s*\\(\\s*${mention}\\s*\\)`, "g"), "")
+    .replace(new RegExp(`${mention}\\s*(?:PR\\b)?\\s*[:\\-–—]?\\s*`, "g"), "")
+    .replace(/^\s*PR\b\s*[:\-–—]?\s*/i, "")
+    .replace(/^[\s:\-–—·,]+|[\s:\-–—·,]+$/g, "");
+  return subject ? `${short}: ${subject}` : short;
+}
+
 // Where a task sits on the rail, Wins and Due aside: they list it
 // again (buildRail). Null: off the rail.
 function placeOf(task: TaskRow, lane: Lane, onYou: Section): Section | null {
@@ -364,6 +412,7 @@ export function buildRail(input: RailInput): RailSection[] {
       copy: false,
       tags: [],
       prStatus: input.prs?.get(task.id)?.chip ?? null,
+      ...(reviews.has(task.id) ? reviewFields(input.prs?.get(task.id)) : {}),
     };
     // A Win is listed under Wins for the day, done ones too (the box shows
     // how the day went), as well as where it sits.
@@ -441,11 +490,12 @@ export function buildRail(input: RailInput): RailSection[] {
   }
 
   sections.wins = winItems.filter(Boolean);
-  // A task's own row has its PRs under it.
+  // A task's own row has its PRs under it; a Code Review task wears its
+  // one PR on its own row.
   const withPrs = (items: RailItem[]): RailItem[] =>
     items.flatMap((item) => {
       const prs =
-        item.type === "task" && !item.copy
+        item.type === "task" && !item.copy && !item.reviewPr
           ? (input.prs?.get(item.task.id)?.rows ?? [])
           : [];
       if (item.type !== "task" || prs.length === 0) {

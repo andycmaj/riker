@@ -9,7 +9,9 @@
     "./*": "./src/*.ts"
   },
   "dependencies": {
+    "@huggingface/tokenizers": "0.2.0",
     "@riker/code-review-plannotator": "workspace:*",
-    "libtmux": "0.1.2"
+    "libtmux": "0.1.2",
+    "onnxruntime-web": "1.22.0"
   }
 }

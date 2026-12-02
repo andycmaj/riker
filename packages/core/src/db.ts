@@ -490,10 +490,71 @@ export function openDb(file = paths.db()): Database {
   db.exec(EDGES_SCHEMA);
   db.exec(PEOPLE_SCHEMA);
   migrate(db);
+  indexKnowledge(db);
   stampSchema(db);
   recordEvents(db);
   trackTables(db);
   return db;
+}
+
+// Knowledge's search index (core/knowledge-search.ts): a keyword index that
+// triggers keep in step with hub, and each entry's vector, in a table of its
+// own so making one does not wake the TUI (it is not in Table). A SQLite
+// without FTS5 gets no keyword index; search then reads hub itself.
+const KNOWLEDGE_VEC = `
+CREATE TABLE IF NOT EXISTS hub_vec (
+  id INTEGER PRIMARY KEY REFERENCES hub(id) ON DELETE CASCADE,
+  model TEXT NOT NULL,
+  hash TEXT NOT NULL,
+  vec BLOB NOT NULL
+);
+`;
+
+const KNOWLEDGE_FTS_TRIGGERS = `
+CREATE TRIGGER IF NOT EXISTS hub_fts_insert AFTER INSERT ON hub BEGIN
+  INSERT INTO hub_fts (rowid, topic, title, body) VALUES (new.id, new.topic, new.title, new.body);
+END;
+CREATE TRIGGER IF NOT EXISTS hub_fts_delete AFTER DELETE ON hub BEGIN
+  INSERT INTO hub_fts (hub_fts, rowid, topic, title, body) VALUES ('delete', old.id, old.topic, old.title, old.body);
+END;
+CREATE TRIGGER IF NOT EXISTS hub_fts_update AFTER UPDATE OF topic, title, body ON hub BEGIN
+  INSERT INTO hub_fts (hub_fts, rowid, topic, title, body) VALUES ('delete', old.id, old.topic, old.title, old.body);
+  INSERT INTO hub_fts (rowid, topic, title, body) VALUES (new.id, new.topic, new.title, new.body);
+END;
+`;
+
+// Derived from hub and made again from it, so not tracked: writing them
+// is no change the TUI shows. hub_fts brings FTS5's own hub_fts_* tables.
+export const UNTRACKED_TABLES = ["hub_vec", "hub_fts"] as const;
+
+export function untracked(name: string): boolean {
+  return UNTRACKED_TABLES.some((t) => name === t || name.startsWith(`${t}_`));
+}
+
+export function hasKnowledgeFts(db: Database): boolean {
+  return (
+    db
+      .query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+      .get("hub_fts") !== null
+  );
+}
+
+function indexKnowledge(db: Database): void {
+  db.exec(KNOWLEDGE_VEC);
+  if (hasKnowledgeFts(db)) {
+    return;
+  }
+  try {
+    db.transaction(() => {
+      db.exec(
+        "CREATE VIRTUAL TABLE hub_fts USING fts5(topic, title, body, content='hub', content_rowid='id', tokenize='porter unicode61')",
+      );
+      db.exec(KNOWLEDGE_FTS_TRIGGERS);
+      db.exec("INSERT INTO hub_fts (hub_fts) VALUES ('rebuild')");
+    })();
+  } catch {
+    // No FTS5 in this SQLite: search falls back to reading hub.
+  }
 }
 
 // Every table, so the TUI can re-read only what a write touched.

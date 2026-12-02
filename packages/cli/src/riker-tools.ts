@@ -13,7 +13,22 @@ import {
   markFeedbackRead,
   unreadFeedback,
 } from "@riker/core/feedback";
-import { repeated } from "@riker/core/digests";
+import {
+  filedThisSession,
+  redact,
+  repeated,
+  toLines,
+} from "@riker/core/digests";
+import { embedder } from "@riker/core/embed";
+import {
+  entryText,
+  liveVectors,
+  relatedKnowledge,
+  SAME_MIN,
+  SEARCH_NEW_VECTORS,
+  searchKnowledge,
+  similarKnowledge,
+} from "@riker/core/knowledge-search";
 import {
   handleDone,
   handleHook,
@@ -56,8 +71,8 @@ import * as projects from "@riker/core/projects";
 import { repoReport, reportText } from "@riker/core/repos";
 import { reportLines, spendReport } from "@riker/core/spend";
 import * as store from "@riker/core/store";
-import { lastingEntry, setToolsEntry } from "@riker/core/self";
-import { MoveStatus, NoteLabel } from "@riker/core/types";
+import { lastingEntry, setToolsEntry, toolsCommand } from "@riker/core/self";
+import { MoveStatus, NoteLabel, type KnowledgeRow } from "@riker/core/types";
 import { defaultHome, homeUnmoved, legacyHome } from "@riker/core/paths";
 import { fileURLToPath } from "node:url";
 
@@ -234,7 +249,7 @@ const done = defineCommand({
     learned: {
       type: "string",
       description:
-        "a surprise, gotcha or thing to do differently; 'knowledge:<topic>: ...' also files it in Knowledge",
+        "a surprise, gotcha or thing to do differently; 'knowledge:<topic>: ...' files it in Knowledge (one this session already added is not filed again)",
     },
     next: { type: "string", description: "a next step" },
     blocked: { type: "string", description: "what waits on whom" },
@@ -252,9 +267,19 @@ const done = defineCommand({
         ? args.close
         : undefined;
     const many = (name: string) => repeated(rawArgs, name);
+    const hookEnv = await env();
+    const task = store.getTask(hookEnv.taskId);
+    // Worked out before done's write, which cannot wait on the model.
+    const filed = task
+      ? await filedThisSession(
+          task,
+          store.getSession(hookEnv.sessionId),
+          toLines(many("learned")).map(redact),
+        ).catch(() => ({}))
+      : {};
     console.log(
       handleDone(
-        await env(),
+        hookEnv,
         {
           summary: args.summary,
           reply: args.reply,
@@ -269,6 +294,7 @@ const done = defineCommand({
             question: many("question"),
             outcome:
               typeof args.outcome === "string" ? args.outcome : undefined,
+            filed,
           },
         },
         Drafts.of(rikerPlugins()),
@@ -392,44 +418,140 @@ const notes = defineCommand({
   },
 });
 
+function knowledgeLine(e: KnowledgeRow, similarity?: number | null): string {
+  const close =
+    similarity === undefined || similarity === null
+      ? ""
+      : ` (${similarity.toFixed(2)})`;
+  return `#${e.id} [${e.topic}] ${e.title}${close}`;
+}
+
 const knowledgeAdd = defineCommand({
   meta: { name: "add", description: "Add a durable discovery to Knowledge" },
   args: {
     body: { type: "positional", required: true },
     topic: { type: "string", required: true },
     title: { type: "string", required: true },
+    supersedes: {
+      type: "string",
+      description:
+        "the entry this one corrects or replaces (the owner retires it)",
+    },
+    new: {
+      type: "boolean",
+      description: "add it even though a close entry is there",
+    },
   },
-  run({ args }) {
+  async run({ args }) {
+    const body = String(args.body);
+    const replaces = args.supersedes
+      ? Number(String(args.supersedes).replace(/^#/, ""))
+      : null;
+    if (replaces !== null && !store.getKnowledge(replaces)) {
+      console.error(`no Knowledge #${args.supersedes}`);
+      process.exit(2);
+    }
+    const close = await similarKnowledge(
+      entryText({ topic: args.topic, title: args.title, body }),
+      { exclude: replaces === null ? [] : [replaces] },
+    ).catch(() => []);
+    const same = close.filter((m) => m.similarity >= SAME_MIN);
+    if (same.length && replaces === null && !args.new) {
+      console.log("Knowledge already says this; nothing added:");
+      for (const m of same) {
+        console.log(`  ${knowledgeLine(m.entry, m.similarity)}`);
+      }
+      console.log(
+        "If yours corrects or replaces one, add it again with --supersedes <id>; if it is a different fact, with --new.",
+      );
+      return;
+    }
     const row = store.addKnowledge(
       args.topic,
       args.title,
-      String(args.body),
+      body,
       author(),
+      replaces,
     );
-    console.log(`knowledge #${row.id} under ${row.topic}`);
+    console.log(
+      `knowledge #${row.id} under ${row.topic}${replaces === null ? "" : ` (replaces #${replaces}; the owner retires it)`}`,
+    );
+    if (close.length) {
+      console.log("Close to:");
+      for (const m of close) {
+        console.log(`  ${knowledgeLine(m.entry, m.similarity)}`);
+      }
+    }
   },
 });
 
 const knowledgeSearch = defineCommand({
-  meta: { name: "search", description: "Search Knowledge" },
+  meta: {
+    name: "search",
+    description: "Search Knowledge, by words and by meaning",
+  },
   args: { query: { type: "positional", required: true } },
-  run({ args }) {
-    const words = String(args.query).toLowerCase().split(/\s+/).filter(Boolean);
-    const hits = store
-      .listKnowledge()
-      .filter((h) =>
-        words.every((w) =>
-          `${h.topic} ${h.title} ${h.body}`.toLowerCase().includes(w),
-        ),
-      );
+  async run({ args }) {
+    const { hits, semantic } = await searchKnowledge(String(args.query), {
+      maxNew: SEARCH_NEW_VECTORS,
+    });
     for (const h of hits) {
       console.log(
-        `#${h.id} [${h.topic}] ${h.title}\n  ${h.body.replace(/\n/g, "\n  ")}`,
+        `${knowledgeLine(h.entry, h.similarity)}\n  ${h.entry.body.replace(/\n/g, "\n  ")}`,
       );
     }
     if (hits.length === 0) {
       console.log("nothing in Knowledge matches");
     }
+    if (!semantic) {
+      console.log(
+        `(keywords only: the local model is not fetched yet; ${toolsCommand("knowledge", "index")} gets it)`,
+      );
+    }
+  },
+});
+
+const knowledgeRelated = defineCommand({
+  meta: {
+    name: "related",
+    description: "Entries about what one entry is about",
+  },
+  args: { id: { type: "positional", required: true } },
+  async run({ args }) {
+    const id = Number(String(args.id).replace(/^#/, ""));
+    const entry = store.getKnowledge(id);
+    if (!entry) {
+      console.error(`no Knowledge #${args.id}`);
+      process.exit(2);
+    }
+    const related = await relatedKnowledge(id);
+    console.log(knowledgeLine(entry));
+    for (const m of related) {
+      console.log(`  ${knowledgeLine(m.entry, m.similarity)}`);
+    }
+    if (related.length === 0) {
+      console.log("  nothing related (or no local model yet)");
+    }
+  },
+});
+
+const knowledgeIndex = defineCommand({
+  meta: {
+    name: "index",
+    description:
+      "Fetch the local model if missing and make every entry's vector",
+  },
+  async run() {
+    const e = await embedder({ fetch: true });
+    if (!e) {
+      console.log("no embedder");
+      return;
+    }
+    const at = performance.now();
+    const vectors = await liveVectors(e);
+    console.log(
+      `${vectors.size} entries indexed with ${e.name} in ${((performance.now() - at) / 1000).toFixed(1)}s`,
+    );
   },
 });
 
@@ -447,6 +569,8 @@ const knowledge = defineCommand({
   subCommands: {
     add: knowledgeAdd,
     search: knowledgeSearch,
+    related: knowledgeRelated,
+    index: knowledgeIndex,
     list: knowledgeList,
   },
 });

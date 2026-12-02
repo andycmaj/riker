@@ -80,6 +80,7 @@ export const KNOWLEDGE_SYSTEM = [
   "Propose only what earns it:",
   "- merge: two or more entries that say the same thing, or where a later one corrects an earlier one. Write the one entry that replaces them, keeping every fact that still holds; a later entry wins over an earlier one it contradicts.",
   "- retire: an entry that no longer holds - its facts say its files are gone and nothing in it is still true, or a later entry says it is wrong. A task done or dropped is not a reason by itself: what it found can still hold.",
+  "A 'reads close to' fact marks a pair worth comparing, not a duplicate by itself: two entries on one subject can hold different facts. 'says it replaces' is the author's word that the earlier one is out of date.",
   "The Fact lines are what Riker checked, for you to weigh: never write them into an entry. Each entry is in at most one merge or retire. Never record a secret. An empty plan is the usual answer.",
 ].join("\n");
 
@@ -167,15 +168,40 @@ function clip(text: string): string {
   return text.length > BODY_CHARS ? `${text.slice(0, BODY_CHARS)}…` : text;
 }
 
+// What the search index says about entries: the ones another says it
+// replaces (knowledge add --supersedes), and pairs that read as the same
+// thing. Facts for the model to weigh, by entry.
+export async function knowledgeHints(
+  pairs: () => Promise<{ a: number; b: number; similarity: number }[]>,
+): Promise<Map<number, string[]>> {
+  const hints = new Map<number, string[]>();
+  const add = (id: number, fact: string) =>
+    hints.set(id, [...(hints.get(id) ?? []), fact]);
+  for (const r of store.knowledgeReplacing()) {
+    add(r.id, `its author says it replaces #${r.replaces}`);
+    add(r.replaces, `#${r.id} says it replaces this one`);
+  }
+  for (const p of await pairs().catch(() => [])) {
+    const close = `reads close to #${p.b} (similarity ${p.similarity.toFixed(2)})`;
+    add(p.a, close);
+    add(p.b, `reads close to #${p.a} (similarity ${p.similarity.toFixed(2)})`);
+  }
+  return hints;
+}
+
 // Every live entry with its facts: the model's whole view of Knowledge.
 export function knowledgeSection(
   config: RikerConfig,
   files: RepoFiles = gitFiles(),
+  hints: Map<number, string[]> = new Map(),
 ): { text: string; entries: KnowledgeRow[] } {
   const entries = store.listKnowledge();
   const text = entries
     .map((e) => {
-      const facts = entryFacts(e, config, files);
+      const facts = [
+        ...entryFacts(e, config, files),
+        ...(hints.get(e.id) ?? []),
+      ];
       return [
         `### #${e.id} [${e.topic}] ${e.title} (${e.author}, ${e.created_at.slice(0, 10)})`,
         ...facts.map((f) => `Fact: ${f}`),

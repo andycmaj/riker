@@ -165,6 +165,7 @@ function agentToolRules(): string[] {
       "project",
       "notes",
       "knowledge search",
+      "knowledge related",
       "hub search",
       "gh-get",
     ].flatMap((c) => toolsRules(...c.split(" "))),
@@ -867,7 +868,7 @@ export function codingCwd(config: RikerConfig, task: TaskRow): string {
 // journal, the task's story: core/digests.ts). Each flag once per item.
 const DIGEST_LINES = [
   "  This session is written up from what you pass done, so also give, each flag once per item and leaving out any that are empty:",
-  "  --did (what changed, result first), --decision (a choice and why), --learned (a surprise, gotcha, or thing to do differently; 'knowledge:<topic>: ...' also files it in Knowledge),",
+  "  --did (what changed, result first), --decision (a choice and why), --learned (a surprise, gotcha, or thing to do differently; 'knowledge:<topic>: ...' files it in Knowledge, so it needs no knowledge add as well),",
   "  --next (a next step), --blocked (what waits on whom), --question (for the owner), --goal (the task's goals as they stand), --outcome ready|blocked|waiting|stopped.",
   "  Never put a token, password or key in them.",
 ];
@@ -899,9 +900,9 @@ export function codingBrief(config: RikerConfig, task: TaskRow): string {
     `When you open a pull request, link it so its reviews come back to this task: ${toolsCommand("pr", "<url>")}`,
     `Attach a doc, Slack thread or ticket the task leans on, so the owner sees it in the task: ${toolsCommand("move", "link", ref, "<url>", "--title", "<what it is>")} (--as follows for a thread whose replies should come here). What else has a PR, thread or doc: ${toolsCommand("related", "<url>")}`,
     `Reviews, comments and CI that came back since you last looked: ${toolsCommand("feedback")}`,
-    `Durable discoveries go in Knowledge: ${toolsCommand("knowledge", "add", "--topic", "<topic>", "--title", "<title>", "<body>")}`,
+    `Durable discoveries go in Knowledge: ${toolsCommand("knowledge", "add", "--topic", "<topic>", "--title", "<title>", "<body>")} (one that corrects an entry: --supersedes <id>)`,
     `Work that belongs in a task of its own: ${toolsCommand("move", "new", "<title>", "--kind", "coding", "--brief", "<what to do>", "--from", ref)} (look up projects with ${toolsCommand("projects")}, one in full with ${toolsCommand("project", "<name>")}).`,
-    `Search it: ${toolsCommand("knowledge", "search", "<words>")}`,
+    `Search it, by words or meaning: ${toolsCommand("knowledge", "search", "<words>")}; what else is about an entry: ${toolsCommand("knowledge", "related", "<id>")}`,
     `Learned something another open task needs? Leave it a note; its agent reads it when it starts, and it never wakes that agent: ${toolsCommand("move", "note", "<RIKER-ref>", "<what it needs>")} (or --file <path>).`,
     `To pick this up again later (check a PR tomorrow and report), set a follow-up; it wakes you then with the note: ${toolsCommand("move", "followup", ref, "--in", "1d", "--note", "<what to do then>")} (--in 30m|3h|1d|2w, or --at <ISO time>). The same small moves (followup, remind, priority, retitle, project, block_on, link) work on tasks you made: one you made without --project goes in with move project <ref> --project <name>.`,
     `To show the owner a terminal program (a diff viewer), run it in a split of your own pane, not a new tmux window: ${toolsCommand("pane", "--zoom", "--wait", "--", "<command...>")}`,

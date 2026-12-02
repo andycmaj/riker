@@ -2,7 +2,15 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { db, openDb, TABLES, Table, tableVersions, useDb } from "../src/db";
+import {
+  db,
+  openDb,
+  TABLES,
+  Table,
+  tableVersions,
+  untracked,
+  useDb,
+} from "../src/db";
 import {
   readModel,
   readTables,
@@ -48,7 +56,12 @@ describe("table versions", () => {
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != 'table_versions'",
       )
       .all() as { name: string }[];
-    expect(rows.map((r) => r.name).sort()).toEqual([...TABLES].sort());
+    expect(
+      rows
+        .map((r) => r.name)
+        .filter((name) => !untracked(name))
+        .sort(),
+    ).toEqual([...TABLES].sort());
   });
 
   test("a write bumps only the table it touched", () => {

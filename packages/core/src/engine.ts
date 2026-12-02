@@ -5,6 +5,7 @@
 
 import { advisorDue, runAdvisor } from "./advisor";
 import { runDocPass } from "./doc-pass";
+import { indexInBackground } from "./knowledge-search";
 import { AgentPool, type CodingLaunch } from "./agents";
 import { CORE_KEYS, type ConfigSource } from "./config";
 import { dataVersion, now, tableVersions } from "./db";
@@ -622,6 +623,10 @@ export class Engine {
         at: now(),
       });
     }
+    // Knowledge's vectors, before the doc pass reads them.
+    await indexInBackground().catch((err: unknown) =>
+      log.warn("knowledge index failed", { error: errorMessage(err) }),
+    );
     // The daily doc pass rides the same clock; it gates itself.
     try {
       await runDocPass(this.options.config.get(), new Date(), force);

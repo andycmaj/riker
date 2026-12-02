@@ -5,6 +5,8 @@
 
 import { statSync } from "node:fs";
 import type { RikerConfig } from "./config";
+import { embedder } from "./embed";
+import { sameAsFiled } from "./knowledge-search";
 import { taskPr } from "./pr";
 import * as store from "./store";
 import { subjectKey } from "./subjects";
@@ -184,6 +186,10 @@ export interface DigestArgs {
   blocked?: string | string[];
   question?: string | string[];
   outcome?: string;
+  // Learned lines (by their text) that restate an entry this session
+  // already filed with knowledge add: filedThisSession, worked out before
+  // done's write.
+  filed?: Record<string, number>;
 }
 
 const KNOWLEDGE_LINE = /^knowledge:\s*([\w .-]+?)\s*:\s*(.+)$/i;
@@ -232,11 +238,43 @@ export function sessionLinks(
   return links;
 }
 
+// The learned lines that restate an entry the agent filed with knowledge
+// add in this session (agents were told to do both): by text, the entry.
+export async function filedThisSession(
+  task: TaskRow,
+  session: SessionRow | null,
+  learned: string[],
+): Promise<Record<string, number>> {
+  const asks = learned.map(parseLearned).filter((l) => l.topic);
+  if (asks.length === 0) {
+    return {};
+  }
+  const author = `agent ${store.taskRef(task.id)}`;
+  const since = session?.started_at ?? "";
+  const filed = store
+    .listKnowledge()
+    .filter((e) => e.author === author && e.created_at >= since);
+  if (filed.length === 0) {
+    return {};
+  }
+  const e = await embedder().catch(() => null);
+  const out: Record<string, number> = {};
+  for (const l of asks) {
+    const id = await sameAsFiled({ topic: l.topic!, text: l.text }, filed, e);
+    if (id !== null) {
+      out[l.text] = id;
+    }
+  }
+  return out;
+}
+
 // Knowledge entries for the learned lines that ask for one: the line keeps
-// its text and the entry's id, so nothing is written twice.
+// its text and the entry's id, so nothing is written twice. A line that
+// restates an entry this session already filed points at that one.
 function knowledgeFrom(
   task: TaskRow,
   learned: string[],
+  filed: Record<string, number> = {},
 ): { lines: string[]; ids: number[] } {
   const ref = store.taskRef(task.id);
   const ids: number[] = [];
@@ -244,6 +282,11 @@ function knowledgeFrom(
     const l = parseLearned(line);
     if (!l.topic) {
       return l.text;
+    }
+    const same = filed[l.text];
+    if (same !== undefined && store.getKnowledge(same)?.retired_at === null) {
+      ids.push(same);
+      return `(Knowledge #${same}) ${l.text}`;
     }
     const title = l.text.length > 80 ? `${l.text.slice(0, 79)}…` : l.text;
     const row = store.addKnowledge(
@@ -284,7 +327,7 @@ export function digestFromDone(
   }
   const clean = (v: string | string[] | undefined) => toLines(v).map(redact);
   const did = clean(args.did);
-  const knowledge = knowledgeFrom(task, clean(args.learned));
+  const knowledge = knowledgeFrom(task, clean(args.learned), args.filed);
   return store.addDigest({
     task_id: task.id,
     session_id: session?.id ?? null,

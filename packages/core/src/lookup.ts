@@ -14,6 +14,7 @@ import { labeled } from "./rows";
 import { storyBlock } from "./story";
 import { transcript } from "./transcript";
 import * as store from "./store";
+import { noteLine } from "./task-notes";
 import { timerLine, timerRef } from "./timers";
 import type { ManagerInfo, RailProject } from "./rail";
 import {
@@ -167,10 +168,15 @@ export function taskDetail(
     .slice(-TASK_NOTES)
     .map(
       (n) =>
-        `Note ${n.created_at.slice(0, 16)} ${n.author} [${n.label}]: ${n.body}`,
+        `Note ${n.created_at.slice(0, 16)} ${n.author} [${n.label}]${n.for_task_id ? ` for ${store.taskRef(n.for_task_id)}` : ""}: ${n.body}`,
     );
+  const left = store
+    .notesLeftFor(t.id)
+    .map((n) => `Left for its agent: ${noteLine(n)}`);
   const said = transcript(store.turnsForTask(t.id).slice(-turns));
-  return [[...facts, ...notes].join("\n"), said].filter(Boolean).join("\n\n");
+  return [[...facts, ...notes, ...left].join("\n"), said]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 const isOpen = (t: TaskRow) =>

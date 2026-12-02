@@ -127,8 +127,10 @@ CREATE TABLE IF NOT EXISTS notes (
   label TEXT NOT NULL,
   body TEXT NOT NULL,
   task_id INTEGER,
+  for_task_id INTEGER,
   read_by TEXT NOT NULL DEFAULT '[]',
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  removed_at TEXT
 );
 
 -- Knowledge (the Board tab); the table kept its old name.
@@ -703,6 +705,9 @@ const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
   { table: "hub", column: "superseded_by", ddl: "INTEGER REFERENCES hub(id)" },
   { table: "projects", column: "standing", ddl: "TEXT NOT NULL DEFAULT ''" },
   { table: "projects", column: "standing_at", ddl: "TEXT" },
+  // A note left on another task for its agent, and one taken off it.
+  { table: "notes", column: "for_task_id", ddl: "INTEGER" },
+  { table: "notes", column: "removed_at", ddl: "TEXT" },
 ];
 
 // Agent states renamed or merged (docs/rail-status-design.md): blocked is

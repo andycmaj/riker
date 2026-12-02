@@ -362,7 +362,10 @@ Tests live beside their package (`packages/<name>/test/`).
   runs it, and writes one line back. A new verb goes in the registry, nowhere
   else. A move that would open a dialog answers `needs ...` in words instead.
   `AGENT_MOVES` is what a task's agent may ask for, on its own task and the
-  tasks it made (`from_task_id`; its `new` defaults `--from` to its own). "Move" means this bus; the
+  tasks it made (`from_task_id`; its `new` defaults `--from` to its own),
+  plus `note` on any open task: a note for that task's agent
+  (`core/task-notes.ts`), in its brief or its `riker-tools feedback`, never
+  typed into it or waking it. "Move" means this bus; the
   owner's keys are task actions.
 - **Timers are `core/timers.ts`** (the `timers` table): a follow-up
   (once; `followup`, an agent's too), a schedule (a tiny rule: daily,

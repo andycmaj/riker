@@ -34,9 +34,9 @@ function notes(home: string) {
   return store.listNotes(10).map((n) => ({ label: n.label, body: n.body }));
 }
 
-describe("riker-tools note", () => {
-  const tricky = `ready: "quoted", $HOME and \`ticks\`\nsecond line`;
+const tricky = `ready: "quoted", $HOME and \`ticks\`\nsecond line`;
 
+describe("riker-tools note", () => {
   test("--file posts the file's text as it is", () => {
     const home = mkdtempSync(join(tmpdir(), "riker-note-"));
     const file = join(home, "note.txt");
@@ -65,5 +65,58 @@ describe("riker-tools note", () => {
     const missing = run(home, ["--file", join(home, "nope.txt")]);
     expect(missing.code).toBe(1);
     expect(missing.err).toContain("cannot read");
+  }, 30_000);
+});
+
+// `move note` is asked of the running Riker: the test stands in for it,
+// reading the move riker-tools queued and finishing it.
+describe("riker-tools move note --file", () => {
+  test("the file's text rides the move as its text, quotes and $ intact", async () => {
+    const home = mkdtempSync(join(tmpdir(), "riker-note-"));
+    const file = join(home, "note.txt");
+    writeFileSync(file, tricky);
+    const proc = Bun.spawn(
+      ["bun", TOOLS, "move", "note", "RIKER-0310", "--file", file],
+      {
+        env: {
+          ...process.env,
+          RIKER_HOME: home,
+          RIKER_TASK_ID: "",
+          RIKER_ASKED_BY: "",
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    process.env.RIKER_HOME = home;
+    let queued: ReturnType<typeof store.pendingMoves>[number] | undefined;
+    for (let i = 0; i < 200 && !queued; i++) {
+      await Bun.sleep(50);
+      try {
+        useDb(openDb(paths.db()));
+        queued = store.pendingMoves()[0];
+      } catch {
+        // riker-tools has not made the database yet.
+      }
+    }
+    expect(queued?.verb).toBe("note");
+    expect(JSON.parse(queued!.args)).toEqual({
+      task: "RIKER-0310",
+      text: tricky,
+    });
+    store.abandonMove(queued!.id, "the test is not Riker");
+    expect(await proc.exited).toBe(1);
+  }, 30_000);
+
+  test("text and --file both is refused", () => {
+    const home = mkdtempSync(join(tmpdir(), "riker-note-"));
+    const file = join(home, "note.txt");
+    writeFileSync(file, "x");
+    const proc = Bun.spawnSync(
+      ["bun", TOOLS, "move", "note", "RIKER-0310", "inline", "--file", file],
+      { env: { ...process.env, RIKER_HOME: home } },
+    );
+    expect(proc.exitCode).toBe(1);
+    expect(proc.stderr.toString()).toContain("not both");
   }, 30_000);
 });

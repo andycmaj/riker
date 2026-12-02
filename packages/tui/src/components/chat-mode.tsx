@@ -17,6 +17,7 @@ import { PaletteGroup, type PaletteExtra } from "../palette";
 import { actionsFor } from "@riker/core/task-actions";
 import { OPEN_REVIEW_TITLE } from "@riker/core/guide-turn";
 import { overseerCandidates } from "@riker/core/manager";
+import { noteRef } from "@riker/core/task-notes";
 
 export function ChatMode() {
   const riker = useRiker();
@@ -105,7 +106,16 @@ export function ChatMode() {
             ]
           : [],
       )
-      .concat(managerEntries());
+      .concat(managerEntries())
+      .concat(
+        riker.notesLeft(task.id).map((n): PaletteExtra => ({
+          id: `note-off-${n.id}`,
+          group: PaletteGroup.row,
+          label: `Take ${noteRef(n.id)} off (${n.author}: ${n.body.slice(0, 40)})`,
+          inContext: true,
+          run: () => shell.actions.takeNoteOff(task.id, n.id),
+        })),
+      );
   };
 
   // `a` from anywhere (the Board too) lands in Home's box.

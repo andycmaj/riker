@@ -43,6 +43,7 @@ import { strayLabel, type Stray } from "@riker/core/strays";
 import { prChip, type PrRef } from "@riker/core/pr";
 import { baseKey, neighborKey, type RailItem } from "@riker/core/rail";
 import { actionAnswers, docLinks, isClosed, taskRef } from "@riker/core/rows";
+import { noteRef } from "@riker/core/task-notes";
 import { postComments } from "@riker/code-review-plannotator/guide";
 import { OPEN_REVIEW_TITLE } from "@riker/core/guide-turn";
 import type { ActionResult } from "@riker/core/run-action";
@@ -950,6 +951,14 @@ export function useActions(dialogs: Dialogs) {
     );
   }
 
+  function takeNoteOff(taskId: number, noteId: number) {
+    showToast(
+      desk.takeNoteOff(taskId, noteId)
+        ? `${noteRef(noteId)} taken off ${taskRef(taskId)} (ctrl+z puts it back)`
+        : `${noteRef(noteId)} is already off ${taskRef(taskId)}`,
+    );
+  }
+
   // ── on an Inbox row ───────────────────────────────────────────────────
 
   function goToTask(taskId: number) {
@@ -1602,6 +1611,7 @@ export function useActions(dialogs: Dialogs) {
     say,
     sayToProject,
     promoteManager,
+    takeNoteOff,
     compose: editor.compose,
     walk,
     newTask,

@@ -65,6 +65,7 @@ import {
 import { inTmux } from "@riker/core/driver";
 import { overseerCandidates } from "@riker/core/manager";
 import { timerLine } from "@riker/core/timers";
+import { noteRef } from "@riker/core/task-notes";
 import { TerminalHost } from "./agent-terminal";
 import { ActionCard, ChatTurn } from "./chat-turn";
 import { actionTermId, unlessTyping, type TaskActions } from "./task-actions";
@@ -353,6 +354,16 @@ function TaskHeader(props: { task: TaskRow; width: number }) {
       ? truncate(`timers · ${lines.join(" · ")}`, Math.max(20, props.width - 4))
       : null;
   });
+  // What other agents left for its agent: one line each, wrapped. The
+  // palette's context mode takes one off.
+  const notesLeft = createMemo(() =>
+    riker
+      .notesLeft(props.task.id)
+      .map(
+        (n) =>
+          `note ${noteRef(n.id)} · ${n.author} · ${dayClock(n.created_at, riker.now())} · ${n.body}`,
+      ),
+  );
   // The task's PR as of the last read; P opens it in ghdash. Several PRs
   // it works on are a word each.
   const pr = createMemo(() => {
@@ -513,6 +524,13 @@ function TaskHeader(props: { task: TaskRow; width: number }) {
         <Show when={timers()}>
           <text fg={theme.accent}>{timers() ?? ""}</text>
         </Show>
+        <For each={notesLeft()}>
+          {(line: string) => (
+            <text fg={theme.secondary} wrapMode="word">
+              {line}
+            </text>
+          )}
+        </For>
         <Show when={story()}>
           <text fg={theme.secondary}>{story() ?? ""}</text>
         </Show>

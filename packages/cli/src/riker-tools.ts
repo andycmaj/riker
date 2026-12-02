@@ -38,6 +38,11 @@ import {
 } from "@riker/core/lookup";
 import { MOVES, waitForMove } from "@riker/core/moves";
 import { peopleText, personText } from "@riker/core/people";
+import {
+  formatNotes,
+  markNotesSeen,
+  unreadNotes,
+} from "@riker/core/task-notes";
 import { mux, setMux, socketFromEnv, TmuxMux } from "@riker/core/mux";
 import { runInPane } from "@riker/core/pane";
 import {
@@ -297,6 +302,15 @@ const pr = defineCommand({
   },
 });
 
+// Notes other agents left on this task since its agent last looked.
+function printNotesLeft(taskId: number): void {
+  const notes = unreadNotes(taskId);
+  if (notes.length) {
+    console.log(`\n${formatNotes(notes)}`);
+    markNotesSeen(taskId, notes);
+  }
+}
+
 const feedback = defineCommand({
   meta: {
     name: "feedback",
@@ -308,10 +322,23 @@ const feedback = defineCommand({
     const messages = unreadFeedback(taskId);
     console.log(formatFeedback(messages));
     markFeedbackRead(taskId, messages);
+    printNotesLeft(taskId);
   },
 });
 
 const labels = Object.values(NoteLabel) as string[];
+
+// A file's text, or stdin's for -.
+async function readText(file: string, command: string): Promise<string> {
+  try {
+    return file === "-" ? await Bun.stdin.text() : readFileSync(file, "utf8");
+  } catch (err) {
+    console.error(
+      `riker-tools ${command}: cannot read ${file}: ${errorMessage(err)}`,
+    );
+    process.exit(1);
+  }
+}
 
 const note = defineCommand({
   meta: {
@@ -335,20 +362,9 @@ const note = defineCommand({
     const label = (
       labels.includes(args.label) ? args.label : "note"
     ) as NoteLabel;
-    let body = String(args.body ?? "");
-    if (args.file) {
-      try {
-        body =
-          args.file === "-"
-            ? await Bun.stdin.text()
-            : readFileSync(args.file, "utf8");
-      } catch (err) {
-        console.error(
-          `riker-tools note: cannot read ${args.file}: ${errorMessage(err)}`,
-        );
-        process.exit(1);
-      }
-    }
+    const body = args.file
+      ? await readText(args.file, "note")
+      : String(args.body ?? "");
     if (!body.trim()) {
       console.error("riker-tools note: say what, or --file <path>");
       process.exit(1);
@@ -369,6 +385,10 @@ const notes = defineCommand({
       );
     }
     store.markNotesRead(reader);
+    const taskId = Number(envVar("TASK_ID")) || null;
+    if (taskId) {
+      printNotesLeft(taskId);
+    }
   },
 });
 
@@ -686,11 +706,16 @@ function moveCommand(verb: string) {
       description: "RIKER-0012",
     };
   }
+  // An arg a file can stand in for is checked by the move, not here.
+  const fromFile = new Set(
+    Object.values(spec.args).flatMap((a) => (a.fileInto ? [a.fileInto] : [])),
+  );
   for (const [name, arg] of Object.entries(spec.args)) {
+    const required = arg.required && !fromFile.has(name);
     args[name] =
       name === spec.positional
-        ? { type: "positional", required: arg.required, description: arg.help }
-        : { type: "string", required: arg.required, description: arg.help };
+        ? { type: "positional", required, description: arg.help }
+        : { type: "string", required, description: arg.help };
   }
   return defineCommand({
     meta: { name: verb, description: spec.help },
@@ -701,6 +726,16 @@ function moveCommand(verb: string) {
         const value = given[name];
         if (value !== undefined && value !== "") {
           values[name] = String(value);
+        }
+      }
+      for (const [name, arg] of Object.entries(spec.args)) {
+        if (arg.fileInto && values[name]) {
+          if (values[arg.fileInto]) {
+            console.error(`give the ${arg.fileInto} or --${name}, not both`);
+            process.exit(1);
+          }
+          values[arg.fileInto] = await readText(values[name], verb);
+          delete values[name];
         }
       }
       const move = store.enqueueMove(verb, values, author());

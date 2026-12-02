@@ -69,6 +69,8 @@ export interface TaskSnap {
   threads: string[];
   messages: Filed[];
   timers: Pending[];
+  // Notes left on it for its agent, by id (core/task-notes.ts).
+  notes: number[];
 }
 
 type Part = Field | Exclude<keyof TaskSnap, "fields">;
@@ -88,6 +90,7 @@ const PART_WORDS: Partial<Record<Part, string>> = {
   dependents: "blocked tasks",
   threads: "followed threads",
   url: "link",
+  notes: "notes",
 };
 
 export function snapshot(taskId: number, day: string): TaskSnap | null {
@@ -124,6 +127,7 @@ export function snapshot(taskId: number, day: string): TaskSnap | null {
       rule: t.rule,
       note: t.note,
     })),
+    notes: store.notesLeftFor(taskId).map((n) => n.id),
   };
 }
 
@@ -147,6 +151,7 @@ const PARTS: Part[] = [
   "threads",
   "messages",
   "timers",
+  "notes",
 ];
 
 function changed(before: TaskSnap, after: TaskSnap): Part[] {
@@ -474,6 +479,19 @@ export async function revert(
       for (const t of before.timers) {
         if (!had.has(t.id)) {
           store.setTimerState(t.id, TimerState.pending);
+        }
+      }
+    }
+    // A note the move left comes off; one it took off goes back on.
+    if (has("notes")) {
+      for (const id of now.notes) {
+        if (!before.notes.includes(id)) {
+          store.setNoteRemoved(id, true);
+        }
+      }
+      for (const id of before.notes) {
+        if (!now.notes.includes(id)) {
+          store.setNoteRemoved(id, false);
         }
       }
     }

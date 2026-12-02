@@ -115,6 +115,54 @@ describe("nested Subjects on the rail", () => {
     expect(after.type === "task" && after.thread?.lastAuthor).toBe("bob");
   });
 
+  test("a followed Slack key no message reached, with no link, stays off", () => {
+    const t = task();
+    // What triage leaves for a top-level DM message: its own key, followed
+    // so a reply lands on the task, with no Subject URL and no reply yet.
+    store.insertMessage({
+      channel: "slack",
+      externalId: "slack:D1:1700000000.000200",
+      threadKey: "slack:D1:dm",
+      author: "UBOB",
+      authorName: "bob",
+      title: "DM with bob",
+      body: "",
+      receivedAt: "2026-12-01T10:00:00Z",
+      fromMe: false,
+    });
+    store.addEdge(
+      t.id,
+      EdgeKind.follows,
+      "slack:D1:1700000000.000200",
+      "triage",
+    );
+    expect(rail().items.map((i) => i.key)).toEqual([`t${t.id}`]);
+
+    // A reply reaches it: now it is a thread worth a row.
+    store.insertMessage({
+      channel: "slack",
+      externalId: "slack:D1:1700000000.000300",
+      threadKey: "slack:D1:1700000000.000200",
+      author: "UBOB",
+      authorName: "bob",
+      title: "DM with bob",
+      body: "",
+      receivedAt: "2026-12-01T10:05:00Z",
+      fromMe: false,
+    });
+    const row = rail().items[1];
+    // An empty message (attachment-only, edited away) words it by who wrote.
+    expect(row.type === "task" && row.thread?.title).toBe("thread from bob");
+  });
+
+  test("a followed Slack thread with a link shows before any message", () => {
+    const t = task();
+    store.addEdge(t.id, EdgeKind.follows, THREAD, "owner");
+    const row = rail().items[1];
+    expect(row.type === "task" && row.thread?.title).toBe("Slack thread");
+    expect(row.type === "task" && row.thread?.lastAt).toBeNull();
+  });
+
   test("the thread a task came from and its refs stay off the rail", () => {
     const t = store.createTask({
       title: "from slack",

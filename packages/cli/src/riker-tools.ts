@@ -249,7 +249,7 @@ const done = defineCommand({
     learned: {
       type: "string",
       description:
-        "a surprise, gotcha or thing to do differently; 'knowledge:<topic>: ...' files it in Knowledge (one this session already added is not filed again)",
+        "a surprise, gotcha, TIL or thing to do differently; 'knowledge:<topic>: ...' files it in Knowledge (one this session already added is not filed again)",
     },
     next: { type: "string", description: "a next step" },
     blocked: { type: "string", description: "what waits on whom" },

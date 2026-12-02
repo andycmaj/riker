@@ -868,7 +868,7 @@ export function codingCwd(config: RikerConfig, task: TaskRow): string {
 // journal, the task's story: core/digests.ts). Each flag once per item.
 const DIGEST_LINES = [
   "  This session is written up from what you pass done, so also give, each flag once per item and leaving out any that are empty:",
-  "  --did (what changed, result first), --decision (a choice and why), --learned (a surprise, gotcha, or thing to do differently; 'knowledge:<topic>: ...' files it in Knowledge, so it needs no knowledge add as well),",
+  "  --did (what changed, result first), --decision (a choice and why), --learned (a surprise, gotcha, TIL, or thing to do differently; 'knowledge:<topic>: ...' files it in Knowledge, so it needs no knowledge add as well),",
   "  --next (a next step), --blocked (what waits on whom), --question (for the owner), --goal (the task's goals as they stand), --outcome ready|blocked|waiting|stopped.",
   "  Never put a token, password or key in them.",
 ];

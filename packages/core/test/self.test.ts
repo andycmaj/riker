@@ -5,6 +5,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,6 +17,7 @@ import { installState, InstallState, refreshInstalls } from "../src/install";
 import { setMux } from "../src/mux";
 import { startTask } from "../src/projects";
 import {
+  lastingBun,
   lastingEntry,
   setToolsEntry,
   toolsArgv,
@@ -120,10 +122,40 @@ describe("lastingEntry", () => {
   });
 });
 
+describe("lastingBun", () => {
+  // A Homebrew-style layout: a versioned file, and the stable link to it.
+  function cellar(): { versioned: string; link: string } {
+    const versioned = join(dir, "Cellar", "bun", "1.3.11", "bin", "bun");
+    file(versioned);
+    mkdirSync(join(dir, "bin"), { recursive: true });
+    const link = join(dir, "bin", "bun");
+    symlinkSync(versioned, link);
+    return { versioned, link };
+  }
+
+  test("the bun on PATH when it is a link to the running binary", () => {
+    const { versioned, link } = cellar();
+    expect(lastingBun(versioned, link)).toBe(link);
+  });
+
+  test("the running binary when the bun on PATH is another one", () => {
+    const { versioned } = cellar();
+    const other = join(dir, "other", "bun");
+    file(other);
+    expect(lastingBun(versioned, other)).toBe(versioned);
+  });
+
+  test("the running binary when there is no bun on PATH, or it is unreadable", () => {
+    const { versioned } = cellar();
+    expect(lastingBun(versioned, null)).toBe(versioned);
+    expect(lastingBun(versioned, join(dir, "missing", "bun"))).toBe(versioned);
+  });
+});
+
 describe("what briefs and hooks name", () => {
   test("Riker run from a worktree hands out the main checkout's riker-tools", () => {
     setToolsEntry(lastingEntry(join(wt, TOOLS)));
-    expect(toolsArgv()).toEqual([process.execPath, join(main, TOOLS)]);
+    expect(toolsArgv()).toEqual([lastingBun(), join(main, TOOLS)]);
     expect(toolsCommand("done")).not.toContain(wt);
     expect(guardScript()).toContain(join(main, TOOLS));
     expect(guardScript()).not.toContain(wt);

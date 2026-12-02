@@ -7,6 +7,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   writeFileSync,
 } from "node:fs";
 import {
@@ -27,12 +28,39 @@ export const TOOLS_SUBCOMMAND = "tools";
 // The fixture day's stand-in coding agent (@riker/fixtures fake-claude.ts).
 export const DEMO_AGENT_SUBCOMMAND = "demo-agent";
 
+// The bun Riker hands out in shims, hooks and pane commands. process.execPath
+// is the versioned file a package manager links to (Homebrew's
+// Cellar/bun/1.3.11/bin/bun), which the next upgrade deletes, so every shim and
+// every running agent's hooks would name a bun that is gone. The `bun` on PATH
+// survives the upgrade, so that is the path handed out when it is the same
+// binary; anything else (no bun on PATH, or a different one) keeps execPath.
+export function lastingBun(
+  exec: string = process.execPath,
+  onPath: string | null = Bun.which("bun"),
+): string {
+  if (!onPath || onPath === exec) {
+    return exec;
+  }
+  try {
+    return realpathSync(onPath) === realpathSync(exec) ? onPath : exec;
+  } catch {
+    return exec;
+  }
+}
+
+let bun: string | null = null;
+
+function bunPath(): string {
+  bun ??= lastingBun();
+  return bun;
+}
+
 // How Riker runs one of its own scripts as a process: bun on the file from
 // source. A compiled binary's files live in its own $bunfs, which no other
 // process can open, so there it is the binary itself under the subcommand its
 // entry routes to that script.
 export function scriptArgv(script: string, subcommand: string): string[] {
-  return COMPILED ? [process.execPath, subcommand] : [process.execPath, script];
+  return COMPILED ? [process.execPath, subcommand] : [bunPath(), script];
 }
 
 // riker-tools lives in @riker/cli, which depends on core: the entry point that
@@ -119,7 +147,7 @@ export function toolsMissing(): string | null {
 export function toolsArgv(): string[] {
   return COMPILED
     ? [process.execPath, TOOLS_SUBCOMMAND]
-    : [process.execPath, toolsEntry()];
+    : [bunPath(), toolsEntry()];
 }
 
 // Quoted for a shell line (hook commands and the agent's brief are shell).

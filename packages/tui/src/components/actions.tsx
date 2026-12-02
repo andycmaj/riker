@@ -1237,6 +1237,13 @@ export function useActions(dialogs: Dialogs) {
   // o: the link, or a pick of the thread, the links attached to the task,
   // and what the agent made.
   function openLink(item: RailItem) {
+    // A PR or thread nested under the task: that one.
+    const nested =
+      item.type === "task" ? (item.pr?.url ?? item.thread?.url) : null;
+    if (nested) {
+      open(nested);
+      return;
+    }
     const url = item.type === "task" ? item.task.url : null;
     const links = item.type === "task" ? riker.taskLinks(item.task.id) : [];
     const short = (u: string) => u.replace(/^https?:\/\//, "").slice(0, 30);

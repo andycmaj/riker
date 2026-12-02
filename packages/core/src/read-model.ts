@@ -5,6 +5,7 @@
 
 import { Table } from "./db";
 import { documents } from "./documents";
+import { threadsByTask } from "./followed";
 import { inboxCount, inboxRows, inboxRuns } from "./inbox";
 import { boardColumnOf, type BoardColumn } from "./lanes";
 import { projectProgress, projectSummary, railProjects } from "./lookup";
@@ -67,6 +68,7 @@ function rail(now: Date, pending: Set<number>): RailSection[] {
     now,
     prStates: held.states,
     prs: held.prs,
+    threads: threadsByTask(),
     blockers: store.allBlockers(),
     wins: store.winsOn(localDay(now)),
     due: store.ringingTimers(),

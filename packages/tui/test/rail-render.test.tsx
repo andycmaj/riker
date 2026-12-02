@@ -7,6 +7,7 @@ import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import * as store from "@riker/core/store";
+import { SOURCE_MARK } from "@riker/core/rail";
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -122,11 +123,15 @@ test("every task row shows its ref whole; the title is cut first", async () => {
   expect(row("ledger fixes")).not.toContain("RIKER-");
 
   // Every PR is a row of its own, one step in from its task's, one PR or
-  // several, so the task's row wears no PR chip.
+  // several, marked GitHub, so the task's row wears no PR chip. The mark is
+  // the Nerd Font one where this machine has the font.
+  const gh = rail.join("").includes(SOURCE_MARK.github.nerdMark)
+    ? SOURCE_MARK.github.nerdMark
+    : SOURCE_MARK.github.mark;
   const col = (text: string) => row(text).indexOf(text);
-  expect(col("↳ northwind/ledger#219")).toBe(col("↑ CSV import") + 2);
-  expect(col("↳ northwind/schemas#57")).toBe(col("↑ CSV import") + 2);
-  expect(row("northwind/ledger#215")).toContain("↳");
+  expect(col(`${gh} northwind/ledger#219`)).toBe(col("↑ CSV import") + 2);
+  expect(col(`${gh} northwind/schemas#57`)).toBe(col("↑ CSV import") + 2);
+  expect(row("northwind/ledger#215")).toContain(gh);
   expect(sub("Bump pydantic")).not.toContain("#215");
   expect(sub("northwind/ledger#215")).toContain("merged");
 
@@ -177,6 +182,38 @@ test("a filter names what it shows, under the pills, until 0 clears it", async (
   expect(lines[named]).not.toContain("f next");
   await press("0");
   expect(rail().join("\n")).not.toContain("0 all");
+});
+
+// A Slack thread a task follows nests under it, marked Slack, and says
+// when a reply waits on you.
+test("a followed Slack thread is a nested row with its source mark", async () => {
+  const { rail, settle } = await demoRail();
+  store.addEdge(
+    8,
+    "follows",
+    "https://acme.slack.com/archives/C9/p1700000000000100",
+    "owner",
+  );
+  store.insertMessage({
+    channel: "slack",
+    externalId: "slack:C9:1700000000.000100",
+    threadKey: "slack:C9:1700000000.000100",
+    author: "UBOB",
+    authorName: "bob",
+    title: "#infra",
+    body: "certs expire friday",
+    receivedAt: new Date().toISOString(),
+  });
+  await settle();
+  const lines = rail();
+  const at = lines.findIndex((l) => l.includes("certs expire friday"));
+  expect(at).toBeGreaterThan(-1);
+  const mark = lines.join("").includes(SOURCE_MARK.slack.nerdMark)
+    ? SOURCE_MARK.slack.nerdMark
+    : SOURCE_MARK.slack.mark;
+  expect(lines[at]).toContain(`${mark} certs expire friday`);
+  expect(lines[at + 1]).toContain("new reply");
+  expect(lines[at + 1]).toContain("#infra");
 });
 
 // A mark beside the title says priority without color.

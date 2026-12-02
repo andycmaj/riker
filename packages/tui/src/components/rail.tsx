@@ -18,7 +18,9 @@ import { FILTER_COMMANDS } from "../keymap";
 import { useRiker } from "../context/riker";
 import { Lane, LANE_META } from "@riker/core/lanes";
 import {
+  ageLabel,
   baseKey,
+  isChildRow,
   MANAGER_GLYPH,
   MANAGER_WORD,
   ManagerMark,
@@ -26,6 +28,7 @@ import {
   RAIL_FILTERS,
   Section,
   SECTION_TITLES,
+  sourceMark,
   TAG_MARK,
   type RailFilter,
   type RailItem,
@@ -33,6 +36,7 @@ import {
 import { prChip } from "@riker/core/pr";
 import { taskRef } from "@riker/core/rows";
 import { AgentState, Kind } from "@riker/core/types";
+import { nerdFont } from "@riker/core/glyphs";
 import {
   CHANNEL_WORD,
   onPress,
@@ -62,7 +66,11 @@ const isNested = (item: RailItem) =>
 // Which row component draws an item: a task under Wins has its own short
 // row, a Code Review task its one-node row, anything else the generic one.
 function rowKind(section: Section, item: RailItem): "win" | "review" | "row" {
-  if (item.type !== "task" || item.pr || item.task.kind === Kind.home) {
+  if (
+    item.type !== "task" ||
+    isChildRow(item) ||
+    item.task.kind === Kind.home
+  ) {
     return "row";
   }
   if (section === Section.wins) {
@@ -373,31 +381,30 @@ function EmptyRail() {
   );
 }
 
-// The row of anything with no row of its own kind: a task, a task's PR,
-// Home, a project.
+// The row of anything with no row of its own kind: a task, a task's PR or
+// followed thread (each marked with its source), Home, a project.
 function RailRow(props: RowProps) {
   const riker = useRiker();
   const theme = () => props.theme;
   const standing = useTaskStanding();
 
-  // A PR's row sits one step in from its task's.
+  // A nested Subject's row sits one step in from its task's.
   const indent = () =>
-    ((props.nested ? 1 : 0) +
-      (props.item.type === "task" && props.item.pr ? 1 : 0)) *
-    NEST;
+    ((props.nested ? 1 : 0) + (isChildRow(props.item) ? 1 : 0)) * NEST;
+  const nerd = () => nerdFont(riker.desk.config());
   const view = createMemo((): RowView => {
     const item = props.item;
     const now = riker.now();
     switch (item.type) {
       case "task": {
+        const muted = theme().borderSubtle ?? theme().textMuted;
         // One of the task's PRs, under its row: where it stands alone.
         if (item.pr) {
           const chip = item.pr.status ? prChip(item.pr.status) : null;
-          const muted = theme().borderSubtle ?? theme().textMuted;
           return {
             bar: muted,
             bar2: muted,
-            mark: "↳",
+            mark: sourceMark("github", nerd()),
             markColor: theme().textMuted,
             title: `${item.pr.repo}#${item.pr.number}`,
             titleColor: theme().textMuted,
@@ -407,6 +414,38 @@ function RailRow(props: RowProps) {
               text: chip.text.replace(/^#\d+ /, ""),
               color: toneColor(theme(), chip.tone),
             },
+          };
+        }
+        // A Slack thread it follows: what it is about, and whether a reply
+        // waits on you.
+        if (item.thread) {
+          const t = item.thread;
+          const heard = t.lastAt
+            ? `${t.lastAuthor ?? "someone"} ${ageLabel(t.lastAt, now)}`
+            : "no message yet";
+          return {
+            bar: muted,
+            bar2: muted,
+            mark: sourceMark("slack", nerd()),
+            markColor: t.reply ? theme().warning : theme().textMuted,
+            title: t.title,
+            titleColor: t.reply ? theme().text : theme().textMuted,
+            sub: [t.where, heard].filter(Boolean).join(" · "),
+            chip: t.reply
+              ? { text: "● new reply", color: theme().warning }
+              : null,
+          };
+        }
+        // The quiet ones past the rail's few: the task's detail lists them.
+        if (item.more !== undefined) {
+          return {
+            bar: muted,
+            bar2: muted,
+            mark: "+",
+            markColor: theme().textMuted,
+            title: `${item.more} more, quiet`,
+            titleColor: theme().textMuted,
+            sub: "listed in the task",
           };
         }
         if (item.task.kind === Kind.home) {
@@ -449,7 +488,11 @@ function RailRow(props: RowProps) {
         let ready = 0;
         if (folded) {
           for (const i of riker.items()) {
-            if (i.type !== "task" || i.group !== item.project.id || i.pr) {
+            if (
+              i.type !== "task" ||
+              i.group !== item.project.id ||
+              isChildRow(i)
+            ) {
               continue;
             }
             if (i.lane === Lane.waiting) {

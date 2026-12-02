@@ -29,12 +29,14 @@ import {
   checkPlan,
   KNOWLEDGE_SCHEMA,
   KNOWLEDGE_SYSTEM,
+  knowledgeHints,
   knowledgeSection,
   planEmpty,
   type RepoFiles,
 } from "./knowledge";
 import { describeCorrection } from "./learn";
 import { logger } from "./log";
+import { closePairs } from "./knowledge-search";
 import { propose, proposeKnowledge } from "./proposals";
 import * as store from "./store";
 import { capReached } from "./spend";
@@ -214,7 +216,11 @@ export async function runDocPass(
   }
   const over = EDITABLE.filter((name) => overBudget(config, name));
   const docsDue = force || over.length > 0 || signature() !== store.kvGet(SEEN);
-  const section = knowledgeSection(config, files);
+  const section = knowledgeSection(
+    config,
+    files,
+    await knowledgeHints(() => closePairs({ maxNew: 0 })),
+  );
   const knowledgeDue =
     section.entries.length > 0 &&
     (force || docHash(section.text) !== store.kvGet(KNOWLEDGE_SEEN));

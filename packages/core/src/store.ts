@@ -3,7 +3,7 @@
 // through `dataVersion()`.
 
 import type { SQLQueryBindings } from "bun:sqlite";
-import { db, now } from "./db";
+import { db, hasKnowledgeFts, now } from "./db";
 import {
   EDGES_DRIFT_KEY,
   edgeDrift,
@@ -1960,6 +1960,67 @@ export function retireKnowledge(
     why,
     supersededBy,
     id,
+  );
+}
+
+// ── Knowledge's search index (core/knowledge-search.ts) ─────────────────
+
+export function knowledgeFts(): boolean {
+  return hasKnowledgeFts(db());
+}
+
+// Live entries matching an FTS5 query, best first (bm25: lower is better;
+// a title or topic hit counts more than one in the body).
+export function knowledgeKeywordHits(
+  match: string,
+  limit: number,
+): KnowledgeRow[] {
+  return all<KnowledgeRow>(
+    `SELECT h.* FROM hub_fts f JOIN hub h ON h.id = f.rowid
+     WHERE hub_fts MATCH ? AND h.retired_at IS NULL
+     ORDER BY bm25(hub_fts, 2.0, 3.0, 1.0) LIMIT ?`,
+    match,
+    limit,
+  );
+}
+
+export interface KnowledgeVecRow {
+  id: number;
+  model: string;
+  hash: string;
+  vec: Uint8Array;
+}
+
+export function knowledgeVectors(): KnowledgeVecRow[] {
+  return all<KnowledgeVecRow>(
+    "SELECT v.* FROM hub_vec v JOIN hub h ON h.id = v.id WHERE h.retired_at IS NULL",
+  );
+}
+
+// Not through run(): a vector is no change anyone watches for.
+export function putKnowledgeVector(
+  id: number,
+  model: string,
+  hash: string,
+  vec: Float32Array,
+): void {
+  db()
+    .query(
+      "INSERT INTO hub_vec (id, model, hash, vec) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET model = excluded.model, hash = excluded.hash, vec = excluded.vec",
+    )
+    .run(
+      id,
+      model,
+      hash,
+      new Uint8Array(vec.buffer, vec.byteOffset, vec.byteLength),
+    );
+}
+
+// An entry that says it replaces another (knowledge add --supersedes): the
+// doc pass weighs it; nothing is retired until the owner accepts.
+export function knowledgeReplacing(): { id: number; replaces: number }[] {
+  return all<{ id: number; replaces: number }>(
+    "SELECT id, parent_id AS replaces FROM hub WHERE parent_id IS NOT NULL AND retired_at IS NULL",
   );
 }
 

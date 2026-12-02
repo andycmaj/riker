@@ -2,6 +2,7 @@
 // (core/self.ts): point at the real one, as the dev launcher would.
 import { afterEach } from "bun:test";
 import { fileURLToPath } from "node:url";
+import { setEmbedder } from "../../src/embed";
 import { setSender } from "../../src/outbound";
 import { setToolsEntry } from "../../src/self";
 
@@ -13,3 +14,7 @@ setToolsEntry(
 // that sends nothing (installFixture); without this, a later file's drafts
 // would still go through it.
 afterEach(() => setSender(null));
+
+// No test fetches or runs the embedding model (core/embed.ts): search is
+// keywords alone unless a test hands in a fake embedder.
+setEmbedder(null);

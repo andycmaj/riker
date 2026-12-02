@@ -257,7 +257,9 @@ function projectsToChange(db: Database): ProjectRepos[] {
 
 // One transaction: the counts in a dry run, the updates in a real one.
 function dbSteps(file: string, dry: boolean): string[] {
-  const db = new Database(file, dry ? { readonly: true } : {});
+  // bun:sqlite needs a mode when given options: {} opens with no flags and
+  // fails with "bad parameter or other API misuse".
+  const db = new Database(file, dry ? { readonly: true } : { readwrite: true });
   try {
     const lines: string[] = [];
     const run = () => {

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
+import { resetInboxTab } from "../src/components/inbox-tab";
 import { installFixture } from "@riker/fixtures/demo";
 import * as store from "@riker/core/store";
 import { TaskStatus } from "@riker/core/types";
@@ -20,6 +21,7 @@ afterEach(() => {
 });
 
 async function boot() {
+  resetInboxTab();
   home = mkdtempSync(join(tmpdir(), "riker-inbox-keys-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
@@ -40,12 +42,7 @@ async function boot() {
     }
   };
   // The Inbox's / search, so the row under test is the first one.
-  // The Inbox keeps its search across tab switches (and so across tests):
-  // / with one shown clears it.
   const find = async (words: string) => {
-    if (setup.captureCharFrame().includes('/ "')) {
-      await press("/");
-    }
     await press("/");
     for (const c of words) {
       setup.mockInput.pressKey(c);

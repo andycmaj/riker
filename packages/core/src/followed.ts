@@ -13,6 +13,13 @@ function about(text: string | null): string | null {
 export function threadsByTask(): Map<number, RailThread[]> {
   const out = new Map<number, RailThread[]>();
   for (const r of store.taskFollowedThreads()) {
+    // Nothing to show: no message has reached it and there is no link to
+    // open. Triage follows a top-level DM message's own key so a reply to
+    // it lands on the task (linkDmReplies); until one does, that key is
+    // only a hook, and its row was a bare "Slack thread · no message yet".
+    if (!r.last_at && !r.url) {
+      continue;
+    }
     const thread: RailThread = {
       key: r.key,
       url: r.url,

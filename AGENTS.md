@@ -168,7 +168,13 @@ Tests live beside their package (`packages/<name>/test/`).
   GraphQL query; a task is merged once every work PR not closed is. On
   the rail each PR is a child row under its task's, one step in, with its
   own chip (copies keyed `t<id>/<PR key>`), so the task's row keeps its
-  width for its title and ref; the Canvas's header shows them (marked
+  width for its title and ref. A Code Review task (`reviews` in
+  `buildRail`) with one PR wears it on its own row instead (`reviewPr`,
+  no child row), drawn by `components/review-rail-row.tsx`: titled
+  `repo#N: subject` (`reviewTitle`, at render time; the stored title is
+  kept), the PR's chip first on the sub line, no task ref. Rows under
+  Wins are `components/win-rail-row.tsx`: no project or channel on the
+  sub line. Every row draws through `components/rail-row-shell.tsx`. The Canvas's header shows them (marked
   stale when the last read failed). `P` opens ghdash in the Canvas
   (`components/use-pr-dash.tsx`) on the PR row under the cursor, else
   the task's one PR, else asks which.

@@ -130,8 +130,12 @@ test("a task that is a Win or not: rows in its project and under Wins", async ()
   const [winCopy, winOwn] = rowsOf("Zq win");
   expect(winOwn.line).toContain("★ Zq win");
   expect(winCopy.line).not.toContain("★");
-  // Under a header: out of its project, so the sub line names it.
-  expect(winCopy.sub).toContain("◫ twinproj");
+  // Under Wins the row is short: no project, no channel, just its age and
+  // its lane's word; its ref still ends the title line.
+  expect(winCopy.sub).not.toContain("◫ twinproj");
+  expect(winCopy.sub).not.toContain("github");
+  expect(winCopy.sub).toMatch(/^\s*\S+ · on you\s*$/);
+  expect(winCopy.line).toMatch(/RIKER-\d{4}/);
   expect(winOwn.sub).not.toContain("◫ twinproj");
   const [, bothOwn] = rowsOf("Zq both");
   expect(bothOwn.line).toContain("★ Zq both");

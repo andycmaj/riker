@@ -2,15 +2,7 @@
 // headings, oldest first. Moving the cursor selects the row; the actions on
 // a row work from here as from the Canvas.
 
-import {
-  createEffect,
-  createMemo,
-  For,
-  Index,
-  on,
-  Show,
-  type Accessor,
-} from "solid-js";
+import { createEffect, createMemo, For, Index, on, Show } from "solid-js";
 import type { Renderable, ScrollBoxRenderable } from "@opentui/core";
 import {
   contrastingForeground,
@@ -19,7 +11,6 @@ import {
   useFocus,
   useScope,
   useTheme,
-  type Theme,
   type ThemeColor,
 } from "@andycmaj/opentui-app";
 import { Commands } from "../commands";
@@ -27,67 +18,58 @@ import { FILTER_COMMANDS } from "../keymap";
 import { useRiker } from "../context/riker";
 import { Lane, LANE_META } from "@riker/core/lanes";
 import {
-  ageLabel,
   baseKey,
   MANAGER_GLYPH,
   MANAGER_WORD,
   ManagerMark,
   managerMark,
   RAIL_FILTERS,
+  Section,
   SECTION_TITLES,
   TAG_MARK,
   type RailFilter,
   type RailItem,
 } from "@riker/core/rail";
-import { prChip, prQueueWord } from "@riker/core/pr";
-import { actionRailWord, taskRef } from "@riker/core/rows";
-import { AgentState, Kind, TaskStatus, type Priority } from "@riker/core/types";
+import { prChip } from "@riker/core/pr";
+import { taskRef } from "@riker/core/rows";
+import { AgentState, Kind } from "@riker/core/types";
 import {
   CHANNEL_WORD,
   onPress,
-  priorityColor,
   projectChip,
   toneColor,
   useLaneMeta,
 } from "./ui";
 import { ConnectorLine } from "./connector-line";
+import {
+  NEST,
+  PRIORITY_MARK,
+  RAIL_WIDTH,
+  RailRowShell,
+  useTaskStanding,
+  type RowProps,
+  type RowView,
+} from "./rail-row-shell";
+import { ReviewRailRow } from "./review-rail-row";
+import { WinRailRow } from "./win-rail-row";
 import type { TaskActions } from "./task-actions";
 
-export const RAIL_WIDTH = 46;
-// A task under its project's row sits this much further in.
-const NEST = 2;
+export { RAIL_WIDTH };
 
 const isNested = (item: RailItem) =>
   item.type === "task" && item.group !== null;
 
-// How a row reads. A PR's row shows its chip in the chip's color, then sub.
-interface RowView {
-  bar: ThemeColor;
-  bar2: ThemeColor;
-  mark: string;
-  markColor: ThemeColor;
-  title: string;
-  titleColor: ThemeColor;
-  // Tag marks beside the title (★ Win), where the row's place
-  // does not already say it.
-  tags?: string;
-  // Theirs when not the tag color (a project's manager mark).
-  tagColor?: ThemeColor;
-  // A mark beside the title for priority, so it never rests on color alone.
-  prio?: { mark: string; color: ThemeColor };
-  sub: string;
-  // The task's ref, at the title line's end. The owner names tasks by it,
-  // so the title is cut to make room and the ref never is.
-  ref?: string;
-  chip?: { text: string; color: ThemeColor } | null;
+// Which row component draws an item: a task under Wins has its own short
+// row, a Code Review task its one-node row, anything else the generic one.
+function rowKind(section: Section, item: RailItem): "win" | "review" | "row" {
+  if (item.type !== "task" || item.pr || item.task.kind === Kind.home) {
+    return "row";
+  }
+  if (section === Section.wins) {
+    return "win";
+  }
+  return item.review ? "review" : "row";
 }
-
-// Two cells for urgent: ‼ is drawn as a wide emoji by some terminals.
-const PRIORITY_MARK: Record<Priority, string> = {
-  urgent: "!!",
-  important: "!",
-  regular: "",
-};
 
 export function Rail(props: { actions: TaskActions }) {
   const riker = useRiker();
@@ -265,21 +247,53 @@ export function Rail(props: { actions: TaskActions }) {
                   </text>
                 </box>
                 <Index each={section().items}>
-                  {(item) => (
-                    <RailRow
-                      item={item()}
-                      onPress={() => riker.select(item().key)}
-                      nested={isNested(item())}
-                      cursor={riker.cursorKey() === item().key}
-                      onTable={riker.selectedRowKey() === item().key}
-                      twin={
-                        riker.selectedRowKey() !== item().key &&
-                        riker.selectedKey() === baseKey(item().key)
-                      }
-                      focused={focused()}
-                      theme={theme}
-                    />
-                  )}
+                  {(item) => {
+                    const row: RowProps = {
+                      get item() {
+                        return item();
+                      },
+                      onPress: () => riker.select(item().key),
+                      get nested() {
+                        return isNested(item());
+                      },
+                      get cursor() {
+                        return riker.cursorKey() === item().key;
+                      },
+                      get onTable() {
+                        return riker.selectedRowKey() === item().key;
+                      },
+                      get twin() {
+                        return (
+                          riker.selectedRowKey() !== item().key &&
+                          riker.selectedKey() === baseKey(item().key)
+                        );
+                      },
+                      get focused() {
+                        return focused();
+                      },
+                      theme,
+                    };
+                    // Each kind of row is its own component. A slot can
+                    // change kind as the rail is rebuilt; every one of them
+                    // draws any item, so the one going out never throws.
+                    return (
+                      <Show
+                        when={rowKind(section().section, item()) === "win"}
+                        fallback={
+                          <Show
+                            when={
+                              rowKind(section().section, item()) === "review"
+                            }
+                            fallback={<RailRow {...row} />}
+                          >
+                            <ReviewRailRow {...row} />
+                          </Show>
+                        }
+                      >
+                        <WinRailRow {...row} />
+                      </Show>
+                    );
+                  }}
                 </Index>
               </>
             )}
@@ -359,73 +373,18 @@ function EmptyRail() {
   );
 }
 
-// The highlight is the cursor while the rail has focus, and the selected row
-// while it does not (tilt-tui's focused/unfocused selection). The selected
-// row carries a ▸ in the gutter, beside its mark rather than in
-// place of it: the task you are on is the one whose lane you want to see
-// move. The selected task's other row (a Win or a Due task is listed
-// twice) carries a dim ▹: the same task.
-function RailRow(props: {
-  item: RailItem;
-  onPress: () => void;
-  nested: boolean;
-  cursor: boolean;
-  onTable: boolean;
-  twin: boolean;
-  focused: boolean;
-  theme: Theme;
-}) {
+// The row of anything with no row of its own kind: a task, a task's PR,
+// Home, a project.
+function RailRow(props: RowProps) {
   const riker = useRiker();
-  const metaOf = useLaneMeta();
   const theme = () => props.theme;
-  const lit = () => (props.focused ? props.cursor : props.onTable);
-  const selFg = () =>
-    contrastingForeground(props.focused ? theme().primary : theme().secondary);
-  const bg = () =>
-    lit() ? (props.focused ? theme().primary : theme().secondary) : undefined;
+  const standing = useTaskStanding();
 
   // A PR's row sits one step in from its task's.
   const indent = () =>
     ((props.nested ? 1 : 0) +
       (props.item.type === "task" && props.item.pr ? 1 : 0)) *
     NEST;
-  const subWidth = () => RAIL_WIDTH - 7 - indent();
-  // What its lane says, with the one fact that lane is about: which tasks
-  // block it, why its agent stopped, that it landed while its agent works.
-  const laneWord = (item: Extract<RailItem, { type: "task" }>) => {
-    if (item.lane === Lane.blocked) {
-      const by = riker.blockers(item.task.id);
-      if (by.length) {
-        return `blocked by ${by.map(taskRef).join(", ")}`;
-      }
-    }
-    if (item.lane === Lane.stopped) {
-      const why = riker.latestSession(item.task.id)?.end_reason;
-      if (why) {
-        return `stopped: ${why}`;
-      }
-    }
-    // What review means here: read what it closed, or close it yourself.
-    if (item.lane === Lane.ready) {
-      return item.task.status === TaskStatus.done
-        ? "ready: its agent closed it"
-        : "ready: yours to close";
-    }
-    // Working outranks merged (an agent that landed its branch is often
-    // still writing its note), so the word carries the merge; first, so a
-    // cut sub line keeps it.
-    if (item.lane === Lane.working && item.task.merged_at) {
-      return "merged, agent working";
-    }
-    // Past review: its PR waits in GitHub's merge queue, or was put out.
-    if (item.lane === Lane.review) {
-      const queued = prQueueWord(item.prStatus ?? null);
-      if (queued) {
-        return queued;
-      }
-    }
-    return LANE_META[item.lane].word;
-  };
   const view = createMemo((): RowView => {
     const item = props.item;
     const now = riker.now();
@@ -462,66 +421,23 @@ function RailRow(props: {
             sub: working ? "the Assistant is working" : "ask the Assistant · a",
           };
         }
-        const meta = metaOf(item.lane);
-        const working =
-          item.task.agent_state === AgentState.working &&
-          item.lane === Lane.working;
-        // A task action running on it (the guide) says where it is, in
-        // place of its lane's word; then, for a while, that it ended.
-        const acting = actionRailWord(
-          riker.latestActionTurns().get(item.task.id),
-          now,
-        );
-        // A start in flight says so until the agent is up: nothing else on
-        // the row moves yet, and a second s would be refused.
-        const starting = riker.isStarting(item.task.id);
-        const word = starting
-          ? "starting agent…"
-          : acting
-            ? acting.text
-            : item.slipped
-              ? "slipped"
-              : laneWord(item);
-        const age =
-          item.lane === Lane.later && item.task.remind_at
-            ? ageLabel(item.task.remind_at, now)
-            : ageLabel(item.at, now);
+        const { view, age, word, busy } = standing(item, theme());
         const project = projectChip(
           item.task.project_id ? riker.project(item.task.project_id) : null,
         );
         return {
-          bar: item.slipped ? theme().error : toneColor(theme(), meta.tone),
-          bar2:
-            priorityColor(theme(), item.priority) ??
-            theme().borderSubtle ??
-            theme().textMuted,
-          mark:
-            working || starting || acting?.running
-              ? riker.spinner()
-              : meta.mark,
-          markColor: acting?.failed
-            ? theme().error
-            : toneColor(theme(), meta.tone),
+          ...view,
           title: item.task.title,
-          titleColor: item.priority === "urgent" ? theme().error : theme().text,
-          prio: PRIORITY_MARK[item.priority]
-            ? {
-                mark: PRIORITY_MARK[item.priority],
-                color: priorityColor(theme(), item.priority),
-              }
-            : undefined,
-          tags: item.tags.map((t) => TAG_MARK[t]).join(""),
           // Its PRs are rows of their own under it. A copy under Wins is out
           // of its project: it names it. The line is cut at its end, so the
           // lane's word comes last.
-          sub:
-            acting || starting
-              ? word
-              : [
-                  age,
-                  (!props.nested && project) || CHANNEL_WORD[item.task.channel],
-                  word,
-                ].join(" · "),
+          sub: busy
+            ? word
+            : [
+                age,
+                (!props.nested && project) || CHANNEL_WORD[item.task.channel],
+                word,
+              ].join(" · "),
           ref: taskRef(item.task.id),
         };
       }
@@ -591,80 +507,7 @@ function RailRow(props: {
     }
   });
 
-  return (
-    <box
-      flexDirection="row"
-      marginLeft={indent()}
-      marginBottom={1}
-      onMouseDown={onPress(() => props.onPress())}
-    >
-      <text fg={props.onTable ? theme().accent : theme().textMuted}>
-        {props.onTable ? "▸" : props.twin ? "▹" : " "}
-      </text>
-      <box flexDirection="column" flexGrow={1} backgroundColor={bg()}>
-        <box flexDirection="row" gap={1}>
-          <text bg={view().bar}> </text>
-          <text fg={lit() ? selFg() : view().markColor}>{view().mark}</text>
-          <Show when={view().prio}>
-            {(prio: Accessor<{ mark: string; color: ThemeColor }>) => (
-              <text fg={lit() ? selFg() : prio().color}>{prio().mark}</text>
-            )}
-          </Show>
-          <Show when={view().tags}>
-            <text fg={lit() ? selFg() : (view().tagColor ?? theme().warning)}>
-              {view().tags}
-            </text>
-          </Show>
-          <text
-            fg={lit() ? selFg() : view().titleColor}
-            attributes={lit() ? 1 : 0}
-          >
-            {truncate(
-              view().title,
-              RAIL_WIDTH -
-                9 -
-                indent() -
-                (view().tags ? (view().tags ?? "").length + 1 : 0) -
-                (view().prio ? (view().prio?.mark.length ?? 0) + 1 : 0) -
-                // The ref, the gap before it and its margin off the scrollbar.
-                (view().ref ? (view().ref ?? "").length + 2 : 0),
-            )}
-          </text>
-          <Show when={view().ref}>
-            <box flexGrow={1} />
-            <text fg={lit() ? selFg() : theme().textMuted} marginRight={1}>
-              {view().ref}
-            </text>
-          </Show>
-        </box>
-        <box flexDirection="row" gap={1}>
-          <text bg={view().bar2}> </text>
-          <Show
-            when={view().chip}
-            fallback={
-              <text fg={lit() ? selFg() : theme().textMuted}>
-                {truncate(view().sub, subWidth())}
-              </text>
-            }
-          >
-            {(chip: Accessor<{ text: string; color: ThemeColor }>) => (
-              <text fg={lit() ? selFg() : theme().textMuted}>
-                <span style={{ fg: lit() ? selFg() : chip().color }}>
-                  {chip().text}
-                </span>
-                <span>
-                  {(() => {
-                    const room = Math.max(0, subWidth() - chip().text.length);
-                    return truncate(view().sub ? ` · ${view().sub}` : "", room);
-                  })()}
-                </span>
-              </text>
-            )}
-          </Show>
-        </box>
-      </box>
-    </box>
-  );
+  return <RailRowShell {...props} view={view()} indent={indent()} />;
 }
 
 interface LegendEntry {

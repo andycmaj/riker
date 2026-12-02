@@ -61,8 +61,9 @@ function listRows(frame: string): string[] {
     .map((l) => l.slice(l.indexOf("▏") + 1, l.lastIndexOf("▕") - 2).trim());
 }
 
-// The card's bottom edge.
-const frameWhole = (frame: string) => frame.includes("🭼");
+// The card's bottom edge: its line of ▁. Its corners are 🭼 🭿 only in
+// terminals known to draw them (frameGlyphs reads the env), plain ▁ elsewhere.
+const frameWhole = (frame: string) => /▁{20,}/.test(frame);
 
 test("at 20 rows the cursor reaches the last shown row before the list scrolls", async () => {
   const { frame, down } = await openGoTo(20);

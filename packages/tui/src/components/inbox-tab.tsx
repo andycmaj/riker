@@ -42,6 +42,15 @@ const [query, setQuery] = createSignal("");
 const cursor = listCursor();
 const [revealed, setRevealed] = createSignal<string | null>(null);
 
+// Back to how the Inbox first opens. Tests share one process, so one that
+// leaves a filter or search on would change what the next one sees.
+export function resetInboxTab(): void {
+  setFilter(InboxFilter.actionable);
+  setQuery("");
+  cursor.reset();
+  setRevealed(null);
+}
+
 export function useInboxTab(opts: {
   active: () => boolean;
   actions: Actions;

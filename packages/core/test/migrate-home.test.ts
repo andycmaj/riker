@@ -104,6 +104,10 @@ function seedAugHome(): { taskId: number; other: number } {
      VALUES ('github:andycmaj/aug#10', 'andycmaj/aug', 10, 'https://github.com/andycmaj/aug/pull/10', 'open', 'pass', 'none', 'yes', '2026-11-21')`,
   );
   db.close();
+  // A clean close checkpoints and removes the WAL files; aug was stopped
+  // mid-run, so they are still there (empty ones are a valid, idle WAL).
+  writeFileSync(join(from, "aug.db-wal"), "");
+  writeFileSync(join(from, "aug.db-shm"), "");
   return { taskId: task.id, other: other.id };
 }
 
@@ -198,7 +202,13 @@ describe("the move", () => {
     ]) {
       expect(existsSync(join(to, file))).toBe(true);
     }
-    for (const file of ["aug.db", "aug.log", "aug.pid"]) {
+    for (const file of [
+      "aug.db",
+      "aug.db-wal",
+      "aug.db-shm",
+      "aug.log",
+      "aug.pid",
+    ]) {
       expect(existsSync(join(to, file))).toBe(false);
     }
     // Old paths resolve through the link.

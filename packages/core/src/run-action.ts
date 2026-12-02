@@ -5,7 +5,14 @@
 
 import { peopleBlock } from "./people";
 import { envName } from "./brand";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { BrainError, think } from "./brain";
 import {
@@ -877,7 +884,8 @@ function prToReview(task: TaskRow): string | null {
 }
 
 // `plannotator review` on a port Riker picks, so it can post the findings; how
-// the owner ended it (one --json record) lands in guide-feedback.md. A PR the
+// the owner ended it (one --json record) lands in guide-feedback.md; the one
+// from the review before is kept beside it (keepFeedback). A PR the
 // owner was asked to review opens on the PR (Plannotator's PR mode), whose own
 // Post to GitHub sends their review; their own work opens on the worktree,
 // against its base, and what they send goes to its agent.
@@ -890,13 +898,14 @@ function reviewTerminal(
 ): NonNullable<ActionResult["terminal"]> {
   mkdirSync(dir, { recursive: true });
   const feedback = join(dir, "guide-feedback.md");
+  keepFeedback(feedback);
   const port = freePort();
   return {
     argv: pr
       ? [
           "sh",
           "-c",
-          'rm -f "$2"; plannotator review --json "$1" | tee "$2"',
+          'plannotator review --json "$1" | tee "$2"',
           "plannotator",
           pr,
           feedback,
@@ -904,7 +913,7 @@ function reviewTerminal(
       : [
           "sh",
           "-c",
-          'rm -f "$2"; plannotator review --json --base "$1" | tee "$2"',
+          'plannotator review --json --base "$1" | tee "$2"',
           "plannotator",
           base,
           feedback,
@@ -915,6 +924,30 @@ function reviewTerminal(
     comments: { port, list: comments },
     ...(pr ? { posts: "github" as const } : {}),
   };
+}
+
+// A review that closed with notes it did not post tells the owner they are
+// in guide-feedback.md, so opening the review again must not lose them: the
+// last review's file moves to guide-feedback-<when it was written>.md. An
+// empty one (a review that printed nothing) just goes.
+export function keepFeedback(feedback: string): string | null {
+  let stat;
+  try {
+    stat = statSync(feedback);
+  } catch {
+    return null;
+  }
+  if (stat.size === 0) {
+    rmSync(feedback, { force: true });
+    return null;
+  }
+  const when = stat.mtime.toISOString().replace(/[:.]/g, "-");
+  let kept = feedback.replace(/\.md$/, `-${when}.md`);
+  for (let n = 2; existsSync(kept); n++) {
+    kept = feedback.replace(/\.md$/, `-${when}-${n}.md`);
+  }
+  renameSync(feedback, kept);
+  return kept;
 }
 
 class GuideError extends Error {

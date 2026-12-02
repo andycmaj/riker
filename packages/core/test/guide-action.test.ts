@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -19,7 +26,7 @@ import { setBrain, type BrainResult } from "../src/brain";
 import { Engine } from "../src/engine";
 import { OPEN_REVIEW_TITLE } from "../src/guide-turn";
 import { paths } from "../src/paths";
-import { startAction } from "../src/run-action";
+import { keepFeedback, startAction } from "../src/run-action";
 import { actionNamed } from "../src/task-actions";
 import { setMux } from "../src/mux";
 import * as store from "../src/store";
@@ -177,6 +184,61 @@ describe("the guide action", () => {
       "DELETE /api/external-annotations?source=riker-guide",
     );
     expect(review.held().map((c) => c.scope)).toEqual(["line", "file"]);
+  });
+
+  test("opening the review again keeps the notes the last one left", async () => {
+    const dir = repo();
+    answering(`\`\`\`json\n${JSON.stringify(ANSWER)}\n\`\`\``);
+    const { engine, task } = codingTask(dir);
+    const started = engine.desk.runAction(task.id, "guide");
+    if ("error" in started) {
+      throw new Error(started.error);
+    }
+    const first = await started.done;
+    const feedback = first.terminal!.feedback!;
+    // The review closed with notes it did not post: the owner is told they
+    // are in guide-feedback.md.
+    const notes = '{"decision":"annotated","feedback":"b of 0"}\n';
+    writeFileSync(feedback, notes);
+
+    const again = await engine.desk.guideReview(task.id);
+    if ("error" in again) {
+      throw new Error(again.error);
+    }
+    expect(again.terminal!.feedback).toBe(feedback);
+    expect(again.terminal!.argv.join(" ")).not.toContain("rm ");
+    expect(existsSync(feedback)).toBe(false);
+    const kept = readdirSync(paths.work(task.id)).filter((f) =>
+      /^guide-feedback-.+\.md$/.test(f),
+    );
+    expect(kept).toHaveLength(1);
+    expect(readFileSync(join(paths.work(task.id), kept[0]!), "utf8")).toBe(
+      notes,
+    );
+  });
+
+  test("keepFeedback names each kept file apart and drops an empty one", () => {
+    const dir = mkdtempSync(join(tmpdir(), "riker-feedback-"));
+    const feedback = join(dir, "guide-feedback.md");
+    expect(keepFeedback(feedback)).toBeNull();
+
+    writeFileSync(feedback, "");
+    expect(keepFeedback(feedback)).toBeNull();
+    expect(readdirSync(dir)).toEqual([]);
+
+    const at = new Date("2026-12-01T18:44:00.000Z");
+    writeFileSync(feedback, "one");
+    utimesSync(feedback, at, at);
+    const first = keepFeedback(feedback)!;
+    expect(first).toBe(join(dir, "guide-feedback-2026-12-01T18-44-00-000Z.md"));
+    writeFileSync(feedback, "two");
+    utimesSync(feedback, at, at);
+    const second = keepFeedback(feedback)!;
+    expect(second).toBe(
+      join(dir, "guide-feedback-2026-12-01T18-44-00-000Z-2.md"),
+    );
+    expect(readFileSync(first, "utf8")).toBe("one");
+    expect(readFileSync(second, "utf8")).toBe("two");
   });
 
   test("a review opened after the change moved on fits the findings to it", async () => {

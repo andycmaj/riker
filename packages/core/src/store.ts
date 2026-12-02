@@ -801,8 +801,29 @@ export function setPrStatus(row: PrStatusRow): void {
       .run(...params);
     return;
   }
+  // A failed read says nothing new of the PR: its error is not a change.
+  const moved =
+    had === null ||
+    (
+      [
+        "state",
+        "checks",
+        "review",
+        "mergeable",
+        "queue",
+        "queue_position",
+        "queue_reason",
+      ] as const
+    ).some((k) => had[k] !== row[k]);
   batch(() => {
     run(sql, ...params);
+    if (moved) {
+      run(
+        "UPDATE pr_status SET changed_at = ? WHERE subject_key = ?",
+        row.fetched_at,
+        row.subject_key,
+      );
+    }
     run(
       "UPDATE subjects SET state = ?, fetched_at = ?, error = ? WHERE key = ?",
       row.state,
@@ -1224,6 +1245,12 @@ export function fileMessage(
     taskId,
     id,
   );
+}
+
+// The owner looked at a task: its nested Subjects are seen up to now. Not
+// a change to the task, so updated_at stays.
+export function markTaskSeen(taskId: number, at = now()): void {
+  run("UPDATE tasks SET seen_at = ? WHERE id = ?", at, taskId);
 }
 
 export function markMessageRead(id: number): void {

@@ -405,10 +405,10 @@ function RailRow(props: RowProps) {
             bar: muted,
             bar2: muted,
             mark: sourceMark("github", nerd()),
-            markColor: theme().textMuted,
+            markColor: item.fresh ? theme().warning : theme().textMuted,
             title: `${item.pr.repo}#${item.pr.number}`,
             titleColor: theme().textMuted,
-            sub: chip ? "" : "not read yet",
+            sub: !chip ? "not read yet" : item.fresh ? "new" : "",
             // Its number is the title already.
             chip: chip && {
               text: chip.text.replace(/^#\d+ /, ""),
@@ -417,7 +417,7 @@ function RailRow(props: RowProps) {
           };
         }
         // A Slack thread it follows: what it is about, and whether a reply
-        // waits on you.
+        // came since you last looked.
         if (item.thread) {
           const t = item.thread;
           const heard = t.lastAt
@@ -427,11 +427,12 @@ function RailRow(props: RowProps) {
             bar: muted,
             bar2: muted,
             mark: sourceMark("slack", nerd()),
-            markColor: t.reply ? theme().warning : theme().textMuted,
+            markColor: item.fresh ? theme().warning : theme().textMuted,
             title: t.title,
+            // Seen but still unanswered: on you, quietly.
             titleColor: t.reply ? theme().text : theme().textMuted,
             sub: [t.where, heard].filter(Boolean).join(" · "),
-            chip: t.reply
+            chip: item.fresh
               ? { text: "● new reply", color: theme().warning }
               : null,
           };

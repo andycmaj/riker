@@ -5,11 +5,11 @@ import { setMux } from "../src/mux";
 import { prsByTask } from "../src/pr";
 import {
   buildRail,
+  changedSince,
   isChildRow,
   MAX_NESTED,
   sourceMark,
   SOURCE_MARK,
-  wantsGlance,
 } from "../src/rail";
 import * as store from "../src/store";
 import {
@@ -45,7 +45,12 @@ function say(text: string, fromMe: boolean, at: string, ts: string) {
   });
 }
 
-function read(n: number, state: PrState, checks: PrChecks = PrChecks.pass) {
+function read(
+  n: number,
+  state: PrState,
+  checks: PrChecks = PrChecks.pass,
+  at = new Date().toISOString(),
+) {
   const url = `https://github.com/acme/api/pull/${n}`;
   store.setPrStatus({
     subject_key: `github:acme/api#${n}`,
@@ -59,7 +64,7 @@ function read(n: number, state: PrState, checks: PrChecks = PrChecks.pass) {
     queue: PrQueue.none,
     queue_position: null,
     queue_reason: null,
-    fetched_at: new Date().toISOString(),
+    fetched_at: at,
     error: null,
   });
   return url;
@@ -128,18 +133,86 @@ describe("nested Subjects on the rail", () => {
     expect(rail().items.map((i) => i.key)).toEqual([`t${t.id}`]);
   });
 
-  test(`past ${MAX_NESTED}, only what wants a glance, and a +N row`, () => {
+  test("a thread's new reply is fresh until the owner looks at the task", () => {
     const t = task();
-    // Three merged PRs are quiet; a failing one and a new reply are not.
-    const quiet = [1, 2, 3].map((n) => read(n, PrState.merged));
-    const failing = read(4, PrState.open, PrChecks.fail);
-    for (const url of [...quiet, failing]) {
+    store.addEdge(t.id, EdgeKind.follows, THREAD, "owner");
+    store.markTaskSeen(t.id, "2026-12-01T09:00:00Z");
+    say("ping", false, "2026-12-01T10:00:00Z", "1");
+    const fresh = () => {
+      const row = rail().items[1];
+      return row.type === "task" && row.fresh;
+    };
+    expect(fresh()).toBe(true);
+    store.markTaskSeen(t.id, "2026-12-01T10:30:00Z");
+    expect(fresh()).toBe(false);
+    // Your own reply after is never news.
+    say("done", true, "2026-12-01T11:00:00Z", "2");
+    expect(fresh()).toBe(false);
+  });
+
+  test("seeing a task leaves its updated_at alone", () => {
+    const t = task();
+    const before = store.getTask(t.id)!.updated_at;
+    store.markTaskSeen(t.id, "2030-01-01T00:00:00Z");
+    const after = store.getTask(t.id)!;
+    expect(after.seen_at).toBe("2030-01-01T00:00:00Z");
+    expect(after.updated_at).toBe(before);
+  });
+
+  test("a PR changes when a read says something new, not on every read", () => {
+    read(1, PrState.open, PrChecks.pending, "2026-12-01T10:00:00Z");
+    expect(store.prStatus("github:acme/api#1")?.changed_at).toBe(
+      "2026-12-01T10:00:00Z",
+    );
+    read(1, PrState.open, PrChecks.pending, "2026-12-01T10:05:00Z");
+    expect(store.prStatus("github:acme/api#1")?.changed_at).toBe(
+      "2026-12-01T10:00:00Z",
+    );
+    read(1, PrState.open, PrChecks.fail, "2026-12-01T10:10:00Z");
+    expect(store.prStatus("github:acme/api#1")?.changed_at).toBe(
+      "2026-12-01T10:10:00Z",
+    );
+  });
+
+  test("changedSince: unread PRs, and anything when never seen", () => {
+    const pr = (changed: string | null) => ({
+      pr: {
+        key: "k",
+        repo: "acme/api",
+        number: 1,
+        url: "u",
+        status: changed === null ? null : ({ changed_at: changed } as never),
+      },
+    });
+    expect(changedSince(pr(null), "2026-12-01T10:00:00Z")).toBe(true);
+    expect(
+      changedSince(pr("2026-12-01T09:00:00Z"), "2026-12-01T10:00:00Z"),
+    ).toBe(false);
+    expect(
+      changedSince(pr("2026-12-01T11:00:00Z"), "2026-12-01T10:00:00Z"),
+    ).toBe(true);
+    expect(changedSince(pr("2026-12-01T09:00:00Z"), null)).toBe(true);
+  });
+
+  test(`past ${MAX_NESTED}, only what changed since you looked, and a +N row`, () => {
+    const t = task();
+    const quiet = [1, 2, 3].map((n) =>
+      read(n, PrState.merged, PrChecks.pass, "2026-12-01T08:00:00Z"),
+    );
+    const changed = read(
+      4,
+      PrState.open,
+      PrChecks.fail,
+      "2026-12-01T10:00:00Z",
+    );
+    for (const url of [...quiet, changed]) {
       store.addEdge(t.id, EdgeKind.worksOn, url, "agent");
     }
     store.addEdge(t.id, EdgeKind.follows, THREAD, "owner");
     say("ping", false, "2026-12-01T10:00:00Z", "1");
+    store.markTaskSeen(t.id, "2026-12-01T09:00:00Z");
 
-    const tasks = rail();
+    let tasks = rail();
     expect(tasks.items.map((i) => i.key)).toEqual([
       `t${t.id}`,
       `t${t.id}/github:acme/api#4`,
@@ -150,6 +223,12 @@ describe("nested Subjects on the rail", () => {
     expect(more.type === "task" && more.more).toBe(3);
     expect(isChildRow(more)).toBe(true);
     expect(tasks.count).toBe(1);
+
+    // Looked at: all quiet, one row says how many.
+    store.markTaskSeen(t.id, "2026-12-01T12:00:00Z");
+    tasks = rail();
+    expect(tasks.items.map((i) => i.key)).toEqual([`t${t.id}`, `t${t.id}/+`]);
+    expect(tasks.items[1].type === "task" && tasks.items[1].more).toBe(5);
   });
 
   test("at most a few, all show whatever they say", () => {
@@ -158,19 +237,6 @@ describe("nested Subjects on the rail", () => {
       store.addEdge(t.id, EdgeKind.worksOn, read(n, PrState.merged), "agent");
     }
     expect(rail().items).toHaveLength(3);
-  });
-
-  test("what wants a glance", () => {
-    const pr = (status: ReturnType<typeof store.prStatus>) => ({
-      pr: { key: "k", repo: "acme/api", number: 1, url: "u", status },
-    });
-    expect(wantsGlance(pr(null))).toBe(true);
-    read(1, PrState.merged);
-    expect(wantsGlance(pr(store.prStatus("github:acme/api#1")))).toBe(false);
-    read(1, PrState.open, PrChecks.fail);
-    expect(wantsGlance(pr(store.prStatus("github:acme/api#1")))).toBe(true);
-    read(1, PrState.open, PrChecks.pending);
-    expect(wantsGlance(pr(store.prStatus("github:acme/api#1")))).toBe(false);
   });
 
   test("each source has a one-cell mark, plain and Nerd Font", () => {

@@ -45,6 +45,8 @@ import { MotionContext } from "./motion";
 import { useRenderPerf } from "./render-perf";
 import { AgentState, type TaskRow } from "@riker/core/types";
 
+// How long a task's Canvas stays open before it counts as looked at.
+export const SEEN_AFTER_MS = 1500;
 export const ViewMode = { chat: "chat", board: "board" } as const;
 export type ViewMode = (typeof ViewMode)[keyof typeof ViewMode];
 
@@ -435,6 +437,37 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
       select(key);
     });
   }
+
+  // A task's Canvas open a moment is a look at it: what nests under it on
+  // the rail is seen. Walking past a row is not; leaving one that was
+  // looked at is, so a reply that came while it was open is seen too.
+  let looking: number | null = null;
+  let lookTimer: ReturnType<typeof setTimeout> | undefined;
+  const seenNow = (taskId: number) => engine.desk.seenTask(taskId);
+  createEffect(() => {
+    const key = selectedKey();
+    const taskId =
+      mode() === ViewMode.chat && key && /^t\d+$/.test(key)
+        ? Number(key.slice(1))
+        : null;
+    if (taskId === looking) {
+      return;
+    }
+    clearTimeout(lookTimer);
+    lookTimer = undefined;
+    if (looking !== null) {
+      seenNow(looking);
+      looking = null;
+    }
+    if (taskId !== null) {
+      lookTimer = setTimeout(() => {
+        lookTimer = undefined;
+        looking = taskId;
+        seenNow(taskId);
+      }, SEEN_AFTER_MS);
+    }
+  });
+  onCleanup(() => clearTimeout(lookTimer));
 
   // Every way to change the selection or the view (open, walk, search, Home, v)
   // is a visit. Recorded after the handler that moved it is done, so a

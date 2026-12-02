@@ -5,7 +5,6 @@
 // when one needs you.
 
 import { Lane, LANE_META, laneOf, type Tone } from "./lanes";
-import { prChip } from "./pr";
 import { SubjectSource } from "./subjects";
 import {
   AgentState,
@@ -45,18 +44,19 @@ export interface RailThread {
   reply: boolean;
 }
 
-// Each Subject source's mark on a nested row, plain and in a Nerd Font.
-// Single-cell glyphs only (lanes.ts says why).
+// Each Subject source's mark on a nested row, plain and in a Nerd Font:
+// the source's own logo from Nerd Fonts' devicons (3.3 and later carry
+// Slack and Notion). Single-cell glyphs only (lanes.ts says why).
 export const SOURCE_MARK: Record<
   SubjectSource,
   { mark: string; nerdMark: string; word: string }
 > = {
-  // nf-fa-github
-  github: { mark: "⎇", nerdMark: "\uf09b", word: "GitHub" },
-  // nf-fa-slack
-  slack: { mark: "#", nerdMark: "\uf198", word: "Slack" },
-  // nf-fa-file_text: Nerd Fonts has no Notion logo.
-  notion: { mark: "¶", nerdMark: "\uf15c", word: "Notion" },
+  // nf-dev-github
+  github: { mark: "⎇", nerdMark: "\ue709", word: "GitHub" },
+  // nf-dev-slack
+  slack: { mark: "#", nerdMark: "\ue8a4", word: "Slack" },
+  // nf-dev-notion
+  notion: { mark: "¶", nerdMark: "\ue848", word: "Notion" },
   // nf-fa-link
   url: { mark: "↗", nerdMark: "\uf0c1", word: "link" },
   // nf-fa-file
@@ -211,6 +211,9 @@ export type RailItem =
       pr?: RailPr;
       // One of the Slack threads it follows, as a row under it the same way.
       thread?: RailThread;
+      // A nested PR or thread that changed since the owner last looked at
+      // the task (seen_at): a new reply, a new read of the PR.
+      fresh?: boolean;
       // Its quiet nested Subjects, past MAX_NESTED, as one row (`t<id>/+`):
       // how many the rail left out. The task's detail lists them.
       more?: number;
@@ -255,19 +258,21 @@ export const isChildRow = (item: RailItem) =>
     item.thread !== undefined ||
     item.more !== undefined);
 
-// Whether a nested Subject wants a glance: a thread whose last word is not
-// the owner's, a PR still open whose last read says act (a failure, or
-// ready to go). One unread wants it too: nobody knows yet.
-export function wantsGlance(child: { pr?: RailPr; thread?: RailThread }) {
+// Whether a nested Subject changed since the owner last looked at its task
+// (`seen`, null before they ever have): a thread whose last word is someone
+// else's and came after, a PR a read said something new of after, or one
+// not read yet (nobody knows).
+export function changedSince(
+  child: { pr?: RailPr; thread?: RailThread },
+  seen: string | null | undefined,
+): boolean {
+  const after = (at: string | null | undefined) =>
+    Boolean(at) && (!seen || at! > seen);
   if (child.thread) {
-    return child.thread.reply;
+    return child.thread.reply && after(child.thread.lastAt);
   }
   const s = child.pr?.status;
-  if (!s) {
-    return true;
-  }
-  const tone = prChip(s).tone;
-  return tone === "error" || (tone === "success" && !s.error);
+  return !s || after(s.changed_at);
 }
 
 // The row a key stands for: that row, else its task's own row, else the
@@ -570,7 +575,7 @@ export function buildRail(input: RailInput): RailSection[] {
   sections.wins = winItems.filter(Boolean);
   // A task's own row has its PRs and followed threads under it; a Code
   // Review task wears its one PR on its own row. Past MAX_NESTED, only the
-  // ones that want a glance, and one row for the rest.
+  // ones changed since the owner last looked, and one row for the rest.
   const withPrs = (items: RailItem[]): RailItem[] =>
     items.flatMap((item) => {
       if (item.type !== "task" || item.copy) {
@@ -588,6 +593,7 @@ export function buildRail(input: RailInput): RailSection[] {
           tags: [],
           pr,
           prStatus: pr.status,
+          fresh: changedSince({ pr }, item.task.seen_at),
         })),
         ...threads.map((thread): TaskItem => ({
           ...item,
@@ -595,12 +601,13 @@ export function buildRail(input: RailInput): RailSection[] {
           copy: true,
           tags: [],
           thread,
+          fresh: changedSince({ thread }, item.task.seen_at),
         })),
       ];
       if (children.length <= MAX_NESTED) {
         return [item, ...children];
       }
-      const shown = children.filter((c) => c.type === "task" && wantsGlance(c));
+      const shown = children.filter((c) => c.type === "task" && c.fresh);
       const more = children.length - shown.length;
       return [
         item,

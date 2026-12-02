@@ -693,6 +693,11 @@ const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
   // The branch the PR merges into (another PR's in a stack): what the
   // guide's patch is taken against.
   { table: "pr_status", column: "base", ddl: "TEXT" },
+  // When a read last said something new of the PR (state, checks, review,
+  // mergeable, queue): what "changed since you looked" compares.
+  { table: "pr_status", column: "changed_at", ddl: "TEXT" },
+  // When the owner last looked at the task (its Canvas open a moment).
+  { table: "tasks", column: "seen_at", ddl: "TEXT" },
   { table: "messages", column: "state", ddl: "TEXT NOT NULL DEFAULT 'new'" },
   { table: "messages", column: "attempts", ddl: "INTEGER NOT NULL DEFAULT 0" },
   { table: "messages", column: "next_at", ddl: "TEXT" },
@@ -726,11 +731,18 @@ export function migrate(db: Database): void {
   const spendBefore = columns(db, "spend");
   const sessionsAdded =
     spendBefore.length > 0 && !spendBefore.includes("session_id");
+  const tasksBefore = columns(db, "tasks");
+  const seenAdded = tasksBefore.length > 0 && !tasksBefore.includes("seen_at");
   for (const { table, column, ddl } of ADDED_COLUMNS) {
     const cols = columns(db, table);
     if (cols.length > 0 && !cols.includes(column)) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`);
     }
+  }
+  // Tasks that were there before seen times: taken as seen now, so the
+  // rail does not call everything on them new at once.
+  if (seenAdded) {
+    db.query("UPDATE tasks SET seen_at = ?").run(new Date().toISOString());
   }
   // Indexes on added columns wait until the columns exist.
   if (columns(db, "tasks").includes("branch")) {

@@ -8,6 +8,7 @@ import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import * as store from "@riker/core/store";
 import { SOURCE_MARK } from "@riker/core/rail";
+import { SEEN_AFTER_MS } from "../src/context/riker";
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -165,7 +166,7 @@ async function demoRail() {
     setup.mockInput.pressKey(key);
     await settle();
   };
-  return { rail, press, settle };
+  return { rail, press, settle, setup: () => setup };
 }
 
 // A lit pill is a mark and a count; the line under the pills says in words
@@ -243,3 +244,28 @@ test("a Code Review task is one row: PR ref and subject, the PR's chip, no ref",
   // No child row for its PR.
   expect(lines.join("\n")).not.toContain("↳ northwind/web#88");
 });
+
+// A task whose Canvas stays open a moment is seen; one the owner went
+// to and straight on from is not.
+test("a task looked at a moment gets a seen time; one passed over does not", async () => {
+  const { settle, setup } = await demoRail();
+  const goTo = async (words: string) => {
+    setup().mockInput.pressKey("\\", { ctrl: true });
+    await settle();
+    for (const c of words) {
+      setup().mockInput.pressKey(c);
+    }
+    setup().mockInput.pressEnter();
+    await settle();
+  };
+  const titled = (t: string) =>
+    store.listTasks().find((x) => x.title.startsWith(t))!;
+  const passed = titled("Rotate staging certs");
+  const looked = titled("Bump pydantic");
+  await goTo("rotate staging");
+  await goTo("bump pydantic");
+  await Bun.sleep(SEEN_AFTER_MS + 300);
+  await settle();
+  expect(store.getTask(passed.id)!.seen_at ?? null).toBeNull();
+  expect(store.getTask(looked.id)!.seen_at).toBeTruthy();
+}, 15000);

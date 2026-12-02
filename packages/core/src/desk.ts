@@ -1587,6 +1587,11 @@ export class Desk {
     store.silenceTimers(taskId);
   }
 
+  // The owner looked at the task: what nests under it is seen.
+  seenTask(taskId: number): void {
+    store.markTaskSeen(taskId);
+  }
+
   readResult(taskId: number): void {
     const task = store.getTask(taskId);
     if (task?.unread_result) {

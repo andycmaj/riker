@@ -13,6 +13,7 @@ import * as projects from "./projects";
 import { briefEditable } from "./read-model";
 import { isClosed } from "./rows";
 import { MAX_WINS } from "./rail";
+import { EdgeKind } from "./edges";
 import * as store from "./store";
 import {
   AgentState,
@@ -43,7 +44,9 @@ const FIELDS = [
 ] as const;
 type Field = (typeof FIELDS)[number];
 
+// A link as the task's refs edge to it says it.
 interface Link {
+  subject_key: string;
   url: string;
   title: string | null;
   added_by: string;
@@ -110,9 +113,12 @@ export function snapshot(taskId: number, day: string): TaskSnap | null {
     blockers: store.blockersOf(taskId),
     dependents: store.dependentsOf(taskId),
     win: store.winsOn(day).includes(taskId),
-    links: store
-      .linksForTask(taskId)
-      .map((l) => ({ url: l.url, title: l.title, added_by: l.added_by })),
+    links: store.linksForTask(taskId).map((l) => ({
+      subject_key: l.subject_key,
+      url: l.url,
+      title: l.title,
+      added_by: l.added_by,
+    })),
     threads: store.linkedThreads(taskId),
     messages: store.messagesForTask(taskId).map((m) => ({
       id: m.id,
@@ -428,28 +434,28 @@ export async function revert(
       }
     }
     if (has("links")) {
-      const kept = new Set(before.links.map((l) => l.url));
+      const kept = new Set(before.links.map((l) => l.subject_key));
       for (const l of now.links) {
-        if (!kept.has(l.url)) {
-          store.removeTaskLink(task.id, l.url);
+        if (!kept.has(l.subject_key)) {
+          store.removeEdge(task.id, EdgeKind.refs, l.url);
         }
       }
-      const had = new Set(now.links.map((l) => l.url));
+      const had = new Set(now.links.map((l) => l.subject_key));
       for (const l of before.links) {
-        if (!had.has(l.url)) {
-          store.addTaskLink(task.id, l.url, l.title, l.added_by);
+        if (!had.has(l.subject_key)) {
+          store.addEdge(task.id, EdgeKind.refs, l.url, l.added_by, l.title);
         }
       }
     }
     if (has("threads")) {
       for (const t of now.threads) {
         if (!before.threads.includes(t)) {
-          store.unlinkThread(task.id, t);
+          store.removeEdge(task.id, EdgeKind.follows, t);
         }
       }
       for (const t of before.threads) {
         if (!now.threads.includes(t)) {
-          store.linkThread(task.id, t);
+          store.addEdge(task.id, EdgeKind.follows, t, "riker");
         }
       }
     }

@@ -19,6 +19,7 @@ import {
 import type { RikerConfig } from "./config";
 import { digestFromDone, storySwitch, type DigestArgs } from "./digests";
 import { storyFromDigest } from "./story";
+import { EdgeKind } from "./edges";
 import * as store from "./store";
 import { AgentState, TurnRole } from "./types";
 
@@ -258,14 +259,15 @@ export function linkMadeArtifact(
   if (!made) {
     return false;
   }
-  if (store.linksForTask(taskId).some((l) => l.url === made.url)) {
+  if (store.taskLink(taskId, made.url)) {
     return false;
   }
-  store.addTaskLink(
+  store.addEdge(
     taskId,
+    EdgeKind.refs,
     made.url,
-    made.title,
     `agent ${store.taskRef(taskId)}`,
+    made.title,
   );
   return true;
 }

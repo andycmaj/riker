@@ -708,6 +708,9 @@ const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
   // A note left on another task for its agent, and one taken off it.
   { table: "notes", column: "for_task_id", ddl: "INTEGER" },
   { table: "notes", column: "removed_at", ddl: "TEXT" },
+  // The Subject its thread is (subjects.ts): GitHub's spelling of a repo
+  // keeps its case in thread_key, and the edges hold the key.
+  { table: "messages", column: "subject_key", ddl: "TEXT" },
 ];
 
 // Agent states renamed or merged (docs/rail-status-design.md): blocked is
@@ -755,6 +758,16 @@ export function migrate(db: Database): void {
       "CREATE INDEX IF NOT EXISTS messages_state ON messages(state, next_at)",
     );
   }
+  const messageCols = columns(db, "messages");
+  if (
+    messageCols.includes("subject_key") &&
+    messageCols.includes("thread_key")
+  ) {
+    messageSubjects(db);
+    db.exec(
+      "CREATE INDEX IF NOT EXISTS messages_subject ON messages(subject_key)",
+    );
+  }
   for (const [from, to] of RENAMED_STATES) {
     if (columns(db, "tasks").length > 0) {
       db.query("UPDATE tasks SET agent_state = ? WHERE agent_state = ?").run(
@@ -789,6 +802,24 @@ export function migrate(db: Database): void {
   if (columns(db, "tasks").includes("watching")) {
     db.exec("ALTER TABLE tasks DROP COLUMN watching");
   }
+}
+
+// A message with no subject_key (stored before the column, or by a Riker
+// that does not fill it) gets its thread's key; a thread key no source
+// parses is its own key, so none is left empty to be looked at again.
+function messageSubjects(db: Database): void {
+  const rows = db
+    .query("SELECT id, thread_key FROM messages WHERE subject_key IS NULL")
+    .all() as { id: number; thread_key: string }[];
+  if (rows.length === 0) {
+    return;
+  }
+  const put = db.query("UPDATE messages SET subject_key = ? WHERE id = ?");
+  db.transaction(() => {
+    for (const r of rows) {
+      put.run(subjectKey(r.thread_key) ?? r.thread_key, r.id);
+    }
+  })();
 }
 
 // pr_status rows keyed by task (task_id): each becomes its PR's row, the

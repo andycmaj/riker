@@ -1094,7 +1094,7 @@ export class Desk {
 
   // A project's doc off the project: only Riker's row goes.
   unlinkProject(projectId: number, url: string): boolean {
-    return store.removeProjectLink(projectId, url);
+    return store.removeProjectEdge(projectId, url);
   }
 
   jumpToProject(projectId: number) {

@@ -18,6 +18,7 @@ import type { PrHead, ReviewSource } from "../src/plugins";
 import { REVIEW_LINK_BY, REVIEW_LINK_TITLE } from "../src/pr";
 import { syncPrHead, type HeadInput } from "../src/pr-head";
 import { setMux } from "../src/mux";
+import { EdgeKind } from "../src/edges";
 import * as store from "../src/store";
 import { Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
@@ -319,7 +320,13 @@ describe("the guide on a PR pushed to since its worktree was made", () => {
       worktree: w.mine,
       url: pr.url,
     });
-    store.addTaskLink(t.id, pr.url, REVIEW_LINK_TITLE, REVIEW_LINK_BY);
+    store.addEdge(
+      t.id,
+      EdgeKind.refs,
+      pr.url,
+      REVIEW_LINK_BY,
+      REVIEW_LINK_TITLE,
+    );
     return { engine, task: store.getTask(t.id)! };
   }
 

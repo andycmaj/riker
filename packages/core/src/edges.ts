@@ -1,12 +1,12 @@
 // Edges: typed, directed ties from a task or project to a Subject
-// (docs/subjects-design.md). While task_threads, task_links,
-// project_links and the task's own thread_key and url are still written,
-// the edges of the kinds here are what those rows say, by one mapping
-// (`legacyEdges`): the backfill runs it over every row once, and the store
-// runs it over one task or project after each write to them. `edgeDrift`
-// says where the two disagree. A message's links are `mentions` edges
-// from its thread's Subject, which no legacy row says (`writeMentions`).
-// No store import: db.ts migrates with it.
+// (docs/subjects-design.md). The store writes edges first and then
+// task_threads, task_links and project_links as their mirror until those
+// tables go; one mapping (`legacyEdges`) says which edges the rows and a
+// task's own thread_key and url mean. The backfill runs it over every row
+// once, `syncEdges` over one task after a write to its thread_key or url,
+// and `edgeDrift` says where the two disagree. A message's links are
+// `mentions` edges from its thread's Subject, which no legacy row says
+// (`writeMentions`). No store import: db.ts migrates with it.
 
 import type { Database } from "bun:sqlite";
 import { urlsIn } from "./links";
@@ -278,15 +278,11 @@ const MIRRORED: readonly EdgeKind[] = [
   EdgeKind.refs,
 ];
 
-// Makes the edges from one task or project (or every one) what its legacy
-// rows say: missing edges are added, edges no row says any more go, and an
-// edge that stays keeps its time. The Subjects they reach are made as
-// needed and never taken away.
-export function syncEdges(
+// The edges of the mirrored kinds from one task or project, or every one.
+function mirroredEdges(
   db: Database,
   only?: { task: number } | { project: number },
-): void {
-  const want = legacyEdges(readLegacy(db, only));
+): { from_key: string; kind: string; to_key: string }[] {
   const marks = MIRRORED.map(() => "?").join(", ");
   const scope =
     only && "task" in only
@@ -297,7 +293,7 @@ export function syncEdges(
             sql: "(from_key LIKE 'task:%' OR from_key LIKE 'project:%')",
             args: [],
           };
-  const have = db
+  return db
     .query(
       `SELECT from_key, kind, to_key FROM edges WHERE ${scope.sql} AND kind IN (${marks})`,
     )
@@ -306,6 +302,18 @@ export function syncEdges(
     kind: string;
     to_key: string;
   }[];
+}
+
+// Makes the edges from one task or project (or every one) what its legacy
+// rows say: missing edges are added, edges no row says any more go, and an
+// edge that stays keeps its time. The Subjects they reach are made as
+// needed and never taken away.
+export function syncEdges(
+  db: Database,
+  only?: { task: number } | { project: number },
+): void {
+  const want = legacyEdges(readLegacy(db, only));
+  const have = mirroredEdges(db, only);
   const wanted = new Set(want.map((e) => edgeId(e.from, e.kind, e.to.key)));
   const drop = db.query(
     "DELETE FROM edges WHERE from_key = ? AND kind = ? AND to_key = ?",
@@ -451,30 +459,24 @@ export function backfillMentions(db: Database): void {
   })();
 }
 
-// Where the edges and the legacy rows disagree: an edge no row says, or a
-// row's edge that is missing. Empty while every write goes through the
-// store, which is what dropping the legacy tables waits on.
-export function edgeDrift(db: Database): {
+// Where the edges and the legacy rows disagree, for one task or project or
+// every one: an edge no row says, or a row's edge that is missing. Empty
+// while every write goes through the store, which is what dropping the
+// legacy tables waits on.
+export function edgeDrift(
+  db: Database,
+  only?: { task: number } | { project: number },
+): {
   extra: string[];
   missing: string[];
 } {
   const want = new Set(
-    legacyEdges(readLegacy(db)).map((e) => edgeId(e.from, e.kind, e.to.key)),
+    legacyEdges(readLegacy(db, only)).map((e) =>
+      edgeId(e.from, e.kind, e.to.key),
+    ),
   );
-  const marks = MIRRORED.map(() => "?").join(", ");
   const have = new Set(
-    (
-      db
-        .query(
-          `SELECT from_key, kind, to_key FROM edges
-           WHERE (from_key LIKE 'task:%' OR from_key LIKE 'project:%') AND kind IN (${marks})`,
-        )
-        .all(...MIRRORED) as {
-        from_key: string;
-        kind: string;
-        to_key: string;
-      }[]
-    ).map((e) => edgeId(e.from_key, e.kind, e.to_key)),
+    mirroredEdges(db, only).map((e) => edgeId(e.from_key, e.kind, e.to_key)),
   );
   return {
     extra: [...have].filter((id) => !want.has(id)).sort(),

@@ -24,6 +24,7 @@ import { setSender } from "@riker/core/outbound";
 import { defaultHome, paths } from "@riker/core/paths";
 import { DEMO_AGENT_SUBCOMMAND, scriptArgv } from "@riker/core/self";
 import { recordSpend } from "@riker/core/spend";
+import { EdgeKind } from "@riker/core/edges";
 import * as store from "@riker/core/store";
 import { addFollowup } from "@riker/core/timers";
 import {
@@ -401,7 +402,12 @@ export function seedDemo(): void {
         "Strip a UTF-8 BOM before parsing; added a regression test. 14 tests green.",
     });
     // Its agent opened PR #219; CI went red after a rebase.
-    store.linkThread(csv, "github:northwind/ledger#219");
+    store.addEdge(
+      csv,
+      EdgeKind.follows,
+      "github:northwind/ledger#219",
+      "riker",
+    );
     store.setPrStatus({
       subject_key: "github:northwind/ledger#219",
       repo: "northwind/ledger",
@@ -418,7 +424,12 @@ export function seedDemo(): void {
       error: null,
     });
     // The importer's schema change went first, in its own repo, and merged.
-    store.linkThread(csv, "github:northwind/schemas#57");
+    store.addEdge(
+      csv,
+      EdgeKind.follows,
+      "github:northwind/schemas#57",
+      "riker",
+    );
     store.setPrStatus({
       subject_key: "github:northwind/schemas#57",
       repo: "northwind/schemas",
@@ -546,7 +557,12 @@ export function seedDemo(): void {
       agent_state: AgentState.idle,
       merged_at: ago(15),
     });
-    store.linkThread(bump.id, "github:northwind/ledger#215");
+    store.addEdge(
+      bump.id,
+      EdgeKind.follows,
+      "github:northwind/ledger#215",
+      "riker",
+    );
     store.setPrStatus({
       subject_key: "github:northwind/ledger#215",
       repo: "northwind/ledger",
@@ -573,7 +589,12 @@ export function seedDemo(): void {
       createdAt: ago(200),
     });
     store.updateTask(retry.id, { agent_state: AgentState.idle });
-    store.linkThread(retry.id, "github:northwind/web#91");
+    store.addEdge(
+      retry.id,
+      EdgeKind.follows,
+      "github:northwind/web#91",
+      "riker",
+    );
     store.setPrStatus({
       subject_key: "github:northwind/web#91",
       repo: "northwind/web",
@@ -789,11 +810,11 @@ export function seedDemo(): void {
       "Bank CSVs import as they come",
     );
     store.addGoal(ledger.id, "Close checklist runs without hand steps");
-    store.addProjectLink(
+    store.addProjectEdge(
       ledger.id,
       "https://www.notion.so/northwind/Month-end-close",
-      "month-end close runbook",
       "you",
+      "month-end close runbook",
     );
     store.updateTask(exp, { project_id: ledger.id, goal_id: exportGoal.id });
     store.updateTask(csv, { project_id: ledger.id, goal_id: importGoal.id });

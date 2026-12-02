@@ -142,12 +142,18 @@ Tests live beside their package (`packages/<name>/test/`).
   `follows`, `works_on`, `reviews` (these four route a thread's
   messages), `refs` (a link); `mentions` goes Subject to Subject, what a
   message's text links, written by `store.insertMessage` with the messages
-  that said it, and neither routes nor holds. Until the legacy tables go, `core/edges.ts`
-  keeps the edges what `task_threads`, `task_links`, `project_links` and a
-  task's `thread_key` and `url` say: write those only through `store.ts`
-  (a test fails otherwise). `store.addEdge()` is how a task takes a PR:
-  `works_on` and `reviews` hold it for one open task, and another is
-  refused with the holder; `move link --as` reaches it. Briefs carry a
+  that said it, and neither routes nor holds. Everything reads the edges:
+  a link is a `refs` edge (`store.linksForTask`/`linksForProject`, one per
+  Subject, at its address), a message matches a task by
+  `messages.subject_key`. Every write goes through `store.addEdge()`/
+  `removeEdge()`/`unlinkSubject()` (a task) or `addProjectEdge()`/
+  `removeProjectEdge()`: the edges first, then `task_threads`,
+  `task_links` and `project_links` as their mirror until those tables go,
+  checked against `core/edges.ts`'s mapping on each write (a disagreement
+  throws under `bun test`). Write those tables only through `store.ts` (a
+  test fails otherwise). `addEdge()` is how a task takes a PR: `works_on`
+  and `reviews` hold it for one open task, and another is refused with
+  the holder; `move link --as` reaches it. Briefs carry a
   task's Subjects as one section (`lookup.subjectsBlock`), and
   `riker-tools subjects`/`related` (`store.related`, two edges either way)
   read the graph.
@@ -393,7 +399,7 @@ Tests live beside their package (`packages/<name>/test/`).
   rather than reaching past it. A new desk method that changes a task
   goes through `onTask`; one that writes outside Riker's rows, `cannot`.
 - **A project carries a brief, goals and docs** (`projects.brief`,
-  `project_goals`, `project_links`; a task's `goal_id`). `lookup.projectContext`
+  `project_goals`, its `refs` edges; a task's `goal_id`). `lookup.projectContext`
   puts them in every brief of a task in the project, so a task's own brief
   need not repeat them; `core/project-doc.ts` is the one file the owner edits
   them in. A goal is met only by the owner's say, never by its tasks closing.

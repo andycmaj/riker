@@ -23,7 +23,7 @@ import {
   ProjectStatus,
   TaskStatus,
   type GoalRow,
-  type ProjectLinkRow,
+  type LinkRow,
   type ProjectRow,
   type TaskRow,
 } from "./types";
@@ -88,7 +88,7 @@ export function findTasks(filter: TaskFilter = {}): TaskRow[] {
   });
 }
 
-export function linkLine(l: ProjectLinkRow): string {
+export function linkLine(l: LinkRow): string {
   return l.title ? `${l.title} ${l.url}` : l.url;
 }
 

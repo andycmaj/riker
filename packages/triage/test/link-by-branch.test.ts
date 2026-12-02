@@ -3,6 +3,12 @@ import * as store from "@riker/core/store";
 import { Kind, SessionKind } from "@riker/core/types";
 import { config, freshHome } from "@riker/core/test/support/helpers";
 import { linkByBranch, triage } from "../src/triage";
+import { ROUTING } from "@riker/core/edges";
+
+// The Subjects a task hears from: what routes a message to it.
+const heard = (taskId: number) => [
+  ...new Set(store.edgesOfTask(taskId, ROUTING).map((e) => e.to_key)),
+];
 
 beforeEach(() => freshHome());
 
@@ -58,7 +64,7 @@ describe("linking a PR to its task by branch", () => {
     const t = branchTask();
     const m = prMessage(230, "Please add a test", { head: "keep-transfers" });
     expect(linkByBranch(m)).toBe(t.id);
-    expect(store.threadsForTask(t.id)).toEqual([
+    expect(heard(t.id)).toEqual([
       "github:acme/ledger#214",
       "github:acme/ledger#230",
     ]);

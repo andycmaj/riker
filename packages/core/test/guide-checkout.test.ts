@@ -20,6 +20,7 @@ import { REVIEW_LINK_BY, REVIEW_LINK_TITLE } from "../src/pr";
 import { runMove } from "../src/moves";
 import { isRunning, setGuidePrReviews } from "../src/run-action";
 import { setMux, type MadeWorktree, type Worktree } from "../src/mux";
+import { EdgeKind } from "../src/edges";
 import * as store from "../src/store";
 import {
   ActionEvent,
@@ -166,11 +167,12 @@ describe("the guide on a review with no worktree", () => {
 
   test("a PR the owner was asked to review opens in Plannotator's PR mode, which posts to GitHub", async () => {
     const { engine, task } = review();
-    store.addTaskLink(
+    store.addEdge(
       task.id,
+      EdgeKind.refs,
       "https://github.com/acme/api/pull/40",
-      REVIEW_LINK_TITLE,
       REVIEW_LINK_BY,
+      REVIEW_LINK_TITLE,
     );
     await engine.desk.prepareAction(task.id, "guide");
     const started = engine.desk.runAction(task.id, "guide");
@@ -204,11 +206,12 @@ describe("the guide on a review with no worktree", () => {
     setGuidePrReviews(false);
     try {
       const { engine, task } = review();
-      store.addTaskLink(
+      store.addEdge(
         task.id,
+        EdgeKind.refs,
         "https://github.com/acme/api/pull/40",
-        REVIEW_LINK_TITLE,
         REVIEW_LINK_BY,
+        REVIEW_LINK_TITLE,
       );
       await engine.desk.prepareAction(task.id, "guide");
       const started = engine.desk.runAction(task.id, "guide");
@@ -303,11 +306,12 @@ describe("the guide on a review with no worktree", () => {
     expect(line).toContain('`.` then "Guided review, with review notes"');
     expect(line).toContain("makes the worktree on pr:40 (no agent starts)");
     expect(line).toContain("goes to the agent, not GitHub");
-    store.addTaskLink(
+    store.addEdge(
       task.id,
+      EdgeKind.refs,
       "https://github.com/acme/api/pull/40",
-      REVIEW_LINK_TITLE,
       REVIEW_LINK_BY,
+      REVIEW_LINK_TITLE,
     );
     expect(guideOffer(config(), task)).toContain(
       "Post to GitHub there sends your review",
@@ -357,11 +361,12 @@ describe("the guide on a PR asked of the owner reads the PR and what changed sin
       branch: "pr:40",
       url: "https://github.com/acme/api/pull/40",
     });
-    store.addTaskLink(
+    store.addEdge(
       t.id,
+      EdgeKind.refs,
       "https://github.com/acme/api/pull/40",
-      REVIEW_LINK_TITLE,
       REVIEW_LINK_BY,
+      REVIEW_LINK_TITLE,
     );
     return { engine, task: store.getTask(t.id)! };
   }

@@ -4,7 +4,7 @@
 
 import { toolsCommand } from "./self";
 import * as store from "./store";
-import { EdgeKind } from "./edges";
+import { EdgeKind, ROUTING } from "./edges";
 import { parseSubject, SubjectType } from "./subjects";
 import type { MessageRow, TaskRow } from "./types";
 
@@ -40,8 +40,10 @@ export function linkPr(
 
 const cursorKey = (taskId: number) => `feedback.${taskId}`;
 
-// Linked threads count from their start; the task's own thread only from
-// when its first agent started, since the agent's brief already holds the ask.
+// What a task hears from is its routing edges, each Subject once. One it
+// holds or follows counts from its start; where it came from only from
+// when its first agent started, since the agent's brief already holds the
+// ask. Messages match by their thread's Subject, however GitHub cased it.
 export function unreadFeedback(taskId: number): MessageRow[] {
   const task = store.getTask(taskId);
   if (!task) {
@@ -50,14 +52,20 @@ export function unreadFeedback(taskId: number): MessageRow[] {
   const after = Number(store.kvGet(cursorKey(taskId)) ?? 0);
   const started =
     store.sessionsForTask(taskId).at(-1)?.started_at ?? task.created_at;
+  const own = new Map<string, boolean>();
+  for (const e of store.edgesOfTask(taskId, ROUTING)) {
+    own.set(
+      e.to_key,
+      (own.get(e.to_key) ?? false) || e.kind === EdgeKind.cameFrom,
+    );
+  }
   const out: MessageRow[] = [];
-  for (const key of store.threadsForTask(taskId)) {
-    const own = key === task.thread_key;
-    for (const m of store.messagesForThread(key)) {
+  for (const [key, cameFrom] of own) {
+    for (const m of store.messagesOnSubject(key)) {
       if (m.from_me || m.id <= after) {
         continue;
       }
-      if (own && m.received_at < started) {
+      if (cameFrom && m.received_at < started) {
         continue;
       }
       out.push(m);

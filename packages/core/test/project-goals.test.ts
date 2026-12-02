@@ -257,7 +257,7 @@ describe("what a task in a project is told", () => {
     const p = ledger();
     store.updateProject(p.id, { brief: "Ship the ledger export." });
     const g = store.addGoal(p.id, "CSV export works");
-    store.addProjectLink(p.id, notion, "the plan", "you");
+    store.addProjectEdge(p.id, notion, "you", "the plan");
     const task = engine.desk.newTask("x", Kind.coding, "do x", {
       projectId: p.id,
       goalId: g.id,
@@ -290,7 +290,7 @@ describe("the project file the owner edits", () => {
     const p = ledger();
     store.updateProject(p.id, { brief: "Ship the ledger export." });
     const g = store.addGoal(p.id, "CSV export works");
-    store.addProjectLink(p.id, notion, "the plan", "you");
+    store.addProjectEdge(p.id, notion, "you", "the plan");
     const text = renderProjectDoc(store.getProject(p.id)!, config());
     expect(text).toContain(
       `## Goals\n- [ ] ${store.goalRef(g.id)} CSV export works`,
@@ -309,7 +309,7 @@ describe("the project file the owner edits", () => {
     const p = ledger();
     const csv = store.addGoal(p.id, "CSV export works");
     const pdf = store.addGoal(p.id, "PDF export");
-    store.addProjectLink(p.id, notion, "the plan", "you");
+    store.addProjectEdge(p.id, notion, "you", "the plan");
     const task = engine.desk.newTask("x", Kind.general, "", {
       projectId: p.id,
       goalId: csv.id,
@@ -348,7 +348,7 @@ describe("the project file the owner edits", () => {
 
   test("a doc line without a title clears the old one", () => {
     const p = ledger();
-    store.addProjectLink(p.id, notion, "the plan", "you");
+    store.addProjectEdge(p.id, notion, "you", "the plan");
     applyProjectDoc(testConfig(), p.id, `## Docs\n- ${notion}`, "you");
     expect(store.linksForProject(p.id).map((l) => l.title)).toEqual([null]);
   });

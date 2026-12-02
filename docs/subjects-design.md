@@ -316,7 +316,7 @@ refresh, any action besides "open", status rollup, Knowledge edges,
 PR → issue/page edges, the `related` query (`subjects` is enough at
 first), and people beyond identity rows (no `people` table, no merging).
 
-## As built: stages 0 to 3
+## As built: stages 0 to 3, and the readers before stage 5
 
 - **Keys** (`core/subjects.ts`): `parseSubject()` and `subjectKey()`. The
   parsers live in core, not in each plugin: a stored key has to resolve
@@ -338,10 +338,21 @@ first), and people beyond identity rows (no `people` table, no merging).
   resyncs).
 - **Holding** (`store.addEdge()`): the one way a task takes on a Subject.
   It refuses `works_on`/`reviews` to a PR another open task holds and
-  returns the holder; otherwise it writes the legacy rows that say the
-  edge. `reviewTaskFor(pr)` (`core/pr.ts`) is the join-or-reopen policy
-  triage's reviews use. `riker-tools pr` adds a PR and names the holder
-  when refused.
+  returns the holder. Reviewing a PR replaces working on it and takes the
+  task's thread rows on it off; working on it takes the review mark off;
+  following a PR the task reviews changes nothing. `reviewTaskFor(pr)`
+  (`core/pr.ts`) is the join-or-reopen policy triage's reviews use.
+  `riker-tools pr` adds a PR and names the holder when refused.
+- **Writes are edges first**: `addEdge()`, `removeEdge()` and
+  `unlinkSubject()` for a task and `addProjectEdge()`/
+  `removeProjectEdge()` for a project write the edges, then the legacy
+  rows that say them, one row per Subject (a link said again by another
+  spelling takes the new title). Then `settle` runs `edgeDrift()` over
+  that one task or project: a disagreement throws under `bun test` and is
+  repaired from the rows (and logged) otherwise. Stage 5 deletes the
+  mirror and the check. Nothing outside `store.ts` calls a legacy writer;
+  a task's own `thread_key` and `url` still reach the edges through
+  `syncEdges` (columns, not dropped tables).
 - **Readers**: `openTaskForThread`/`lastTaskForThread` (routing),
   `taskPr`/`taskPrs`/`reviewedPr`, the rail's review set and the Docs tab
   read edges. Unlinking takes off every spelling of one Subject.
@@ -352,11 +363,19 @@ first), and people beyond identity rows (no `people` table, no merging).
   with several work PRs, from them alone (decision 2). Two or more work
   PRs are child rows (`t<id>/<PR key>`, copies, never counted); the
   Canvas header and the story reader list them all.
-- **Still on the legacy rows** until stage 5: `feedback.ts`
-  (`threadsForTask` reads `task_threads`, and messages by their raw thread
-  key), undo's link and followed-thread snapshot (`task_links`,
-  `task_threads`) and the briefs' project docs (`project_links`). Each
-  needs an edge reader before the tables go.
+- **The last readers moved**: links are `refs` edges
+  (`store.linksForTask`/`linksForProject`, a `LinkRow` with the Subject's
+  key and address, the edge's note as its title), read by the project
+  docs in briefs, the project doc, undo's snapshot, the session digest,
+  info and the TUI; readers compare links by Subject key, never by the
+  URL's spelling. The threads a task was given (`store.linkedThreads`,
+  for undo and `unlink`) are its `follows`/`works_on` edges but what it
+  came from and its own URL. Feedback reads a task's routing edges and
+  each Subject's messages by `messages.subject_key` (filled at insert,
+  backfilled at open, the thread key itself when no source parses it), so
+  GitHub's casing in a thread key no longer hides a message.
+  `packages/core/test/edge-readers.test.ts` empties the legacy tables
+  under each reader. Only `store.ts`'s own mirror reads them now.
 
 ## As built: stage 4
 
@@ -501,8 +520,9 @@ Releases:
   version is `SCHEMA_VERSION` (1). `riker migrate --check` reads all of it
   without writing (`core/db-report.ts`). Release notes: quit Riker,
   upgrade, start.
-- **N+1**: the remaining readers move to edges, and every home starts
-  N+1 with no drift.
+- **N+1**: the remaining readers move to edges (built), and every home
+  starts N+1 with no drift. Its only schema change is additive:
+  `messages.subject_key`.
 - **N+2 (stage 5)**: the migration backs up, resyncs and checks that drift
   is empty, then drops `task_threads`, `task_links` and `project_links`.
   The schema version moves, so N and N+1 refuse this database instead of

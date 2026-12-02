@@ -877,7 +877,7 @@ export function earlierOnThread(
 // slack:<channel>:<ts>, its external id, so the task holds that key too.
 function linkDmReplies(taskId: number, message: MessageRow): void {
   if (DM_THREAD.test(message.thread_key)) {
-    store.linkThread(taskId, message.external_id);
+    store.addEdge(taskId, EdgeKind.follows, message.external_id, "triage");
   }
 }
 
@@ -1326,13 +1326,14 @@ function joinReview(
   const outcome = attach(message, task, config);
   if (message.thread_key !== prThread) {
     store.batch(() => {
-      store.linkThread(task.id, message.thread_key);
+      store.addEdge(task.id, EdgeKind.follows, message.thread_key, "triage");
       if (message.url) {
-        store.addTaskLink(
+        store.addEdge(
           task.id,
+          EdgeKind.refs,
           message.url,
-          "where the review was asked",
           "triage",
+          "where the review was asked",
         );
       }
     });
@@ -1384,16 +1385,16 @@ function createReview(
       REVIEW_LINK_TITLE,
     );
     linkDmReplies(created.id, message);
-    // Asked for in Slack: the PR's own thread is the task's too, so its
-    // reviews and CI come back here, and the ask stays a link.
+    // Asked for in Slack: reviewing the PR brings its reviews and CI here,
+    // and the ask stays a link.
     if (message.thread_key !== prThread) {
-      store.linkThread(created.id, prThread);
       if (message.url) {
-        store.addTaskLink(
+        store.addEdge(
           created.id,
+          EdgeKind.refs,
           message.url,
-          "where the review was asked",
           "triage",
+          "where the review was asked",
         );
       }
     }

@@ -7,6 +7,7 @@ import { statSync } from "node:fs";
 import type { RikerConfig } from "./config";
 import { taskPr } from "./pr";
 import * as store from "./store";
+import { subjectKey } from "./subjects";
 import {
   DigestBy,
   DigestOutcome,
@@ -220,9 +221,10 @@ export function sessionLinks(
     links.branch = task.branch;
   }
   const since = session?.started_at ?? "";
+  const prKey = pr ? subjectKey(pr.url) : null;
   const docs = store
     .linksForTask(task.id)
-    .filter((l) => l.created_at >= since && l.url !== links.pr)
+    .filter((l) => l.created_at >= since && l.subject_key !== prKey)
     .map((l) => ({ url: l.url, title: l.title }));
   if (docs.length) {
     links.docs = docs;

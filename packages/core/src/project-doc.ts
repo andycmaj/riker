@@ -15,6 +15,7 @@ import {
 } from "./repos";
 import type { RikerConfig, ConfigSource } from "./config";
 import * as store from "./store";
+import { subjectKey } from "./subjects";
 import { GoalStatus, type ProjectRow } from "./types";
 
 const GOALS = "## Goals";
@@ -204,25 +205,27 @@ export function applyProjectDoc(
       said.push(`${dropped} goal${dropped === 1 ? "" : "s"} dropped`);
     }
 
+    // A doc line and a link are the same doc when they name one Subject.
     const links = store.linksForProject(projectId);
-    const urls = new Set(next.docs.map((d) => d.url));
+    const keyOf = (url: string) => subjectKey(url) ?? url;
+    const keys = new Set(next.docs.map((d) => keyOf(d.url)));
     let docs = 0;
     for (const l of links) {
-      if (!urls.has(l.url)) {
-        store.removeProjectLink(projectId, l.url);
+      if (!keys.has(l.subject_key)) {
+        store.removeProjectEdge(projectId, l.url);
         docs++;
       }
     }
     for (const d of next.docs) {
-      const old = links.find((l) => l.url === d.url);
+      const old = links.find((l) => l.subject_key === keyOf(d.url));
       if (old && old.title === d.title) {
         continue;
       }
       if (old && d.title === null) {
         // COALESCE keeps an old title; a doc line without one clears it.
-        store.removeProjectLink(projectId, d.url);
+        store.removeProjectEdge(projectId, d.url);
       }
-      store.addProjectLink(projectId, d.url, d.title, by);
+      store.addProjectEdge(projectId, d.url, by, d.title);
       docs++;
     }
     if (docs) {

@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
+import { EdgeKind } from "@riker/core/edges";
 import * as store from "@riker/core/store";
 import { localDay } from "@riker/core/rail";
 import { isClosed } from "@riker/core/rows";
@@ -171,11 +172,12 @@ test("Enter shows the address and owners; L attaches it elsewhere; x takes it of
     kind: "general",
     channel: "owner",
   });
-  store.addTaskLink(
+  store.addEdge(
     task.id,
+    EdgeKind.refs,
     "https://docs.example.test/zebra-spec",
-    "zebra spec",
     "you",
+    "zebra spec",
   );
   await board("6");
   await find("zebra");

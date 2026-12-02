@@ -28,6 +28,7 @@ import { railProjects } from "../src/lookup";
 import { REVIEW_LINK_BY } from "../src/pr";
 import { taskClosed } from "../src/lifecycle";
 import { fireDue, routeTimer } from "../src/timers";
+import { EdgeKind } from "../src/edges";
 import * as store from "../src/store";
 import { AgentState, Kind, TaskStatus } from "../src/types";
 import { freshHome } from "./support/helpers";
@@ -252,17 +253,19 @@ describe("rail", () => {
       channel: "github",
       createdAt: at(4),
     });
-    store.addTaskLink(
+    store.addEdge(
       tagged.id,
+      EdgeKind.refs,
       "https://github.com/northwind/web/pull/91",
-      "the pull request to review",
       REVIEW_LINK_BY,
+      "the pull request to review",
     );
-    store.addTaskLink(
+    store.addEdge(
       early.id,
+      EdgeKind.refs,
       "https://github.com/northwind/web/pull/92",
-      "the pull request to review",
       REVIEW_LINK_BY,
+      "the pull request to review",
     );
     const reviews = store.tasksFromReviewRequests();
     expect([...reviews].sort((a, b) => a - b)).toEqual(

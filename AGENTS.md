@@ -174,7 +174,17 @@ Tests live beside their package (`packages/<name>/test/`).
   GraphQL query; a task is merged once every work PR not closed is. On
   the rail each PR is a child row under its task's, one step in, with its
   own chip (copies keyed `t<id>/<PR key>`), so the task's row keeps its
-  width for its title and ref. A Code Review task (`reviews` in
+  width for its title and ref. A Slack thread the task `follows` is a
+  child row the same way (`core/followed.ts`). Each child row leads with
+  its source's devicon (`SOURCE_MARK`, a plain mark without a Nerd Font).
+  A child is `fresh` when it changed since the owner last looked at the
+  task (`changedSince`: `tasks.seen_at`, set by `markTaskSeen` once a
+  task's Canvas has been open `SEEN_AFTER_MS`, and again on leaving it;
+  `pr_status.changed_at`, set when a read says something new; a Slack
+  reply not the owner's after it): "new reply" on a thread, "new" on a
+  PR. Nested means it can change under the owner: `came_from`, `refs` and
+  Notion pages stay in the task's detail. Past `MAX_NESTED` children only
+  the fresh ones show, then one `t<id>/+` row counts the rest. A Code Review task (`reviews` in
   `buildRail`) with one PR wears it on its own row instead (`reviewPr`,
   no child row), drawn by `components/review-rail-row.tsx`: titled
   `repo#N: subject` (`reviewTitle`, at render time; the stored title is

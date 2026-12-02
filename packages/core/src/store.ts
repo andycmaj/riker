@@ -1015,8 +1015,29 @@ export function setPrStatus(row: PrStatusRow): void {
       .run(...params);
     return;
   }
+  // A failed read says nothing new of the PR: its error is not a change.
+  const moved =
+    had === null ||
+    (
+      [
+        "state",
+        "checks",
+        "review",
+        "mergeable",
+        "queue",
+        "queue_position",
+        "queue_reason",
+      ] as const
+    ).some((k) => had[k] !== row[k]);
   batch(() => {
     run(sql, ...params);
+    if (moved) {
+      run(
+        "UPDATE pr_status SET changed_at = ? WHERE subject_key = ?",
+        row.fetched_at,
+        row.subject_key,
+      );
+    }
     run(
       "UPDATE subjects SET state = ?, fetched_at = ?, error = ? WHERE key = ?",
       row.state,
@@ -1481,6 +1502,12 @@ export function fileMessage(
     taskId,
     id,
   );
+}
+
+// The owner looked at a task: its nested Subjects are seen up to now. Not
+// a change to the task, so updated_at stays.
+export function markTaskSeen(taskId: number, at = now()): void {
+  run("UPDATE tasks SET seen_at = ? WHERE id = ?", at, taskId);
 }
 
 export function markMessageRead(id: number): void {
@@ -2512,6 +2539,38 @@ export function taskPrEdges(): {
     all<PrStatusRow>("SELECT * FROM pr_status").map((r) => [r.subject_key, r]),
   );
   return rows.map((r) => ({ ...r, status: statuses.get(r.key) ?? null }));
+}
+
+// Every task's followed Slack threads (follows edges), oldest first, with
+// the first message on the thread (what it is about) and the last one (who
+// spoke last, and when). A thread no message has reached yet has neither.
+export function taskFollowedThreads(): {
+  task_id: number;
+  key: string;
+  url: string | null;
+  title: string | null;
+  first_title: string | null;
+  first_body: string | null;
+  first_author: string | null;
+  last_at: string | null;
+  last_author: string | null;
+  last_from_me: number | null;
+}[] {
+  return all(
+    `SELECT CAST(substr(e.from_key, 6) AS INTEGER) AS task_id, s.key, s.url, s.title,
+       f.title AS first_title, f.body AS first_body, f.author_name AS first_author,
+       l.received_at AS last_at, l.author_name AS last_author, l.from_me AS last_from_me
+     FROM edges e JOIN subjects s ON s.key = e.to_key
+     LEFT JOIN messages f ON f.id = (
+       SELECT id FROM messages WHERE thread_key = s.key
+       ORDER BY received_at, id LIMIT 1)
+     LEFT JOIN messages l ON l.id = (
+       SELECT id FROM messages WHERE thread_key = s.key
+       ORDER BY received_at DESC, id DESC LIMIT 1)
+     WHERE e.from_key LIKE 'task:%' AND e.kind = '${EdgeKind.follows}'
+       AND s.source = 'slack'
+     ORDER BY e.at, e.rowid`,
+  );
 }
 
 // ── task status (the row-level half; lifecycle.ts owns the agent's side) ─

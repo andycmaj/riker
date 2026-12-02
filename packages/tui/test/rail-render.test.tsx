@@ -7,6 +7,8 @@ import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import * as store from "@riker/core/store";
+import { SOURCE_MARK } from "@riker/core/rail";
+import { SEEN_AFTER_MS } from "../src/context/riker";
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -122,11 +124,15 @@ test("every task row shows its ref whole; the title is cut first", async () => {
   expect(row("ledger fixes")).not.toContain("RIKER-");
 
   // Every PR is a row of its own, one step in from its task's, one PR or
-  // several, so the task's row wears no PR chip.
+  // several, marked GitHub, so the task's row wears no PR chip. The mark is
+  // the Nerd Font one where this machine has the font.
+  const gh = rail.join("").includes(SOURCE_MARK.github.nerdMark)
+    ? SOURCE_MARK.github.nerdMark
+    : SOURCE_MARK.github.mark;
   const col = (text: string) => row(text).indexOf(text);
-  expect(col("↳ northwind/ledger#219")).toBe(col("↑ CSV import") + 2);
-  expect(col("↳ northwind/schemas#57")).toBe(col("↑ CSV import") + 2);
-  expect(row("northwind/ledger#215")).toContain("↳");
+  expect(col(`${gh} northwind/ledger#219`)).toBe(col("↑ CSV import") + 2);
+  expect(col(`${gh} northwind/schemas#57`)).toBe(col("↑ CSV import") + 2);
+  expect(row("northwind/ledger#215")).toContain(gh);
   expect(sub("Bump pydantic")).not.toContain("#215");
   expect(sub("northwind/ledger#215")).toContain("merged");
 
@@ -160,7 +166,7 @@ async function demoRail() {
     setup.mockInput.pressKey(key);
     await settle();
   };
-  return { rail, press, settle };
+  return { rail, press, settle, setup: () => setup };
 }
 
 // A lit pill is a mark and a count; the line under the pills says in words
@@ -177,6 +183,38 @@ test("a filter names what it shows, under the pills, until 0 clears it", async (
   expect(lines[named]).not.toContain("f next");
   await press("0");
   expect(rail().join("\n")).not.toContain("0 all");
+});
+
+// A Slack thread a task follows nests under it, marked Slack, and says
+// when a reply waits on you.
+test("a followed Slack thread is a nested row with its source mark", async () => {
+  const { rail, settle } = await demoRail();
+  store.addEdge(
+    8,
+    "follows",
+    "https://acme.slack.com/archives/C9/p1700000000000100",
+    "owner",
+  );
+  store.insertMessage({
+    channel: "slack",
+    externalId: "slack:C9:1700000000.000100",
+    threadKey: "slack:C9:1700000000.000100",
+    author: "UBOB",
+    authorName: "bob",
+    title: "#infra",
+    body: "certs expire friday",
+    receivedAt: new Date().toISOString(),
+  });
+  await settle();
+  const lines = rail();
+  const at = lines.findIndex((l) => l.includes("certs expire friday"));
+  expect(at).toBeGreaterThan(-1);
+  const mark = lines.join("").includes(SOURCE_MARK.slack.nerdMark)
+    ? SOURCE_MARK.slack.nerdMark
+    : SOURCE_MARK.slack.mark;
+  expect(lines[at]).toContain(`${mark} certs expire friday`);
+  expect(lines[at + 1]).toContain("new reply");
+  expect(lines[at + 1]).toContain("#infra");
 });
 
 // A mark beside the title says priority without color.
@@ -206,3 +244,28 @@ test("a Code Review task is one row: PR ref and subject, the PR's chip, no ref",
   // No child row for its PR.
   expect(lines.join("\n")).not.toContain("↳ northwind/web#88");
 });
+
+// A task whose Canvas stays open a moment is seen; one the owner went
+// to and straight on from is not.
+test("a task looked at a moment gets a seen time; one passed over does not", async () => {
+  const { settle, setup } = await demoRail();
+  const goTo = async (words: string) => {
+    setup().mockInput.pressKey("\\", { ctrl: true });
+    await settle();
+    for (const c of words) {
+      setup().mockInput.pressKey(c);
+    }
+    setup().mockInput.pressEnter();
+    await settle();
+  };
+  const titled = (t: string) =>
+    store.listTasks().find((x) => x.title.startsWith(t))!;
+  const passed = titled("Rotate staging certs");
+  const looked = titled("Bump pydantic");
+  await goTo("rotate staging");
+  await goTo("bump pydantic");
+  await Bun.sleep(SEEN_AFTER_MS + 300);
+  await settle();
+  expect(store.getTask(passed.id)!.seen_at ?? null).toBeNull();
+  expect(store.getTask(looked.id)!.seen_at).toBeTruthy();
+}, 15000);

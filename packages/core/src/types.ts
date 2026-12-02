@@ -95,6 +95,9 @@ export interface TaskRow {
   triage_reason: string | null;
   // An agent-closed task stays on the rail until the owner has read it.
   unread_result: number;
+  // When the owner last looked at it (core/store.ts markTaskSeen); null
+  // before they ever have.
+  seen_at?: string | null;
   created_at: string;
   updated_at: string;
   closed_at: string | null;
@@ -461,6 +464,8 @@ export interface PrStatusRow {
   // The branch it merges into (baseRefName): another PR's branch when it
   // is stacked. Null until a read says it.
   base?: string | null;
+  // When a read last said something new of it; null before one has.
+  changed_at?: string | null;
 }
 
 export interface KnowledgeRow {

@@ -5,6 +5,7 @@
 // when one needs you.
 
 import { Lane, LANE_META, laneOf, type Tone } from "./lanes";
+import { SubjectSource } from "./subjects";
 import {
   AgentState,
   Kind,
@@ -23,6 +24,53 @@ export interface RailPr {
   url: string;
   status: PrStatusRow | null;
 }
+
+// A Slack thread a task follows, as its child row shows it. The rail nests
+// a Subject only when it can change under the owner and may want a glance:
+// a PR the task works on or reviews, and a thread it follows. What a task
+// came from, what it refs and Notion pages (no message reaches Riker from
+// one, so nothing says it changed) stay in the task's detail.
+export interface RailThread {
+  key: string;
+  url: string | null;
+  // What the thread is about: its first message, else its Subject title.
+  title: string;
+  // Where it is (#channel, a DM), when a message has said.
+  where: string | null;
+  // Who spoke last on it, and when; null before any message reached it.
+  lastAuthor: string | null;
+  lastAt: string | null;
+  // Someone other than the owner spoke last: a reply waits on them.
+  reply: boolean;
+}
+
+// Each Subject source's mark on a nested row, plain and in a Nerd Font:
+// the source's own logo from Nerd Fonts' devicons (3.3 and later carry
+// Slack and Notion). Single-cell glyphs only (lanes.ts says why).
+export const SOURCE_MARK: Record<
+  SubjectSource,
+  { mark: string; nerdMark: string; word: string }
+> = {
+  // nf-dev-github
+  github: { mark: "⎇", nerdMark: "\ue709", word: "GitHub" },
+  // nf-dev-slack
+  slack: { mark: "#", nerdMark: "\ue8a4", word: "Slack" },
+  // nf-dev-notion
+  notion: { mark: "¶", nerdMark: "\ue848", word: "Notion" },
+  // nf-fa-link
+  url: { mark: "↗", nerdMark: "\uf0c1", word: "link" },
+  // nf-fa-file
+  file: { mark: "▪", nerdMark: "\uf15b", word: "file" },
+};
+
+export function sourceMark(source: string, nerdFont: boolean): string {
+  const m = SOURCE_MARK[source as SubjectSource] ?? SOURCE_MARK.url;
+  return nerdFont ? m.nerdMark : m.mark;
+}
+
+// A task with more nested Subjects than this shows only the ones that want
+// a glance, and one row saying how many more are quiet.
+export const MAX_NESTED = 3;
 
 // A task's PRs as the rail lists them: each is a child row under the
 // task's own, so the task's row keeps its width for its title and ref.
@@ -161,6 +209,14 @@ export type RailItem =
       // One of the task's PRs, as a row under the task's own: a copy whose
       // key is `t<id>/<the PR's Subject key>`.
       pr?: RailPr;
+      // One of the Slack threads it follows, as a row under it the same way.
+      thread?: RailThread;
+      // A nested PR or thread that changed since the owner last looked at
+      // the task (seen_at): a new reply, a new read of the PR.
+      fresh?: boolean;
+      // Its quiet nested Subjects, past MAX_NESTED, as one row (`t<id>/+`):
+      // how many the rail left out. The task's detail lists them.
+      more?: number;
       // The last read of the PR whose chip the row wears.
       prStatus?: PrStatusRow | null;
       // A Code Review task (filed by a review request): the rail draws it
@@ -193,6 +249,31 @@ export const prRowKey = (taskId: number, prKey: string) =>
 // A task's PR child row: listed, never counted.
 export const isPrRow = (item: RailItem) =>
   item.type === "task" && item.pr !== undefined;
+
+// Any row nested under a task's own (a PR, a thread, the +N row): listed,
+// never counted.
+export const isChildRow = (item: RailItem) =>
+  item.type === "task" &&
+  (item.pr !== undefined ||
+    item.thread !== undefined ||
+    item.more !== undefined);
+
+// Whether a nested Subject changed since the owner last looked at its task
+// (`seen`, null before they ever have): a thread whose last word is someone
+// else's and came after, a PR a read said something new of after, or one
+// not read yet (nobody knows).
+export function changedSince(
+  child: { pr?: RailPr; thread?: RailThread },
+  seen: string | null | undefined,
+): boolean {
+  const after = (at: string | null | undefined) =>
+    Boolean(at) && (!seen || at! > seen);
+  if (child.thread) {
+    return child.thread.reply && after(child.thread.lastAt);
+  }
+  const s = child.pr?.status;
+  return !s || after(s.changed_at);
+}
 
 // The row a key stands for: that row, else its task's own row, else the
 // first copy of it (a done Win sits only under Wins).
@@ -252,6 +333,8 @@ export interface RailInput {
   prStates?: Map<number, string>;
   // Task id -> its PRs.
   prs?: Map<number, RailPrs>;
+  // Task id -> the Slack threads it follows.
+  threads?: Map<number, RailThread[]>;
   // Task id -> the open tasks it waits on.
   blockers?: Map<number, number[]>;
   // Today's Wins, in the order they were pinned.
@@ -490,27 +573,56 @@ export function buildRail(input: RailInput): RailSection[] {
   }
 
   sections.wins = winItems.filter(Boolean);
-  // A task's own row has its PRs under it; a Code Review task wears its
-  // one PR on its own row.
+  // A task's own row has its PRs and followed threads under it; a Code
+  // Review task wears its one PR on its own row. Past MAX_NESTED, only the
+  // ones changed since the owner last looked, and one row for the rest.
   const withPrs = (items: RailItem[]): RailItem[] =>
     items.flatMap((item) => {
-      const prs =
-        item.type === "task" && !item.copy && !item.reviewPr
-          ? (input.prs?.get(item.task.id)?.rows ?? [])
-          : [];
-      if (item.type !== "task" || prs.length === 0) {
+      if (item.type !== "task" || item.copy) {
         return [item];
       }
-      return [
-        item,
-        ...prs.map((pr): RailItem => ({
+      const prs = item.reviewPr
+        ? []
+        : (input.prs?.get(item.task.id)?.rows ?? []);
+      const threads = input.threads?.get(item.task.id) ?? [];
+      const children: RailItem[] = [
+        ...prs.map((pr): TaskItem => ({
           ...item,
           key: prRowKey(item.task.id, pr.key),
           copy: true,
           tags: [],
           pr,
           prStatus: pr.status,
+          fresh: changedSince({ pr }, item.task.seen_at),
         })),
+        ...threads.map((thread): TaskItem => ({
+          ...item,
+          key: prRowKey(item.task.id, thread.key),
+          copy: true,
+          tags: [],
+          thread,
+          fresh: changedSince({ thread }, item.task.seen_at),
+        })),
+      ];
+      if (children.length <= MAX_NESTED) {
+        return [item, ...children];
+      }
+      const shown = children.filter((c) => c.type === "task" && c.fresh);
+      const more = children.length - shown.length;
+      return [
+        item,
+        ...shown,
+        ...(more > 0
+          ? [
+              {
+                ...item,
+                key: `${taskKey(item.task.id)}/+`,
+                copy: true,
+                tags: [],
+                more,
+              },
+            ]
+          : []),
       ];
     });
   return (Object.keys(sections) as Section[])
@@ -525,7 +637,8 @@ export function buildRail(input: RailInput): RailSection[] {
       return {
         section,
         items,
-        count: items.filter((i) => i.type !== "project" && !isPrRow(i)).length,
+        count: items.filter((i) => i.type !== "project" && !isChildRow(i))
+          .length,
         ...(section === Section.wins
           ? {
               done: items.filter(

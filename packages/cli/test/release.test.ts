@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { DEMO_AGENT_SUBCOMMAND, scriptArgv } from "@riker/core/self";
+import {
+  DEMO_AGENT_SUBCOMMAND,
+  lastingBun,
+  scriptArgv,
+} from "@riker/core/self";
 import { VERSION } from "@riker/core/version";
 import root from "../../../package.json" with { type: "json" };
 import { installNotes } from "../script/install-notes";
@@ -44,7 +48,7 @@ test("the release notes say how to install with mise", () => {
 
 test("from source the demo's agent is bun on its script", () => {
   expect(scriptArgv("/src/fake-claude.ts", DEMO_AGENT_SUBCOMMAND)).toEqual([
-    process.execPath,
+    lastingBun(),
     "/src/fake-claude.ts",
   ]);
 });

@@ -1,5 +1,6 @@
 // Slack's kind of draft: a reply in the conversation the message came from,
-// in its thread unless it was a DM's top line.
+// always in a thread: the message's own thread, or a new one under it when
+// it was a top-level line (DMs included), so replies never add to the channel.
 
 import { messageMeta } from "@riker/core/meta";
 import type { DraftKind } from "@riker/core/plugins";
@@ -24,7 +25,7 @@ export function slackReply(
       if (meta.channel !== "slack" || !meta.slackChannel) {
         return null;
       }
-      const threadTs = meta.thread_ts ?? (meta.dm ? null : meta.ts);
+      const threadTs = meta.thread_ts ?? meta.ts;
       return {
         type: "slack_reply",
         channel: meta.slackChannel,

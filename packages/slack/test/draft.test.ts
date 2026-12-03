@@ -35,7 +35,7 @@ function slackTask(meta: Record<string, unknown>) {
 describe("a Slack draft", () => {
   const drafts = new Drafts([slackReply(async () => "posted")]);
 
-  test("replies in the thread the message came from, to its author", () => {
+  test("a top-level channel message is answered in a new thread under it", () => {
     const draft = drafts.for(slackTask({ channel: "C1", ts: "111.1" }), {
       kind: "reply",
       text: "42 seats.",
@@ -50,13 +50,29 @@ describe("a Slack draft", () => {
     expect(drafts.describe(draft!)).toBe("Slack reply to Ruth (in thread)");
   });
 
-  test("a DM's top line is answered in the DM, not a thread", () => {
+  test("a message already in a thread is answered in that thread", () => {
+    const draft = drafts.for(
+      slackTask({ channel: "C1", ts: "111.5", thread_ts: "111.1" }),
+      { kind: "reply", text: "ok" },
+    );
+    expect(draft).toMatchObject({ channel: "C1", thread_ts: "111.1" });
+  });
+
+  test("a DM's top line is answered in a thread under it, not the DM", () => {
     const draft = drafts.for(
       slackTask({ channel: "D1", ts: "5.1", dm: true }),
       { kind: "reply", text: "ok" },
     );
-    expect(draft).toMatchObject({ channel: "D1", thread_ts: undefined });
-    expect(drafts.describe(draft!)).toBe("Slack reply to Ruth");
+    expect(draft).toMatchObject({ channel: "D1", thread_ts: "5.1" });
+    expect(drafts.describe(draft!)).toBe("Slack reply to Ruth (in thread)");
+  });
+
+  test("a DM line already in a thread is answered in that thread", () => {
+    const draft = drafts.for(
+      slackTask({ channel: "D1", ts: "5.3", thread_ts: "5.1", dm: true }),
+      { kind: "reply", text: "ok" },
+    );
+    expect(draft).toMatchObject({ channel: "D1", thread_ts: "5.1" });
   });
 
   test("sends through what the plugin was given", async () => {

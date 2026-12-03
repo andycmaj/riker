@@ -297,6 +297,21 @@ const taskActions: BindingSpec<HelpCtx>[] = [
     help: "jump",
     relevant: (c) => c.coding || c.item === "project",
   },
+  // ctrl+n names the row again: a task's title, a project's name.
+  {
+    key: "ctrl+n",
+    cmd: Commands.RETITLE,
+    desc: "retitle the task",
+    help: "retitle",
+    relevant: isWork,
+  },
+  {
+    key: "ctrl+n",
+    cmd: Commands.PROJECT_RENAME,
+    desc: "rename the project (its tmux session and journal folder follow)",
+    help: "rename",
+    relevant: (c) => c.item === "project",
+  },
   {
     key: "shift+m",
     cmd: Commands.MOVE_TO_PROJECT,
@@ -1112,6 +1127,21 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       desc: "actions: summarize the work, ... (pick one)",
       help: "actions",
       relevant: isWork,
+    },
+    // ctrl+n names the row again: a task's title, a project's name.
+    {
+      key: "ctrl+n",
+      cmd: Commands.RETITLE,
+      desc: "retitle the task",
+      help: "retitle",
+      relevant: isWork,
+    },
+    {
+      key: "ctrl+n",
+      cmd: Commands.PROJECT_RENAME,
+      desc: "rename the project (its tmux session and journal folder follow)",
+      help: "rename",
+      relevant: (c) => c.item === "project",
     },
     {
       key: "shift+m",

@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { lstatSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { codingBrief, turnPrompt } from "../src/agents";
 import { Engine } from "../src/engine";
+import { journalFile, writeJournal } from "../src/journal";
 import {
   projectContext,
   projectDetail,
@@ -297,6 +300,7 @@ describe("the project file the owner edits", () => {
     );
     expect(text).toContain(`## Docs\n- the plan ${notion}`);
     expect(parseProjectDoc(text)).toEqual({
+      name: p.name,
       brief: "Ship the ledger export.",
       goals: [{ id: g.id, title: "CSV export works", status: GoalStatus.open }],
       repos: [],
@@ -351,5 +355,105 @@ describe("the project file the owner edits", () => {
     store.addProjectEdge(p.id, notion, "you", "the plan");
     applyProjectDoc(testConfig(), p.id, `## Docs\n- ${notion}`, "you");
     expect(store.linksForProject(p.id).map((l) => l.title)).toEqual([null]);
+  });
+});
+
+describe("renaming a project", () => {
+  test("project_rename moves the journal folder, leaves a link and repoints its doc", async () => {
+    await engine.runMove("project_new", { name: "Ledger" });
+    const p = store.listProjects().find((x) => x.name === "Ledger")!;
+    const task = engine.desk.newTask("Export CSV", Kind.coding, "", {
+      projectId: p.id,
+    });
+    const before = writeJournal(p, "- an entry", "2026-11-24T10:00:00Z");
+    expect(store.linksForProject(p.id).map((l) => l.url)).toEqual([before]);
+
+    const out = await engine.runMove("project_rename", {
+      project: "ledger",
+      name: "Books",
+    });
+    expect(out.ok).toBe(true);
+    expect(out.result).toStartWith(
+      "Ledger is now Books (tmux session books); journal folder moved to",
+    );
+    const now = store.getProject(p.id)!;
+    expect(now.name).toBe("Books");
+    expect(store.getTask(task.id)!.project_id).toBe(p.id);
+    const after = journalFile(now);
+    expect(after).toBe(join(dirname(dirname(before)), "books", "journal.md"));
+    expect(readFileSync(after, "utf8")).toContain("an entry");
+    expect(lstatSync(dirname(before)).isSymbolicLink()).toBe(true);
+    expect(readFileSync(before, "utf8")).toContain("an entry");
+    expect(store.linksForProject(p.id)).toMatchObject([
+      { url: after, title: "Journal" },
+    ]);
+  });
+
+  test("a folder already named for it keeps the old one in use", async () => {
+    await engine.runMove("project_new", { name: "Ledger" });
+    const p = store.listProjects().find((x) => x.name === "Ledger")!;
+    const before = writeJournal(p, "- an entry", "2026-11-24T10:00:00Z");
+    mkdirSync(join(dirname(dirname(before)), "books"), { recursive: true });
+    const out = await engine.runMove("project_rename", {
+      project: "Ledger",
+      name: "Books",
+    });
+    expect(out.result).toContain("journal folder stays at");
+    expect(journalFile(store.getProject(p.id)!)).toBe(before);
+  });
+
+  test("a project never written to just takes the name", async () => {
+    await engine.runMove("project_new", { name: "Ledger" });
+    const out = await engine.runMove("project_rename", {
+      project: "Ledger",
+      name: "Books",
+    });
+    expect(out.result).toBe("Ledger is now Books (tmux session books)");
+    const now = store.getProject(
+      store.listProjects().find((x) => x.name === "Books")!.id,
+    )!;
+    expect(journalFile(now)).toEndWith("/projects/books/journal.md");
+  });
+
+  test("a name another project has is refused, and agents may not rename", async () => {
+    await engine.runMove("project_new", { name: "Ledger" });
+    await engine.runMove("project_new", { name: "Books" });
+    const taken = await engine.runMove("project_rename", {
+      project: "Ledger",
+      name: "books",
+    });
+    expect(taken).toMatchObject({
+      ok: false,
+      result: "there is already a project Books",
+    });
+    const mine = engine.desk.newTask("mine", Kind.general);
+    const agent = await engine.runMove(
+      "project_rename",
+      { project: "Ledger", name: "Other" },
+      `agent ${store.taskRef(mine.id)}`,
+    );
+    expect(agent.ok).toBe(false);
+  });
+
+  test("a new # heading in the project file renames it", async () => {
+    await engine.runMove("project_new", { name: "Ledger" });
+    const p = store.listProjects().find((x) => x.name === "Ledger")!;
+    const text = engine.desk.projectDoc(p.id)!;
+    expect(parseProjectDoc(text).name).toBe("Ledger");
+    const said = await engine.desk.editProject(
+      p.id,
+      text
+        .replace("# Ledger", "# Books")
+        .replace("## Goals", "Brief.\n\n## Goals"),
+    );
+    expect(said).toBe("Ledger is now Books; brief rewritten");
+    expect(store.getProject(p.id)).toMatchObject({
+      name: "Books",
+      tmux_session: "books",
+      brief: "Brief.",
+    });
+    expect(
+      await engine.desk.editProject(p.id, engine.desk.projectDoc(p.id)!),
+    ).toBe("");
   });
 });

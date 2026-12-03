@@ -83,6 +83,8 @@ export interface ParsedRepo {
 }
 
 export interface ParsedProject {
+  // The # heading the file opens with: a new one renames the project.
+  name: string | null;
   brief: string;
   goals: ParsedGoal[];
   // Null when the file has no Repos heading: the repos are left alone.
@@ -99,6 +101,7 @@ export function parseProjectDoc(text: string): ParsedProject {
   const goals: ParsedGoal[] = [];
   const docs: ParsedDoc[] = [];
   let repos: ParsedRepo[] | null = null;
+  let name: string | null = null;
   let part: "brief" | "goals" | "repos" | "docs" = "brief";
   const body = text.replace(/<!--[\s\S]*?-->/g, "");
   for (const raw of body.split("\n")) {
@@ -112,7 +115,9 @@ export function parseProjectDoc(text: string): ParsedProject {
     } else if (heading === DOCS.toLowerCase()) {
       part = "docs";
     } else if (part === "brief") {
-      if (!(brief.length === 0 && line.startsWith("# "))) {
+      if (brief.length === 0 && name === null && line.startsWith("# ")) {
+        name = line.slice(2).trim() || null;
+      } else if (!(brief.length === 0 && line.startsWith("# "))) {
         brief.push(raw);
       }
     } else if (part === "goals") {
@@ -143,7 +148,7 @@ export function parseProjectDoc(text: string): ParsedProject {
       }
     }
   }
-  return { brief: brief.join("\n").trim(), goals, repos, docs };
+  return { name, brief: brief.join("\n").trim(), goals, repos, docs };
 }
 
 // Writes what changed and says it in words for a toast.

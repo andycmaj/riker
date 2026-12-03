@@ -666,7 +666,9 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       help: "dismiss",
     },
   ],
-  // Reserved while a terminal is attached: every other key goes to it.
+  // Reserved while a terminal is attached: every other key goes to it,
+  // except in the editor, which gets no ctrl key at all (ctrl+] detaches;
+  // the others here do nothing there).
   terminal: [
     {
       key: "ctrl+]",
@@ -682,16 +684,16 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
     },
     // Reserved, so the agent never gets ctrl+t (claude's todo list): it
     // still has it in its own window, where this lands you. Detached, the
-    // same jump is shift+t. A terminal with no agent (the editor) is sent
-    // the key as typed.
+    // same jump is shift+t. A terminal with no agent (ghdash) is sent the
+    // key as typed.
     {
       key: "ctrl+t",
       cmd: Commands.TERMINAL_JUMP,
       desc: "detach and jump your tmux client to the agent's window (prefix L comes back)",
       help: "tmux",
     },
-    // Reserved on an agent (a terminal with no agent, the editor, is sent
-    // the key as typed): detach, then back or Home as anywhere else. The
+    // Reserved on an agent (a terminal with no agent, ghdash, is sent the
+    // key as typed): detach, then back or Home as anywhere else. The
     // agent loses ctrl+o (claude's transcript toggle, by the owner's
     // choice), ctrl+[ (Esc still reaches it) and ctrl+a (start of line
     // in claude's prompt, and tmux's prefix where that is C-a). Each back
@@ -718,7 +720,7 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
     // Reserved, so the rail toggles while attached as it does anywhere (by
     // the owner's choice): the agent loses ctrl+e (end of line in
     // claude's prompt; End still works). You stay attached either way. A
-    // terminal with no agent (the editor) is sent the key as typed.
+    // terminal with no agent (ghdash) is sent the key as typed.
     {
       key: "ctrl+e",
       cmd: Commands.SIDEBAR_TOGGLE,

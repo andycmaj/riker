@@ -11,6 +11,7 @@ import {
 import { Commands } from "./commands";
 import {
   BoardTab,
+  altLabeled,
   helpBindings,
   keymap,
   SCOPE_LABELS,
@@ -96,7 +97,7 @@ const PLACES: {
     title: "Home",
     where: "Chat, Home selected (the Assistant), focus on the Canvas",
     scopes: ["canvas", "app"],
-    ctx: { ...task, kind: "home" },
+    ctx: { ...task, kind: "home", cards: true },
   },
   {
     id: "canvas-coding",
@@ -112,6 +113,13 @@ const PLACES: {
     where: "Typing in the box under a task",
     scopes: ["input", "canvas", "app"],
     ctx: { ...task, typing: true },
+  },
+  {
+    id: "typing-home",
+    title: "The chat box on Home",
+    where: "Typing to the Assistant, or to a project's manager on its Canvas",
+    scopes: ["input", "canvas", "app"],
+    ctx: { ...task, kind: "home", typing: true, cards: true },
   },
   {
     id: "attached",
@@ -217,7 +225,7 @@ export function keysDoc(): KeysDoc {
     ],
   });
   const scopes = Object.keys(keymap).map((scope) => {
-    const bindings = getScopeBindings(keymap, scope);
+    const bindings = getScopeBindings(keymap, scope).map(altLabeled);
     return {
       scope,
       title: SCOPE_LABELS[scope] ?? scope,

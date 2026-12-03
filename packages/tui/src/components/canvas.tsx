@@ -65,6 +65,7 @@ import { timerLine } from "@riker/core/timers";
 import { TerminalHost } from "./agent-terminal";
 import { closedLine, hasTabs, pickTab, TaskTab, TaskTabs } from "./task-tabs";
 import { ActionCard, ChatTurn } from "./chat-turn";
+import { createQaLog, QaCards, talksInCards, type QaLog } from "./qa-cards";
 import { actionTermId, unlessTyping, type TaskActions } from "./task-actions";
 import { docReviewId } from "./use-doc-review";
 import { prDashId, usePrDash } from "./use-pr-dash";
@@ -176,15 +177,48 @@ export function Canvas(props: {
     pickTab(t.id, tab);
   };
 
+  // The conversation on the Canvas, read as Q/A cards: Home, or the
+  // selected project's manager.
+  const log = createQaLog(() => scrollRef);
+  const talk = createMemo((): TaskRow | null => {
+    const t = task();
+    if (t) {
+      return talksInCards(t) ? t : null;
+    }
+    const i = item();
+    return i?.type === "project" ? (riker.manager(i.project.id) ?? null) : null;
+  });
+  const onTalk = (act: (taskId: number) => void, otherwise: () => void) => {
+    const t = talk();
+    if (t) {
+      act(t.id);
+    } else {
+      otherwise();
+    }
+  };
+
   useScope(
     "canvas",
     unlessTyping(
       {
-        [Commands.NAV_DOWN]: () => scrollRef?.scrollBy(2),
-        [Commands.NAV_UP]: () => scrollRef?.scrollBy(-2),
-        [Commands.NAV_TOP]: () => scrollRef?.scrollTo(0),
+        [Commands.NAV_DOWN]: () =>
+          onTalk(
+            (id) => log.move(id, 1),
+            () => scrollRef?.scrollBy(2),
+          ),
+        [Commands.NAV_UP]: () =>
+          onTalk(
+            (id) => log.move(id, -1),
+            () => scrollRef?.scrollBy(-2),
+          ),
+        [Commands.NAV_TOP]: () =>
+          onTalk(log.first, () => scrollRef?.scrollTo(0)),
         [Commands.NAV_BOTTOM]: () =>
-          scrollRef?.scrollTo(scrollRef.scrollHeight),
+          onTalk(log.last, () => scrollRef?.scrollTo(scrollRef.scrollHeight)),
+        [Commands.CARD_TOGGLE]: () => {
+          const t = talk();
+          return t ? log.toggle(t.id) : false;
+        },
         [Commands.SCROLL_PAGEDOWN]: () => scrollRef?.scrollBy(0.8, "viewport"),
         [Commands.SCROLL_PAGEUP]: () => scrollRef?.scrollBy(-0.8, "viewport"),
         [Commands.BACK_TO_RAIL]: leave,
@@ -273,6 +307,7 @@ export function Canvas(props: {
                         <TaskChat
                           task={t()}
                           width={width()}
+                          log={log}
                           scrollRef={(r) => (scrollRef = r)}
                         />
                       }
@@ -308,6 +343,8 @@ export function Canvas(props: {
                   props.onSay(text);
                 }}
                 onCompose={props.onCompose}
+                talk={talk}
+                log={log}
               />
             </>
           )}
@@ -328,6 +365,7 @@ export function Canvas(props: {
                     <TaskChat
                       task={m()}
                       width={width()}
+                      log={log}
                       scrollRef={(r) => (scrollRef = r)}
                     />
                   )}
@@ -338,6 +376,8 @@ export function Canvas(props: {
                   hidden={() => false}
                   onSay={props.onSay}
                   onCompose={props.onCompose}
+                  talk={talk}
+                  log={log}
                 />
               </>
             );
@@ -524,6 +564,7 @@ function TaskHeader(props: { task: TaskRow; width: number }) {
 function TaskChat(props: {
   task: TaskRow;
   width: number;
+  log: QaLog;
   scrollRef: (r: ScrollBoxRenderable) => void;
 }) {
   const riker = useRiker();
@@ -551,14 +592,16 @@ function TaskChat(props: {
     if (t.kind === Kind.home) {
       return [
         ["i", "talk"],
+        ["alt+j/k", "cards"],
+        ["space", "fold (empty box)"],
         ["@", "name a task or project"],
-        ["a", "back here from anywhere"],
       ];
     }
     if (t.kind === Kind.manager) {
       return [
         ["i", "talk to the manager"],
-        ["@", "name a task"],
+        ["alt+j/k", "cards"],
+        ["space", "fold (empty box)"],
         ["S", "stop its turn"],
       ];
     }
@@ -611,15 +654,27 @@ function TaskChat(props: {
           </box>
         )}
       </For>
-      <For each={turns()}>
-        {(turn) => (
-          <ChatTurn
-            turn={turn}
-            latestAgent={turn.id === latestAgentId()}
-            width={props.width}
-          />
-        )}
-      </For>
+      <Show
+        when={talksInCards(props.task)}
+        fallback={
+          <For each={turns()}>
+            {(turn) => (
+              <ChatTurn
+                turn={turn}
+                latestAgent={turn.id === latestAgentId()}
+                width={props.width}
+              />
+            )}
+          </For>
+        }
+      >
+        <QaCards
+          task={props.task}
+          turns={turns()}
+          log={props.log}
+          width={props.width}
+        />
+      </Show>
       <Show when={isClosed(props.task) && props.task.kind !== Kind.home}>
         <text fg={theme.textMuted}>{closedLine(props.task)}</text>
       </Show>
@@ -675,6 +730,9 @@ function ChatInput(props: {
   hidden: () => boolean;
   onSay: (text: string) => void;
   onCompose: Compose;
+  // The conversation whose cards alt+j/k and space move through, if any.
+  talk: () => TaskRow | null;
+  log: QaLog;
 }) {
   const theme = useTheme();
   const riker = useRiker();
@@ -813,6 +871,19 @@ function ChatInput(props: {
         track();
       },
       [Commands.INPUT_COMPLETE]: () => (offering() ? take() : false),
+      [Commands.CARD_UP]: () => {
+        const t = props.talk();
+        return t ? props.log.move(t.id, -1) : false;
+      },
+      [Commands.CARD_DOWN]: () => {
+        const t = props.talk();
+        return t ? props.log.move(t.id, 1) : false;
+      },
+      // Space types once the box holds anything.
+      [Commands.CARD_TOGGLE]: () => {
+        const t = props.talk();
+        return t && !(input?.value ?? "") ? props.log.toggle(t.id) : false;
+      },
       [Commands.INPUT_PICK_UP]: () => {
         if (!offering()) {
           return false;
@@ -904,10 +975,9 @@ function ChatInput(props: {
   );
 }
 
-// While the project has a manager its chat takes the Canvas, so the view
-// shrinks to a few lines over it.
-const TALKING_TASK_ROWS = 5;
-
+// A project's Canvas is its manager's conversation: the project's name,
+// counts and standing over it, never its task list (the rail folds that
+// open). Before there is a manager, what one is and how to start it.
 function ProjectView(props: {
   item: Extract<RailItem, { type: "project" }>;
   width: number;
@@ -916,24 +986,15 @@ function ProjectView(props: {
   const theme = useTheme();
   const riker = useRiker();
   const p = () => riker.project(props.item.project.id) ?? props.item.project;
-  const tasks = createMemo(() => {
-    return riker
-      .tasksForProject(p().id)
-      .filter((t) => t.status === "open" || t.status === "later");
-  });
-  const shown = () =>
-    props.talking ? tasks().slice(0, TALKING_TASK_ROWS) : tasks();
-  const more = () => tasks().length - shown().length;
   const candidates = createMemo(() =>
-    props.talking ? [] : overseerCandidates(tasks()),
+    props.talking
+      ? []
+      : overseerCandidates(
+          riker
+            .tasksForProject(p().id)
+            .filter((t) => t.status === "open" || t.status === "later"),
+        ),
   );
-  const metaOf = useLaneMeta();
-  const laneOfTask = (t: TaskRow) => {
-    const row = riker
-      .items()
-      .find((i) => i.type === "task" && i.task.id === t.id);
-    return row?.type === "task" ? metaOf(row.lane) : null;
-  };
   const standing = () => {
     const text = p().standing;
     if (!text) {
@@ -948,25 +1009,6 @@ function ProjectView(props: {
         : text,
       at,
     };
-  };
-  const row = (t: TaskRow) => {
-    const meta = laneOfTask(t);
-    return (
-      <text>
-        <span
-          style={{ fg: meta ? toneColor(theme, meta.tone) : theme.textMuted }}
-        >
-          {`${meta?.mark ?? "·"} `}
-        </span>
-        <span style={{ fg: theme.textMuted }}>{`${taskRef(t.id)}  `}</span>
-        <span style={{ fg: theme.text }}>
-          {truncate(t.title, Math.max(20, props.width - 40))}
-        </span>
-        <span style={{ fg: theme.textMuted }}>
-          {`  ${t.kind}${meta ? ` · ${meta.word}` : ""}${t.branch ? ` · ${t.branch}` : ""}`}
-        </span>
-      </text>
-    );
   };
   return (
     <box
@@ -1000,48 +1042,24 @@ function ProjectView(props: {
           </box>
         )}
       </Show>
-      <Show
-        when={props.talking}
-        fallback={
-          <scrollbox flexGrow={1} flexBasis={0} marginTop={1}>
-            <For
-              each={shown()}
-              fallback={
-                <text fg={theme.textMuted}>Nothing open here yet.</text>
-              }
-            >
-              {row}
-            </For>
-            <box marginTop={1} flexDirection="column">
+      <Show when={!props.talking}>
+        <box flexDirection="column" marginTop={1} flexGrow={1}>
+          <text fg={theme.textMuted} wrapMode="word">
+            No manager yet. Type below (i) and one starts: it reads the whole
+            project, answers about it, keeps its standing and runs its tasks.
+          </text>
+          <For each={candidates()}>
+            {(t) => (
               <text fg={theme.textMuted} wrapMode="word">
-                No manager yet. Type below (i) and one starts: it reads the
-                whole project, answers about it, keeps its standing and runs its
-                tasks.
+                {`${taskRef(t.id)} reads as an overview: make it the manager from the palette (:), its chat kept.`}
               </text>
-              <For each={candidates()}>
-                {(t) => (
-                  <text fg={theme.textMuted} wrapMode="word">
-                    {`${taskRef(t.id)} reads as an overview: make it the manager from the palette (:), its chat kept.`}
-                  </text>
-                )}
-              </For>
-            </box>
-          </scrollbox>
-        }
-      >
-        <box flexDirection="column" marginTop={1} flexShrink={0}>
-          <For each={shown()}>{row}</For>
-          <Show when={more() > 0}>
-            <text
-              fg={theme.textMuted}
-            >{`+${more()} more (fold open on the rail)`}</text>
-          </Show>
+            )}
+          </For>
         </box>
       </Show>
       <KeyHints
         hints={[
           ["i", "talk to its manager"],
-          ["space", "fold"],
           ["T", "tmux"],
           ["x", "archive"],
           ["V", "journal"],

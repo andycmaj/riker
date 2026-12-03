@@ -33,7 +33,15 @@ export function useAgentStart(
     }
   }
 
+  // Where the owner is: the mode and the task the Canvas shows. A start
+  // can take a while; if they moved on meanwhile, its answer must not pull
+  // them back to the task (RIKER-0934).
+  function here() {
+    return `${riker.mode()}:${riker.selectedKey() ?? ""}`;
+  }
+
   async function startAgent(taskId: number, opts: StartOptions = {}) {
+    const began = here();
     const task = riker.task(taskId);
     if (!task) {
       return;
@@ -75,6 +83,12 @@ export function useAgentStart(
           showToast(`${taskRef(taskId)}: ${result.warning}`, 6000, "error");
         }
         if (!coding) {
+          showToast(`${taskRef(taskId)}: agent started`);
+          return;
+        }
+        // Moved on while it started: stay put. Selecting the task later
+        // attaches its viewer (useViewer's effect).
+        if (here() !== began) {
           showToast(`${taskRef(taskId)}: agent started`);
           return;
         }

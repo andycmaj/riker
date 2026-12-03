@@ -166,6 +166,7 @@ read their own defaults under what you write:
     "agentModel": "sonnet",
     "assistantModel": "sonnet",
     "assistantSimpleModel": "haiku",
+    "assistantEffort": "",
     "projectManagerModel": "sonnet"
   },
   "opener": "open",
@@ -236,6 +237,12 @@ every hour. `0` keeps everything in the Inbox.
 keeps the model it started on, since the prompt cache is per model: the
 cheaper one only starts with a new session, and a line that needs
 `assistantModel` after it starts another.
+
+`brain.assistantEffort` is claude's `--effort` (`low`, `medium`, `high`,
+`xhigh`, `max`) for Home turns on `assistantModel`; empty is claude's
+default. Lower answers sooner, thinking less before each step. Thinking
+settings are part of the cached prefix, so a change costs one cache miss on
+the session it reaches.
 
 `brain.projectManagerModel` is what a project's manager runs on (unset, it
 is `assistantModel`). A manager's session keeps its model too: changing it

@@ -287,7 +287,14 @@ export function assistantCall(
   model: string = config.brain.assistantModel,
 ): Pick<
   BrainCall,
-  "prompt" | "system" | "model" | "tools" | "allow" | "pluginDirs" | "env"
+  | "prompt"
+  | "system"
+  | "model"
+  | "effort"
+  | "tools"
+  | "allow"
+  | "pluginDirs"
+  | "env"
 > {
   const grant = capabilityGrant("assistant", config);
   const place = heardFrom(turns);
@@ -301,6 +308,10 @@ export function assistantCall(
     ),
     system: assistantSystem(config, lines),
     model,
+    // The simple model keeps claude's default: its turns are short already.
+    ...(model === config.brain.assistantModel && config.brain.assistantEffort
+      ? { effort: config.brain.assistantEffort }
+      : {}),
     tools: [...ASSISTANT_TOOLS, ...grant.tools],
     allow: assistantAllow(config),
     pluginDirs: grant.pluginDirs,

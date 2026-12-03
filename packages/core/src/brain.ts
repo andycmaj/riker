@@ -7,6 +7,8 @@
 // from the logged-in CLI.
 
 import { logger } from "./log";
+import { learnMcpTools, unusedMcpTools } from "./mcp-tools";
+import { timing } from "./perf";
 import { claudeEnv } from "./self";
 import {
   priorSessionCost,
@@ -31,6 +33,10 @@ export interface BrainCall {
   // A JSON schema for the answer (an `as const` object literal is fine).
   schema?: JsonSchema;
   model?: string;
+  // claude's --effort (low, medium, high, xhigh, max); unset is its default.
+  // Thinking settings are part of the cached prefix: keep it the same for a
+  // session's turns.
+  effort?: string;
   cwd?: string;
   // Start a persisted session under this id, or resume one.
   sessionId?: string;
@@ -80,6 +86,18 @@ export interface BrainResult {
   // Tokens the last request carried (input, cache read and cache write):
   // the session's context as the call left it.
   context?: number;
+  // Where the time went, from the spawn (claudeBrain only).
+  timings?: BrainTimings;
+}
+
+export interface BrainTimings {
+  // Until claude's init line: process start, plugins, connectors connected.
+  initMs?: number;
+  // Until the first model reply (the first request's whole round trip,
+  // cache write included).
+  firstReplyMs?: number;
+  // Model replies at top level: one per request.
+  requests: number;
 }
 
 export interface TokenUsage {
@@ -196,6 +214,9 @@ export function claudeArgs(call: BrainCall): string[] {
   if (call.model) {
     args.push("--model", call.model);
   }
+  if (call.effort) {
+    args.push("--effort", call.effort);
+  }
   if (call.system) {
     args.push("--append-system-prompt", call.system);
   }
@@ -256,8 +277,10 @@ export interface StreamEvent {
   type: string;
   subtype?: string;
   session_id?: string;
+  // On the system/init event: every tool the model is given.
+  tools?: string[];
   // An assistant event carries its own request's usage.
-  message?: { content?: StreamContent[]; usage?: StreamUsage };
+  message?: { id?: string; content?: StreamContent[]; usage?: StreamUsage };
   result?: string;
   structured_output?: unknown;
   duration_ms?: number;
@@ -345,6 +368,14 @@ export interface StreamAcc {
   context?: number;
   // Tool calls waiting for their result, by tool_use id.
   pending?: Map<string, { name: string; input: Record<string, unknown> }>;
+  // The tools the init line listed.
+  tools?: string[];
+  // When the init line and the first reply came (Date.now()), and how many
+  // replies there were.
+  initAt?: number;
+  firstReplyAt?: number;
+  requests?: number;
+  lastReply?: string;
 }
 
 export function parseStreamLine(
@@ -365,7 +396,19 @@ export function parseStreamLine(
   if (event.session_id) {
     acc.sessionId = event.session_id;
   }
+  if (event.type === "system" && event.subtype === "init") {
+    acc.initAt ??= Date.now();
+    if (Array.isArray(event.tools)) {
+      acc.tools = event.tools;
+    }
+  }
   if (event.type === "assistant" && !event.parent_tool_use_id) {
+    acc.firstReplyAt ??= Date.now();
+    // One event per content block; a request's blocks share its id.
+    if (event.message?.id === undefined || event.message.id !== acc.lastReply) {
+      acc.requests = (acc.requests ?? 0) + 1;
+      acc.lastReply = event.message?.id;
+    }
     if (event.message?.usage) {
       acc.context = contextTokens(event.message.usage);
     }
@@ -402,9 +445,29 @@ export function parseStreamLine(
   }
 }
 
+// The connector tools this call denies so the model is not shown them
+// (core/mcp-tools.ts). None when it loads no connectors.
+function hiddenMcpTools(call: BrainCall): string[] {
+  if (!wantsMcp(call)) {
+    return [];
+  }
+  try {
+    return unusedMcpTools(call.allow);
+  } catch (err) {
+    log.warn("connector tool names unread, all shown", { err });
+    return [];
+  }
+}
+
 export async function claudeBrain(call: BrainCall): Promise<BrainResult> {
   const started = Date.now();
-  const proc = Bun.spawn(["claude", ...claudeArgs(call)], {
+  const hidden = hiddenMcpTools(call);
+  const args = claudeArgs(
+    hidden.length
+      ? { ...call, disallow: [...(call.disallow ?? []), ...hidden] }
+      : call,
+  );
+  const proc = Bun.spawn(["claude", ...args], {
     cwd: call.cwd,
     stdin: "pipe",
     stdout: "pipe",
@@ -440,6 +503,36 @@ export async function claudeBrain(call: BrainCall): Promise<BrainResult> {
         : `claude exited ${code}: ${stderr.split("\n").slice(-3).join(" ") || "no result"}`,
     );
   }
+  if (wantsMcp(call) && acc.tools) {
+    try {
+      learnMcpTools(acc.tools);
+    } catch (err) {
+      log.warn("connector tool names not kept", { err });
+    }
+  }
+  const timings: BrainTimings = {
+    initMs: acc.initAt === undefined ? undefined : acc.initAt - started,
+    firstReplyMs:
+      acc.firstReplyAt === undefined || acc.initAt === undefined
+        ? undefined
+        : acc.firstReplyAt - acc.initAt,
+    requests: acc.requests ?? 0,
+  };
+  const tag = call.spend?.role ?? "other";
+  if (timings.initMs !== undefined) {
+    timing(`brain.init.${tag}`, timings.initMs);
+  }
+  if (timings.firstReplyMs !== undefined) {
+    timing(`brain.first-reply.${tag}`, timings.firstReplyMs);
+  }
+  timing(`brain.call.${tag}`, Date.now() - started);
+  log.debug("call timings", {
+    ...timings,
+    totalMs: Date.now() - started,
+    tools: acc.tools?.length,
+    hidden: hidden.length,
+    context: acc.context,
+  });
   const denied = deniedCalls(acc.result);
   if (denied.length) {
     log.warn("permission denied", { denied, allow: call.allow ?? [] });
@@ -454,5 +547,6 @@ export async function claudeBrain(call: BrainCall): Promise<BrainResult> {
     costUsd: acc.result.total_cost_usd,
     usage: tokenUsage(acc.result),
     context: acc.context,
+    timings,
   };
 }

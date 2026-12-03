@@ -71,6 +71,10 @@ export interface RikerConfig {
     // A Home turn that is one short move or lookup (core/home-model.ts) runs
     // on this one instead, when set; empty is off.
     assistantSimpleModel?: string;
+    // claude's --effort for a Home turn on assistantModel (low, medium,
+    // high, xhigh, max); unset or empty is claude's default. Lower answers
+    // sooner: less thinking per request.
+    assistantEffort?: string;
     // A project's manager (core/manager.ts); unset or empty is
     // assistantModel.
     projectManagerModel?: string;

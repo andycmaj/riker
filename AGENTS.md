@@ -529,7 +529,13 @@ Tests live beside their package (`packages/<name>/test/`).
   it; hot paths call `timing`/`measure`/`perfStart` directly (read-model
   reads, the TUI's refresh fan-out, engine ticks, every real `mux.*` call,
   frames). Names and numbers only, never content. `riker-tools perf` reports
-  p50/p95/max per op.
+  p50/p95/max per op; each brain call adds `brain.init.<role>`,
+  `brain.first-reply.<role>` and `brain.call.<role>`.
+- **A headless call sees only the connector tools it may run**
+  (`core/mcp-tools.ts`): claude.ai connectors load whole, so `claudeBrain`
+  denies by name every `mcp__` tool an earlier init line listed that the
+  allow list does not name (Home's context 166k to 34k tokens,
+  `docs/assistant-lifecycle.md`).
 - `packages/tui/src/keymap.ts` is the single binding table. Each mode (Chat, Board) has its
   own `FocusProvider`. `TerminalsProvider` sits above both, so PTYs survive the
   switch. A key that means different things by row (`x`, `e`) gets one

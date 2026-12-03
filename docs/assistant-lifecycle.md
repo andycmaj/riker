@@ -71,8 +71,10 @@ where its cost goes.
 claude -p --output-format stream-json --verbose --setting-sources ""
   --model <homeModel's pick> --append-system-prompt <system>
   --resume <id> | --session-id <id>
+  [--effort <brain.assistantEffort>] # assistantModel turns, when set
   --tools Bash,Write,Read,Grep,Glob,WebSearch,WebFetch
   --permission-mode dontAsk --allowedTools <assistantAllow>
+  [--disallowedTools <every known connector tool not allowed>]
   [--strict-mcp-config]            # no mcp__ rule granted
 env: MCP_CONNECTION_NONBLOCKING=false   # an mcp__ rule granted
 ```
@@ -94,8 +96,22 @@ happens to them depends on the Assistant's grant
   `brainEnv` sets `MCP_CONNECTION_NONBLOCKING=false`, so every connector
   connects before the first request and its tools are present from the start
   of every turn. Strict mode is all or nothing: one grant loads every
-  connector the account has (35 tools for Slack plus Claude Docs, about 33k
-  tokens of context), and a tool runs only if a granted capability names it.
+  connector the account has, and a tool runs only if a granted capability
+  names it.
+- **Only the granted tools are shown** (`core/mcp-tools.ts`, RIKER-1006).
+  Every connector tool loaded is otherwise in the model's context, run or
+  not: with Slack, Notion and Docs read granted that was 132 tools, 405 KB of
+  schemas, 166k tokens before a word of the prompt, so Home's first turn was
+  already past `homeMaxTokens` and every turn started a new session that
+  re-sent all of it (a cold write of it took up to 8s before the first
+  reply). A deny rule takes a tool out of the model's list, but only by its
+  exact name (a server-wide one would take the granted reads too), so
+  `claudeBrain` keeps the `mcp__` names each init line lists (kv
+  `mcp.tools`, never forgetting one) and passes `--disallowedTools` for every
+  known one the call's allow list does not name. The same grants then come to
+  about 34k tokens, and Home resumes its session. A connector added on
+  claude.ai shows in full once, then is known; a newly known name changes the
+  tools a resumed session is sent, which misses the cache once.
 
 Before AUG-0162 a call with no grant had neither: connectors connected after
 the first request, so each resumed turn appended their tools as removed, then
@@ -143,6 +159,33 @@ Both made the same move on every move ask, and both lookups named the
 right tasks. Sonnet's lists were fuller ("what is waiting?" listed every
 open task, haiku only the one waiting on the owner); haiku once added a
 brief nobody asked for to a task it made.
+
+## Where a turn's time goes
+
+`claudeBrain` logs `call timings` (debug) and perf ops per role:
+`brain.init.<role>` (spawn to claude's init line), `brain.first-reply.<role>`
+(init to the first reply: the first request's round trip, a cold cache write
+included) and `brain.call.<role>`; `riker-tools perf` shows them.
+`bun packages/core/script/home-latency-bench.ts [--before] [--effort low]`
+runs asks in a row in one scratch Home with the owner's kind of grants, through
+the pool (so sessions resume or leave as they would), and prints each turn's
+wall time, init, first reply, requests, context and whether it resumed.
+
+Measured on claude 2.1.335 (RIKER-1006), Slack, Notion and Docs read granted:
+
+- **Connector wait**: spawn to init is ~0.5s with no connector and 2.2–4.8s
+  while claude waits for them (`MCP_CONNECTION_NONBLOCKING=false`). The
+  slowest granted server sets it; denying the 23 ungranted servers outright
+  changes nothing, nor does it stop them connecting. Not connecting before
+  the first request brings back the cache churn above. Tool search
+  (`ENABLE_TOOL_SEARCH`) would defer the schemas, but under `-p` claude does
+  not offer ToolSearch until a deferred tool exists, so a first request sent
+  before the connectors are up has no way to reach them: not used.
+- **Context**: 162–167k tokens a turn before, ~34k after; before, 0 of 4
+  bench turns resumed, after, every turn past the first.
+- **riker-tools**: reads take ~100ms; a move ~330ms (the engine looks for
+  moves every 250ms). Neither is where the time goes: the model's requests
+  are, 2–3s each and 2–4 per turn.
 
 ## Checking it
 

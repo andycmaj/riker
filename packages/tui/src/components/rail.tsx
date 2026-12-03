@@ -224,6 +224,10 @@ export function Rail(props: { actions: TaskActions }) {
         landCursor();
       },
       [Commands.FILTER_CLEAR]: () => riker.clearFilter(),
+      [Commands.FILTER_STARTED]: () => {
+        riker.toggleStarted();
+        landCursor();
+      },
       ...filterHandlers,
       ...props.actions,
     },
@@ -337,15 +341,23 @@ export function Rail(props: { actions: TaskActions }) {
 // Nine pills fit the rail only as mark+count with one space between. It is
 // the rail's only header: the pills already count the work. A pill says
 // little, so a line under them says in words what the lit ones show, and
-// the footer's word for showing everything again.
+// the footer's word for showing everything again. The started filter (F)
+// has no pill: it narrows what every pill counts, and the line says it.
 function FilterBar(props: { onToggle: (filter: RailFilter) => void }) {
   const riker = useRiker();
   const theme = useTheme();
   const anyOn = () => riker.railFilter().size > 0;
   const shown = () =>
-    RAIL_FILTERS.filter((f) => riker.railFilter().has(f.filter))
-      .map((f) => f.word)
-      .join(" + ");
+    [
+      riker.startedOnly() ? "started only (F)" : null,
+      anyOn()
+        ? `${RAIL_FILTERS.filter((f) => riker.railFilter().has(f.filter))
+            .map((f) => f.word)
+            .join(" + ")} · 0 all`
+        : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
   return (
     <box flexDirection="column" paddingTop={1} paddingBottom={1} flexShrink={0}>
       <box
@@ -378,11 +390,9 @@ function FilterBar(props: { onToggle: (filter: RailFilter) => void }) {
           }}
         </For>
       </box>
-      <Show when={anyOn()}>
+      <Show when={anyOn() || riker.startedOnly()}>
         <box paddingLeft={3}>
-          <text fg={theme.textMuted}>
-            {truncate(`${shown()} · 0 all`, RAIL_WIDTH - 5)}
-          </text>
+          <text fg={theme.textMuted}>{truncate(shown(), RAIL_WIDTH - 5)}</text>
         </box>
       </Show>
     </box>

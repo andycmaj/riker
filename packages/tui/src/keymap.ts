@@ -197,6 +197,13 @@ const railFilters: BindingSpec<HelpCtx>[] = [
     help: "all",
     relevant: (c) => Boolean(c.filtered),
   },
+  // Not a pill: it narrows every status to tasks whose agent has ever run.
+  {
+    key: "shift+f",
+    cmd: Commands.FILTER_STARTED,
+    desc: "filter: only started tasks (hide never-started ones), on / off",
+    help: "started",
+  },
   // One desc for all, so the ? help shows them as one "1-8" row; the rail's
   // filter bar names each pill beside its digit.
   ...RAIL_FILTERS.map((_, i) => ({

@@ -149,6 +149,7 @@ function reads(desk: LiveCheck) {
     ],
     workPrs: [[T.tasks, T.edges, T.subjects, T.messages, T.prStatus], workPrs],
     briefEditable: [[T.tasks, T.sessions], briefEditable],
+    startedTasks: [[T.tasks, T.sessions], store.startedTaskIds],
     proposals: [[T.proposals], store.proposalsForTask],
     project: [[T.projects], store.getProject],
     projects: [[T.projects], store.listProjects],

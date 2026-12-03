@@ -72,6 +72,18 @@ export const AgentState = {
 } as const;
 export type AgentState = (typeof AgentState)[keyof typeof AgentState];
 
+// The states only an agent that ran can be in. A task in one, or with any
+// session, has been started; none and queued alone say it never ran (a
+// result read can put a task that ran back to none, so its sessions count
+// too: store.startedTaskIds).
+export const STARTED_STATES: readonly AgentState[] = [
+  AgentState.working,
+  AgentState.idle,
+  AgentState.waiting,
+  AgentState.ready,
+  AgentState.stopped,
+];
+
 export interface TaskRow {
   id: number;
   title: string;

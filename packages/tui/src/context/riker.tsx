@@ -34,6 +34,7 @@ import {
   nextKey,
   rowFor,
   Section,
+  startedRail,
   walkableKeys,
   type RailFilter,
   type RailItem,
@@ -122,6 +123,10 @@ interface RikerContextValue extends ReadModel {
   toggleFilter: (filter: RailFilter) => void;
   cycleFilter: () => void;
   clearFilter: () => void;
+  // The started filter (F): only tasks whose agent has ever run, with the
+  // status filter applied over what it leaves.
+  startedOnly: Accessor<boolean>;
+  toggleStarted: () => void;
   // Home: the Assistant's thread, first on the rail.
   homeId: number;
   // Selects Home in Chat and asks for its box to take focus.
@@ -281,8 +286,13 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
     PaletteMode.CONTEXT,
   );
   const [searchShowsDone, setSearchShowsDone] = createSignal(false);
-  const filtered = createMemo(() => filterRail(rail(), railFilter()));
-  const counts = createMemo(() => filterCounts(rail()));
+  const [startedOnly, setStartedOnly] = createSignal(false);
+  // Read only while on: sessions change with every step an agent takes.
+  const startedTasks = createMemo(() =>
+    startedRail(rail(), startedOnly() ? reads.startedTasks() : null),
+  );
+  const filtered = createMemo(() => filterRail(startedTasks(), railFilter()));
+  const counts = createMemo(() => filterCounts(startedTasks()));
   // Opened +N rows, for the session: a restart closes them.
   const [expanded, setExpanded] = createSignal<Set<number>>(new Set());
   const shownRail = createMemo(() =>
@@ -371,10 +381,11 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
     // a row the filter leaves out clears the filter.
     if (
       item &&
-      railFilter().size > 0 &&
+      (railFilter().size > 0 || startedOnly()) &&
       !flattenRail(filtered()).some((i) => i.key === item.key)
     ) {
       setRailFilter(new Set<RailFilter>());
+      setStartedOnly(false);
     }
     const base = baseKey(key);
     setOffRail(!item && base?.startsWith("t") ? base : null);
@@ -647,6 +658,11 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
           setRailFilter(nextFilter(railFilter(), counts()));
         },
         clearFilter: () => setRailFilter(new Set<RailFilter>()),
+        startedOnly,
+        toggleStarted: () => {
+          redraw.flush();
+          setStartedOnly(!startedOnly());
+        },
         homeId,
         goHome,
         wantsInput,

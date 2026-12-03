@@ -306,6 +306,14 @@ filter is on, a line under the pills names it in words (each lit pill's
 A filter applies inside every section, Wins included. Project rows stay
 when a task under them stays.
 
+`F` turns the started filter on and off: only tasks whose agent has ever
+been started stay. Started is an agent in a state only a run reaches
+(working, idle, waiting, ready, stopped), or any session on record (a
+task whose result was read is back at none, but it ran). A queued task
+that never ran, and a task nobody's agent works, go. It has no pill: the
+pills count, and filter within, what it leaves, and the line under them
+says `started only (F)`.
+
 ## 4. Task tagging
 
 Marks that change neither lifecycle nor agent state:

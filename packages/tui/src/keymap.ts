@@ -71,6 +71,9 @@ export interface HelpCtx {
   // The terminal sends ctrl+[ apart from Esc (the kitty keyboard protocol;
   // never inside tmux). Without it ctrl+[ is Esc, so back is not offered.
   kittyKeys?: boolean;
+  // The Canvas shows a conversation as Q/A cards (Home, a project's
+  // manager): j/k and the box's alt+j/k move card to card.
+  cards?: boolean;
 }
 
 // In tab order (keys 1-6): Wins first.
@@ -103,13 +106,35 @@ export function helpBindings<B extends HelpBinding<HelpCtx>>(
   reachable: B[],
   ctx: HelpCtx,
 ): B[] {
-  const live = reachable.filter(
-    (b) =>
-      (!ctx.attached || b.scope === "terminal") && (b.relevant?.(ctx) ?? true),
-  );
+  const live = reachable
+    .filter(
+      (b) =>
+        (!ctx.attached || b.scope === "terminal") &&
+        (b.relevant?.(ctx) ?? true),
+    )
+    .map((b) => altLabeled(b));
   // dropShadowed filters without copying; keep the caller's element type.
   const kept = new Set<HelpBinding<HelpCtx>>(dropShadowed(live));
   return live.filter((b) => kept.has(b));
+}
+
+// opentui-app's key label drops alt, so alt+k would read as a bare k (and
+// shadow the k bound in an outer pane). Put it back from the table.
+export function altLabeled<B extends HelpBinding<HelpCtx>>(b: B): B {
+  const key = altKeys().get(`${b.scope ?? "app"} ${b.cmd}`);
+  return key && b.keys === key.slice("alt+".length) ? { ...b, keys: key } : b;
+}
+
+let altKeyIndex: Map<string, string> | undefined;
+function altKeys(): Map<string, string> {
+  altKeyIndex ??= new Map(
+    Object.entries(defaultKeymap).flatMap(([scope, specs]) =>
+      specs
+        .filter((s) => s.key.startsWith("alt+"))
+        .map((s): [string, string] => [`${scope} ${s.cmd}`, s.key]),
+    ),
+  );
+  return altKeyIndex;
 }
 
 // Keys whose handlers still act while the chat box has focus (shell.tsx
@@ -594,6 +619,13 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
   canvas: quietWhileTyping([
     ...(navBindings() as BindingSpec<HelpCtx>[]),
     {
+      key: "space",
+      cmd: Commands.CARD_TOGGLE,
+      desc: "open / fold the Q/A card",
+      help: "fold",
+      relevant: (c) => Boolean(c.cards),
+    },
+    {
       key: "escape",
       cmd: Commands.BACK_TO_RAIL,
       desc: "back to the rail",
@@ -634,6 +666,29 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
     },
     { key: "up", cmd: Commands.INPUT_PICK_UP, desc: "@: previous suggestion" },
     { key: "down", cmd: Commands.INPUT_PICK_DOWN, desc: "@: next suggestion" },
+    // ctrl+j/k never reach Riker inside tmux (newline, vim-tmux-navigator);
+    // alt gets through as Esc plus the letter.
+    {
+      key: "alt+k",
+      cmd: Commands.CARD_UP,
+      desc: "previous Q/A card",
+      help: "cards",
+      relevant: (c) => Boolean(c.cards),
+    },
+    {
+      key: "alt+j",
+      cmd: Commands.CARD_DOWN,
+      desc: "next Q/A card",
+      relevant: (c) => Boolean(c.cards),
+    },
+    // Only while the box is empty: once there is text, space types.
+    {
+      key: "space",
+      cmd: Commands.CARD_TOGGLE,
+      desc: "open / fold the Q/A card (empty box)",
+      help: "fold",
+      relevant: (c) => Boolean(c.cards),
+    },
     {
       key: "ctrl+g",
       cmd: Commands.INPUT_EDITOR,

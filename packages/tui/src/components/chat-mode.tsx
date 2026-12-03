@@ -11,6 +11,7 @@ import { isClosed, taskRef } from "@riker/core/rows";
 import { AgentState, Kind } from "@riker/core/types";
 import { CHAT_HELP_OPTIONS, type HelpCtx } from "../keymap";
 import { Canvas, showsTabs } from "./canvas";
+import { talksInCards } from "./qa-cards";
 import { RikerFooter } from "./footer";
 import { Rail, RAIL_WIDTH } from "./rail";
 import { useShell } from "./shell";
@@ -195,6 +196,7 @@ export function ChatMode() {
         coding: false,
         started: false,
         pr: false,
+        cards: Boolean(manager),
       };
     }
     const t = item.task;
@@ -214,6 +216,7 @@ export function ChatMode() {
       pr: child ? child === ChildKind.pr : riker.taskPr(t) !== null,
       child,
       closed: isClosed(t),
+      cards: talksInCards(t),
       actions: actionsFor(riker.desk.config(), riker.task(t.id) ?? t).map(
         (a) => a.name,
       ),

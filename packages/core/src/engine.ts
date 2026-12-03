@@ -25,6 +25,7 @@ import * as store from "./store";
 import { ActionEvent } from "./task-actions";
 import { settleStaleTurns } from "./turn-check";
 import { fireDue } from "./timers";
+import { expireInbox } from "./inbox";
 import {
   offStatus,
   type Connector,
@@ -251,6 +252,8 @@ export class Engine {
     this.watchTmux();
     this.fireTimers();
     this.timers.push(setInterval(() => this.fireTimers(), 30_000));
+    this.expireInbox();
+    this.timers.push(setInterval(() => this.expireInbox(), 60 * 60_000));
     this.watchMoves();
     this.timers.push(
       setInterval(() => {
@@ -303,6 +306,20 @@ export class Engine {
       }
     }
     return fired;
+  }
+
+  // Archives Inbox rows past config inbox.expireDays (core/inbox.ts).
+  expireInbox(at = new Date()): number {
+    try {
+      const { messages, ideas } = expireInbox(this.options.config.get(), at);
+      if (messages + ideas > 0) {
+        log.info("inbox archived", { messages, ideas });
+      }
+      return messages + ideas;
+    } catch (err) {
+      log.error("inbox expiry failed", { err: errorMessage(err) });
+      return 0;
+    }
   }
 
   private merging = false;

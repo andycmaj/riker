@@ -310,7 +310,11 @@ Tests live beside their package (`packages/<name>/test/`).
 - **The Inbox is the Board's tab 4** (`core/inbox.ts`,
   `components/inbox-tab.tsx`): every message triage saw and every Advisor
   idea, newest first, with the chain that routed it. Every inbox and
-  triage action lives there; the rail holds tasks and projects only.
+  triage action lives there; the rail holds tasks and projects only. A row
+  older than config `inbox.expireDays` is archived (`archived_at` on
+  `messages` and `ideas`, by the engine's sweep at start and hourly):
+  only the `archived` filter shows it, and nothing is deleted, since
+  tasks, turns, triage runs and edges read those rows.
 - **Config is handed down, never reached for** (`core/config.ts`). An entry
   point makes the `ConfigSource`: `index.tsx` a `fileConfig()` (config.json,
   re-read when its mtime changes), tests (`freshHome()`, `testConfig()`) and

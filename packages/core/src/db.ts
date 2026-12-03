@@ -777,6 +777,10 @@ const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
   // The Subject its thread is (subjects.ts): GitHub's spelling of a repo
   // keeps its case in thread_key, and the edges hold the key.
   { table: "messages", column: "subject_key", ddl: "TEXT" },
+  // When the Inbox stopped showing it (core/inbox.ts expireInbox). The row
+  // stays: tasks, turns, triage runs and edges still point at it.
+  { table: "messages", column: "archived_at", ddl: "TEXT" },
+  { table: "ideas", column: "archived_at", ddl: "TEXT" },
 ];
 
 // Agent states renamed or merged (docs/rail-status-design.md): blocked is

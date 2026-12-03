@@ -55,14 +55,23 @@ async function mount() {
     setup.mockInput.pressEnter();
     await settle();
   };
-  return { engine, task, setup, settle, selectRow, viewers, letGo: () => letGo() };
+  return {
+    engine,
+    task,
+    setup,
+    settle,
+    selectRow,
+    viewers,
+    letGo: () => letGo(),
+  };
 }
 
 // RIKER-0934: s starts the agent, which can take a while. Moving on to
 // another task meanwhile must not be undone when the start answers: the
 // Canvas stays on where you went and no viewer attaches for the started task.
 test("a start that answers after you moved on leaves you where you are", async () => {
-  const { engine, task, setup, settle, selectRow, viewers, letGo } = await mount();
+  const { engine, task, setup, settle, selectRow, viewers, letGo } =
+    await mount();
   // Home is selected at start; walk down to the task and select it.
   await selectRow(4);
   expect(setup.captureCharFrame()).toContain(task.title);

@@ -97,6 +97,13 @@ export interface RikerConfig {
     idleMinutes: number;
     homeMaxTokens: number;
   };
+  // How long a message or Advisor idea stays in the Inbox, in days, from
+  // when it arrived, whatever it led to. Past it the row is archived:
+  // hidden, still under the Inbox's archived filter, never deleted, so a
+  // task keeps its thread. 0 keeps everything.
+  inbox: {
+    expireDays: number;
+  };
   // Makes a task's worktree. {repo_path}, {create} (-c or empty) and
   // {branch} are filled in; stdout is wt's JSON, or a path on the last line.
   worktreeCommand: string;
@@ -199,6 +206,7 @@ export const DEFAULT_CONFIG: RikerConfig = {
   maxActiveAgents: 4,
   spend: { capEnabled: true, dailyUsd: 25 },
   chat: { idleMinutes: 55, homeMaxTokens: 60_000 },
+  inbox: { expireDays: 14 },
   worktreeCommand:
     "wt -C {repo_path} switch {create} {branch} --no-cd --format json -y",
   autostart: true,
@@ -271,6 +279,7 @@ export function mergeConfig(
     brain: { ...DEFAULT_CONFIG.brain, ...raw.brain },
     spend: { ...DEFAULT_CONFIG.spend, ...raw.spend },
     chat: { ...DEFAULT_CONFIG.chat, ...raw.chat },
+    inbox: { ...DEFAULT_CONFIG.inbox, ...raw.inbox },
     triage: {
       ...DEFAULT_CONFIG.triage,
       ...raw.triage,

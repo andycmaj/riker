@@ -3,6 +3,7 @@
 // the database.
 
 import { REF_PREFIX, refNumber } from "./brand";
+import { EdgeKind } from "./edges";
 import {
   TaskStatus,
   TurnRole,
@@ -118,6 +119,8 @@ export function actionRailWord(
 export interface DocLink {
   label: string;
   url: string;
+  // The heading it is listed under (storyLinks); none for a flat list.
+  group?: string;
 }
 
 type PrLink = { repo: string; number: number; url: string };
@@ -148,4 +151,84 @@ export function docLinks(parts: {
   ];
   const seen = new Set<string>();
   return all.filter((l) => !seen.has(l.url) && Boolean(seen.add(l.url)));
+}
+
+// What a task's story reader lists: every Subject the task has an edge to,
+// under the edge that ties it (a Subject on two edges is listed under the
+// first of LINK_GROUPS), then the thread it came from when no edge names
+// it, then its project's docs. Numbered straight through, one row per URL.
+export const LINK_GROUPS = [
+  [EdgeKind.worksOn, "Works on"],
+  [EdgeKind.reviews, "Reviews"],
+  [EdgeKind.cameFrom, "Came from"],
+  [EdgeKind.follows, "Follows"],
+  [EdgeKind.refs, "Links"],
+] as const;
+export const PROJECT_DOCS = "Project docs";
+
+export interface LinkedSubject {
+  subject: {
+    key: string;
+    type: string;
+    title: string | null;
+    url: string | null;
+  };
+  kinds: string[];
+  // A refs edge's note is the title it was linked with.
+  note: string | null;
+}
+
+// A GitHub item's key is `github:owner/repo#N`; what a task works on or
+// reviews is a PR whatever the item's type says.
+function subjectLabel(s: LinkedSubject, url: string, kind: string): string {
+  const item = s.subject.key.match(/^github:([^#\s]+#\d+)$/)?.[1];
+  if (item) {
+    const pr =
+      s.subject.type === "pr" ||
+      kind === EdgeKind.worksOn ||
+      kind === EdgeKind.reviews;
+    const title = s.note ?? s.subject.title;
+    return `${pr ? "PR " : ""}${item}${title ? ` ${title}` : ""}`;
+  }
+  return s.note ?? s.subject.title ?? url.replace(/^(https?|file):\/\//, "");
+}
+
+export function storyLinks(parts: {
+  subjects: LinkedSubject[];
+  // The Slack threads it follows, by key: what each is about, and its link.
+  threads?: { key: string; url: string | null; title: string }[];
+  source?: string | null;
+  project?: { url: string; title: string | null }[];
+}): DocLink[] {
+  const short = (u: string) => u.replace(/^(https?|file):\/\//, "");
+  const listed: DocLink[] = [];
+  for (const [kind, group] of LINK_GROUPS) {
+    for (const s of parts.subjects) {
+      const first = LINK_GROUPS.find(([k]) => s.kinds.includes(k))?.[0];
+      if (first !== kind) {
+        continue;
+      }
+      const thread = parts.threads?.find((t) => t.key === s.subject.key);
+      const url = s.subject.url ?? thread?.url ?? s.subject.key;
+      const label = thread ? thread.title : subjectLabel(s, url, kind);
+      listed.push({ label, url, group });
+    }
+  }
+  if (parts.source) {
+    listed.push({ label: "thread", url: parts.source, group: "Came from" });
+  }
+  for (const l of parts.project ?? []) {
+    listed.push({
+      label: l.title ?? short(l.url),
+      url: l.url,
+      group: PROJECT_DOCS,
+    });
+  }
+  const seen = new Set<string>();
+  const kept = listed.filter(
+    (l) => !seen.has(l.url) && Boolean(seen.add(l.url)),
+  );
+  // Grouped again, so a source thread lands beside the other Came from.
+  const order = [...LINK_GROUPS.map(([, g]) => g as string), PROJECT_DOCS];
+  return order.flatMap((g) => kept.filter((l) => l.group === g));
 }

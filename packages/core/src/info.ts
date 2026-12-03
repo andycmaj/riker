@@ -1,5 +1,6 @@
-// What I shows: everything Riker knows about a rail item, as labeled rows
+// What I shows: the fields Riker keeps on a rail item, as labeled rows
 // under headings. Empty facts are left out, so a fresh to-do reads short.
+// Links and the story are V's (the story reader), not fields.
 
 import { existsSync } from "node:fs";
 import { parseFiles } from "./files";
@@ -10,7 +11,6 @@ import { projectProgress } from "./lookup";
 import type { RikerConfig } from "./config";
 import {
   journalSwitch,
-  lines,
   projectStoryDefault,
   storySwitch,
   switchWords,
@@ -18,18 +18,12 @@ import {
 import { journalExists, journalFile } from "./journal";
 import * as store from "./store";
 import { timerLine, timerRef } from "./timers";
-import {
-  GoalStatus,
-  TimerKind,
-  type ProjectRow,
-  type StoryRow,
-  type TaskRow,
-} from "./types";
+import { GoalStatus, TimerKind, type ProjectRow, type TaskRow } from "./types";
 
 export interface InfoRow {
   label: string;
   value: string;
-  // What enter opens: the links on a task and the thread it came from.
+  // What enter opens: the thread a task came from, a journal's file.
   open?: string;
 }
 
@@ -69,35 +63,10 @@ function section(
   };
 }
 
-// The task's story switch (J flips it) and its current version.
-function storySection(
-  config: RikerConfig,
-  task: TaskRow,
-  now: Date,
-): InfoSection {
-  const v = store.currentStory(task.id);
-  const part = (
-    key: keyof StoryRow,
-    label: string,
-  ): [string, string | null] => {
-    const items = v ? lines(String(v[key] ?? "")) : [];
-    return [label, items.length ? items.join("; ") : null];
-  };
-  return section("Story", [
-    [
-      "switch",
-      `${switchWords("story", storySwitch(config, task))}; J flips it, V reads it`,
-    ],
-    ["as of", v ? `${when(v.at, now)} by ${v.by}` : null],
-    part("pinned", "pinned"),
-    part("goals", "goals"),
-    part("now", "now"),
-    part("decisions", "decisions"),
-    part("blocked", "blocked"),
-    part("next", "next"),
-    part("questions", "questions"),
-    ["versions", v ? store.storiesFor(task.id).length : null],
-  ]);
+// The task's story switch, as the Task section's field.
+function storyWords(config: RikerConfig, task: TaskRow): string {
+  const s = storySwitch(config, task);
+  return `${s.on ? "on" : "off"} (${s.from}); J flips it, V reads it`;
 }
 
 // The project's journal switch (J flips it), its file and its tasks'
@@ -117,7 +86,12 @@ function journalSection(config: RikerConfig, project: ProjectRow): InfoSection {
   return s;
 }
 
-function taskSections(task: TaskRow, lane: Lane, now: Date): InfoSection[] {
+function taskSections(
+  task: TaskRow,
+  lane: Lane,
+  now: Date,
+  config?: RikerConfig,
+): InfoSection[] {
   const messages = store.messagesForTask(task.id);
   const turns = store.turnsForTask(task.id);
   const sessions = store.sessionsForTask(task.id);
@@ -151,6 +125,7 @@ function taskSections(task: TaskRow, lane: Lane, now: Date): InfoSection[] {
         task.priority_pinned ? `${task.priority} (set by you)` : task.priority,
       ],
       ["waiting on", task.waiting_on],
+      ["story", config ? storyWords(config, task) : null],
       ["remind", when(task.remind_at, now)],
       ...store
         .timersForTask(task.id)
@@ -177,12 +152,6 @@ function taskSections(task: TaskRow, lane: Lane, now: Date): InfoSection[] {
         last ? `${last.author_name}, ${when(last.received_at, now)}` : null,
       ],
     ]),
-    {
-      title: "Links",
-      rows: store
-        .linksForTask(task.id)
-        .map((l) => ({ label: l.title ?? "link", value: l.url, open: l.url })),
-    },
     section("Agent", [
       ["state", task.agent_state === "none" ? null : task.agent_state],
       ["says", task.agent_says],
@@ -209,10 +178,7 @@ export function itemInfo(
   switch (item.type) {
     case "task": {
       const fresh = store.getTask(item.task.id) ?? item.task;
-      const sections = taskSections(fresh, item.lane, now);
-      return config
-        ? [...sections, storySection(config, fresh, now)]
-        : sections;
+      return taskSections(fresh, item.lane, now, config);
     }
     case "project": {
       const fresh = store.getProject(item.project.id) ?? item.project;
@@ -241,14 +207,6 @@ export function itemInfo(
               label: `${store.goalRef(g.goal.id)} ${g.goal.status}`,
               value: `${g.goal.title} (${g.tasks.length ? `${g.done}/${g.tasks.length} tasks done` : "no tasks yet"})`,
             })),
-        },
-        {
-          title: "Docs",
-          rows: store.linksForProject(fresh.id).map((l) => ({
-            label: l.title ?? "link",
-            value: l.url,
-            open: l.url,
-          })),
         },
         ...(config ? [journalSection(config, fresh)] : []),
       ].filter((s) => s.rows.length > 0);

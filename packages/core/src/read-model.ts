@@ -131,6 +131,10 @@ function reads(desk: LiveCheck) {
     message: [[T.messages], store.getMessage],
     taskLinks: [[T.edges, T.subjects], store.linksForTask],
     taskSubjects: [[T.edges, T.subjects], store.subjectsOfTask],
+    followedThreads: [
+      [T.edges, T.subjects, T.messages],
+      (taskId: number) => threadsByTask().get(taskId) ?? [],
+    ],
     related: [[T.edges, T.subjects, T.tasks], store.related],
     timers: [[T.timers], store.timersForTask],
     pendingTimers: [[T.timers], store.pendingTimers],
@@ -154,6 +158,7 @@ function reads(desk: LiveCheck) {
     knowledge: [[T.knowledge], store.listKnowledge],
     notes: [[T.notes, T.tasks], store.listNotes],
     notesLeft: [[T.notes], store.notesLeftFor],
+    taskNotes: [[T.notes], store.notesForTask],
     searchSources: [
       [T.messages, T.turns, T.edges, T.subjects, T.people],
       searchSources,

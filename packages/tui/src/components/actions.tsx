@@ -44,7 +44,13 @@ import {
 import { strayLabel, type Stray } from "@riker/core/strays";
 import { prChip, type PrRef } from "@riker/core/pr";
 import { baseKey, neighborKey, type RailItem } from "@riker/core/rail";
-import { actionAnswers, docLinks, isClosed, taskRef } from "@riker/core/rows";
+import {
+  actionAnswers,
+  docLinks,
+  isClosed,
+  storyLinks,
+  taskRef,
+} from "@riker/core/rows";
 import { noteRef } from "@riker/core/task-notes";
 import { postComments } from "@riker/code-review-plannotator/guide";
 import { OPEN_REVIEW_TITLE } from "@riker/core/guide-turn";
@@ -1331,7 +1337,8 @@ export function useActions(dialogs: Dialogs) {
   const copied = (ok: boolean) =>
     showToast(ok ? "Copied" : "No clipboard here", 2000, ok ? "info" : "error");
 
-  // V on a task: its story as markdown, read from the story as it is now.
+  // V on a task: its story as markdown, read from the story as it is now,
+  // under every link the task holds.
   function readStory(task: TaskRow) {
     const ref = taskRef(task.id);
     const project = task.project_id ? riker.project(task.project_id) : null;
@@ -1356,11 +1363,10 @@ export function useActions(dialogs: Dialogs) {
         }
         links={() => {
           const now = riker.task(task.id) ?? task;
-          return docLinks({
-            pr: riker.taskPr(now),
-            prs: riker.workPrs(now).map((w) => w.pr),
+          return storyLinks({
+            subjects: riker.taskSubjects(task.id),
+            threads: riker.followedThreads(task.id),
             source: now.url,
-            task: riker.taskLinks(task.id),
             project: now.project_id ? riker.projectLinks(now.project_id) : [],
           });
         }}
@@ -1500,7 +1506,8 @@ export function useActions(dialogs: Dialogs) {
       [Commands.KIND]: onTask(changeKind),
       [Commands.WAIT_ON]: onTask(waitOn),
       [Commands.TYPE]: () => {
-        if (get()?.type !== "task") {
+        const item = get();
+        if (item?.type !== "task" || item.task.kind === Kind.coding) {
           return false;
         }
         typeInto();

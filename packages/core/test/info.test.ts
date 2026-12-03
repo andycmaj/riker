@@ -5,7 +5,9 @@ import type { RailItem } from "../src/rail";
 import { EdgeKind } from "../src/edges";
 import * as store from "../src/store";
 import { Kind, SessionKind } from "../src/types";
-import { freshHome } from "./support/helpers";
+import { editStory } from "../src/story";
+import { projectSummary } from "../src/lookup";
+import { config, freshHome } from "./support/helpers";
 
 function taskItem(task: ReturnType<typeof store.createTask>): RailItem {
   return {
@@ -75,7 +77,7 @@ describe("task info", () => {
     expect(value(item, "lane")).toBe("asked you");
   });
 
-  test("the thread and attached links are what enter opens", () => {
+  test("fields only: links and the story are left to V", () => {
     const t = store.createTask({
       title: "fix login",
       kind: Kind.coding,
@@ -89,12 +91,35 @@ describe("task info", () => {
       "you",
       "Design",
     );
-    const rows = itemInfo(taskItem(store.getTask(t.id)!)).flatMap(
-      (s) => s.rows,
+    editStory(t.id, "## Next steps\n- story-next-0331");
+    const item = taskItem(store.getTask(t.id)!);
+    const sections = itemInfo(item, new Date(), config());
+    expect(sections.map((s) => s.title)).toEqual(["Task", "Source"]);
+    const rows = sections.flatMap((s) => s.rows);
+    // The thread it came from is a field; the attached link is not.
+    expect(rows.filter((r) => r.open).map((r) => r.label)).toEqual(["url"]);
+    expect(rows.some((r) => r.value.includes("claude.ai"))).toBe(false);
+    expect(rows.some((r) => r.value.includes("story-next-0331"))).toBe(false);
+    // Whether it keeps a story is a field.
+    expect(rows.find((r) => r.label === "story")?.value).toMatch(
+      /^(on|off) \(.+\); J flips it, V reads it$/,
     );
-    expect(rows.filter((r) => r.open).map((r) => [r.label, r.open])).toEqual([
-      ["url", "https://github.com/acme/api/issues/12"],
-      ["Design", "https://claude.ai/code/artifact/abc"],
-    ]);
+  });
+});
+
+describe("project info", () => {
+  beforeEach(() => freshHome());
+
+  test("its docs are left to V", () => {
+    const p = store.createProject({ name: "infra", tmuxSession: "infra" });
+    store.addProjectEdge(p.id, "https://x.test/runbook", "you", "Runbook");
+    const item: RailItem = {
+      type: "project",
+      key: `p${p.id}`,
+      at: p.created_at,
+      ...projectSummary(p),
+    };
+    const rows = itemInfo(item, new Date(), config()).flatMap((s) => s.rows);
+    expect(rows.some((r) => r.value.includes("x.test"))).toBe(false);
   });
 });

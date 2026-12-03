@@ -1,7 +1,9 @@
-// The Canvas: the selected row. A task is its chat (or, while a
-// coding agent's terminal is open, that terminal; or ghdash on its PR, while
-// the owner has that open), with the draft pinned above the box; an FYI or an
-// Advisor idea shows the item itself.
+// The Canvas: the selected row. A task is its header (the status lines)
+// over its tabs, Brief, Notes and Updates (task-tabs.tsx), or, while a
+// coding agent's terminal is open, that terminal (or ghdash on its PR,
+// while the owner has that open), with the draft pinned above the box.
+// Home, a project's manager and a System task are their chat. A coding
+// task has no box: its agent is talked to in its terminal.
 
 import {
   createEffect,
@@ -39,12 +41,7 @@ import type { Lane, LaneMeta } from "@riker/core/lanes";
 import { proposalHeadline } from "@riker/core/knowledge";
 import { prChip, prLine } from "@riker/core/pr";
 import { usd } from "@riker/core/spend";
-import {
-  journalSwitch,
-  lines,
-  storySwitchOf,
-  switchWords,
-} from "@riker/core/digests";
+import { journalSwitch, lines, switchWords } from "@riker/core/digests";
 import {
   type Mention,
   mentionAt,
@@ -65,8 +62,8 @@ import {
 import { inTmux } from "@riker/core/driver";
 import { overseerCandidates } from "@riker/core/manager";
 import { timerLine } from "@riker/core/timers";
-import { noteRef } from "@riker/core/task-notes";
 import { TerminalHost } from "./agent-terminal";
+import { closedLine, hasTabs, pickTab, TaskTab, TaskTabs } from "./task-tabs";
 import { ActionCard, ChatTurn } from "./chat-turn";
 import { actionTermId, unlessTyping, type TaskActions } from "./task-actions";
 import { docReviewId } from "./use-doc-review";
@@ -128,6 +125,11 @@ export function chatHidden(terminals: Terminals, task: TaskRow): boolean {
   );
 }
 
+// Whether the task's Canvas shows its tabs: work with no terminal over it.
+export function showsTabs(terminals: Terminals, task: TaskRow): boolean {
+  return hasTabs(task) && !chatHidden(terminals, task);
+}
+
 type Compose = (initial: string, keep: (text: string) => void) => void;
 
 export function Canvas(props: {
@@ -162,6 +164,17 @@ export function Canvas(props: {
   const attached = () =>
     isPaneFocused("canvas") && Boolean(dash() ?? term()?.running);
   const editor = () => terminals.get("editor");
+  const tabbed = () => {
+    const t = task();
+    return Boolean(t && showsTabs(terminals, t));
+  };
+  const showTab = (tab: TaskTab) => {
+    const t = task();
+    if (!t || !tabbed() || editor()) {
+      return false;
+    }
+    pickTab(t.id, tab);
+  };
 
   useScope(
     "canvas",
@@ -175,6 +188,9 @@ export function Canvas(props: {
         [Commands.SCROLL_PAGEDOWN]: () => scrollRef?.scrollBy(0.8, "viewport"),
         [Commands.SCROLL_PAGEUP]: () => scrollRef?.scrollBy(-0.8, "viewport"),
         [Commands.BACK_TO_RAIL]: leave,
+        [Commands.CANVAS_TAB_1]: () => showTab(TaskTab.brief),
+        [Commands.CANVAS_TAB_2]: () => showTab(TaskTab.notes),
+        [Commands.CANVAS_TAB_3]: () => showTab(TaskTab.updates),
         ...props.actions,
       },
       () => isPaneFocused("input"),
@@ -191,11 +207,17 @@ export function Canvas(props: {
     ),
   );
 
-  // A newly selected item opens at its newest line.
+  // A newly selected item opens at its newest line; task tabs place their
+  // own (task-tabs.tsx).
   createEffect(
     on(
       () => riker.selectedKey(),
-      () => queueMicrotask(() => scrollRef?.scrollTo(scrollRef.scrollHeight)),
+      () =>
+        queueMicrotask(() => {
+          if (!tabbed()) {
+            scrollRef?.scrollTo(scrollRef.scrollHeight);
+          }
+        }),
     ),
   );
 
@@ -245,11 +267,22 @@ export function Canvas(props: {
                 <Show
                   when={term()}
                   fallback={
-                    <TaskChat
-                      task={t()}
-                      width={width()}
-                      scrollRef={(r) => (scrollRef = r)}
-                    />
+                    <Show
+                      when={hasTabs(t())}
+                      fallback={
+                        <TaskChat
+                          task={t()}
+                          width={width()}
+                          scrollRef={(r) => (scrollRef = r)}
+                        />
+                      }
+                    >
+                      <TaskTabs
+                        task={t()}
+                        width={width()}
+                        scrollRef={(r) => (scrollRef = r)}
+                      />
+                    </Show>
                   }
                 >
                   {(tm: Accessor<TermState>) => (
@@ -269,8 +302,11 @@ export function Canvas(props: {
               <ChatInput
                 draft={`t${t().id}`}
                 placeholder={placeholderFor(t())}
-                hidden={attached}
-                onSay={props.onSay}
+                hidden={() => attached() || t().kind === Kind.coding}
+                onSay={(text) => {
+                  pickTab(t().id, TaskTab.updates);
+                  props.onSay(text);
+                }}
                 onCompose={props.onCompose}
               />
             </>
@@ -333,18 +369,6 @@ function TaskHeader(props: { task: TaskRow; width: number }) {
       : "typed by you";
     return `${from} · ${dayClock(props.task.created_at, riker.now())}`;
   });
-  // One line of what is attached: titles, else the bare address. o opens.
-  const links = createMemo(() => {
-    const names = riker
-      .taskLinks(props.task.id)
-      .map((l) => l.title ?? l.url.replace(/^https?:\/\//, ""));
-    return names.length
-      ? truncate(
-          `links · ${names.join(" · ")}  (o opens)`,
-          Math.max(20, props.width - 4),
-        )
-      : null;
-  });
   // What is due on it: follow-ups, schedules, the reminder.
   const timers = createMemo(() => {
     const lines = riker
@@ -354,16 +378,6 @@ function TaskHeader(props: { task: TaskRow; width: number }) {
       ? truncate(`timers · ${lines.join(" · ")}`, Math.max(20, props.width - 4))
       : null;
   });
-  // What other agents left for its agent: one line each, wrapped. The
-  // palette's context mode takes one off.
-  const notesLeft = createMemo(() =>
-    riker
-      .notesLeft(props.task.id)
-      .map(
-        (n) =>
-          `note ${noteRef(n.id)} · ${n.author} · ${dayClock(n.created_at, riker.now())} · ${n.body}`,
-      ),
-  );
   // The task's PR as of the last read; P opens it in ghdash. Several PRs
   // it works on are a word each.
   const pr = createMemo(() => {
@@ -400,36 +414,6 @@ function TaskHeader(props: { task: TaskRow; width: number }) {
       text: truncate(`${text}  (P ghdash)`, Math.max(20, props.width - 4)),
       tone: status ? prChip(status).tone : ("muted" as const),
     };
-  });
-  // Its story, when on: the owner's pins, the next step, what blocks it.
-  // V reads all of it; J turns it off.
-  const story = createMemo(() => {
-    const t = props.task;
-    const project = t.project_id ? riker.project(t.project_id) : null;
-    if (!storySwitchOf(riker.desk.config(), t, project).on) {
-      return null;
-    }
-    const v = riker.story(t.id);
-    const width = Math.max(20, props.width - 4);
-    if (!v) {
-      return truncate(
-        "story · written up when a session finishes  (V read, J off)",
-        width,
-      );
-    }
-    const first = (field: string, label: string) => {
-      const item = lines(field)[0];
-      return item ? `${label}: ${item}` : null;
-    };
-    const parts = [
-      ...lines(v.pinned).map((p) => `pinned: ${p}`),
-      first(v.next, "next"),
-      first(v.blocked, "blocked"),
-    ].filter(Boolean);
-    return truncate(
-      `story · ${parts.join(" · ") || "nothing left to do"}  (V read, J off)`,
-      width,
-    );
   });
   // What its headless turns have cost (riker-tools spend, the Board's Cost).
   const spent = () => {
@@ -518,21 +502,8 @@ function TaskHeader(props: { task: TaskRow; width: number }) {
             <text fg={toneColor(theme, p().tone)}>{p().text}</text>
           )}
         </Show>
-        <Show when={links()}>
-          <text fg={theme.info}>{links() ?? ""}</text>
-        </Show>
         <Show when={timers()}>
           <text fg={theme.accent}>{timers() ?? ""}</text>
-        </Show>
-        <For each={notesLeft()}>
-          {(line: string) => (
-            <text fg={theme.secondary} wrapMode="word">
-              {line}
-            </text>
-          )}
-        </For>
-        <Show when={story()}>
-          <text fg={theme.secondary}>{story() ?? ""}</text>
         </Show>
         <Show when={props.task.triage_reason}>
           <text
@@ -569,9 +540,11 @@ function TaskChat(props: {
           .filter((p) => p.status === ProposalStatus.open)
       : [];
   });
-  // Shown until the agent starts from it; after that the chat carries on.
+  // What Riker asks, on a System task.
   const brief = createMemo((): string | null =>
-    riker.briefEditable(props.task.id) ? props.task.summary : null,
+    props.task.kind === Kind.system && riker.briefEditable(props.task.id)
+      ? props.task.summary
+      : null,
   );
   const hint = createMemo((): [string, string][] => {
     const t = props.task;
@@ -604,35 +577,7 @@ function TaskChat(props: {
             ["x", "skip"],
           ];
     }
-    if (isClosed(t)) {
-      return [
-        ["d", "reopen"],
-        ["i", "type: reopens it too"],
-      ];
-    }
-    const edit: [string, string][] =
-      brief() === null ? [] : [["e", "edit the brief"]];
-    if (t.kind === Kind.coding) {
-      return [
-        ["s", "start the coding agent"],
-        ...edit,
-        ["i", "add a note first"],
-        ["d", "mark done"],
-      ];
-    }
-    if (t.kind === Kind.task) {
-      return [
-        ["s", "hand it to an agent"],
-        ...edit,
-        ["d", "mark done"],
-        ["r", "later"],
-      ];
-    }
-    return [
-      ["i", "type to the agent"],
-      ["s", "run it again"],
-      ["d", "mark done"],
-    ];
+    return [["i", "type"]];
   });
 
   return (
@@ -649,9 +594,7 @@ function TaskChat(props: {
       <Show when={brief()}>
         {(text: Accessor<string>) => (
           <box flexDirection="column" marginBottom={1}>
-            <text fg={theme.textMuted}>
-              {props.task.kind === Kind.system ? "Riker asks" : "brief"}
-            </text>
+            <text fg={theme.textMuted}>Riker asks</text>
             <text wrapMode="word">{text()}</text>
           </box>
         )}
@@ -687,14 +630,6 @@ function TaskChat(props: {
   );
 }
 
-// What closed it, who and when: a dropped task is off the rail, so this is
-// where the owner learns how it got there and how to bring it back.
-function closedLine(task: TaskRow): string {
-  const by = task.closed_by ? ` by ${task.closed_by}` : "";
-  const at = task.closed_at ? ` ${dayClock(task.closed_at)}` : "";
-  return `· ${task.status}${by}${at}`;
-}
-
 function PendingCard(props: { taskId: number }) {
   const riker = useRiker();
   const pending = createMemo(() => riker.pendingAction(props.taskId));
@@ -722,12 +657,11 @@ function mentionLine(m: Mention, openTasks: (p: ProjectRow) => number): string {
 // would follow you, even into Home's box, where enter sends it.
 const unsent = new Map<string, string>();
 
+// A coding task has no box: its agent is talked to in its own terminal.
 function placeholderFor(task: TaskRow): string {
   return task.kind === Kind.home
     ? "Ask about anything, or tell riker what to do... (@ names a task or project, ^g editor)"
-    : task.kind === Kind.coding
-      ? "Tell the coding agent... (enter sends, ^g editor, esc leaves)"
-      : "Tell the agent what's wrong, or ask about anything here... (^g editor)";
+    : "Tell the agent what's wrong, or ask about anything here... (^g editor)";
 }
 
 // The box under the chat. Typing always continues the same conversation.
@@ -815,8 +749,13 @@ function ChatInput(props: {
   );
   onCleanup(keep);
 
-  // Focusing the pane focuses the field inside it.
+  // Focusing the pane focuses the field inside it. A hidden box (a coding
+  // task's) passes focus on, so tab cycles past it.
   createEffect(() => {
+    if (p.isFocused() && props.hidden()) {
+      setActivePane("rail");
+      return;
+    }
     if (p.isFocused()) {
       setTimeout(() => input?.focus(), 0);
     }

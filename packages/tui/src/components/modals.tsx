@@ -526,7 +526,7 @@ export function ReaderModal(props: {
   title: string;
   // A muted line over the text: when it was written, and by whom.
   note?: string;
-  // Listed over the text, 1-9 opening each.
+  // Listed over the text, under their groups, 1-9 opening each.
   links?: () => DocLink[];
   onOpen?: (url: string) => void;
   text: () => string | null;
@@ -619,20 +619,33 @@ export function ReaderModal(props: {
           <box flexDirection="column" marginBottom={1}>
             <For each={links()}>
               {(link, i) => (
-                <text wrapMode="none">
-                  <span
-                    style={{ fg: i() < 9 ? theme.primary : theme.textMuted }}
-                  >{`${i() < 9 ? i() + 1 : "·"}  `}</span>
-                  <span style={{ fg: theme.text }}>
-                    {truncate(
-                      link.label,
-                      Math.max(10, Math.floor(width() / 2)),
-                    )}
-                  </span>
-                  <span
-                    style={{ fg: theme.textMuted }}
-                  >{`  ${truncate(link.url, Math.max(10, width() - link.label.length - 12))}`}</span>
-                </text>
+                <box flexDirection="column">
+                  <Show
+                    when={link.group && link.group !== links()[i() - 1]?.group}
+                  >
+                    <text
+                      fg={theme.accent}
+                      attributes={1}
+                      marginTop={i() > 0 ? 1 : 0}
+                    >
+                      {link.group ?? ""}
+                    </text>
+                  </Show>
+                  <text wrapMode="none">
+                    <span
+                      style={{ fg: i() < 9 ? theme.primary : theme.textMuted }}
+                    >{`${i() < 9 ? i() + 1 : "·"}  `}</span>
+                    <span style={{ fg: theme.text }}>
+                      {truncate(
+                        link.label,
+                        Math.max(10, Math.floor(width() / 2)),
+                      )}
+                    </span>
+                    <span
+                      style={{ fg: theme.textMuted }}
+                    >{`  ${truncate(link.url, Math.max(10, width() - link.label.length - 12))}`}</span>
+                  </text>
+                </box>
               )}
             </For>
           </box>

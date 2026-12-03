@@ -46,6 +46,9 @@ export interface HelpCtx {
   attached?: boolean;
   // The Board's tab, while focus is on the Board.
   board?: BoardTab;
+  // The Canvas shows a task's tabs (Brief, Notes, Updates): no agent's
+  // terminal over them.
+  canvasTabs?: boolean;
   // An Inbox row: it made or joined a task (an idea: it is about one).
   inboxTask?: boolean;
   // An Inbox idea already approved or dismissed.
@@ -424,12 +427,13 @@ const taskActions: BindingSpec<HelpCtx>[] = [
     help: "info",
     relevant: (c) => c.item !== null,
   },
+  // A coding task has no chat box: its agent is talked to in its terminal.
   {
     key: "i",
     cmd: Commands.TYPE,
     desc: "type to the agent",
     help: "type",
-    relevant: isTask,
+    relevant: (c) => isTask(c) && !c.coding,
   },
   {
     key: "i",
@@ -594,6 +598,26 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       cmd: Commands.BACK_TO_RAIL,
       desc: "back to the rail",
       help: "rail",
+    },
+    // The footer folds the three into "1-3 tabs" (CHAT_HELP_OPTIONS).
+    {
+      key: "1",
+      cmd: Commands.CANVAS_TAB_1,
+      desc: "tab: brief",
+      help: "tabs",
+      relevant: (c) => Boolean(c.canvasTabs),
+    },
+    {
+      key: "2",
+      cmd: Commands.CANVAS_TAB_2,
+      desc: "tab: notes",
+      relevant: (c) => Boolean(c.canvasTabs),
+    },
+    {
+      key: "3",
+      cmd: Commands.CANVAS_TAB_3,
+      desc: "tab: updates",
+      relevant: (c) => Boolean(c.canvasTabs),
     },
     ...taskActions,
   ]),
@@ -1154,4 +1178,9 @@ export const keymap = defaultKeymap;
 // Footer folding for the Board's tab digits.
 export const BOARD_HELP_OPTIONS = {
   combinedKeys: { [Commands.BOARD_TAB_1]: "1-6" },
+};
+
+// And the Canvas's.
+export const CHAT_HELP_OPTIONS = {
+  combinedKeys: { [Commands.CANVAS_TAB_1]: "1-3" },
 };

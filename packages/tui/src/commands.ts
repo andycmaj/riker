@@ -101,6 +101,9 @@ export const Commands = {
   // Board
   BOARD_LEFT: "board.left",
   BOARD_RIGHT: "board.right",
+  CANVAS_TAB_1: "canvas.tab.1",
+  CANVAS_TAB_2: "canvas.tab.2",
+  CANVAS_TAB_3: "canvas.tab.3",
   BOARD_TAB_1: "board.tab.1",
   BOARD_TAB_2: "board.tab.2",
   BOARD_TAB_3: "board.tab.3",

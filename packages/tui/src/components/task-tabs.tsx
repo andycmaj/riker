@@ -1,0 +1,278 @@
+// A work task's Canvas when no terminal is over it: its brief, its notes
+// and its updates as three tabs (1-3), drawn like the Board's. The status
+// lines stay above them in the task's header. Home, a project's manager and
+// a System task are conversations and keep their plain chat (canvas.tsx).
+//
+// The tab picked is kept per task for the session; a task not yet picked
+// opens on Updates once anything has happened on it, else on its Brief.
+
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  on,
+  Show,
+} from "solid-js";
+import type { ScrollBoxRenderable } from "@opentui/core";
+import { contrastingForeground, useTheme } from "@andycmaj/opentui-app";
+import { useRiker } from "../context/riker";
+import { noteRef } from "@riker/core/task-notes";
+import { isClosed, taskRef } from "@riker/core/rows";
+import { Kind, TurnRole, type TaskRow, type TurnRow } from "@riker/core/types";
+import { ChatTurn } from "./chat-turn";
+import { dayClock, KeyHints, onPress } from "./ui";
+
+export const TaskTab = {
+  brief: "brief",
+  notes: "notes",
+  updates: "updates",
+} as const;
+export type TaskTab = (typeof TaskTab)[keyof typeof TaskTab];
+
+// In key order: 1, 2, 3.
+export const TASK_TABS: readonly { tab: TaskTab; label: string }[] = [
+  { tab: TaskTab.brief, label: "Brief" },
+  { tab: TaskTab.notes, label: "Notes" },
+  { tab: TaskTab.updates, label: "Updates" },
+];
+
+// Work, not a conversation: the tasks whose Canvas is tabbed.
+export function hasTabs(task: Pick<TaskRow, "kind">): boolean {
+  return (
+    task.kind !== Kind.home &&
+    task.kind !== Kind.manager &&
+    task.kind !== Kind.system
+  );
+}
+
+// Riker's own lines ("Made by assistant") are not news on their own.
+export function defaultTab(started: boolean, turns: TurnRow[]): TaskTab {
+  return started || turns.some((t) => t.role !== TurnRole.trigger)
+    ? TaskTab.updates
+    : TaskTab.brief;
+}
+
+const [picked, setPicked] = createSignal<ReadonlyMap<number, TaskTab>>(
+  new Map(),
+);
+
+export function pickTab(taskId: number, tab: TaskTab): void {
+  setPicked((m) => new Map(m).set(taskId, tab));
+}
+
+export function pickedTab(taskId: number): TaskTab | undefined {
+  return picked().get(taskId);
+}
+
+// The tab a task's Canvas shows now.
+export function useTaskTab(task: () => TaskRow): () => TaskTab {
+  const riker = useRiker();
+  return () =>
+    pickedTab(task().id) ??
+    defaultTab(!riker.briefEditable(task().id), riker.turns(task().id));
+}
+
+export function TaskTabs(props: {
+  task: TaskRow;
+  width: number;
+  scrollRef: (r: ScrollBoxRenderable) => void;
+}) {
+  const riker = useRiker();
+  const theme = useTheme();
+  const tab = useTaskTab(() => props.task);
+  let scroll: ScrollBoxRenderable | undefined;
+
+  const turns = createMemo(() => riker.turns(props.task.id));
+  const latestAgentId = createMemo(
+    () => [...turns()].reverse().find((t) => t.role === "agent")?.id ?? null,
+  );
+  const editable = createMemo(() => riker.briefEditable(props.task.id));
+  const notes = createMemo(() => noteLines(riker, props.task.id));
+  const counts = (t: TaskTab): number | null =>
+    t === TaskTab.notes
+      ? notes().length || null
+      : t === TaskTab.updates
+        ? turns().length || null
+        : null;
+
+  // The Brief and the Notes read from the top, the Updates from the newest.
+  createEffect(
+    on([() => props.task.id, tab], ([, t]) =>
+      queueMicrotask(() =>
+        t === TaskTab.updates
+          ? scroll?.scrollTo(scroll.scrollHeight)
+          : scroll?.scrollTo(0),
+      ),
+    ),
+  );
+
+  const hint = createMemo((): [string, string][] => {
+    const t = props.task;
+    const coding = t.kind === Kind.coding;
+    if (isClosed(t)) {
+      return coding
+        ? [["d", "reopen"]]
+        : [
+            ["d", "reopen"],
+            ["i", "type: reopens it too"],
+          ];
+    }
+    const edit: [string, string][] = editable()
+      ? [["e", "edit the brief"]]
+      : [];
+    if (coding) {
+      return [["s", "start the coding agent"], ...edit, ["d", "mark done"]];
+    }
+    if (t.kind === Kind.task) {
+      return [
+        ["s", "hand it to an agent"],
+        ...edit,
+        ["d", "mark done"],
+        ["r", "later"],
+      ];
+    }
+    return [
+      ["i", "type to the agent"],
+      ["s", "run it again"],
+      ["d", "mark done"],
+    ];
+  });
+
+  return (
+    <>
+      <box
+        flexDirection="row"
+        paddingLeft={2}
+        paddingTop={1}
+        gap={2}
+        flexShrink={0}
+      >
+        <For each={TASK_TABS}>
+          {(t, i) => {
+            const on = () => tab() === t.tab;
+            const count = () => counts(t.tab);
+            return (
+              <text
+                fg={
+                  on() ? contrastingForeground(theme.primary) : theme.textMuted
+                }
+                bg={on() ? theme.primary : undefined}
+                onMouseDown={onPress(() => pickTab(props.task.id, t.tab))}
+              >{` ${i() + 1} ${t.label}${count() ? ` ${count()}` : ""} `}</text>
+            );
+          }}
+        </For>
+      </box>
+      <scrollbox
+        ref={(r: ScrollBoxRenderable) => {
+          scroll = r;
+          props.scrollRef(r);
+        }}
+        flexGrow={1}
+        flexBasis={0}
+        paddingLeft={2}
+        paddingRight={2}
+        paddingTop={1}
+        stickyScroll={tab() === TaskTab.updates}
+        stickyStart="bottom"
+      >
+        <Show when={tab() === TaskTab.brief}>
+          <Show
+            when={props.task.summary?.trim()}
+            fallback={
+              <text fg={theme.textMuted} wrapMode="word">
+                {editable()
+                  ? "No brief yet: e writes one."
+                  : "No brief: the agent started from the chat."}
+              </text>
+            }
+          >
+            <text wrapMode="word">{props.task.summary ?? ""}</text>
+          </Show>
+          <Show when={!editable() && props.task.summary?.trim()}>
+            <text fg={theme.textMuted} marginTop={1}>
+              · the agent started from this brief
+            </text>
+          </Show>
+        </Show>
+        <Show when={tab() === TaskTab.notes}>
+          <Show
+            when={notes().length > 0}
+            fallback={
+              <text fg={theme.textMuted} wrapMode="word">
+                No notes: what its agent posts on the handoff board, and what
+                other agents leave for it, show here.
+              </text>
+            }
+          >
+            <For each={notes()}>
+              {(n) => (
+                <box flexDirection="column" marginBottom={1}>
+                  <text fg={theme.secondary}>{n.head}</text>
+                  <text wrapMode="word">{n.body}</text>
+                </box>
+              )}
+            </For>
+          </Show>
+        </Show>
+        <Show when={tab() === TaskTab.updates}>
+          <Show
+            when={turns().length > 0}
+            fallback={
+              <text fg={theme.textMuted}>Nothing has happened here yet.</text>
+            }
+          >
+            <For each={turns()}>
+              {(turn) => (
+                <ChatTurn
+                  turn={turn}
+                  latestAgent={turn.id === latestAgentId()}
+                  width={props.width}
+                />
+              )}
+            </For>
+          </Show>
+          <Show when={isClosed(props.task)}>
+            <text fg={theme.textMuted}>{closedLine(props.task)}</text>
+          </Show>
+        </Show>
+        <box paddingLeft={1} marginTop={1}>
+          <KeyHints hints={hint()} />
+        </box>
+      </scrollbox>
+    </>
+  );
+}
+
+// What closed it, who and when: a dropped task is off the rail, so this is
+// where the owner learns how it got there and how to bring it back.
+export function closedLine(task: TaskRow): string {
+  const by = task.closed_by ? ` by ${task.closed_by}` : "";
+  const at = task.closed_at ? ` ${dayClock(task.closed_at)}` : "";
+  return `· ${task.status}${by}${at}`;
+}
+
+// The task's notes, oldest first: what other agents left for its agent
+// (the palette takes one off), and what its own agent posted on the
+// handoff board.
+function noteLines(
+  riker: ReturnType<typeof useRiker>,
+  taskId: number,
+): { at: string; head: string; body: string }[] {
+  const now = riker.now();
+  const left = riker.notesLeft(taskId).map((n) => ({
+    at: n.created_at,
+    head: `${noteRef(n.id)} for its agent · ${n.author} · ${dayClock(n.created_at, now)}`,
+    body: n.body,
+  }));
+  const posted = riker
+    .taskNotes(taskId)
+    .filter((n) => n.removed_at === null)
+    .map((n) => ({
+      at: n.created_at,
+      head: `${n.label} · ${n.author} · ${dayClock(n.created_at, now)}${n.for_task_id ? ` · left on ${taskRef(n.for_task_id)}` : ""}`,
+      body: n.body,
+    }));
+  return [...left, ...posted].sort((a, b) => a.at.localeCompare(b.at));
+}

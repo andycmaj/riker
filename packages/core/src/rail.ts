@@ -215,8 +215,13 @@ export type RailItem =
       // the task (seen_at): a new reply, a new read of the PR.
       fresh?: boolean;
       // Its quiet nested Subjects, past MAX_NESTED, as one row (`t<id>/+`):
-      // how many the rail left out. The task's detail lists them.
+      // how many the rail left out. The task's detail lists them, and the
+      // row opens to show them (expandRail).
       more?: number;
+      // The +N row's left-out rows, in the order they would have shown.
+      hidden?: RailItem[];
+      // The +N row of a task opened to show all its nested Subjects.
+      expanded?: boolean;
       // The last read of the PR whose chip the row wears.
       prStatus?: PrStatusRow | null;
       // A Code Review task (filed by a review request): the rail draws it
@@ -608,7 +613,8 @@ export function buildRail(input: RailInput): RailSection[] {
         return [item, ...children];
       }
       const shown = children.filter((c) => c.type === "task" && c.fresh);
-      const more = children.length - shown.length;
+      const hidden = children.filter((c) => !shown.includes(c));
+      const more = hidden.length;
       return [
         item,
         ...shown,
@@ -620,6 +626,7 @@ export function buildRail(input: RailInput): RailSection[] {
                 copy: true,
                 tags: [],
                 more,
+                hidden,
               },
             ]
           : []),
@@ -689,6 +696,31 @@ export function foldRail(
       (i) => i.type !== "task" || i.group === null || !folded.has(i.group),
     ),
   }));
+}
+
+// What the rail shows of tasks opened past MAX_NESTED (`expanded`, task
+// ids): the +N row's left-out rows above it, and the row then says it
+// closes them. The row keeps its key either way, so the cursor stays on it.
+export function expandRail(
+  sections: RailSection[],
+  expanded: Set<number>,
+): RailSection[] {
+  if (expanded.size === 0) {
+    return sections;
+  }
+  return sections.map((s) => ({
+    ...s,
+    items: s.items.flatMap((i) =>
+      i.type === "task" && i.hidden && expanded.has(i.task.id)
+        ? [...i.hidden, { ...i, expanded: true }]
+        : [i],
+    ),
+  }));
+}
+
+// The +N row's task, when the row is one.
+export function moreRowTask(item: RailItem | null | undefined): number | null {
+  return item?.type === "task" && item.more !== undefined ? item.task.id : null;
 }
 
 // The rail's status filter (tilt-tui's filter bar): each one a pill over the

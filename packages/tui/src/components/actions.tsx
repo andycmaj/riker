@@ -4,6 +4,7 @@
 // rail hands the selection to the next). Starting an agent, the editor and the
 // embedded viewer each have a hook of their own beside this one.
 
+import { ChildKind, childKind, nestedLinks } from "../rail-child";
 import { createSignal, type Accessor, type JSX } from "solid-js";
 import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
@@ -1255,10 +1256,22 @@ export function useActions(dialogs: Dialogs) {
       return;
     }
     const url = item.type === "task" ? item.task.url : null;
-    const links = item.type === "task" ? riker.taskLinks(item.task.id) : [];
+    // Its nested PRs and threads first, then what else it links: each
+    // address once.
+    const nestedRows =
+      item.type === "task" ? nestedLinks(riker.items(), item.task.id) : [];
+    const seen = new Set(nestedRows.map((n) => n.url));
+    const links = (
+      item.type === "task" ? riker.taskLinks(item.task.id) : []
+    ).filter((l) => !seen.has(l.url));
     const short = (u: string) => u.replace(/^https?:\/\//, "").slice(0, 30);
     const choices = [
-      ...(url
+      ...nestedRows.map((n) => ({
+        label: n.label,
+        hint: n.kind === "pr" ? "PR" : "Slack thread",
+        run: () => open(n.url),
+      })),
+      ...(url && !seen.has(url)
         ? [{ label: "The thread", hint: short(url), run: () => open(url) }]
         : []),
       ...links.map((l) => ({
@@ -1584,6 +1597,11 @@ export function useActions(dialogs: Dialogs) {
       },
       [Commands.PR_DASH]: () => {
         const item = get();
+        // A nested thread or +N row has no PR of its own.
+        const child = childKind(item);
+        if (child && child !== ChildKind.pr) {
+          return false;
+        }
         return onTask((t) =>
           prDash(t, item?.type === "task" ? item.pr : undefined),
         )();

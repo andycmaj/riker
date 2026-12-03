@@ -6,8 +6,10 @@ import { prsByTask } from "../src/pr";
 import {
   buildRail,
   changedSince,
+  expandRail,
   isChildRow,
   MAX_NESTED,
+  moreRowTask,
   sourceMark,
   SOURCE_MARK,
 } from "../src/rail";
@@ -277,6 +279,48 @@ describe("nested Subjects on the rail", () => {
     tasks = rail();
     expect(tasks.items.map((i) => i.key)).toEqual([`t${t.id}`, `t${t.id}/+`]);
     expect(tasks.items[1].type === "task" && tasks.items[1].more).toBe(5);
+  });
+
+  test("the +N row opens to show the rest, and closes again", () => {
+    const t = task();
+    const urls = [1, 2, 3, 4].map((n) =>
+      read(n, PrState.merged, PrChecks.pass, "2026-12-01T08:00:00Z"),
+    );
+    urls.push(read(5, PrState.open, PrChecks.fail, "2026-12-01T10:00:00Z"));
+    for (const url of urls) {
+      store.addEdge(t.id, EdgeKind.worksOn, url, "agent");
+    }
+    store.markTaskSeen(t.id, "2026-12-01T09:00:00Z");
+    const sections = [rail()];
+    const keys = (s: typeof sections) => s[0].items.map((i) => i.key);
+    const closed = keys(sections);
+    expect(closed).toEqual([
+      `t${t.id}`,
+      `t${t.id}/github:acme/api#5`,
+      `t${t.id}/+`,
+    ]);
+
+    // Another task opened: nothing changes; this one opened: all of them,
+    // the +N row last and still keyed the same.
+    expect(keys(expandRail(sections, new Set([t.id + 1])))).toEqual(closed);
+    const open = expandRail(sections, new Set([t.id]));
+    expect(keys(open)).toEqual([
+      `t${t.id}`,
+      `t${t.id}/github:acme/api#5`,
+      ...[1, 2, 3, 4].map((n) => `t${t.id}/github:acme/api#${n}`),
+      `t${t.id}/+`,
+    ]);
+    const more = open[0].items.at(-1)!;
+    expect(more.type === "task" && more.expanded).toBe(true);
+    expect(more.type === "task" && more.more).toBe(4);
+    expect(open[0].items.every((i, n) => n === 0 || isChildRow(i))).toBe(true);
+    // Counted once however open it is.
+    expect(open[0].count).toBe(1);
+    expect(moreRowTask(more)).toBe(t.id);
+    expect(moreRowTask(open[0].items[1])).toBeNull();
+
+    // Closed again: as before.
+    expect(keys(expandRail(sections, new Set()))).toEqual(closed);
   });
 
   test("at most a few, all show whatever they say", () => {

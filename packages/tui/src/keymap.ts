@@ -15,6 +15,7 @@ import {
 import { Commands } from "./commands";
 import type { NavKeys } from "@riker/core/config";
 import { RAIL_FILTERS } from "@riker/core/rail";
+import { CHILD_ACTIONS, type ChildKind } from "./rail-child";
 
 // What the footer needs to know to show only the moves that apply.
 export interface HelpCtx {
@@ -28,8 +29,12 @@ export interface HelpCtx {
   started: boolean;
   // Done or dropped: d reopens it rather than marks it done.
   closed?: boolean;
-  // The task has a pull request ghdash can show.
+  // The task has a pull request ghdash can show (on a nested row: that row
+  // is a PR).
   pr: boolean;
+  // The rail's cursor is on a row nested under a task's: a PR, a thread, or
+  // the +N row. Its own keys come first (rail-child.ts).
+  child?: ChildKind | null;
   // The task actions offered on this row (actionsFor), so an action's own
   // key shows only where it runs. Unset: every work row.
   actions?: string[];
@@ -172,6 +177,23 @@ const railFilters: BindingSpec<HelpCtx>[] = [
     desc: "filter: toggle that status pill (the bar above the rail)",
   })),
 ];
+
+// A nested row's own keys, by what it is; listed ahead of the task's, so
+// the footer names what the key does to this row.
+const childBindings: BindingSpec<HelpCtx>[] = (
+  Object.entries(CHILD_ACTIONS) as [
+    ChildKind,
+    (typeof CHILD_ACTIONS)[ChildKind],
+  ][]
+).flatMap(([kind, actions]) =>
+  actions.map((a) => ({
+    key: a.key,
+    cmd: a.cmd,
+    desc: a.desc,
+    help: a.word,
+    relevant: (c: HelpCtx) => c.child === kind,
+  })),
+);
 
 const isTask = (c: HelpCtx) => c.item === "task";
 // Home is a task row but not work: no done, later, kind or priority. Nor is
@@ -380,7 +402,7 @@ const taskActions: BindingSpec<HelpCtx>[] = [
   {
     key: "o",
     cmd: Commands.OPEN_URL,
-    desc: "open the link, a URL on the task, or a file the agent made",
+    desc: "open the link, or pick: its PRs and threads, a URL on the task, a file the agent made",
   },
   {
     key: "shift+o",
@@ -559,6 +581,7 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       help: "fold",
       relevant: (c) => c.item === "project",
     },
+    ...childBindings,
     ...railFilters,
     ...taskActions,
   ],

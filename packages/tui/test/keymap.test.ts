@@ -5,6 +5,7 @@ import {
   getScopeBindings,
 } from "@andycmaj/opentui-app";
 import { Commands } from "../src/commands";
+import { ChildKind } from "../src/rail-child";
 import { RAIL_FILTERS } from "@riker/core/rail";
 import {
   BoardTab,
@@ -65,7 +66,12 @@ function* contexts(scope: string): Generator<HelpCtx> {
             FLAGS.forEach((flag, i) => {
               ctx[flag] = (bits & (1 << i)) !== 0;
             });
-            yield ctx;
+            // The rail's cursor may sit on a task's nested row.
+            for (const child of item === "task" && scope === "rail"
+              ? [null, ...Object.values(ChildKind)]
+              : [null]) {
+              yield { ...ctx, child };
+            }
           }
         }
       }
@@ -162,6 +168,36 @@ test("the footer offers ghdash only on a task with a PR", () => {
   };
   expect(footer("rail", ctx).get("P")).toBeUndefined();
   expect(footer("rail", { ...ctx, pr: true }).get("P")).toBe("PR");
+});
+
+test("a nested row's footer names its own keys, by what it is", () => {
+  const ctx: HelpCtx = {
+    item: "task",
+    kind: "coding",
+    hasDraft: false,
+    live: false,
+    coding: true,
+    started: true,
+    pr: true,
+  };
+  const keys = (child: ChildKind) => {
+    const f = footer("rail", { ...ctx, child, pr: child === ChildKind.pr });
+    return { P: f.get("P"), o: f.get("o"), space: f.get("space") };
+  };
+  expect(keys(ChildKind.pr)).toEqual({
+    P: "ghdash",
+    o: "open",
+    space: undefined,
+  });
+  expect(keys(ChildKind.thread)).toEqual({
+    P: undefined,
+    o: "open",
+    space: undefined,
+  });
+  expect(keys(ChildKind.more).space).toBe("show all");
+  expect(keys(ChildKind.more).P).toBeUndefined();
+  // The task's own row keeps the task's words.
+  expect(footer("rail", ctx).get("P")).toBe("PR");
 });
 
 test("each rail filter pill has its digit", () => {

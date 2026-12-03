@@ -58,6 +58,11 @@ export function useViewer() {
       if (!viewer || terminals.forTask(taskId)?.running) {
         return Boolean(viewer);
       }
+      // The task stopped being shown while tmux answered: a viewer now
+      // would only be closed again (RIKER-0934).
+      if (riker.selectedKey() !== `t${taskId}`) {
+        return false;
+      }
       if (viewer.warning && !warned) {
         showToast(viewer.warning, 10000, "error");
       }

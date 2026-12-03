@@ -25,6 +25,8 @@ export function ChatTurn(props: {
   turn: TurnRow;
   latestAgent: boolean;
   width: number;
+  // Inside a chat bubble, which keeps its own spacing.
+  flush?: boolean;
 }) {
   const theme = useTheme();
   const riker = useRiker();
@@ -60,10 +62,15 @@ export function ChatTurn(props: {
         </box>
       </Match>
       <Match when={t().role === TurnRole.agent}>
-        <AgentTurn turn={t()} latest={props.latestAgent} width={props.width} />
+        <AgentTurn
+          turn={t()}
+          latest={props.latestAgent}
+          width={props.width}
+          flush={props.flush}
+        />
       </Match>
       <Match when={t().role === TurnRole.action}>
-        <ActionTurn turn={t()} width={props.width} />
+        <ActionTurn turn={t()} width={props.width} flush={props.flush} />
       </Match>
     </Switch>
   );
@@ -102,7 +109,12 @@ function IncomingTurn(props: { turn: TurnRow; width: number }) {
   );
 }
 
-function AgentTurn(props: { turn: TurnRow; latest: boolean; width: number }) {
+function AgentTurn(props: {
+  turn: TurnRow;
+  latest: boolean;
+  width: number;
+  flush?: boolean;
+}) {
   const theme = useTheme();
   const riker = useRiker();
   const steps = createMemo(() => turnSteps(props.turn));
@@ -121,7 +133,11 @@ function AgentTurn(props: { turn: TurnRow; latest: boolean; width: number }) {
   };
 
   return (
-    <box flexDirection="column" marginBottom={1} paddingLeft={1}>
+    <box
+      flexDirection="column"
+      marginBottom={props.flush ? 0 : 1}
+      paddingLeft={props.flush ? 0 : 1}
+    >
       <text>
         <span style={{ fg: theme.accent, attributes: 1 }}>
           {props.turn.author || "agent"}
@@ -257,7 +273,11 @@ const PREVIEW_LINES = 40;
 // shown as a small table. o opens one in your viewer, O in $EDITOR.
 // A task action's answer (core/task-actions.ts): its title, then the result
 // whole, on a rule of its own so it never reads as the agent's turn.
-export function ActionTurn(props: { turn: TurnRow; width: number }) {
+export function ActionTurn(props: {
+  turn: TurnRow;
+  width: number;
+  flush?: boolean;
+}) {
   const theme = useTheme();
   const riker = useRiker();
   const steps = createMemo(() => turnSteps(props.turn));
@@ -271,7 +291,7 @@ export function ActionTurn(props: { turn: TurnRow; width: number }) {
   return (
     <box
       flexDirection="column"
-      marginBottom={1}
+      marginBottom={props.flush ? 0 : 1}
       paddingLeft={2}
       border={["left"]}
       borderColor={theme.accent}

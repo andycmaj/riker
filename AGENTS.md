@@ -469,7 +469,9 @@ Tests live beside their package (`packages/<name>/test/`).
   manager's (a project's Canvas is that conversation, never its task
   list), reads as Q/A cards (`core/qa-cards.ts`,
   `components/qa-cards.tsx`): a line typed or heard starts a card, only
-  the last is open unless the owner folded one, and alt+j/k in the box
+  the last is open unless the owner folded one, its lines read like a
+  text thread (the question's bubble left, each answer's right), and
+  alt+j/k in the box
   (j/k on the Canvas) move the cursor and space folds while the box is
   empty.
 - **What a headless agent may call is `core/capabilities.ts`.** Config

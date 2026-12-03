@@ -1,10 +1,19 @@
 // A conversation's log as Q/A cards (core/qa-cards.ts): Home's and a project
 // manager's. A card is ghdash's feed card: a heavy left rule in the pane's
-// color, the accent's on the cursor's card. Folded, it is the question and
-// one line of the answer; open, the question whole and its turns. The cursor
-// and the owner's folds live here, per task, for the session.
+// color, the accent's on the cursor's card. Open, it reads like a text
+// thread: the question in a bubble on the left, each answer in one on the
+// right, Riker's notes centered. Folded, it is the question's first line and
+// the answer's, on the same sides. The cursor and the owner's folds live
+// here, per task, for the session.
 
-import { createMemo, createSignal, For, Show, type Accessor } from "solid-js";
+import {
+  createMemo,
+  createSignal,
+  For,
+  Show,
+  type Accessor,
+  type JSX,
+} from "solid-js";
 import type { ScrollBoxRenderable } from "@opentui/core";
 import { truncate, useTheme } from "@andycmaj/opentui-app";
 import { useRiker } from "../context/riker";
@@ -17,9 +26,15 @@ import {
   qaCards,
   type QaCard,
 } from "@riker/core/qa-cards";
-import { Kind, TurnRole, type TaskRow, type TurnRow } from "@riker/core/types";
+import {
+  Kind,
+  TurnRole,
+  TurnStatus,
+  type TaskRow,
+  type TurnRow,
+} from "@riker/core/types";
 import { ChatTurn } from "./chat-turn";
-import { CHANNEL_WORD, dayClock } from "./ui";
+import { CHANNEL_WORD, clock, dayClock } from "./ui";
 
 // The tasks whose chat is a conversation, read as cards.
 export function talksInCards(task: Pick<TaskRow, "kind">): boolean {
@@ -134,7 +149,9 @@ function QaCardView(props: {
 }) {
   const theme = useTheme();
   const riker = useRiker();
-  const inner = () => Math.max(20, props.width - 6);
+  // The card's border and padding take 4 columns.
+  const inner = () => Math.max(20, props.width - 4);
+  const bubble = () => Math.max(20, Math.floor(inner() * BUBBLE_SHARE));
   const ask = () => props.card.ask;
   const who = (t: TurnRow) => {
     if (t.role === TurnRole.you) {
@@ -143,6 +160,8 @@ function QaCardView(props: {
     const m = t.message_id ? riker.message(t.message_id) : null;
     return m ? `${CHANNEL_WORD[m.channel]} · ${m.author_name}` : t.author;
   };
+  const askColor = (t: TurnRow) =>
+    t.role === TurnRole.you ? theme.primary : theme.secondary;
   return (
     <box
       id={cardId(props.card)}
@@ -151,61 +170,116 @@ function QaCardView(props: {
       paddingLeft={1}
       paddingRight={1}
       paddingTop={props.open ? 1 : 0}
-      paddingBottom={props.open ? 1 : 0}
       border={["left"]}
       borderStyle="heavy"
       borderColor={props.selected ? theme.primary : theme.contentPane}
       backgroundColor={theme.contentPane}
     >
-      <Show when={ask()}>
-        {(a: Accessor<TurnRow>) => (
-          <>
-            <text>
-              <span style={{ fg: theme.textMuted }}>
-                {props.open ? "▾ " : "▸ "}
-              </span>
-              <span
-                style={{
-                  fg:
-                    a().role === TurnRole.you ? theme.primary : theme.secondary,
-                }}
-              >{`${who(a())} · ${dayClock(a().started_at, riker.now())}`}</span>
-            </text>
-            <Show
-              when={props.open}
-              fallback={
-                <text fg={theme.text}>
-                  {truncate(firstLine(a().body), inner())}
-                </text>
-              }
-            >
-              <text fg={theme.text} wrapMode="word">
-                {a().body}
-              </text>
-            </Show>
-          </>
-        )}
-      </Show>
       <Show
         when={props.open}
         fallback={
-          <text fg={theme.textMuted}>
-            {truncate(`  ${answerLine(props.card)}`, inner())}
-          </text>
+          <>
+            <Show when={ask()}>
+              {(a: Accessor<TurnRow>) => (
+                <text>
+                  <span style={{ fg: theme.textMuted }}>▸ </span>
+                  <span style={{ fg: theme.text }}>
+                    {truncate(firstLine(a().body), bubble())}
+                  </span>
+                </text>
+              )}
+            </Show>
+            <box flexDirection="row" justifyContent="flex-end">
+              <text fg={theme.textMuted}>
+                {truncate(answerLine(props.card), bubble())}
+              </text>
+            </box>
+          </>
         }
       >
-        <box flexDirection="column" marginTop={ask() ? 1 : 0}>
-          <For each={props.card.answers}>
-            {(turn) => (
-              <ChatTurn
-                turn={turn}
-                latestAgent={turn.id === props.latestAgentId}
-                width={props.width - 4}
-              />
-            )}
-          </For>
-        </box>
+        <Show when={ask()}>
+          {(a: Accessor<TurnRow>) => (
+            <Bubble side="left" color={askColor(a())} max={bubble()}>
+              <text>
+                <span style={{ fg: theme.textMuted }}>▾ </span>
+                <span
+                  style={{ fg: askColor(a()) }}
+                >{`${who(a())} · ${dayClock(a().started_at, riker.now())}`}</span>
+              </text>
+              <text fg={theme.text} wrapMode="word">
+                {a().body}
+              </text>
+            </Bubble>
+          )}
+        </Show>
+        <For each={props.card.answers}>
+          {(turn) => (
+            <Show
+              when={turn.role !== TurnRole.trigger}
+              fallback={
+                <box flexDirection="row" justifyContent="center">
+                  <text fg={theme.textMuted} wrapMode="word">
+                    {`· ${turn.body} · ${clock(turn.started_at)}`}
+                  </text>
+                </box>
+              }
+            >
+              <Bubble side="right" color={theme.accent} max={bubble()}>
+                <ChatTurn
+                  turn={turn}
+                  latestAgent={turn.id === props.latestAgentId}
+                  width={fitWidth(turn, bubble() - BUBBLE_FRAME)}
+                  flush
+                />
+              </Bubble>
+            </Show>
+          )}
+        </For>
       </Show>
     </box>
   );
 }
+
+// How much of the card a bubble may take, so each side's line shows.
+const BUBBLE_SHARE = 0.8;
+// A bubble's rule and padding.
+const BUBBLE_FRAME = 3;
+
+// A message bubble: the owner's on the left, Riker's on the right, each as
+// wide as its words up to `max`, with a rule on its outer side.
+function Bubble(props: {
+  side: "left" | "right";
+  color: string | undefined;
+  max: number;
+  children: JSX.Element;
+}) {
+  const theme = useTheme();
+  return (
+    <box
+      flexDirection="column"
+      alignSelf={props.side === "left" ? "flex-start" : "flex-end"}
+      maxWidth={props.max}
+      marginBottom={1}
+      paddingLeft={1}
+      paddingRight={1}
+      border={[props.side]}
+      borderStyle="heavy"
+      borderColor={props.color}
+      backgroundColor={theme.background}
+    >
+      {props.children}
+    </box>
+  );
+}
+
+// Riker's answer sized to its longest line, so a short one makes a small
+// bubble; Markdown lays out at the width it is given.
+function fitWidth(turn: TurnRow, max: number): number {
+  const text =
+    turn.status === TurnStatus.running ? "" : (turn.did ?? turn.body);
+  const longest = Math.max(0, ...text.split("\n").map((l) => l.length));
+  // The header (who, when, how long) needs about this much.
+  return Math.min(max, Math.max(MIN_ANSWER, longest + 4));
+}
+
+const MIN_ANSWER = 36;

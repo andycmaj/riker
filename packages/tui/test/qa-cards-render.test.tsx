@@ -90,6 +90,15 @@ test("Home folds all but the last Q/A; alt+j/k and space work from the box", asy
   expect(f).not.toContain("ALPHADETAIL");
   expect(f).not.toContain("BETADETAIL");
   expect(f).toContain("GAMMADETAIL");
+  // Read like a text thread: the question on the left, the answer on the
+  // right, open or folded.
+  const col = (text: string) =>
+    f
+      .split("\n")
+      .find((l) => l.includes(text))!
+      .indexOf(text);
+  expect(col("GAMMADETAIL")).toBeGreaterThan(col("third question gamma") + 20);
+  expect(col("Alpha answer")).toBeGreaterThan(col("first question alpha") + 20);
 
   // alt+k onto the second card; space, with the box empty, opens it.
   await ui.press("k", { meta: true });

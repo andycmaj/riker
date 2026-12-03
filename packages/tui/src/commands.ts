@@ -45,6 +45,7 @@ export const Commands = {
   FOLD: "rail.fold",
   FILTER_CYCLE: "rail.filter.cycle",
   FILTER_CLEAR: "rail.filter.clear",
+  FILTER_STARTED: "rail.filter.started",
   FILTER_1: "rail.filter.1",
   FILTER_2: "rail.filter.2",
   FILTER_3: "rail.filter.3",

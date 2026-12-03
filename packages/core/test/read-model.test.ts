@@ -210,6 +210,7 @@ describe("read model", () => {
       taskPrStatus: (r) => [r.taskPrStatus(plain), r.taskPrStatus(bare)],
       workPrs: (r) => [r.workPrs(plain), r.workPrs(withPr)],
       briefEditable: (r) => r.briefEditable(plain.id),
+      startedTasks: (r) => r.startedTasks(),
       proposals: (r) => r.proposals(plain.id),
       project: (r) => r.project(project.id),
       projects: (r) => r.projects(),

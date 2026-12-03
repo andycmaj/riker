@@ -38,6 +38,7 @@ import {
   GoalStatus,
   MoveStatus,
   ProjectStatus,
+  STARTED_STATES,
   TaskStatus,
   TurnRole,
   TurnStatus,
@@ -1815,6 +1816,18 @@ export function sessionsForTask(taskId: number): SessionRow[] {
     "SELECT * FROM sessions WHERE task_id = ? ORDER BY started_at DESC",
     taskId,
   );
+}
+
+// Tasks whose agent has ever been started: in a state only a run reaches,
+// or with a session on record.
+export function startedTaskIds(): Set<number> {
+  const marks = STARTED_STATES.map(() => "?").join(", ");
+  const rows = all<{ id: number }>(
+    `SELECT id FROM tasks WHERE agent_state IN (${marks})
+       OR EXISTS (SELECT 1 FROM sessions s WHERE s.task_id = tasks.id)`,
+    ...STARTED_STATES,
+  );
+  return new Set(rows.map((r) => r.id));
 }
 
 export function liveSessions(): SessionRow[] {

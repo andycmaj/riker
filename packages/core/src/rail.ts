@@ -828,16 +828,32 @@ export function filterRail(
   if (active.size === 0) {
     return sections;
   }
-  const keep = (item: RailItem) => {
-    if (item.type !== "task") {
-      return false;
-    }
-    if (isHome(item)) {
-      return true;
-    }
+  return keepTasks(sections, (item) => {
     const f = filterOf(item.lane);
     return f !== null && active.has(f);
-  };
+  });
+}
+
+// What the started filter leaves (F): Home, the tasks whose agent has ever
+// run (`started`, store.startedTaskIds), and the project rows they sit
+// under. A task never started (queued, or nobody's agent) goes, and so do
+// ideas and FYIs. Off (null), everything stays.
+export function startedRail(
+  sections: RailSection[],
+  started: Set<number> | null,
+): RailSection[] {
+  if (!started) {
+    return sections;
+  }
+  return keepTasks(sections, (item) => started.has(item.task.id));
+}
+
+function keepTasks(
+  sections: RailSection[],
+  keepTask: (item: TaskItem) => boolean,
+): RailSection[] {
+  const keep = (item: RailItem) =>
+    item.type === "task" && (isHome(item) || keepTask(item));
   return sections
     .map((s) => {
       const tasks = s.items.filter(keep);
@@ -847,7 +863,8 @@ export function filterRail(
       const items = s.items.filter(
         (i) => keep(i) || (i.type === "project" && groups.has(i.project.id)),
       );
-      return { ...s, items, count: tasks.length };
+      const count = tasks.filter((i) => !isChildRow(i)).length;
+      return { ...s, items, count };
     })
     .filter((s) => s.items.length > 0);
 }

@@ -21,6 +21,7 @@ import {
   filterCounts,
   cycleFilter,
   localDay,
+  startedRail,
   UNFILTERED_LANES,
   type RailFilter,
 } from "../src/rail";
@@ -30,7 +31,13 @@ import { taskClosed } from "../src/lifecycle";
 import { fireDue, routeTimer } from "../src/timers";
 import { EdgeKind } from "../src/edges";
 import * as store from "../src/store";
-import { AgentState, Kind, TaskStatus } from "../src/types";
+import {
+  AgentState,
+  Kind,
+  SessionKind,
+  STARTED_STATES,
+  TaskStatus,
+} from "../src/types";
 import { freshHome } from "./support/helpers";
 
 const at = (h: number) => new Date(Date.UTC(2026, 10, 5, h)).toISOString();
@@ -614,6 +621,122 @@ describe("the rail's status filter", () => {
     expect([
       ...cycleFilter(new Set<RailFilter>(["open", "working"]), counts),
     ]).toEqual(["asks"]);
+  });
+});
+
+describe("the rail's started filter", () => {
+  beforeEach(() => freshHome());
+
+  function railNow() {
+    return buildRail({
+      home: store.homeTask(),
+      projects: railProjects(),
+      tasks: store.listTasks(),
+      pendingActions: new Set(),
+      lastHeard: new Map(),
+      now: new Date(),
+    });
+  }
+
+  const task = (title: string, projectId?: number) =>
+    store.createTask({ title, kind: Kind.coding, channel: "owner", projectId });
+
+  test("started means an agent ran: a run's states, never none or queued", () => {
+    expect([...STARTED_STATES].sort()).toEqual([
+      AgentState.idle,
+      AgentState.ready,
+      AgentState.stopped,
+      AgentState.waiting,
+      AgentState.working,
+    ]);
+    const byState = new Map(
+      Object.values(AgentState).map((state) => {
+        const t = task(state);
+        store.updateTask(t.id, { agent_state: state });
+        return [state, t.id] as const;
+      }),
+    );
+    const started = store.startedTaskIds();
+    for (const [state, id] of byState) {
+      expect([state, started.has(id)]).toEqual([
+        state,
+        STARTED_STATES.includes(state),
+      ]);
+    }
+  });
+
+  test("a task with a session has started, even back at none or queued", () => {
+    const read = task("read");
+    const requeued = task("requeued");
+    for (const t of [read, requeued]) {
+      store.createSession({
+        id: `s${t.id}`,
+        taskId: t.id,
+        kind: SessionKind.tmux,
+        cwd: "/",
+        startedBy: "riker",
+      });
+    }
+    store.updateTask(read.id, { agent_state: AgentState.none });
+    store.updateTask(requeued.id, { agent_state: AgentState.queued });
+    const never = task("never");
+    store.updateTask(never.id, { agent_state: AgentState.queued });
+    const started = store.startedTaskIds();
+    expect(started.has(read.id)).toBe(true);
+    expect(started.has(requeued.id)).toBe(true);
+    expect(started.has(never.id)).toBe(false);
+  });
+
+  test("on, it keeps Home, started tasks and the project rows they sit under", () => {
+    const api = store.createProject({ name: "api", tmuxSession: "api" });
+    const web = store.createProject({ name: "web", tmuxSession: "web" });
+    const working = task("working", api.id);
+    const queued = task("queued", api.id);
+    const unstarted = task("unstarted", web.id);
+    const mine = store.createTask({
+      title: "mine",
+      kind: Kind.task,
+      channel: "owner",
+    });
+    store.updateTask(working.id, { agent_state: AgentState.working });
+    store.updateTask(queued.id, { agent_state: AgentState.queued });
+    const rail = railNow();
+    const keys = flattenRail(startedRail(rail, store.startedTaskIds())).map(
+      (i) => i.key,
+    );
+    expect(keys).toEqual([
+      `t${store.homeTask().id}`,
+      `p${api.id}`,
+      `t${working.id}`,
+    ]);
+    expect(keys).not.toContain(`p${web.id}`);
+    expect(keys).not.toContain(`t${unstarted.id}`);
+    expect(keys).not.toContain(`t${mine.id}`);
+  });
+
+  test("off, it shows everything", () => {
+    task("unstarted");
+    const rail = railNow();
+    expect(startedRail(rail, null)).toBe(rail);
+  });
+
+  test("the status pills count only what it leaves, and filter over it", () => {
+    const working = task("working");
+    const stopped = task("stopped");
+    const queued = task("queued");
+    store.updateTask(working.id, { agent_state: AgentState.working });
+    store.updateTask(stopped.id, { agent_state: AgentState.stopped });
+    store.updateTask(queued.id, { agent_state: AgentState.queued });
+    const narrowed = startedRail(railNow(), store.startedTaskIds());
+    expect(filterCounts(railNow()).stopped).toBe(2);
+    expect(filterCounts(narrowed).stopped).toBe(1);
+    expect(filterCounts(narrowed).working).toBe(1);
+    const both = filterRail(narrowed, new Set<RailFilter>(["stopped"]));
+    expect(flattenRail(both).map((i) => i.key)).toEqual([
+      `t${store.homeTask().id}`,
+      `t${stopped.id}`,
+    ]);
+    expect(both.find((s) => s.section === "tasks")!.count).toBe(1);
   });
 });
 

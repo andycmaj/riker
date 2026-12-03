@@ -1,6 +1,7 @@
 // Chat: the rail beside the Canvas. The regular workflow - walk what waits,
 // one item at a time, each task one chat.
 
+import { ChildKind, childKind } from "../rail-child";
 import { createEffect, createMemo, Show } from "solid-js";
 import { useTerminalDimensions } from "@opentui/solid";
 import { useFocus, useTheme } from "@andycmaj/opentui-app";
@@ -197,6 +198,7 @@ export function ChatMode() {
       };
     }
     const t = item.task;
+    const child = isPaneFocused("rail") ? childKind(item) : null;
     const live =
       t.agent_state === AgentState.working ||
       Boolean(terminals.forTask(t.id)?.running) ||
@@ -208,7 +210,9 @@ export function ChatMode() {
       live,
       coding: t.kind === Kind.coding,
       started: !riker.briefEditable(t.id),
-      pr: riker.taskPr(t) !== null,
+      // A nested row is its own Subject: P only on a PR's.
+      pr: child ? child === ChildKind.pr : riker.taskPr(t) !== null,
+      child,
       closed: isClosed(t),
       actions: actionsFor(riker.desk.config(), riker.task(t.id) ?? t).map(
         (a) => a.name,

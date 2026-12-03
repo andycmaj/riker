@@ -75,6 +75,7 @@ export const Commands = {
   JOURNAL_READ: "project.journal.read",
   ACTIONS: "task.actions",
   PR_DASH: "pr.dash",
+  EXPAND: "rail.expand",
   TYPE: "chat.type",
   PROJECT_TALK: "project.talk",
   DOC_ACCEPT: "docs.accept",

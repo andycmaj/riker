@@ -21,6 +21,7 @@ import {
   ageLabel,
   baseKey,
   isChildRow,
+  moreRowTask,
   MANAGER_GLYPH,
   MANAGER_WORD,
   ManagerMark,
@@ -57,6 +58,7 @@ import {
 import { ReviewRailRow } from "./review-rail-row";
 import { WinRailRow } from "./win-rail-row";
 import type { TaskActions } from "./task-actions";
+import { childHint } from "../rail-child";
 
 export { RAIL_WIDTH };
 
@@ -187,19 +189,35 @@ export function Rail(props: { actions: TaskActions }) {
       [Commands.NAV_TOP]: () => move(() => 0),
       [Commands.NAV_BOTTOM]: () => move((_, n) => n - 1),
       // enter selects the row under the cursor; on a project's row the
-      // rail keeps focus (space folds it, i talks to its manager).
+      // rail keeps focus (space folds it, i talks to its manager), and on a
+      // +N row it opens or closes it, as space does.
       [Commands.OPEN]: () => {
         const item = riker.cursorItem();
+        const more = moreRowTask(item);
+        if (more !== null) {
+          riker.toggleExpand(more);
+          return;
+        }
         riker.select(riker.cursorKey());
         if (item?.type !== "project") {
           setActivePane("canvas");
         }
       },
+      // space is fold on a project's row and expand on a +N row; each
+      // declines the other's.
       [Commands.FOLD]: () => {
         const item = riker.cursorItem();
-        if (item?.type === "project") {
-          riker.toggleFold(item.project.id);
+        if (item?.type !== "project") {
+          return false;
         }
+        riker.toggleFold(item.project.id);
+      },
+      [Commands.EXPAND]: () => {
+        const more = moreRowTask(riker.cursorItem());
+        if (more === null) {
+          return false;
+        }
+        riker.toggleExpand(more);
       },
       [Commands.FILTER_CYCLE]: () => {
         riker.cycleFilter();
@@ -392,6 +410,12 @@ function RailRow(props: RowProps) {
   const indent = () =>
     ((props.nested ? 1 : 0) + (isChildRow(props.item) ? 1 : 0)) * NEST;
   const nerd = () => nerdFont(riker.desk.config());
+  // A nested row under the cursor says its own keys first: "P ghdash · o
+  // open" (rail-child.ts).
+  const withKeys = (sub: string) =>
+    props.cursor && props.focused
+      ? [childHint(props.item), sub].filter(Boolean).join(" · ")
+      : sub;
   const view = createMemo((): RowView => {
     const item = props.item;
     const now = riker.now();
@@ -408,7 +432,7 @@ function RailRow(props: RowProps) {
             markColor: item.fresh ? theme().warning : theme().textMuted,
             title: `${item.pr.repo}#${item.pr.number}`,
             titleColor: theme().textMuted,
-            sub: !chip ? "not read yet" : item.fresh ? "new" : "",
+            sub: withKeys(!chip ? "not read yet" : item.fresh ? "new" : ""),
             // Its number is the title already.
             chip: chip && {
               text: chip.text.replace(/^#\d+ /, ""),
@@ -431,22 +455,25 @@ function RailRow(props: RowProps) {
             title: t.title,
             // Seen but still unanswered: on you, quietly.
             titleColor: t.reply ? theme().text : theme().textMuted,
-            sub: [t.where, heard].filter(Boolean).join(" · "),
+            sub: withKeys([t.where, heard].filter(Boolean).join(" · ")),
             chip: item.fresh
               ? { text: "● new reply", color: theme().warning }
               : null,
           };
         }
-        // The quiet ones past the rail's few: the task's detail lists them.
+        // The quiet ones past the rail's few: space shows them above it, and
+        // hides them again.
         if (item.more !== undefined) {
           return {
             bar: muted,
             bar2: muted,
-            mark: "+",
+            mark: item.expanded ? "−" : "+",
             markColor: theme().textMuted,
-            title: `${item.more} more, quiet`,
+            title: item.expanded
+              ? `${item.more} quiet, shown`
+              : `${item.more} more, quiet`,
             titleColor: theme().textMuted,
-            sub: "listed in the task",
+            sub: item.expanded ? "space hides them" : "space shows them",
           };
         }
         if (item.task.kind === Kind.home) {

@@ -26,6 +26,7 @@ import { readModel, readsRun, type ReadModel } from "@riker/core/read-model";
 import {
   baseKey,
   cycleFilter as nextFilter,
+  expandRail,
   filterCounts,
   filterRail,
   flattenRail,
@@ -106,6 +107,9 @@ interface RikerContextValue extends ReadModel {
   // Projects whose tasks the rail hides under their row.
   folded: Accessor<Set<number>>;
   toggleFold: (projectId: number) => void;
+  // Tasks whose +N row is open: every nested PR and thread shows.
+  expanded: Accessor<Set<number>>;
+  toggleExpand: (taskId: number) => void;
   // The palette's mode, kept for the session and shared by Chat and Board.
   paletteMode: Accessor<PaletteMode>;
   setPaletteMode: (mode: PaletteMode) => void;
@@ -279,7 +283,11 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
   const [searchShowsDone, setSearchShowsDone] = createSignal(false);
   const filtered = createMemo(() => filterRail(rail(), railFilter()));
   const counts = createMemo(() => filterCounts(rail()));
-  const shownRail = createMemo(() => foldRail(filtered(), folded()));
+  // Opened +N rows, for the session: a restart closes them.
+  const [expanded, setExpanded] = createSignal<Set<number>>(new Set());
+  const shownRail = createMemo(() =>
+    foldRail(expandRail(filtered(), expanded()), folded()),
+  );
   const shownItems = createMemo(() => flattenRail(shownRail()));
   // Where the selection is on the rail. A row that just left keeps its key
   // here while the cursor is still on it, so Next goes on from it.
@@ -408,6 +416,28 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
       }
     }
     setFold(projectId, fold);
+  }
+
+  // Closing a +N row brings the cursor from a row it hides to the +N row.
+  function toggleExpand(taskId: number) {
+    redraw.flush();
+    const next = new Set(expanded());
+    if (next.has(taskId)) {
+      next.delete(taskId);
+      const more = `t${taskId}/+`;
+      const under = shownItems().find((i) => i.key === cursorKey());
+      const hidden = shownItems().find((i) => i.key === more);
+      if (
+        under &&
+        hidden?.type === "task" &&
+        hidden.hidden?.some((h) => h.key === under.key)
+      ) {
+        setCursorKey(more);
+      }
+    } else {
+      next.add(taskId);
+    }
+    setExpanded(next);
   }
 
   function toggleFilter(filter: RailFilter) {
@@ -603,6 +633,8 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
         setMode,
         folded,
         toggleFold,
+        expanded,
+        toggleExpand,
         paletteMode,
         setPaletteMode,
         searchShowsDone,

@@ -38,6 +38,7 @@ const FIELDS = [
   "title",
   "summary",
   "kind",
+  "converted_at",
   "waiting_on",
   "story",
   "url",

@@ -747,6 +747,9 @@ const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
   // The model a chat session started on: its prompt cache is that model's.
   { table: "sessions", column: "model", ddl: "TEXT" },
   { table: "tasks", column: "merged_at", ddl: "TEXT" },
+  // When the owner made a general or task one into coding work: its coding
+  // brief carries the whole conversation up to then (core/agents.ts).
+  { table: "tasks", column: "converted_at", ddl: "TEXT" },
   { table: "pr_status", column: "error", ddl: "TEXT" },
   { table: "spend", column: "session_id", ddl: "TEXT" },
   { table: "spend", column: "session_total", ddl: "REAL" },

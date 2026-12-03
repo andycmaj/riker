@@ -116,6 +116,9 @@ export interface TaskRow {
   // Its story on (1) or off (0); null follows its project, then config
   // (core/digests.ts).
   story: number | null;
+  // When it became coding work from another kind (desk.ts setKind); null
+  // for tasks made as coding.
+  converted_at?: string | null;
 }
 
 export const ProjectStatus = {

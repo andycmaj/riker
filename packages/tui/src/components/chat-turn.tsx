@@ -119,6 +119,8 @@ function AgentTurn(props: {
   const riker = useRiker();
   const steps = createMemo(() => turnSteps(props.turn));
   const running = () => props.turn.status === "running";
+  // A bubble already sets the answer off from its header.
+  const indent = () => (props.flush ? 0 : 2);
   const refusals = createMemo(() => refusalLines(steps()));
   const files = createMemo(() => parseFiles(props.turn.files));
   const action = createMemo(() =>
@@ -164,7 +166,7 @@ function AgentTurn(props: {
 
       <Switch>
         <Match when={running()}>
-          <box flexDirection="column" paddingLeft={2}>
+          <box flexDirection="column" paddingLeft={indent()}>
             <For each={steps().slice(-8)}>
               {(step) => <text fg={theme.textMuted}>{`↳ ${step}`}</text>}
             </For>
@@ -180,7 +182,7 @@ function AgentTurn(props: {
         </Match>
         {/* Home is a conversation: every answer stays whole, unheaded. */}
         <Match when={props.turn.author === SELF}>
-          <box flexDirection="column" paddingLeft={2}>
+          <box flexDirection="column" paddingLeft={indent()}>
             <Markdown
               text={props.turn.did ?? props.turn.body}
               width={Math.max(20, props.width - 4)}
@@ -191,7 +193,7 @@ function AgentTurn(props: {
           </box>
         </Match>
         <Match when={!props.latest}>
-          <box flexDirection="column" paddingLeft={2}>
+          <box flexDirection="column" paddingLeft={indent()}>
             <text fg={theme.textMuted} wrapMode="word">
               {firstLine(props.turn.did ?? props.turn.body)}
             </text>
@@ -212,7 +214,7 @@ function AgentTurn(props: {
           </box>
         </Match>
         <Match when={props.latest}>
-          <box flexDirection="column" paddingLeft={2}>
+          <box flexDirection="column" paddingLeft={indent()}>
             <Show when={props.turn.about}>
               <text fg={theme.text} attributes={1}>
                 What this is about
@@ -253,7 +255,7 @@ function AgentTurn(props: {
       </Switch>
       {/* Steps fold away when a turn ends; a refused call must not. */}
       <Show when={!running() && refusals().length > 0}>
-        <box flexDirection="column" paddingLeft={2} marginTop={1}>
+        <box flexDirection="column" paddingLeft={indent()} marginTop={1}>
           <For each={refusals()}>
             {(line) => (
               <text fg={theme.warning} wrapMode="word">
@@ -292,8 +294,8 @@ export function ActionTurn(props: {
     <box
       flexDirection="column"
       marginBottom={props.flush ? 0 : 1}
-      paddingLeft={2}
-      border={["left"]}
+      paddingLeft={props.flush ? 0 : 2}
+      border={props.flush ? false : ["left"]}
       borderColor={theme.accent}
       borderStyle="single"
     >

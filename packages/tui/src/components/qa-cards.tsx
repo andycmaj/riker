@@ -182,7 +182,6 @@ function QaCardView(props: {
             <Show when={ask()}>
               {(a: Accessor<TurnRow>) => (
                 <text>
-                  <span style={{ fg: theme.textMuted }}>▸ </span>
                   <span style={{ fg: theme.text }}>
                     {truncate(firstLine(a().body), bubble())}
                   </span>
@@ -201,7 +200,6 @@ function QaCardView(props: {
           {(a: Accessor<TurnRow>) => (
             <Bubble side="left" color={askColor(a())} max={bubble()}>
               <text>
-                <span style={{ fg: theme.textMuted }}>▾ </span>
                 <span
                   style={{ fg: askColor(a()) }}
                 >{`${who(a())} · ${dayClock(a().started_at, riker.now())}`}</span>

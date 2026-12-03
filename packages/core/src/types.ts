@@ -225,6 +225,8 @@ export interface MessageRow {
   state: MessageState;
   attempts: number;
   next_at: string | null;
+  // Past the Inbox's lifetime (config inbox.expireDays): hidden, kept.
+  archived_at: string | null;
 }
 
 // A message is the inbox's unit of work: pollers insert it new, the triage
@@ -509,6 +511,8 @@ export interface IdeaRow {
   // The task approving it made.
   made_task_id: number | null;
   created_at: string;
+  // Past the Inbox's lifetime (config inbox.expireDays): hidden, kept.
+  archived_at: string | null;
 }
 
 // Where a doc proposal came from.

@@ -1462,12 +1462,38 @@ export function fyiMessages(sinceIso: string): MessageRow[] {
   );
 }
 
-// The Inbox's messages, newest first.
-export function recentMessages(limit: number): MessageRow[] {
+// The Inbox's messages, newest first: the ones it shows, or the archived.
+export function recentMessages(limit: number, archived = false): MessageRow[] {
   return all<MessageRow>(
-    "SELECT * FROM messages ORDER BY received_at DESC, id DESC LIMIT ?",
+    `SELECT * FROM messages
+     WHERE archived_at IS ${archived ? "NOT NULL" : "NULL"}
+     ORDER BY received_at DESC, id DESC LIMIT ?`,
     limit,
   );
+}
+
+// Takes every message and idea older than `before` (an ISO time) out of
+// the Inbox, whatever it led to. Nothing is deleted: a task, its turns,
+// its triage runs and its edges still read the rows.
+export function archiveBefore(
+  before: string,
+  at: string,
+): { messages: number; ideas: number } {
+  // RETURNING counts the rows: run()'s changes would count the
+  // table_versions triggers' writes too.
+  const archive = (table: string, column: string) =>
+    db()
+      .query(
+        `UPDATE ${table} SET archived_at = ?
+         WHERE archived_at IS NULL AND ${column} < ? RETURNING id`,
+      )
+      .all(at, before).length;
+  const messages = archive("messages", "received_at");
+  const ideas = archive("ideas", "created_at");
+  if (messages + ideas > 0) {
+    changed();
+  }
+  return { messages, ideas };
 }
 
 // Messages on the owner: one triage held for them, or one it gave up on
@@ -1478,6 +1504,7 @@ export function unplacedMessages(): number {
     one<{ n: number }>(
       `SELECT COUNT(*) AS n FROM messages
        WHERE from_me = 0 AND task_id IS NULL AND read_at IS NULL
+         AND archived_at IS NULL
          AND (
            (state = 'failed' AND next_at IS NULL)
            OR (state = 'done' AND COALESCE(verdict, '') != 'fyi'

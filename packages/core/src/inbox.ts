@@ -1,7 +1,10 @@
 // The Inbox: every message triage saw and every Advisor idea, newest first,
 // each with where it went. Message bodies can be private, so a row carries
-// a short subject and the view shows a capped body unless asked.
+// a short subject and the view shows a capped body unless asked. A row past
+// config inbox.expireDays is archived: only the archived filter shows it,
+// and the row is kept for the tasks, turns and edges that read it.
 
+import type { RikerConfig } from "./config";
 import * as store from "./store";
 import {
   Channel,
@@ -61,6 +64,7 @@ export const InboxFilter = {
   fyi: "fyi",
   timers: "timers",
   all: "all",
+  archived: "archived",
 } as const;
 export type InboxFilter = (typeof InboxFilter)[keyof typeof InboxFilter];
 
@@ -71,6 +75,7 @@ export const INBOX_FILTERS: { filter: InboxFilter; word: string }[] = [
   { filter: "fyi", word: "FYI" },
   { filter: "timers", word: "timers" },
   { filter: "all", word: "all" },
+  { filter: "archived", word: "archived" },
 ];
 
 export type InboxRow =
@@ -85,6 +90,7 @@ export type InboxRow =
       // The task it made or joined.
       taskId: number | null;
       read: boolean;
+      archived: boolean;
       message: MessageRow;
       // Older messages that joined the same task, folded into this row
       // (newest first): one row per task, not one per message.
@@ -101,6 +107,7 @@ export type InboxRow =
       // The task approving it made, else the task it is about.
       taskId: number | null;
       read: boolean;
+      archived: boolean;
       idea: IdeaRow;
     };
 
@@ -179,6 +186,7 @@ export function messageRow(m: MessageRow): InboxRow {
     result: messageResult(m),
     taskId: m.task_id,
     read: m.read_at !== null,
+    archived: m.archived_at !== null,
     message: m,
     folded: [],
   };
@@ -195,6 +203,7 @@ export function ideaRow(idea: IdeaRow): InboxRow {
     result: ideaResult(idea),
     taskId: idea.made_task_id ?? idea.task_id,
     read: idea.status !== IdeaStatus.open,
+    archived: idea.archived_at !== null,
     idea,
   };
 }
@@ -204,7 +213,7 @@ export function ideaRow(idea: IdeaRow): InboxRow {
 // still waiting for the worker is not theirs yet. What the rail's badge
 // counts (store.unplacedMessages).
 export function needsAttention(row: InboxRow): boolean {
-  if (row.read) {
+  if (row.read || row.archived) {
     return false;
   }
   if (row.result === InboxResult.failed) {
@@ -214,6 +223,9 @@ export function needsAttention(row: InboxRow): boolean {
 }
 
 export function inFilter(row: InboxRow, filter: InboxFilter): boolean {
+  if (filter === InboxFilter.archived || row.archived) {
+    return filter === InboxFilter.archived && row.archived;
+  }
   switch (filter) {
     case InboxFilter.all:
       return true;
@@ -312,12 +324,43 @@ export function shownBody(body: string, revealed: boolean): string {
 
 // ── reads (the read model names their tables) ─────────────────────────────
 
+// The shown rows and the archived ones, each folded on its own: an
+// archived message never folds under a shown one, or into its read state.
 export function inboxRows(): InboxRow[] {
-  return buildInbox(store.recentMessages(INBOX_LIMIT), store.allIdeas());
+  const ideas = store.allIdeas();
+  return [
+    ...buildInbox(
+      store.recentMessages(INBOX_LIMIT),
+      ideas.filter((i) => i.archived_at === null),
+    ),
+    ...buildInbox(
+      store.recentMessages(INBOX_LIMIT, true),
+      ideas.filter((i) => i.archived_at !== null),
+    ),
+  ];
 }
 
 export function inboxCount(): number {
-  return store.openIdeas().length + store.unplacedMessages();
+  return (
+    store.openIdeas().filter((i) => i.archived_at === null).length +
+    store.unplacedMessages()
+  );
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Archives every row older than config inbox.expireDays, linked to a task
+// or not: the engine's sweep, at start and on a timer.
+export function expireInbox(
+  config: RikerConfig,
+  now = new Date(),
+): { messages: number; ideas: number } {
+  const days = config.inbox.expireDays;
+  if (!(days > 0)) {
+    return { messages: 0, ideas: 0 };
+  }
+  const before = new Date(now.getTime() - days * DAY_MS).toISOString();
+  return store.archiveBefore(before, now.toISOString());
 }
 
 export interface InboxRun {

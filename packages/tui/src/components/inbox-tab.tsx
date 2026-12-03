@@ -347,7 +347,9 @@ function InboxView(props: {
                 ? "Nothing needs you here. f shows the rest; GitHub and Slack messages and Advisor ideas land here."
                 : props.filter === InboxFilter.timers
                   ? "No timer has fired yet. A follow-up or schedule lands here when it comes due."
-                  : "Nothing under this filter. f shows the next."}
+                  : props.filter === InboxFilter.archived
+                    ? "Nothing archived yet. A row moves here once it is older than inbox.expireDays."
+                    : "Nothing under this filter. f shows the next."}
           </text>
         }
       >

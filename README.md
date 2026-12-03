@@ -63,7 +63,8 @@ agent is doing.
 ![The Board's Inbox tab: every GitHub and Slack message triage saw and every Advisor idea, with what each became](docs/screenshots/board-inbox.png)
 
 **The Inbox.** Every message triage saw, newest first, with what it became: a
-task, an FYI, or held for you.
+task, an FYI, or held for you. After `inbox.expireDays` a row moves to the
+archived filter.
 
 ## Run it for real
 
@@ -171,6 +172,7 @@ read their own defaults under what you write:
   "maxActiveAgents": 4,
   "spend": { "capEnabled": true, "dailyUsd": 25 },
   "chat": { "idleMinutes": 55, "homeMaxTokens": 60000 },
+  "inbox": { "expireDays": 14 },
   "worktreeCommand": "wt -C {repo_path} switch {create} {branch} --no-cd --format json -y",
   "autostart": true,
   "learning": true,
@@ -222,6 +224,12 @@ so a turn whose session last answered more than `idleMinutes` ago starts a new
 one that reads the conversation back, rather than paying to re-write the whole
 old one. Home also starts over once its context passes `homeMaxTokens`. `0`
 turns either off.
+
+`inbox.expireDays` is how long a message or Advisor idea stays in the Inbox,
+counted from when it arrived, whatever it led to. Past it the row is
+archived: the Inbox's `archived` filter still shows it, and nothing is
+deleted, so a task keeps its thread and messages. Riker sweeps at start and
+every hour. `0` keeps everything in the Inbox.
 
 `brain.assistantSimpleModel` (haiku by default, `""` turns it off) answers a Home line that is one short move or lookup ("start RIKER-0012",
 "what is waiting?", "make a task called ...") on a cheaper model. A session

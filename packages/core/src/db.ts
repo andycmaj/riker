@@ -716,6 +716,9 @@ const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
     column: "agent_background",
     ddl: "INTEGER NOT NULL DEFAULT 0",
   },
+  // When the owner made a general or task one into coding work: its coding
+  // brief carries the whole conversation up to then (core/agents.ts).
+  { table: "tasks", column: "converted_at", ddl: "TEXT" },
   { table: "pr_status", column: "error", ddl: "TEXT" },
   { table: "spend", column: "session_id", ddl: "TEXT" },
   { table: "spend", column: "session_total", ddl: "REAL" },

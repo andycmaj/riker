@@ -116,6 +116,62 @@ export async function createProject(
   return project;
 }
 
+// Names compare as lookup's findProject reads them: case and punctuation
+// aside.
+function nameKey(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "");
+}
+
+// A new name, and its live session renamed to match. tmux keeps the
+// session's windows, panes and claudes; Riker finds the session by its tag,
+// so nothing that runs in it notices. Without a live session, the next one
+// made takes the new name.
+export async function renameProject(
+  projectId: number,
+  name: string,
+): Promise<ProjectRow> {
+  const project = store.getProject(projectId);
+  if (!project) {
+    throw new Error(`no project ${projectId}`);
+  }
+  const clean = name.trim();
+  if (!clean) {
+    throw new Error("a project needs a name");
+  }
+  const want = nameKey(clean);
+  const clash = store
+    .listProjects()
+    .find(
+      (p) =>
+        p.id !== projectId &&
+        (nameKey(p.name) === want || nameKey(p.tmux_session) === want),
+    );
+  if (clash) {
+    throw new Error(`there is already a project ${clash.name}`);
+  }
+  const state = await mux().state();
+  const live = liveSessionFor(state, projectId);
+  const taken = new Set(
+    state.sessions.filter((s) => s.id !== live?.id).map((s) => s.name),
+  );
+  const base = slug(clean);
+  let session = live?.name ?? project.tmux_session;
+  if (slug(session) !== base || taken.has(session)) {
+    session = freeSessionName(base, taken);
+    if (live) {
+      await mux().renameSession(live.id, session);
+    }
+  }
+  store.updateProject(projectId, { name: clean, tmux_session: session });
+  log.info("project renamed", {
+    project: projectId,
+    from: project.name,
+    to: clean,
+    session,
+  });
+  return store.getProject(projectId) ?? project;
+}
+
 // Live sessions that are not projects yet and not Riker's own viewers.
 export async function adoptableSessions(): Promise<MuxSession[]> {
   const state = await mux().state();

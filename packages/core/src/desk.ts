@@ -36,7 +36,11 @@ import { now } from "./db";
 import { EdgeKind, type LinkKind } from "./edges";
 import { unmergedWork, type NotMerged } from "./merge";
 import * as projects from "./projects";
-import { applyProjectDoc, renderProjectDoc } from "./project-doc";
+import {
+  applyProjectDoc,
+  parseProjectDoc,
+  renderProjectDoc,
+} from "./project-doc";
 import { Drafts, editPending, sendPending } from "./outbound";
 import * as repos from "./repos";
 import type { PathNeed } from "./repos";
@@ -111,7 +115,12 @@ import {
   switchWords,
   SwitchValue,
 } from "./digests";
-import { JournalSave, readJournal, saveJournalEdit } from "./journal";
+import {
+  JournalSave,
+  readJournal,
+  renameProjectDir,
+  saveJournalEdit,
+} from "./journal";
 import { editStory, pin, storyMarkdown, undoStory } from "./story";
 import { errorMessage, logger } from "./log";
 
@@ -832,6 +841,21 @@ export class Desk {
     );
   }
 
+  // A project's new name: its tmux session and journal folder follow, and
+  // the agents running in it keep running.
+  renameProject(projectId: number, name: string) {
+    const before = store.getProject(projectId);
+    return this.cannotAsync(
+      `project_rename ${before?.name ?? projectId}`,
+      "it renamed a project: rename it back",
+      async () => {
+        const project = await projects.renameProject(projectId, name);
+        const dir = before ? renameProjectDir(before, project.name) : null;
+        return { project, from: before?.name ?? null, dir };
+      },
+    );
+  }
+
   archiveProject(projectId: number) {
     const name = store.getProject(projectId)?.name ?? String(projectId);
     return this.cannotAsync(
@@ -863,8 +887,17 @@ export class Desk {
     return project ? renderProjectDoc(project, this.config()) : null;
   }
 
-  editProject(projectId: number, text: string): string {
-    return applyProjectDoc(this.options.config, projectId, text, "you");
+  // A new # heading renames the project, after the rest is written.
+  async editProject(projectId: number, text: string): Promise<string> {
+    const had = store.getProject(projectId)?.name ?? null;
+    const said = applyProjectDoc(this.options.config, projectId, text, "you");
+    const name = parseProjectDoc(text).name;
+    if (had === null || name === null || name === had) {
+      return said;
+    }
+    const { project } = await this.renameProject(projectId, name);
+    const renamed = `${had} is now ${project.name}`;
+    return said ? `${renamed}; ${said.slice(had.length + 2)}` : renamed;
   }
 
   setTaskRepo(taskId: number, repo: string) {

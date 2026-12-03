@@ -58,6 +58,8 @@ export const Commands = {
   PROJECT_ADOPT: "project.adopt",
   PROJECT_ARCHIVE: "project.archive",
   PROJECT_EDIT: "project.edit",
+  PROJECT_RENAME: "project.rename",
+  RETITLE: "task.retitle",
   REPOS: "project.repos",
   SEND: "action.send",
   EDIT_DRAFT: "action.edit",

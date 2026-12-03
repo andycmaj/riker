@@ -6,6 +6,8 @@
 // a kitty terminal) and ctrl+a detach, then go back or Home (shell.tsx).
 // On an agent, jk or kj typed fast detaches too (rail-chord.ts), unless a
 // split in its window has the keys (a diff viewer in nvim).
+// Attached to the editor, no ctrl key reaches it: ctrl+] detaches and every
+// other ctrl key (the reserved ones included) does nothing.
 // A paste goes in too, bracketed when the program asked for it. Shown but
 // detached, the screen is greyed out under a veil, so it is plain that
 // typing goes elsewhere.
@@ -118,6 +120,9 @@ export function TerminalHost(props: {
   const theme = useTheme();
   const state = () => terminals.get(props.id);
   const running = () => state()?.running ?? false;
+  // The editor gets no ctrl keys at all; ctrl+] (a binding, not passed
+  // through) still detaches.
+  const noCtrl = () => state()?.kind === "editor";
 
   const write = (bytes: string) => {
     if (bytes) {
@@ -163,7 +168,9 @@ export function TerminalHost(props: {
   useKeyPassthrough(
     "terminal",
     (event) => {
-      const bytes = encodeKey(event);
+      // A dropped ctrl key is fed as nothing, so it still breaks a held
+      // chord letter (which goes in first) the way a passed key would.
+      const bytes = noCtrl() && event.ctrl ? "" : encodeKey(event);
       if (isRelease(event)) {
         return write(bytes);
       }
@@ -207,15 +214,25 @@ export function TerminalHost(props: {
   renderer.keyInput.on("paste", onPaste);
   onCleanup(() => renderer.keyInput.off("paste", onPaste));
 
+  // A reserved key on a terminal with no agent goes to it as typed, except
+  // the editor, which gets no ctrl keys.
+  const passCtrl = (byte: string) => {
+    if (!noCtrl()) {
+      terminals.write(props.id, byte);
+    }
+  };
   // The go-to chord is reserved here like detach, so it gets past the agent:
   // it detaches first, so closing the list (or picking another agent's row)
-  // never leaves keys going to a terminal.
+  // never leaves keys going to a terminal. In the editor it does nothing.
   const { openModal, toggleSidebar, setActivePane, state: focus } = useFocus();
   useScope(
     "terminal",
     {
       [Commands.TERMINAL_DETACH]: () => props.onDetach(),
       [Commands.GO_TO]: () => {
+        if (noCtrl()) {
+          return;
+        }
         props.onDetach();
         openModal("search");
       },
@@ -223,28 +240,28 @@ export function TerminalHost(props: {
       // layer, which goes back (or Home) as from anywhere else.
       [Commands.TERMINAL_BACK]: () => {
         if (!props.onJump) {
-          return terminals.write(props.id, CTRL_O);
+          return passCtrl(CTRL_O);
         }
         props.onDetach();
         return false;
       },
       [Commands.TERMINAL_KITTY_BACK]: () => {
         if (!props.onJump) {
-          return terminals.write(props.id, CTRL_BRACKET);
+          return passCtrl(CTRL_BRACKET);
         }
         props.onDetach();
         return false;
       },
       [Commands.GO_HOME]: () => {
         if (!props.onJump) {
-          return terminals.write(props.id, CTRL_A);
+          return passCtrl(CTRL_A);
         }
         props.onDetach();
         return false;
       },
       [Commands.TERMINAL_JUMP]: () => {
         if (!props.onJump) {
-          return terminals.write(props.id, CTRL_T);
+          return passCtrl(CTRL_T);
         }
         props.onDetach();
         props.onJump();
@@ -254,7 +271,7 @@ export function TerminalHost(props: {
       // the same batch, so the agent never loses the keys in between.
       [Commands.SIDEBAR_TOGGLE]: () => {
         if (!props.onJump) {
-          return terminals.write(props.id, CTRL_E);
+          return passCtrl(CTRL_E);
         }
         const pane = focus.activePane;
         batch(() => {

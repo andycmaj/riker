@@ -1,0 +1,175 @@
+// A work task's Canvas with no agent on it: the status lines over three
+// tabs, Brief, Notes and Updates, that 1-3 switch between; no story line,
+// no links line and, on a coding task, no chat box. I over it lists the
+// task's fields only.
+
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { testRender } from "@opentui/solid";
+import { App } from "../src/app";
+import { installFixture } from "@riker/fixtures/demo";
+import { EdgeKind } from "@riker/core/edges";
+import * as store from "@riker/core/store";
+import { Kind, NoteLabel, TurnRole } from "@riker/core/types";
+
+let destroy: (() => void) | undefined;
+let home: string | undefined;
+afterEach(() => {
+  destroy?.();
+  if (home) {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+async function boot() {
+  home = mkdtempSync(join(tmpdir(), "riker-tabs-"));
+  process.env.RIKER_HOME = home;
+  const engine = installFixture("demo");
+  const setup = await testRender(() => <App engine={engine} />, {
+    width: 140,
+    height: 45,
+  });
+  destroy = () => setup.renderer.destroy();
+  const settle = async (ms = 40) => {
+    await Bun.sleep(ms);
+    await setup.renderOnce();
+  };
+  await settle();
+  const frame = () => setup.captureCharFrame();
+  const press = async (
+    key: string,
+    mods?: { ctrl?: boolean; shift?: boolean },
+  ) => {
+    setup.mockInput.pressKey(key, mods);
+    await settle();
+  };
+  const frameWith = async (want: string, ms = 3000) => {
+    const end = Date.now() + ms;
+    while (!frame().includes(want) && Date.now() < end) {
+      await settle(20);
+    }
+    return frame();
+  };
+  // Found from go to, then enter on its rail row: the Canvas has the keys.
+  const open = async (words: string) => {
+    await press("\\", { ctrl: true });
+    for (const c of words) {
+      setup.mockInput.pressKey(c);
+    }
+    setup.mockInput.pressEnter();
+    await settle();
+    await press("RETURN");
+  };
+  const keep = (name: string) => {
+    if (process.env.TABS_FRAMES) {
+      writeFileSync(`${process.env.TABS_FRAMES}.${name}`, `${frame()}\n`);
+    }
+  };
+  return { engine, frame, press, frameWith, open, keep };
+}
+
+test("a coding task's Canvas is its status over Brief, Notes and Updates", async () => {
+  const { engine, frame, press, frameWith, open, keep } = await boot();
+  const task = engine.desk.newTask(
+    "Tabbed canvas 0331",
+    Kind.coding,
+    "brief-body-0331",
+  );
+  store.addEdge(
+    task.id,
+    EdgeKind.refs,
+    "https://example.com/link-0331",
+    "owner",
+    "Link 0331",
+  );
+  const other = store.listTasks().find((t) => t.id !== task.id)!;
+  store.addNote(
+    `agent ${store.taskRef(other.id)}`,
+    NoteLabel.note,
+    "left-for-it-0331",
+    other.id,
+    task.id,
+  );
+  store.addNote(
+    `agent ${store.taskRef(task.id)}`,
+    NoteLabel.workingOn,
+    "posted-by-it-0331",
+    task.id,
+  );
+
+  await open("Tabbed canvas 0331");
+  const brief = await frameWith("brief-body-0331");
+  keep("brief");
+  // Nothing has happened yet, so it opens on the Brief.
+  expect(brief).toContain(" 1 Brief ");
+  expect(brief).toContain(" 2 Notes 2 ");
+  expect(brief).toContain(" 3 Updates");
+  expect(brief).toContain("waiting to start: held for you");
+  expect(brief).not.toContain("left-for-it-0331");
+  // No story line, links line or chat box over a coding task.
+  expect(brief).not.toContain("story ·");
+  expect(brief).not.toContain("Link 0331");
+  expect(brief).not.toContain("Tell the");
+  expect(brief).toContain("1-3 tabs");
+
+  await press("2");
+  const notes = await frameWith("posted-by-it-0331");
+  keep("notes");
+  expect(notes).toContain("left-for-it-0331");
+  expect(notes).toContain("working on · agent");
+  expect(notes).not.toContain("brief-body-0331");
+  expect(notes).toContain("waiting to start: held for you");
+
+  await press("3");
+  const updates = frame();
+  keep("updates");
+  expect(updates).not.toContain("posted-by-it-0331");
+  expect(updates).not.toContain("brief-body-0331");
+  expect(updates).toContain("waiting to start: held for you");
+
+  // The pick is kept per task: back on it after another, still Updates.
+  await press("1");
+  expect(await frameWith("brief-body-0331")).toContain("brief-body-0331");
+});
+
+test("a task with news opens on Updates; a non-coding task keeps its box", async () => {
+  const { engine, frameWith, open } = await boot();
+  // The tab picked is kept per task id for the process, and each test's
+  // home numbers its tasks from the same start: step past the first's.
+  engine.desk.newTask("Spacer 0331", Kind.task);
+  const task = engine.desk.newTask("Errand 0331", Kind.task, "errand-brief");
+  store.addTurn({
+    taskId: task.id,
+    role: TurnRole.agent,
+    body: "update-body-0331",
+  });
+  await open("Errand 0331");
+  const shown = await frameWith("update-body-0331");
+  expect(shown).not.toContain("errand-brief");
+  expect(shown).toContain("Tell the agent what's wrong");
+});
+
+test("I lists the task's fields: no links, no story", async () => {
+  const { engine, frame, press, frameWith, open, keep } = await boot();
+  const task = engine.desk.newTask("Info 0331", Kind.coding, "info-brief");
+  store.addEdge(
+    task.id,
+    EdgeKind.refs,
+    "https://example.com/info-link-0331",
+    "owner",
+    "Info link 0331",
+  );
+  engine.desk.editStory(task.id, "## Next steps\n- story-next-0331");
+  await open("Info 0331");
+  await press("I");
+  const shown = await frameWith("waiting on", 500);
+  keep("info");
+  expect(frame()).toContain(`${store.taskRef(task.id)} · Info 0331`);
+  expect(shown).toContain("ref");
+  expect(shown).not.toContain("Info link 0331");
+  expect(shown).not.toContain("info-link-0331");
+  expect(shown).not.toContain("story-next-0331");
+  expect(shown).not.toMatch(/^\s*Links\s*$/m);
+});

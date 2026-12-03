@@ -101,9 +101,10 @@ const PLACES: {
   {
     id: "canvas-coding",
     title: "Canvas · a coding task",
-    where: "Chat, a stopped coding task selected, focus on the Canvas",
+    where:
+      "Chat, a stopped coding task selected, focus on the Canvas (its tabs: Brief, Notes, Updates)",
     scopes: ["canvas", "app"],
-    ctx: { ...coding, live: false },
+    ctx: { ...coding, live: false, canvasTabs: true },
   },
   {
     id: "typing",

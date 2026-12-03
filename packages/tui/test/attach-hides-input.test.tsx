@@ -1,5 +1,6 @@
-// While an agent's terminal is attached its keys go to the agent,
-// so the chat box under it hides; detach brings it back with its draft.
+// A coding task has no chat box: its agent is talked to in its terminal.
+// Attached, every key goes to the agent; detached, i opens no box and tab
+// cycles past where it would be.
 
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -71,38 +72,25 @@ async function boot() {
   return { press, type, frame, frameWith, settle };
 }
 
-test("the chat box hides while attached and comes back with its draft on detach", async () => {
+test("a coding task has no chat box, attached or not", async () => {
   const { press, type, frame, frameWith } = await boot();
   await press("\\", { ctrl: true });
   await type("CSV import");
   await press("RETURN");
   expect(await frameWith("agent-up")).toContain("agent-up");
+  expect(frame()).not.toContain("Tell the");
 
-  // The box shows on the table, and takes a draft (i from the rail).
-  await press("i");
-  expect(frame()).toContain("Tell the coding agent");
-  await type("half a thought");
-  expect(frame()).toContain("half a thought");
-
-  // esc leaves the box for the table: attached, and the box is gone.
-  await press("ESCAPE");
+  // Enter from the rail attaches: keys go to the agent.
+  await press("RETURN");
   expect(await frameWith("[attached]")).toContain("[attached]");
-  expect(frame()).not.toContain("half a thought");
-  expect(frame()).not.toContain("Tell the coding agent");
-
-  // Keys go to the agent, none to the hidden box.
   await type("zq");
   expect(await frameWith("got[q]")).toContain("got[z]");
 
-  // Detach: the box is back with the draft as it was.
+  // Detached on the rail: the footer offers no i, and i opens no box.
   await press("]", { ctrl: true });
-  const after = await frameWith("half a thought");
-  expect(after).not.toContain("[attached]");
-  expect(after).toContain("half a thought");
-  expect(after).not.toContain("half a thoughtzq");
-
-  // The box still takes focus and keeps typing onto the draft.
+  expect(frame()).not.toContain("[attached]");
+  expect(frame()).not.toContain("i type");
   await press("i");
-  await type("!");
-  expect(frame()).toContain("half a thought!");
+  expect(frame()).not.toContain("Tell the");
+  expect(frame()).not.toContain("esc leave");
 });

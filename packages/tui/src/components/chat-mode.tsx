@@ -9,8 +9,8 @@ import { useRiker } from "../context/riker";
 import { useTerminals } from "../context/terminals";
 import { isClosed, taskRef } from "@riker/core/rows";
 import { AgentState, Kind } from "@riker/core/types";
-import type { HelpCtx } from "../keymap";
-import { Canvas } from "./canvas";
+import { CHAT_HELP_OPTIONS, type HelpCtx } from "../keymap";
+import { Canvas, showsTabs } from "./canvas";
 import { RikerFooter } from "./footer";
 import { Rail, RAIL_WIDTH } from "./rail";
 import { useShell } from "./shell";
@@ -220,6 +220,16 @@ export function ChatMode() {
     };
   });
 
+  // The selected task's tabs show, and the Canvas has the keys.
+  const canvasTabs = () => {
+    const item = riker.selected();
+    if (!isPaneFocused("canvas") || item?.type !== "task") {
+      return false;
+    }
+    const t = riker.task(item.task.id);
+    return Boolean(t && showsTabs(terminals, t));
+  };
+
   // What the palette's context mode is about: the row the keys act on.
   const subject = (): string | null => {
     const item = isPaneFocused("rail") ? riker.cursorItem() : riker.selected();
@@ -234,6 +244,7 @@ export function ChatMode() {
 
   const ctx = createMemo((): HelpCtx => ({
     ...baseCtx(),
+    canvasTabs: canvasTabs(),
     typing: isPaneFocused("input"),
     filtered: riker.railFilter().size > 0,
     attached: terminals.attached() !== null,
@@ -252,7 +263,11 @@ export function ChatMode() {
         </Show>
         <box flexDirection="column" flexGrow={1}>
           <Canvas actions={canvasActions} onSay={onSay} onCompose={onCompose} />
-          <RikerFooter ctx={ctx} left={sidebarVisible() ? RAIL_WIDTH + 2 : 0} />
+          <RikerFooter
+            ctx={ctx}
+            left={sidebarVisible() ? RAIL_WIDTH + 2 : 0}
+            options={CHAT_HELP_OPTIONS}
+          />
           <box height={1} flexShrink={0} />
         </box>
       </box>

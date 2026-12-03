@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Engine } from "../src/engine";
-import { docLinks } from "../src/rows";
+import { docLinks, storyLinks, type LinkedSubject } from "../src/rows";
 import { handleDone } from "../src/hooks";
 import {
   journalFile,
@@ -285,5 +285,78 @@ describe("what the reader lists to open", () => {
       { label: "/home/me/notes.md (project)", url: "file:///home/me/notes.md" },
     ]);
     expect(docLinks({})).toEqual([]);
+  });
+});
+
+describe("what the story reader lists", () => {
+  const subject = (
+    key: string,
+    type: string,
+    url: string | null,
+    kinds: string[],
+    extra: { title?: string; note?: string } = {},
+  ): LinkedSubject => ({
+    subject: { key, type, url, title: extra.title ?? null },
+    kinds,
+    note: extra.note ?? null,
+  });
+
+  test("every Subject under the edge that ties it, then the project's docs", () => {
+    const links = storyLinks({
+      subjects: [
+        subject(
+          "url:https://x.test/spec",
+          "doc",
+          "https://x.test/spec",
+          ["refs"],
+          { note: "Spec" },
+        ),
+        subject("github:o/r#7", "pr", "https://github.com/o/r/pull/7", [
+          "works_on",
+          "refs",
+        ]),
+        subject("slack:C1:1.2", "thread", null, ["follows"]),
+        subject(
+          "github:o/r#9",
+          "pr",
+          "https://github.com/o/r/pull/9",
+          ["reviews"],
+          { title: "Fix it" },
+        ),
+      ],
+      threads: [
+        { key: "slack:C1:1.2", url: null, title: "badge printer quote" },
+      ],
+      source: "https://github.com/o/r/issues/3",
+      project: [
+        { url: "https://x.test/spec", title: "Spec, from the project" },
+        { url: "file:///home/me/notes.md", title: null },
+      ],
+    });
+    expect(links).toEqual([
+      {
+        label: "PR o/r#7",
+        url: "https://github.com/o/r/pull/7",
+        group: "Works on",
+      },
+      {
+        label: "PR o/r#9 Fix it",
+        url: "https://github.com/o/r/pull/9",
+        group: "Reviews",
+      },
+      {
+        label: "thread",
+        url: "https://github.com/o/r/issues/3",
+        group: "Came from",
+      },
+      { label: "badge printer quote", url: "slack:C1:1.2", group: "Follows" },
+      { label: "Spec", url: "https://x.test/spec", group: "Links" },
+      {
+        label: "/home/me/notes.md",
+        url: "file:///home/me/notes.md",
+        group: "Project docs",
+      },
+    ]);
+    expect(storyLinks({ subjects: [] })).toEqual([]);
   });
 });

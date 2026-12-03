@@ -190,7 +190,7 @@ test("e on the journal edits a copy; an entry Riker wrote meanwhile is kept", as
   expect(toast).toContain("Riker wrote");
 });
 
-test("the reader lists the task's links and docs, and a number opens one", async () => {
+test("the story reader lists every link by what ties it, and a number opens one", async () => {
   const { engine, frame, press, goTo, frameWith } = await boot();
   const task = store
     .listTasks()
@@ -221,13 +221,20 @@ test("the reader lists the task's links and docs, and a number opens one", async
   }
   const rows = shown.split("\n");
   const row = (label: string) => rows.find((l) => l.includes(label)) ?? "";
-  // Its PRs first (the latest, then every one it works on), then the
-  // thread, the task's link, the project's docs.
-  expect(row("PR northwind/schemas#57")).toMatch(/1 {2}PR/);
-  expect(row("PR northwind/ledger#219")).toMatch(/2 {2}PR/);
+  // Every link under the edge that ties it, numbered straight through:
+  // the PRs it works on, the thread it came from, its link, then the
+  // project's docs.
+  const at = (text: string) => rows.findIndex((l) => l.includes(text));
+  expect(at("Works on")).toBeLessThan(at("PR northwind/ledger#219"));
+  expect(row("PR northwind/ledger#219")).toMatch(/1 {2}PR/);
+  expect(row("PR northwind/schemas#57")).toMatch(/2 {2}PR/);
+  expect(at("Came from")).toBeLessThan(at("northwind/ledger#201"));
+  expect(row("northwind/ledger#201")).toMatch(/3 {2}northwind/);
+  expect(at("Links")).toBeLessThan(at("Spec doc 0241"));
   expect(row("Spec doc 0241")).toMatch(/4 {2}Spec doc 0241/);
   // The demo project has a doc of its own before it.
-  expect(row("Runbook 0241 (project)")).toMatch(/6 {2}Runbook/);
+  expect(at("Project docs")).toBeLessThan(at("Runbook 0241"));
+  expect(row("Runbook 0241")).toMatch(/6 {2}Runbook/);
   expect(shown).toContain("1-6 open");
   await press("4");
   const end = Date.now() + 3000;

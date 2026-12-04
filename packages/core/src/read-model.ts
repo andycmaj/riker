@@ -176,6 +176,7 @@ function reads(desk: LiveCheck) {
         T.wins,
         T.edges,
         T.subjects,
+        T.people,
       ],
       rail,
     ],

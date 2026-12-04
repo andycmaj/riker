@@ -297,6 +297,14 @@ export function seedDemo(): void {
         reason: "a review requested from you",
       },
     );
+    // As triage marks one (createReview): the PR it reviews, not one it
+    // works on.
+    store.addEdge(
+      review,
+      EdgeKind.reviews,
+      "https://github.com/northwind/web/pull/88",
+      "triage",
+    );
     store.updateTask(review, {
       agent_state: AgentState.queued,
       queue_reason: "held for you: press Start",

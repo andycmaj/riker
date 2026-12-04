@@ -19,7 +19,7 @@ import {
   type ReviewRequested,
 } from "@riker/core/meta";
 import { myIdentities, myTeams } from "@riker/core/people";
-import { githubIdentity } from "@riker/core/subjects";
+import { githubIdentity, subjectKey } from "@riker/core/subjects";
 import { docsBlock } from "@riker/core/prompts";
 import { guideOffer } from "@riker/core/guide-turn";
 import { EdgeKind } from "@riker/core/edges";
@@ -448,6 +448,23 @@ const afterClose: TriageRule = {
         ),
 };
 
+// GitHub sends review_requested on the owner's own PR too (they asked
+// others to review it, or a team they are on was asked): never a review
+// task. With no open task on its thread it is filed for them to read.
+const ownPrReview: TriageRule = {
+  name: "own PR review ask",
+  handle: ({ message }) => {
+    const meta = messageMeta(message);
+    if (meta.channel !== "github" || meta.reason !== "review_requested") {
+      return pass("not a GitHub review request");
+    }
+    const pr = prOf(message);
+    return pr && isOwnPr(pr, meta.openedBy)
+      ? ok(fileFyi(message, "a review request on your own PR"))
+      : pass("not your own PR");
+  },
+};
+
 // A pull request that asks a review of you, or of a team you watch
 // (watchedTeams), or tags either, is always a review task. Who was
 // asked is read at ingest and a tagged team from the comment, so the claim
@@ -499,6 +516,9 @@ const slackReviewAsk: TriageRule = {
       );
     }
     const pr = prs[0]!;
+    if (isOwnPr(pr)) {
+      return pass(`links ${pr.repo}#${pr.number}, your own PR`);
+    }
     const j = await i.judged();
     return ok(
       createReview(
@@ -680,6 +700,7 @@ export const TRIAGE_RULES: readonly TriageRule[] = [
   noise,
   sameThread,
   afterClose,
+  ownPrReview,
   reviewAsk,
   slackReviewAsk,
   othersReview,
@@ -1080,8 +1101,11 @@ function createFromVerdict(
 ): TriageOutcome {
   // A review the owner is asked for is coding, wherever it was asked: a
   // review request the gate left to the model, or a PR named in a thread.
+  // Never one on the owner's own PR.
   const pr = requestedPr(message) ?? prFromUrl(answer.review_pr);
-  if (pr) {
+  const asked = messageMeta(message);
+  const opened = asked.channel === "github" ? asked.openedBy : null;
+  if (pr && !isOwnPr(pr, opened)) {
     return createReview(message, pr, answer, answer.reason, config);
   }
   const kind = answer.verdict as Kind;
@@ -1179,6 +1203,23 @@ function prOf(message: MessageRow): ReviewPr | null {
       url: `https://github.com/${meta.repo}/pull/${meta.number}`,
     }
   );
+}
+
+// Whether the owner opened a PR: the login ingest read (meta.openedBy),
+// else the authored_by edge the graph has for it.
+export function isOwnPr(
+  pr: ReviewPr,
+  openedBy: string | null = null,
+  mine: readonly string[] = myIdentities(),
+): boolean {
+  if (mine.length === 0) {
+    return false;
+  }
+  if (openedBy && mine.includes(githubIdentity(openedBy).key)) {
+    return true;
+  }
+  const key = subjectKey(pr.url);
+  return key ? store.prAuthors(key).some((a) => mine.includes(a)) : false;
 }
 
 // The pull request a GitHub review request is about.

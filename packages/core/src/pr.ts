@@ -277,9 +277,10 @@ export function rollupState(states: (PrState | null)[]): PrState | null {
   return live.every((s) => s === PrState.merged) ? PrState.merged : null;
 }
 
-// Each task's PRs as the rail lists them: the PRs it works on, else the PR
-// it reviews, else the last PR linked to it; and the last read of its one
-// PR. The lane reads their state together.
+// Each task's PRs as the rail lists them: the PRs it works on first, then
+// the PR it reviews, else the last PR linked to it; and the last read of
+// its one PR (the one it works on, when it has one). The lane reads the
+// state of the PRs it works on together, else of its one PR.
 export function prsByTask(): {
   prs: Map<number, RailPrs>;
   states: Map<number, string>;
@@ -304,12 +305,26 @@ export function prsByTask(): {
   const states = new Map<number, string>();
   for (const [task, kinds] of by) {
     const work = kinds.get(EdgeKind.worksOn) ?? [];
-    const other = (kinds.get(EdgeKind.reviews) ?? kinds.get(EdgeKind.refs))?.at(
-      -1,
-    );
-    const rows = work.length > 0 ? work : other ? [other] : [];
-    const one = rows.length === 1 ? rows[0] : undefined;
-    prs.set(task, { chip: one?.status ?? null, rows });
+    const review = kinds
+      .get(EdgeKind.reviews)
+      ?.filter((r) => !work.some((w) => w.key === r.key))
+      .at(-1);
+    const ref =
+      work.length > 0 || review ? undefined : kinds.get(EdgeKind.refs)?.at(-1);
+    const rows = [...work, ...(review ? [review] : []), ...(ref ? [ref] : [])];
+    const one =
+      work.length > 0
+        ? work.length === 1
+          ? work[0]
+          : undefined
+        : rows.length === 1
+          ? rows[0]
+          : undefined;
+    prs.set(task, {
+      chip: one?.status ?? null,
+      rows,
+      ...(review ? { review } : {}),
+    });
     const state =
       work.length > 0
         ? rollupState(work.map((w) => w.status?.state ?? null))

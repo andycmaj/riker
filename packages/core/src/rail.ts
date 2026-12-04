@@ -78,6 +78,8 @@ export const MAX_NESTED = 3;
 export interface RailPrs {
   chip: PrStatusRow | null;
   rows: RailPr[];
+  // The PR it reviews, when it has one: a Code Review task wears it.
+  review?: RailPr;
 }
 
 // A project as the rail shows it: what is open in it and what is running.
@@ -368,11 +370,12 @@ export function isSlipped(
   return now.getTime() - Date.parse(since) > SLIPPED_AFTER_MS;
 }
 
-// A Code Review task's PR, when it has just the one: on its own row.
+// A Code Review task's PR on its own row: the one it reviews, else its
+// only PR.
 function reviewFields(
   prs: RailPrs | undefined,
 ): Pick<TaskItem, "review" | "reviewPr" | "prStatus"> {
-  const one = prs?.rows.length === 1 ? prs.rows[0] : undefined;
+  const one = prs?.review ?? (prs?.rows.length === 1 ? prs.rows[0] : undefined);
   return one
     ? { review: true, reviewPr: one, prStatus: one.status }
     : { review: true };
@@ -578,22 +581,26 @@ export function buildRail(input: RailInput): RailSection[] {
   }
 
   sections.wins = winItems.filter(Boolean);
-  // A task's own row has its PRs and followed threads under it; a Code
-  // Review task wears its one PR on its own row. Past MAX_NESTED, only the
-  // ones changed since the owner last looked, and one row for the rest.
-  const withPrs = (items: RailItem[]): RailItem[] =>
+  // A task's own row has its PRs and followed threads under it, and so
+  // does its row under Wins (keyed under that row, so the two never share
+  // a key); a Code Review task wears the PR it reviews on its own row.
+  // Past MAX_NESTED, only the ones changed since the owner last looked,
+  // and one row for the rest.
+  const withPrs = (items: RailItem[], section: Section): RailItem[] =>
     items.flatMap((item) => {
-      if (item.type !== "task" || item.copy) {
+      if (item.type !== "task" || (item.copy && section !== Section.wins)) {
         return [item];
       }
-      const prs = item.reviewPr
-        ? []
-        : (input.prs?.get(item.task.id)?.rows ?? []);
+      const under = (key: string) =>
+        item.copy ? `${item.key}/${key}` : prRowKey(item.task.id, key);
+      const prs = (input.prs?.get(item.task.id)?.rows ?? []).filter(
+        (pr) => pr.key !== item.reviewPr?.key,
+      );
       const threads = input.threads?.get(item.task.id) ?? [];
       const children: RailItem[] = [
         ...prs.map((pr): TaskItem => ({
           ...item,
-          key: prRowKey(item.task.id, pr.key),
+          key: under(pr.key),
           copy: true,
           tags: [],
           pr,
@@ -602,7 +609,7 @@ export function buildRail(input: RailInput): RailSection[] {
         })),
         ...threads.map((thread): TaskItem => ({
           ...item,
-          key: prRowKey(item.task.id, thread.key),
+          key: under(thread.key),
           copy: true,
           tags: [],
           thread,
@@ -622,7 +629,7 @@ export function buildRail(input: RailInput): RailSection[] {
           ? [
               {
                 ...item,
-                key: `${taskKey(item.task.id)}/+`,
+                key: under("+"),
                 copy: true,
                 tags: [],
                 more,
@@ -640,6 +647,7 @@ export function buildRail(input: RailInput): RailSection[] {
           : section === Section.wins
             ? sections.wins
             : sorted(sections[section]),
+        section,
       );
       return {
         section,

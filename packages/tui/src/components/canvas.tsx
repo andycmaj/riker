@@ -923,9 +923,16 @@ function ChatInput(props: {
       [Commands.INPUT_TO_RAIL]: () => setActivePane("rail"),
       [Commands.INPUT_EDITOR]: () => {
         const id = props.draft;
-        props.onCompose(input?.value ?? "", (text) => {
-          if (text) {
-            unsent.set(id, text);
+        const text = input?.value ?? "";
+        // The editor owns the text now. The box unmounts under it and keeps
+        // what it holds, so it lets go first; only a cancel hands it back.
+        if (input) {
+          input.value = "";
+        }
+        track();
+        props.onCompose(text, (back) => {
+          if (back) {
+            unsent.set(id, back);
           }
         });
       },

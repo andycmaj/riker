@@ -72,6 +72,8 @@ export interface SimComment {
   review?: number;
   path?: string;
   line?: number;
+  // A line comment opens a thread, which the PR's author can resolve.
+  resolved?: boolean;
 }
 
 export const PullState = {
@@ -371,9 +373,66 @@ export function reviewDecision(p: SimPull): string {
   return "REVIEW_REQUIRED";
 }
 
-export function toGqlPr(p: SimPull, org: string): GqlPr {
+// What GitHub's mergeStateStatus would say, as far as the sim knows: open
+// threads or a missing approval block it, failing checks leave it unstable.
+export function mergeState(p: SimPull, comments: SimComment[]): string {
+  if (p.state !== PullState.open) {
+    return "UNKNOWN";
+  }
+  if (p.draft) {
+    return "DRAFT";
+  }
+  const open = comments.some(
+    (c) => c.pr === p.number && c.review && c.path && !c.resolved,
+  );
+  if (open || reviewDecision(p) !== "APPROVED") {
+    return "BLOCKED";
+  }
+  if (p.checks.some((c) => c.conclusion === "FAILURE")) {
+    return "UNSTABLE";
+  }
+  return p.checks.some((c) => c.status !== CheckStatus.done)
+    ? "BLOCKED"
+    : "CLEAN";
+}
+
+export function toGqlPr(
+  p: SimPull,
+  org: string,
+  comments: SimComment[] = [],
+): GqlPr {
+  const threads = comments.filter(
+    (c) => c.pr === p.number && c.review && c.path,
+  );
   return {
     state: p.state,
+    mergeStateStatus: mergeState(p, comments),
+    reviews: {
+      nodes: p.reviews.slice(-10).map((r) => ({
+        databaseId: r.id,
+        state: r.state,
+        body: r.body,
+        submittedAt: r.at,
+        author: { __typename: "User", login: r.user },
+        commit: { oid: "sim" },
+        comments: { totalCount: r.comments.length },
+      })),
+    },
+    reviewThreads: {
+      nodes: threads.slice(-30).map((c) => ({
+        isResolved: Boolean(c.resolved),
+        comments: {
+          nodes: [
+            {
+              path: c.path ?? null,
+              line: c.line ?? null,
+              body: c.body,
+              pullRequestReview: { databaseId: c.review },
+            },
+          ],
+        },
+      })),
+    },
     isDraft: p.draft,
     reviewDecision: reviewDecision(p),
     author: { login: p.author },
@@ -442,7 +501,7 @@ export function answerGraphql(s: SimState, prs: PrRef[]): GqlAnswer {
     }
     const p = s.pulls.find((x) => x.number === pr.number);
     data[alias] = {
-      pullRequest: p ? toGqlPr(p, s.repo.split("/")[0]!) : null,
+      pullRequest: p ? toGqlPr(p, s.repo.split("/")[0]!, s.comments) : null,
     };
     if (!p) {
       errors.push({

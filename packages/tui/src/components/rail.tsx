@@ -19,6 +19,8 @@ import { useRiker } from "../context/riker";
 import { Lane, LANE_META } from "@riker/core/lanes";
 import {
   baseKey,
+  ageLabel,
+  childDepth,
   isChildRow,
   moreRowTask,
   MANAGER_GLYPH,
@@ -34,6 +36,8 @@ import {
   type RailItem,
 } from "@riker/core/rail";
 import { prChip } from "@riker/core/pr";
+import { REVIEW_MARK, ReviewState } from "@riker/core/reviews";
+import type { Tone } from "@riker/core/lanes";
 import { taskRef } from "@riker/core/rows";
 import { AgentState, Kind } from "@riker/core/types";
 import { nerdFont } from "@riker/core/glyphs";
@@ -412,6 +416,13 @@ function EmptyRail() {
   );
 }
 
+const REVIEW_TONE: Record<ReviewState, Tone> = {
+  [ReviewState.approved]: "success",
+  [ReviewState.changes]: "error",
+  [ReviewState.commented]: "warning",
+  [ReviewState.dismissed]: "muted",
+};
+
 // A blank line follows a row unless the next one is nested under it.
 function gapAfter(items: RailItem[], at: number): boolean {
   const next = items[at + 1];
@@ -426,8 +437,7 @@ function RailRow(props: RowProps) {
   const standing = useTaskStanding();
 
   // A nested Subject's row sits one step in from its task's.
-  const indent = () =>
-    ((props.nested ? 1 : 0) + (isChildRow(props.item) ? 1 : 0)) * NEST;
+  const indent = () => ((props.nested ? 1 : 0) + childDepth(props.item)) * NEST;
   const nerd = () => nerdFont(riker.desk.config());
   const view = createMemo((): RowView => {
     const item = props.item;
@@ -455,6 +465,31 @@ function RailRow(props: RowProps) {
                   color: toneColor(theme(), chip.tone),
                 }
               : { text: "not read yet", color: theme().textMuted },
+          };
+        }
+        // A review on one of its PRs, under the PR's row: who, the verdict,
+        // its comments and open threads, how long ago.
+        if (item.prReview) {
+          const r = item.prReview;
+          const notes = [
+            r.open > 0
+              ? `${r.open} open`
+              : r.comments > 0
+                ? `${r.comments}c`
+                : "",
+            // The rail's clock ticks by the minute: a review newer than it
+            // is now.
+            ageLabel([r.submittedAt, now.toISOString()].sort()[0], now),
+          ].filter(Boolean);
+          return {
+            bar: muted,
+            bar2: muted,
+            mark: REVIEW_MARK[r.state],
+            markColor: toneColor(theme(), REVIEW_TONE[r.state]),
+            title: [`@${r.author} ${r.state}`, ...notes].join(" · "),
+            titleColor: item.fresh ? theme().text : theme().textMuted,
+            sub: "",
+            oneLine: true,
           };
         }
         // A Slack thread it follows: what it is about, and whether a reply

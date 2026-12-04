@@ -5,6 +5,7 @@
 import { toolsCommand } from "./self";
 import * as store from "./store";
 import { EdgeKind, ROUTING } from "./edges";
+import { reviewWord } from "./reviews";
 import { parseSubject, SubjectType } from "./subjects";
 import type { MessageRow, TaskRow } from "./types";
 
@@ -90,6 +91,46 @@ export function formatFeedback(messages: MessageRow[]): string {
       (m) =>
         `[${m.received_at.slice(0, 16).replace("T", " ")}] ${m.author_name} on ${m.title}\n${m.body}${m.url ? `\n${m.url}` : ""}`,
     )
+    .join("\n\n");
+}
+
+// Reviews on the PRs the task works on that became nodes since its agent
+// last looked (core/reviews.ts): the verdict, the body and the threads
+// still open, so the agent need not open GitHub to read them.
+const reviewsCursorKey = (taskId: number) => `feedback.reviews.${taskId}`;
+
+export function unreadReviews(taskId: number): store.ReviewRow[] {
+  const after = store.kvGet(reviewsCursorKey(taskId)) ?? "";
+  return store
+    .edgesOfTask(taskId, [EdgeKind.worksOn])
+    .flatMap((e) => store.reviewsOfPr(e.to_key))
+    .filter((r) => r.meta.submittedAt > after)
+    .sort((a, b) => a.meta.submittedAt.localeCompare(b.meta.submittedAt));
+}
+
+export function markReviewsRead(taskId: number, reviews: store.ReviewRow[]) {
+  const last = reviews.at(-1)?.meta.submittedAt;
+  if (last) {
+    store.kvSet(reviewsCursorKey(taskId), last);
+  }
+}
+
+export function formatReviews(reviews: store.ReviewRow[]): string {
+  return reviews
+    .map((r) => {
+      const open = r.meta.threads.filter((t) => !t.resolved);
+      return [
+        `[${r.meta.submittedAt.slice(0, 16).replace("T", " ")}] review by @${r.meta.author}: ${reviewWord(r.state)}${r.meta.handled ? ` (handled: ${r.meta.why})` : ""}`,
+        r.meta.body.trim(),
+        ...open.map(
+          (t) =>
+            `- ${t.path ? `${t.path}${t.line ? `:${t.line}` : ""}` : "on the PR"}: ${t.body.trim()}`,
+        ),
+        r.url ?? "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+    })
     .join("\n\n");
 }
 

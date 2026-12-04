@@ -212,8 +212,10 @@ export function ChatMode() {
       live,
       coding: t.kind === Kind.coding,
       started: !riker.briefEditable(t.id),
-      // A nested row is its own Subject: P only on a PR's.
-      pr: child ? child === ChildKind.pr : riker.taskPr(t) !== null,
+      // A nested row is its own Subject: P only on a PR's or a review's.
+      pr: child
+        ? child === ChildKind.pr || child === ChildKind.review
+        : riker.taskPr(t) !== null,
       child,
       closed: isClosed(t),
       cards: talksInCards(t),

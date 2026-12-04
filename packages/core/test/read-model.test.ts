@@ -207,6 +207,7 @@ describe("read model", () => {
       isLive: (r) => r.isLive(plain),
       prStatus: (r) => r.prStatus("github:o/r#7"),
       taskPr: (r) => [r.taskPr(plain), r.taskPr(withPr), r.taskPr(bare)],
+      reviewNode: (r) => r.reviewNode("github:o/r#7/review/1"),
       taskPrStatus: (r) => [r.taskPrStatus(plain), r.taskPrStatus(bare)],
       workPrs: (r) => [r.workPrs(plain), r.workPrs(withPr)],
       briefEditable: (r) => r.briefEditable(plain.id),

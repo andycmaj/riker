@@ -142,7 +142,8 @@ Tests live beside their package (`packages/<name>/test/`).
   `follows`, `works_on`, `reviews` (these four route a thread's
   messages), `refs` (a link); `mentions` goes Subject to Subject, what a
   message's text links, written by `store.insertMessage` with the messages
-  that said it, and neither routes nor holds. Everything reads the edges:
+  that said it, and neither routes nor holds; so does `submitted_for`,
+  a review on the owner's PR to that PR. Everything reads the edges:
   a link is a `refs` edge (`store.linksForTask`/`linksForProject`, one per
   Subject, at its address), a message matches a task by
   `messages.subject_key`. Every write goes through `store.addEdge()`/
@@ -193,6 +194,17 @@ Tests live beside their package (`packages/<name>/test/`).
   stale when the last read failed). `P` opens ghdash in the Canvas
   (`components/use-pr-dash.tsx`) on the PR row under the cursor, else
   the task's one PR, else asks which.
+- **Reviews on the owner's PRs are `core/reviews.ts`** (docs/subjects-
+  design.md, Code review nodes): each review submitted on a PR an open
+  task works on, after Riker first read it, is a `review` Subject
+  `submitted_for` the PR, written by the PR read (`store.setPrReviews`),
+  but the owner's own and CI bots' (`github.reviewBotsIgnore`). One not
+  handled (its threads resolved; else an approval, or a commit after it)
+  on an open PR GitHub does not call ready (`pr_status.merge_state`) puts
+  the task in phase and lane feedback (`prsByTask().feedback`), and is a
+  one-line row under its PR's (`prReview`, `childDepth` 2); Enter shows
+  it on the Canvas (`components/review-view.tsx`). Its agent reads them
+  in the brief and `riker-tools feedback`.
 - **Every gh call goes through `@riker/github` `client.ts`** (the poll,
   PR status, the guide's review context, Send, an agent's `riker-tools
   gh-get`): `gh api -i`, so GitHub's
@@ -685,7 +697,8 @@ if (task.status === "closed") {
   writes to it, so triage, `pr_status`, the rail, `riker-tools feedback` and
   nudges run unchanged with no GitHub call. From another terminal,
   `bun run sim:do pr-open [--mine] [--team reviewers] | comment | mention |
-  review --verdict approve|changes|comment --comments N | ci fail|pass |
+  review --verdict approve|changes|comment --comments N | resolve [--all] |
+  ci fail|pass |
   push | merge | rerequest | close | play <scenario> | state` changes it, and the sim polls on the write. Its
   repo `sim/riker` is a remote-less clone of Riker whose PR branches are
   each one real commit laid over main, so a task on one starts in a

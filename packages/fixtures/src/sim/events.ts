@@ -49,6 +49,8 @@ export type SimEvent =
       body?: string;
     }
   | { type: "ci"; pr?: number; result: "fail" | "pass" | "pending" }
+  // The PR's author resolves the open threads of its last review (or all).
+  | { type: "resolve"; pr?: number; all?: boolean }
   | { type: "push"; pr?: number; by?: string }
   | { type: "merge"; pr?: number; by?: string };
 
@@ -258,6 +260,24 @@ function review(
   };
 }
 
+function resolve(
+  s: SimState,
+  e: Extract<SimEvent, { type: "resolve" }>,
+): Applied {
+  const p = target(s, e.pr);
+  const last = p.reviews.filter((r) => r.comments.length > 0).at(-1);
+  let n = 0;
+  for (const c of s.comments) {
+    const mine = e.all ? c.review !== undefined : c.review === last?.id;
+    if (c.pr === p.number && c.path && mine && !c.resolved) {
+      c.resolved = true;
+      n++;
+    }
+  }
+  touch(p);
+  return { said: `resolved ${n} thread${n === 1 ? "" : "s"} on #${p.number}` };
+}
+
 function ci(s: SimState, e: Extract<SimEvent, { type: "ci" }>): Applied {
   const p = target(s, e.pr);
   p.checks = p.checks.map((c) =>
@@ -337,6 +357,8 @@ export function applyEvent(s: SimState, e: SimEvent): Applied {
         return comment(s, e, true);
       case "review":
         return review(s, e);
+      case "resolve":
+        return resolve(s, e);
       case "ci":
         return ci(s, e);
       case "push":

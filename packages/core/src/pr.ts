@@ -4,7 +4,8 @@
 // its clock (pr-status.ts).
 
 import type { Tone } from "./lanes";
-import type { RailPr, RailPrs } from "./rail";
+import type { RailPr, RailPrs, RailReview } from "./rail";
+import { feedbackWord, READY_TO_MERGE, type ReviewState } from "./reviews";
 import { messageMeta } from "./meta";
 import { EdgeKind, HOLDING } from "./edges";
 import * as store from "./store";
@@ -282,7 +283,9 @@ export function rollupState(states: (PrState | null)[]): PrState | null {
 export function prsByTask(): {
   prs: Map<number, RailPrs>;
   states: Map<number, string>;
+  feedback: Map<number, string>;
 } {
+  const reviews = store.reviewsByPr();
   const by = new Map<number, Map<EdgeKind, RailPr[]>>();
   for (const e of store.taskPrEdges()) {
     const item = githubItem(e);
@@ -296,11 +299,15 @@ export function prsByTask(): {
       url: prUrl(item.repo, item.number),
       status: e.status,
     };
+    if (e.kind === EdgeKind.worksOn) {
+      pr.reviews = waiting(pr, reviews.get(e.key) ?? []);
+    }
     kinds.set(e.kind, [...(kinds.get(e.kind) ?? []), pr]);
     by.set(e.task_id, kinds);
   }
   const prs = new Map<number, RailPrs>();
   const states = new Map<number, string>();
+  const feedback = new Map<number, string>();
   for (const [task, kinds] of by) {
     const work = kinds.get(EdgeKind.worksOn) ?? [];
     const review = kinds
@@ -330,8 +337,39 @@ export function prsByTask(): {
     if (state) {
       states.set(task, state);
     }
+    const word = feedbackWord(
+      work.flatMap((w) => (w.reviews ?? []).map((r) => r.state)),
+    );
+    if (word) {
+      feedback.set(task, word);
+    }
   }
-  return { prs, states };
+  return { prs, states, feedback };
+}
+
+// A work PR's reviews still waiting on the owner: unhandled, on a PR that
+// is open and that GitHub does not call ready to merge.
+function waiting(pr: RailPr, rows: store.ReviewRow[]): RailReview[] {
+  const status = pr.status;
+  if (
+    !status ||
+    !isOpen(status) ||
+    READY_TO_MERGE.includes(status.merge_state ?? "")
+  ) {
+    return [];
+  }
+  return rows
+    .filter((r) => !r.meta.handled)
+    .map((r) => ({
+      key: r.key,
+      url: r.url,
+      pr: { key: pr.key, repo: pr.repo, number: pr.number, url: pr.url },
+      state: r.state as ReviewState,
+      author: r.meta.author,
+      submittedAt: r.meta.submittedAt,
+      comments: r.meta.comments,
+      open: r.meta.threads.filter((t) => !t.resolved).length,
+    }));
 }
 
 export function prStatesByTask(): Map<number, string> {

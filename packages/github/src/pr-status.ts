@@ -6,6 +6,13 @@ import { db } from "@riker/core/db";
 import { writePrPeople, type PrPeople } from "@riker/core/identities";
 import { errorMessage, logger } from "@riker/core/log";
 import { prKey, reviewedPr, taskPr, taskPrs, type PrRef } from "@riker/core/pr";
+import { myIdentities } from "@riker/core/people";
+import {
+  REVIEW_BOTS_IGNORED,
+  reviewNodes,
+  type ReadReview,
+  type ReadThread,
+} from "@riker/core/reviews";
 import * as store from "@riker/core/store";
 import type { GithubClient } from "./client";
 import {
@@ -62,6 +69,34 @@ export interface GhPrView {
     conclusion?: string | null;
     state?: string;
   }[];
+  // GitHub's word for whether it can merge now: CLEAN is ready.
+  mergeStateStatus?: string | null;
+  // Its last reviews, and its inline threads with the review each opened.
+  reviews?: { nodes?: (GqlReview | null)[] } | null;
+  reviewThreads?: { nodes?: (GqlThread | null)[] } | null;
+}
+
+export interface GqlReview {
+  databaseId?: number;
+  state?: string;
+  body?: string;
+  submittedAt?: string | null;
+  author?: { __typename?: string; login?: string } | null;
+  commit?: { oid?: string } | null;
+  comments?: { totalCount?: number };
+}
+
+export interface GqlThread {
+  isResolved?: boolean;
+  comments?: {
+    nodes?: ({
+      path?: string | null;
+      line?: number | null;
+      originalLine?: number | null;
+      body?: string;
+      pullRequestReview?: { databaseId?: number } | null;
+    } | null)[];
+  };
 }
 
 export interface GhQueueEvent {
@@ -144,7 +179,13 @@ export function readPrView(
   view: GhPrView,
 ): Pick<
   PrStatusRow,
-  "state" | "checks" | "review" | "mergeable" | "base" | keyof QueueFields
+  | "state"
+  | "checks"
+  | "review"
+  | "mergeable"
+  | "base"
+  | "merge_state"
+  | keyof QueueFields
 > {
   const state =
     view.state === "MERGED"
@@ -175,6 +216,7 @@ export function readPrView(
     review,
     mergeable,
     base: view.baseRefName || null,
+    merge_state: view.mergeStateStatus?.toLowerCase() ?? null,
     ...(open ? readQueue(view) : NOT_QUEUED),
   };
 }
@@ -191,11 +233,13 @@ export type PrFetch = (prs: PrRef[]) => Promise<PrBatch>;
 
 // One GraphQL query reads a batch, where `gh pr view` costs a call per PR.
 // The merge queue rides in the same query: its entry is a field, and its
-// last event one more node per PR, so a batch of 25 still costs 1 point.
+// last event one more node per PR. The last reviews and inline threads
+// (each thread's first comment, to say which review opened it) are what a
+// batch costs: 9 points for 25 PRs (GitHub's dry run), 1 without them.
 export const PR_BATCH = 25;
 
 const PR_FRAGMENT = `fragment pr on PullRequest {
-  state isDraft reviewDecision mergeable baseRefName
+  state isDraft reviewDecision mergeable mergeStateStatus baseRefName
   author { login }
   latestReviews(first: 20) { nodes { author { login } } }
   reviewRequests(first: 20) { nodes { requestedReviewer {
@@ -203,6 +247,14 @@ const PR_FRAGMENT = `fragment pr on PullRequest {
     ... on User { login }
     ... on Team { combinedSlug }
   } } }
+  reviews(last: 10, states: [APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED]) { nodes {
+    databaseId state body submittedAt
+    author { __typename login } commit { oid } comments { totalCount }
+  } }
+  reviewThreads(last: 30) { nodes {
+    isResolved
+    comments(first: 1) { nodes { path line originalLine body pullRequestReview { databaseId } } }
+  } }
   isInMergeQueue mergeQueueEntry { position state }
   timelineItems(last: 1, itemTypes: [ADDED_TO_MERGE_QUEUE_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT]) { nodes {
     __typename
@@ -318,7 +370,89 @@ export function prPeople(view: GhPrView): PrPeople {
   };
 }
 
-function setFromView(pr: PrRef, view: GhPrView): PrStatusRow {
+// The reviews and inline threads a PR read holds (core/reviews.ts reads
+// them).
+export function readReviews(view: GhPrView): {
+  reviews: ReadReview[];
+  threads: ReadThread[];
+} {
+  const reviews = (view.reviews?.nodes ?? [])
+    .filter((r): r is GqlReview => Boolean(r?.databaseId))
+    .map((r): ReadReview => ({
+      id: r.databaseId!,
+      state: r.state ?? "",
+      body: r.body ?? "",
+      submittedAt: r.submittedAt ?? null,
+      author: r.author?.login ?? null,
+      bot: r.author?.__typename === "Bot",
+      commit: r.commit?.oid ?? null,
+      comments: r.comments?.totalCount ?? 0,
+    }));
+  const threads = (view.reviewThreads?.nodes ?? []).flatMap(
+    (t): ReadThread[] => {
+      const first = t?.comments?.nodes?.[0];
+      return t && first
+        ? [
+            {
+              reviewId: first.pullRequestReview?.databaseId ?? null,
+              resolved: Boolean(t.isResolved),
+              path: first.path ?? null,
+              line: first.line ?? first.originalLine ?? null,
+              body: first.body ?? "",
+            },
+          ]
+        : [];
+    },
+  );
+  return { reviews, threads };
+}
+
+// Whose reviews of a watched PR are news: not the owner's, not a CI bot's.
+export interface ReviewWatch {
+  me: ReadonlySet<string>;
+  ignoreBots: ReadonlySet<string>;
+}
+
+export function reviewWatch(ignoreBots = REVIEW_BOTS_IGNORED): ReviewWatch {
+  return {
+    me: new Set(
+      myIdentities()
+        .map((k) => k.match(/^github:@(.+)$/)?.[1])
+        .filter((l): l is string => Boolean(l)),
+    ),
+    ignoreBots: new Set(ignoreBots.map((b) => b.toLowerCase())),
+  };
+}
+
+// A watched PR's reviews become nodes from its first read on: that read
+// only marks where they start.
+function writeReviews(
+  pr: PrRef,
+  view: GhPrView,
+  watch: ReviewWatch,
+  at: string,
+): void {
+  const key = prKey(pr);
+  const since = store.reviewsSince(key);
+  if (!since) {
+    store.setReviewsSince(key, at);
+    return;
+  }
+  const { reviews, threads } = readReviews(view);
+  const nodes = reviewNodes(reviews, threads, {
+    since,
+    headAt: view.headCommittedAt ?? null,
+    me: watch.me,
+    ignoreBots: watch.ignoreBots,
+  });
+  store.setPrReviews({ ...pr, key }, nodes, at);
+}
+
+function setFromView(
+  pr: PrRef,
+  view: GhPrView,
+  watch: ReviewWatch | null,
+): PrStatusRow {
   const row: PrStatusRow = {
     subject_key: prKey(pr),
     ...pr,
@@ -328,7 +462,15 @@ function setFromView(pr: PrRef, view: GhPrView): PrStatusRow {
   };
   store.setPrStatus(row);
   writePrPeople(db(), row.subject_key, prPeople(view), row.fetched_at);
+  if (watch) {
+    writeReviews(pr, view, watch, row.fetched_at);
+  }
   return row;
+}
+
+// The PRs whose reviews are watched: the ones an open task works on.
+function watchedKeys(task: TaskRow): Set<string> {
+  return new Set(taskPrs(task).map(prKey));
 }
 
 // The PRs a task's status shows: every one it works on, the one it
@@ -349,12 +491,14 @@ export async function refreshPrStatus(
   task: TaskRow,
   fetch: PrFetch,
   only?: PrRef[],
+  watch: ReviewWatch = reviewWatch(),
 ): Promise<PrStatusRow[]> {
   const prs = only ?? prsToRead(task);
   if (prs.length === 0) {
     return [];
   }
   const { views } = await fetch(prs);
+  const watched = open(task) ? watchedKeys(task) : new Set<string>();
   const rows: PrStatusRow[] = [];
   let failed: Error | null = null;
   for (const pr of prs) {
@@ -364,13 +508,16 @@ export async function refreshPrStatus(
       failed ??= got;
       continue;
     }
-    rows.push(setFromView(pr, got));
+    rows.push(setFromView(pr, got, watched.has(prKey(pr)) ? watch : null));
   }
   if (failed) {
     throw failed;
   }
   return rows;
 }
+
+const open = (task: TaskRow) =>
+  task.status === TaskStatus.open || task.status === TaskStatus.later;
 
 // A closed PR can be reopened, but rarely: it is read again now and then.
 const CLOSED_EVERY_MS = 30 * 60_000;
@@ -409,6 +556,9 @@ export interface PrRefreshOptions {
   fetch: PrFetch;
   gate?: GithubGate;
   reserve?: number;
+  // Whose reviews count; the owner's logins and the default bots when
+  // left out.
+  watch?: ReviewWatch;
 }
 
 // A batch at a time, and each answer says how much budget is left: under
@@ -428,11 +578,16 @@ export async function refreshPrStatuses(
     limited: null,
     budget: null,
   };
+  const watch = options.watch ?? reviewWatch();
   // Two tasks can be about the same PR; it is read once.
   const byKey = new Map<string, { pr: PrRef }>();
+  const watched = new Set<string>();
   for (const task of store.listTasks()) {
-    if (task.status !== TaskStatus.open && task.status !== TaskStatus.later) {
+    if (!open(task)) {
       continue;
+    }
+    for (const key of watchedKeys(task)) {
+      watched.add(key);
     }
     for (const pr of prsToRead(task)) {
       if (byKey.has(prKey(pr)) || !wantsRefresh(pr)) {
@@ -486,7 +641,7 @@ export async function refreshPrStatuses(
         continue;
       }
       gate?.prSucceeded(pr.url);
-      setFromView(pr, got);
+      setFromView(pr, got, watched.has(prKey(pr)) ? watch : null);
       out.ok++;
     }
   }

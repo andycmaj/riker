@@ -469,6 +469,46 @@ first), and people beyond identity rows (no `people` table, no merging).
   (`core/db-report.ts`). Messages, identities and mentions are written
   at insert; nothing backfills them from older rows.
 
+## Code review nodes
+
+A review submitted on a PR the owner works on is a Subject (`type:
+review`), so feedback on their PRs shows as its own rows and moves the
+task's status. `core/reviews.ts` says which reviews are nodes and when one
+is handled; the GitHub PR read writes them.
+
+- **Key**: `github:owner/repo#N/review/<id>` (`githubReview`, GitHub's
+  database id). Only the PR read makes one: a link to a review
+  (`#pullrequestreview-<id>`) is still the PR.
+- **Edges**: `review -submitted_for-> PR` (Subject to Subject; routes and
+  holds nothing) and `review -authored_by-> github:@login` (none for a
+  bot).
+- **What the node holds**: `title` its body's first line (else its
+  verdict), `state` approved, changes, commented or dismissed, `url` the
+  review on GitHub, `meta` the author, whether a bot, when, the commit,
+  the body, its comment count, its inline threads (each thread's first
+  comment: path, line, body, resolved) and whether it is handled and by
+  what.
+- **Which reviews**: on a PR an open task works on (`works_on`), not one
+  it reviews; a review on the owner's PR no task holds triages as any
+  notification does. Left out: the owner's own, a bot in
+  `github.reviewBotsIgnore` (CI and chores; AI reviewers count), unsent
+  drafts, a reply-only review (no body and no thread of its own), and any
+  submitted before Riker first read the PR watched (`kv`
+  `reviews.since.<PR key>`): nothing older is backfilled.
+- **Handled**: with threads, once all are resolved; with none, an
+  approval at once, changes or a comment once a commit lands after it;
+  dismissed; or superseded by the same reviewer's later review. Read
+  again on every PR read.
+- **The read**: the PR batch asks `mergeStateStatus`, `reviews(last: 10)`
+  and `reviewThreads(last: 30)` with each thread's first comment: 9
+  points for 25 PRs (1 without them). A read that says nothing new of a
+  review writes nothing.
+- **The task**: phase and lane feedback (docs/rail-status-design.md,
+  Feedback on your PR); a row under the PR's for each review waiting; the
+  Canvas shows one (`components/review-view.tsx`); its agent reads the
+  ones waiting in its brief's Subjects section and every new one, whole,
+  in `riker-tools feedback`. Nothing wakes the agent.
+
 ## Risks
 
 - **Identity splits**: one entity reached through several URLs (Slack

@@ -13,8 +13,7 @@ import { costBefore } from "./session-log";
 // The last read of each PR a task holds (checks, reviews, state), by its
 // Subject, for the rail and the Canvas's header. core/pr.ts finds a task's
 // PRs; @riker/github refreshes the rows.
-function prStatusDdl(name: string): string {
-  return `CREATE TABLE IF NOT EXISTS ${name} (
+const PR_STATUS = `CREATE TABLE IF NOT EXISTS pr_status (
   subject_key TEXT PRIMARY KEY,
   repo TEXT NOT NULL,
   number INTEGER NOT NULL,
@@ -30,8 +29,6 @@ function prStatusDdl(name: string): string {
   queue_reason TEXT,
   base TEXT
 );`;
-}
-const PR_STATUS = prStatusDdl("pr_status");
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS tasks (
@@ -725,6 +722,8 @@ const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
   // When a read last said something new of the PR (state, checks, review,
   // mergeable, queue): what "changed since you looked" compares.
   { table: "pr_status", column: "changed_at", ddl: "TEXT" },
+  // GitHub's mergeStateStatus, lowercased: clean is ready to merge.
+  { table: "pr_status", column: "merge_state", ddl: "TEXT" },
   // When the owner last looked at the task (its Canvas open a moment).
   { table: "tasks", column: "seen_at", ddl: "TEXT" },
   { table: "messages", column: "state", ddl: "TEXT NOT NULL DEFAULT 'new'" },

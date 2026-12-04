@@ -130,6 +130,11 @@ export function useTaskStanding(): (
     if (item.lane === Lane.working && item.task.merged_at) {
       return "merged, agent working";
     }
+    // What a reviewer said: changes asked, a comment, an approval with
+    // notes left open.
+    if (item.lane === Lane.feedback && item.feedback) {
+      return item.feedback;
+    }
     // Past review: its PR waits in GitHub's merge queue, or was put out.
     if (item.lane === Lane.review) {
       const queued = prQueueWord(item.prStatus ?? null);

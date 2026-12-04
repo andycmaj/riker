@@ -36,6 +36,9 @@ export const SubjectType = {
   identity: "identity",
   // A GitHub team (github:@org/team): identities are member_of it.
   team: "team",
+  // A review submitted on a PR (github:owner/repo#N/review/<id>): it is
+  // submitted_for the PR.
+  review: "review",
 } as const;
 export type SubjectType = (typeof SubjectType)[keyof typeof SubjectType];
 
@@ -54,6 +57,7 @@ export interface SubjectRef {
 const GH_NUMBER_KEY = /^github:([^/#:@\s]+\/[^/#:\s]+)#(\d+)$/i;
 const GH_NOTIFICATION_KEY = /^github:([^/#:@\s]+\/[^/#:\s]+):(\S+)$/i;
 const GH_REPO_KEY = /^github:([^/#:@\s]+\/[^/#:\s]+)$/i;
+const GH_REVIEW_KEY = /^github:([^/#:@\s]+\/[^/#:\s]+)#(\d+)\/review\/(\d+)$/i;
 // /pull/N and every tab under it (/files, /commits, /checks), an issue,
 // a repo's root.
 const GH_PATH = /^\/([^/]+)\/([^/]+)(?:\/(pull|issues)\/(\d+))?(?:\/.*)?$/;
@@ -86,6 +90,21 @@ function githubNumber(repo: string, n: number, type: SubjectType): SubjectRef {
   };
 }
 
+// A review on a PR, by GitHub's number for it. Made by the PR read only:
+// a link to a review (#pullrequestreview-<id>) is the PR.
+export function githubReview(
+  repo: string,
+  number: number,
+  id: number,
+): SubjectRef {
+  return {
+    key: `github:${repo.toLowerCase()}#${number}/review/${id}`,
+    source: SubjectSource.github,
+    type: SubjectType.review,
+    url: `https://github.com/${repo}/pull/${number}#pullrequestreview-${id}`,
+  };
+}
+
 function githubRepo(repo: string): SubjectRef {
   return {
     key: `github:${repo.toLowerCase()}`,
@@ -97,6 +116,10 @@ function githubRepo(repo: string): SubjectRef {
 
 function parseGithub(input: string): SubjectRef | null {
   if (input.startsWith("github:")) {
+    const review = input.match(GH_REVIEW_KEY);
+    if (review) {
+      return githubReview(review[1], Number(review[2]), Number(review[3]));
+    }
     const num = input.match(GH_NUMBER_KEY);
     if (num) {
       return githubNumber(num[1], Number(num[2]), SubjectType.issueOrPr);

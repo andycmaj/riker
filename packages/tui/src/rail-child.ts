@@ -8,6 +8,7 @@ import type { RailItem } from "@riker/core/rail";
 
 export const ChildKind = {
   pr: "pr",
+  review: "review",
   thread: "thread",
   more: "more",
 } as const;
@@ -29,6 +30,9 @@ export function childKind(item: RailItem | null | undefined): ChildKind | null {
   if (item.pr) {
     return ChildKind.pr;
   }
+  if (item.prReview) {
+    return ChildKind.review;
+  }
   if (item.thread) {
     return ChildKind.thread;
   }
@@ -48,6 +52,20 @@ export const CHILD_ACTIONS: Record<ChildKind, ChildAction[]> = {
       cmd: Commands.OPEN_URL,
       word: "open",
       desc: "open this PR in the browser",
+    },
+  ],
+  review: [
+    {
+      key: "shift+p",
+      cmd: Commands.PR_DASH,
+      word: "ghdash",
+      desc: "the review's PR in ghdash, on the Canvas (again closes)",
+    },
+    {
+      key: "o",
+      cmd: Commands.OPEN_URL,
+      word: "open",
+      desc: "open this review in the browser",
     },
   ],
   thread: [

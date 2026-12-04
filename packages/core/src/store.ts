@@ -14,9 +14,12 @@ import {
   writeMentions,
 } from "./edges";
 import { writeIdentities } from "./identities";
+import type { ReviewMeta, ReviewNode, ReviewState } from "./reviews";
 import { noteReadBy, projectRepos, taskRef } from "./rows";
 import {
+  githubIdentity,
   githubItem,
+  githubReview,
   maybePr,
   parseSubject,
   projectNode,
@@ -838,13 +841,14 @@ export function setPrStatus(row: PrStatusRow): void {
       ] as const
     ).every((k) => had[k] === row[k]);
   const sql = `INSERT INTO pr_status (subject_key, repo, number, url, state, checks, review, mergeable,
-       queue, queue_position, queue_reason, fetched_at, error, base)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       queue, queue_position, queue_reason, fetched_at, error, base, merge_state)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (subject_key) DO UPDATE SET repo = excluded.repo, number = excluded.number,
        url = excluded.url, state = excluded.state, checks = excluded.checks,
        review = excluded.review, mergeable = excluded.mergeable, queue = excluded.queue,
        queue_position = excluded.queue_position, queue_reason = excluded.queue_reason,
-       fetched_at = excluded.fetched_at, error = excluded.error, base = excluded.base`;
+       fetched_at = excluded.fetched_at, error = excluded.error, base = excluded.base,
+       merge_state = COALESCE(excluded.merge_state, merge_state)`;
   const params = [
     row.subject_key,
     row.repo,
@@ -860,8 +864,9 @@ export function setPrStatus(row: PrStatusRow): void {
     row.fetched_at,
     row.error,
     row.base ?? null,
+    row.merge_state ?? null,
   ];
-  if (same) {
+  if (same && had.merge_state === (row.merge_state ?? had.merge_state)) {
     db()
       .query(sql)
       .run(...params);
@@ -910,6 +915,133 @@ export function markPrStale(subjectKey: string, error: string): void {
     subjectKey,
     error,
   );
+}
+
+// ── code reviews on the owner's PRs (core/reviews.ts) ────────────────────
+
+export interface ReviewRow {
+  key: string;
+  // The PR it was submitted for.
+  pr_key: string;
+  url: string | null;
+  state: ReviewState;
+  title: string | null;
+  meta: ReviewMeta;
+}
+
+// A PR read's reviews: each node made or brought up to date, submitted_for
+// the PR and authored_by its reviewer (no identity for a bot). A review
+// the read says nothing new of is left alone, so a quiet poll wakes
+// nothing.
+export function setPrReviews(
+  pr: { repo: string; number: number; key: string },
+  nodes: ReviewNode[],
+  at: string,
+): void {
+  if (nodes.length === 0) {
+    return;
+  }
+  batch(() => {
+    let moved = false;
+    for (const n of nodes) {
+      const ref = githubReview(pr.repo, pr.number, n.id);
+      const meta = JSON.stringify(n.meta);
+      const wrote = db()
+        .query(
+          `INSERT INTO subjects (key, source, type, title, url, state, meta, first_seen, fetched_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (key) DO UPDATE SET title = excluded.title,
+             state = excluded.state, meta = excluded.meta, fetched_at = excluded.fetched_at
+           WHERE title IS NOT excluded.title OR state IS NOT excluded.state
+             OR meta IS NOT excluded.meta`,
+        )
+        .run(
+          ref.key,
+          ref.source,
+          ref.type,
+          n.title,
+          ref.url,
+          n.state,
+          meta,
+          at,
+          at,
+        );
+      moved ||= wrote.changes > 0;
+      const tie = (kind: EdgeKind, to: string) =>
+        db()
+          .query(
+            `INSERT OR IGNORE INTO edges (from_key, kind, to_key, by, note, at)
+             VALUES (?, ?, ?, 'github', NULL, ?)`,
+          )
+          .run(ref.key, kind, to, n.meta.submittedAt).changes > 0;
+      moved = tie(EdgeKind.submittedFor, pr.key) || moved;
+      if (!n.meta.bot) {
+        const who = githubIdentity(n.meta.author);
+        upsertSubject(db(), who, at, n.meta.author);
+        moved = tie(EdgeKind.authoredBy, who.key) || moved;
+      }
+    }
+    if (moved) {
+      changed();
+    }
+  });
+}
+
+function reviewRow(r: {
+  key: string;
+  pr_key: string;
+  url: string | null;
+  state: string;
+  title: string | null;
+  meta: string;
+}): ReviewRow {
+  return {
+    ...r,
+    state: r.state as ReviewState,
+    meta: JSON.parse(r.meta) as ReviewMeta,
+  };
+}
+
+const REVIEWS = `SELECT s.key, e.to_key AS pr_key, s.url, s.state, s.title, s.meta
+  FROM subjects s JOIN edges e ON e.from_key = s.key AND e.kind = '${EdgeKind.submittedFor}'
+  WHERE s.type = '${SubjectType.review}'`;
+
+// Every review node, by the PR it was submitted for, oldest first.
+export function reviewsByPr(): Map<string, ReviewRow[]> {
+  const out = new Map<string, ReviewRow[]>();
+  for (const r of all<Parameters<typeof reviewRow>[0]>(
+    `${REVIEWS} ORDER BY json_extract(s.meta, '$.submittedAt'), s.key`,
+  ).map(reviewRow)) {
+    out.set(r.pr_key, [...(out.get(r.pr_key) ?? []), r]);
+  }
+  return out;
+}
+
+export function reviewsOfPr(prKey: string): ReviewRow[] {
+  return all<Parameters<typeof reviewRow>[0]>(
+    `${REVIEWS} AND e.to_key = ? ORDER BY json_extract(s.meta, '$.submittedAt'), s.key`,
+    prKey,
+  ).map(reviewRow);
+}
+
+export function reviewNode(key: string): ReviewRow | null {
+  const r = one<Parameters<typeof reviewRow>[0]>(
+    `${REVIEWS} AND s.key = ?`,
+    key,
+  );
+  return r ? reviewRow(r) : null;
+}
+
+// A PR's reviews count from the first read that watched it: kept in kv,
+// set by the caller on that read.
+const reviewsSinceKey = (prKey: string) => `reviews.since.${prKey}`;
+
+export function reviewsSince(prKey: string): string | null {
+  return kvGet(reviewsSinceKey(prKey));
+}
+
+export function setReviewsSince(prKey: string, at: string): void {
+  kvSet(reviewsSinceKey(prKey), at);
 }
 
 // A PR's head branch finds the task whose worktree pushed it.

@@ -18,6 +18,9 @@ export const EdgeKind = {
   follows: "follows",
   // A link attached to a task or a project: read by nothing, routes nothing.
   refs: "refs",
+  // A review to the PR it was submitted on (Subject to Subject, written by
+  // the PR read): routes nothing, holds nothing.
+  submittedFor: "submitted_for",
   // A Subject whose text links another (a Slack thread or a PR body naming a
   // PR, a ticket, a doc): from Subject to Subject, read from messages at
   // ingest. Routes nothing, holds nothing.

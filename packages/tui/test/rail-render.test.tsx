@@ -8,6 +8,7 @@ import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import * as store from "@riker/core/store";
 import { SOURCE_MARK } from "@riker/core/rail";
+import { reviewNodes } from "@riker/core/reviews";
 import { SEEN_AFTER_MS } from "../src/context/riker";
 
 let destroy: (() => void) | undefined;
@@ -269,3 +270,51 @@ test("a task looked at a moment gets a seen time; one passed over does not", asy
   expect(store.getTask(passed.id)!.seen_at ?? null).toBeNull();
   expect(store.getTask(looked.id)!.seen_at).toBeTruthy();
 }, 15000);
+
+// A review on a task's PR is one line under the PR's, one step further in.
+test("a review waiting on a PR is a row under it, its mark the verdict", async () => {
+  const { rail, settle } = await demoRail();
+  const key = "github:northwind/ledger#219";
+  const status = store.prStatus(key)!;
+  store.setPrStatus({ ...status, merge_state: "blocked" });
+  store.setPrReviews(
+    { repo: "northwind/ledger", number: 219, key },
+    reviewNodes(
+      [
+        {
+          id: 7,
+          state: "CHANGES_REQUESTED",
+          body: "Needs a test.",
+          submittedAt: new Date(Date.now() - 2.5 * 3600_000).toISOString(),
+          author: "octo",
+          bot: false,
+          commit: null,
+          comments: 1,
+        },
+      ],
+      [
+        {
+          reviewId: 7,
+          resolved: false,
+          path: "a.ts",
+          line: 1,
+          body: "Why?",
+        },
+      ],
+      {
+        since: "2000-01-01T00:00:00Z",
+        headAt: null,
+        me: new Set(),
+        ignoreBots: new Set(),
+      },
+    ),
+    new Date().toISOString(),
+  );
+  await settle();
+  const lines = rail();
+  const pr = lines.findIndex((l) => l.includes("ledger#219"));
+  expect(lines[pr + 1]).toMatch(/✗ @octo changes · 1 open · 2h/);
+  const col = (l: string, text: string) => l.indexOf(text);
+  // One step (two cells) in from the PR's mark: under its title.
+  expect(col(lines[pr + 1], "✗")).toBe(col(lines[pr], "ledger#219"));
+});

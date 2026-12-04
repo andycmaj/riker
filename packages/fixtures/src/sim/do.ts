@@ -183,6 +183,22 @@ const push = defineCommand({
   },
 });
 
+const resolve = defineCommand({
+  meta: {
+    name: "resolve",
+    description:
+      "resolve the open threads of a PR's last review (--all: every review's)",
+  },
+  args: {
+    home: common.home,
+    pr: common.pr,
+    all: { type: "boolean", description: "every review's threads" },
+  },
+  run({ args }) {
+    apply(args, { type: "resolve", pr: pr(args.pr), all: args.all });
+  },
+});
+
 const merge = defineCommand({
   meta: { name: "merge", description: "merge a PR" },
   args: { home: common.home, pr: common.pr, by: common.by },
@@ -260,6 +276,7 @@ await runMain(
       review,
       ci,
       push,
+      resolve,
       merge,
       rerequest,
       close,

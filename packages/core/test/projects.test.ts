@@ -17,6 +17,7 @@ import {
   moveTask,
   nudge,
   reconcile,
+  renameProject,
   slug,
   splitFocused,
   startTask,
@@ -456,6 +457,63 @@ describe("closing, moving, reconciling", () => {
       name: "auth-renamed",
       projectId: p.id,
     });
+  });
+
+  test("renaming renames the live session; its windows and agents keep running", async () => {
+    const p = await createProject(config(), { name: "Auth" });
+    const t = codingTask();
+    store.updateTask(t.id, { project_id: p.id });
+    await startTask(config(), t.id);
+    const window = fake.windows[0];
+    const session = store.liveSessions()[0];
+
+    const renamed = await renameProject(p.id, "  Login Flow ");
+    expect(renamed).toMatchObject({
+      name: "Login Flow",
+      tmux_session: "login-flow",
+    });
+    expect(fake.sessions[0]).toMatchObject({
+      name: "login-flow",
+      projectId: p.id,
+    });
+    expect(fake.windows).toEqual([window]);
+    expect(store.liveSessions()).toEqual([session]);
+    expect(store.getTask(t.id)!.project_id).toBe(p.id);
+
+    await reconcile();
+    expect(store.getProject(p.id)!.tmux_session).toBe("login-flow");
+    expect(store.liveSessions()).toHaveLength(1);
+  });
+
+  test("renaming takes a free session name and refuses another project's", async () => {
+    const p = await createProject(config(), { name: "Auth" });
+    await createProject(config(), { name: "Billing" });
+    fake.sessions.push({
+      id: "$90",
+      name: "web",
+      projectId: null,
+      viewer: false,
+    });
+
+    await expect(renameProject(p.id, "billing")).rejects.toThrow(
+      "there is already a project Billing",
+    );
+    await expect(renameProject(p.id, "  ")).rejects.toThrow(
+      "a project needs a name",
+    );
+    expect((await renameProject(p.id, "Web")).tmux_session).toBe("web-2");
+    // A change of case keeps the session.
+    expect((await renameProject(p.id, "WEB")).tmux_session).toBe("web-2");
+  });
+
+  test("renaming a project with no live session names the next one", async () => {
+    const p = await createProject(config(), { name: "Auth" });
+    fake.sessions = [];
+    await renameProject(p.id, "Login");
+    const t = codingTask();
+    store.updateTask(t.id, { project_id: p.id });
+    await startTask(config(), t.id);
+    expect(fake.sessions[0]).toMatchObject({ name: "login", projectId: p.id });
   });
 
   test("archiving kills the project's windows (viewers too) and stops its tasks", async () => {

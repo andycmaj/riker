@@ -101,10 +101,19 @@ export function useEditor() {
       if (next === null) {
         return;
       }
-      const said = desk.editProject(projectId, next);
-      if (said) {
-        showToast(said);
-      }
+      void desk.editProject(projectId, next).then(
+        (said) => {
+          if (said) {
+            showToast(said);
+          }
+        },
+        (err) =>
+          showToast(
+            `Could not rename: ${err instanceof Error ? err.message : String(err)}`,
+            4000,
+            "error",
+          ),
+      );
     });
   }
 

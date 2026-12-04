@@ -112,6 +112,8 @@ export interface Mux {
   copyLegacyTags(): Promise<number>;
   killWindow(windowId: string): Promise<void>;
   killSession(sessionId: string): Promise<void>;
+  // Gives the session a new name; its windows, panes and processes stay.
+  renameSession(sessionId: string, name: string): Promise<void>;
   // From names the session to take it out of: a viewer links the same
   // window, and tmux would otherwise pick whichever session it likes.
   moveWindow(
@@ -777,6 +779,10 @@ export class TmuxMux implements Mux {
 
   async killSession(sessionId: string): Promise<void> {
     await this.cmd("kill-session", ["-t", sessionId]);
+  }
+
+  async renameSession(sessionId: string, name: string): Promise<void> {
+    await this.cmd("rename-session", ["-t", sessionId, name]);
   }
 
   async moveWindow(

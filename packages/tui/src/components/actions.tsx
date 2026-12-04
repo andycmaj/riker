@@ -345,6 +345,55 @@ export function useActions(dialogs: Dialogs) {
     ));
   }
 
+  function retitle(task: TaskRow) {
+    dialogs.show(() => (
+      <PromptModal
+        title={`Retitle ${taskRef(task.id)}`}
+        initial={task.title}
+        onSubmit={(title) => {
+          if (!title.trim() || title.trim() === task.title) {
+            return;
+          }
+          desk.retitle(task.id, title);
+          showToast(`${taskRef(task.id)}: ${title.trim()}`);
+        }}
+        onClose={dialogs.close}
+      />
+    ));
+  }
+
+  function renameProject(projectId: number) {
+    const project = riker.project(projectId);
+    if (!project) {
+      return;
+    }
+    dialogs.show(() => (
+      <PromptModal
+        title={`Rename ${project.name}`}
+        hint="Its tmux session and journal folder follow; its agents keep running."
+        initial={project.name}
+        onSubmit={(name) => {
+          if (!name.trim() || name.trim() === project.name) {
+            return;
+          }
+          void desk.renameProject(projectId, name).then(
+            ({ project: now }) =>
+              showToast(
+                `${project.name} is now ${now.name} (tmux session ${now.tmux_session})`,
+              ),
+            (err) =>
+              showToast(
+                `Could not rename: ${errorMessage(err)}`,
+                4000,
+                "error",
+              ),
+          );
+        }}
+        onClose={dialogs.close}
+      />
+    ));
+  }
+
   function archiveProject(projectId: number) {
     const project = riker.project(projectId);
     if (!project) {
@@ -1540,6 +1589,14 @@ export function useActions(dialogs: Dialogs) {
         }
         archiveProject(item.project.id);
       },
+      [Commands.RETITLE]: onTask(retitle),
+      [Commands.PROJECT_RENAME]: () => {
+        const item = get();
+        if (item?.type !== "project") {
+          return false;
+        }
+        renameProject(item.project.id);
+      },
       [Commands.PROJECT_EDIT]: () => {
         const item = get();
         if (item?.type !== "project") {
@@ -1631,6 +1688,8 @@ export function useActions(dialogs: Dialogs) {
     adopt,
     moveToProject,
     archiveProject,
+    renameProject,
+    retitle,
     jumpToProject,
     openEditor: editor.openEditor,
     editProject: editor.editProject,

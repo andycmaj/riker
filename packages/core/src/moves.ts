@@ -1138,6 +1138,34 @@ export const MOVES: Record<string, MoveSpec> = {
       return state ? repos.repoStateLine(state) : `${repo}: no path`;
     },
   },
+  project_rename: {
+    help: "Rename a project: its tmux session and journal folder follow; its agents keep running",
+    task: false,
+    positional: "project",
+    args: {
+      project: { help: "the project's name", required: true },
+      name: { help: "its new name", required: true },
+    },
+    async run(desk, _task, args) {
+      const project = projectNamed(args.project);
+      let renamed;
+      try {
+        renamed = await desk.renameProject(project.id, args.name);
+      } catch (err) {
+        throw new MoveError(err instanceof Error ? err.message : String(err));
+      }
+      const { project: now, dir } = renamed;
+      const said = [
+        `${project.name} is now ${now.name} (tmux session ${now.tmux_session})`,
+      ];
+      if (dir?.move === "moved") {
+        said.push(`journal folder moved to ${dir.to}, linked from ${dir.from}`);
+      } else if (dir?.move === "taken") {
+        said.push(`journal folder stays at ${dir.from}: ${dir.to} is taken`);
+      }
+      return said.join("; ");
+    },
+  },
   project_archive: {
     help: "Archive a project: its tmux session and every agent in it end",
     task: false,

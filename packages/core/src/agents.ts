@@ -877,10 +877,37 @@ const DIGEST_LINES = [
 // transcript keeps only the latest turns.
 export const CODING_BRIEF_TURNS = 20;
 
+// A task made coding work from another kind carries its whole conversation
+// up to the conversion, the agent's answers too, untrimmed, up to this many
+// characters (the oldest turns go first past it).
+export const CONVERTED_THREAD_CHARS = 200_000;
+
+// The conversation before a conversion, newest kept, under the cap.
+function convertedThread(before: TurnRow[]): {
+  kept: TurnRow[];
+  dropped: number;
+} {
+  let size = 0;
+  let from = before.length;
+  while (from > 0) {
+    const next = transcript([before[from - 1]!], { full: true }).length + 2;
+    if (size + next > CONVERTED_THREAD_CHARS) {
+      break;
+    }
+    size += next;
+    from -= 1;
+  }
+  return { kept: before.slice(from), dropped: from };
+}
+
 export function codingBrief(config: RikerConfig, task: TaskRow): string {
-  const said = store
-    .turnsForTask(task.id)
-    .filter((t) => t.role !== TurnRole.agent);
+  const all = store.turnsForTask(task.id);
+  const cut = task.converted_at ?? null;
+  const before = cut ? all.filter((t) => t.started_at <= cut) : [];
+  const thread = convertedThread(before);
+  const said = (cut ? all.filter((t) => t.started_at > cut) : all).filter(
+    (t) => t.role !== TurnRole.agent,
+  );
   const turns = said.slice(-CODING_BRIEF_TURNS);
   const left = said.length - turns.length;
   const ref = store.taskRef(task.id);
@@ -917,6 +944,19 @@ export function codingBrief(config: RikerConfig, task: TaskRow): string {
     "",
     ...(people ? [people, ""] : []),
     ...(story ? [story, ""] : []),
+    ...(before.length > 0
+      ? [
+          `### The conversation before it became coding work (${cut!.slice(0, 16).replace("T", " ")})`,
+          ...(thread.dropped > 0
+            ? [
+                `(${thread.dropped} earlier ${thread.dropped === 1 ? "turn" : "turns"} left out to keep this under ${CONVERTED_THREAD_CHARS} characters; ${toolsCommand("task", ref)} shows its recent chat.)`,
+              ]
+            : []),
+          transcript(thread.kept, { full: true }),
+          "",
+          "### Since then",
+        ]
+      : []),
     ...(left > 0
       ? [
           `(${left} earlier ${left === 1 ? "turn" : "turns"} left out; ${toolsCommand("task", ref)} shows its recent chat.)`,

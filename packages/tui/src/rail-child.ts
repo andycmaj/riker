@@ -1,6 +1,6 @@
 // What the owner can do on a row nested under a task's (core/rail.ts): its
 // own Subject's keys, by what the row is. The keymap binds these on the
-// rail, the footer lists them, and the row under the cursor says them.
+// rail and the footer lists them.
 // Every other key on a nested row acts on its task.
 
 import { Commands } from "./commands";
@@ -78,19 +78,6 @@ export function childActions(item: RailItem | null | undefined): ChildAction[] {
   return CHILD_ACTIONS[kind].map((a) =>
     kind === ChildKind.more && open ? { ...a, word: "hide" } : a,
   );
-}
-
-// A key as the footer spells it: shift+p is P.
-export function keyLabel(key: string): string {
-  const shifted = key.match(/^shift\+(.)$/);
-  return shifted ? shifted[1].toUpperCase() : key;
-}
-
-// What a nested row under the cursor says of its keys: "P ghdash · o open".
-export function childHint(item: RailItem | null | undefined): string {
-  return childActions(item)
-    .map((a) => `${keyLabel(a.key)} ${a.word}`)
-    .join(" · ");
 }
 
 export interface NestedLink {

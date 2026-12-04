@@ -251,8 +251,8 @@ Font (`laneMeta`, `core/glyphs.ts`: config `nerdFont`, else one installed),
 and its plain `mark` elsewhere. The title line ends with the task's ref,
 whole: the owner names tasks by it, so a long title is cut first. A sub
 line reads age, where it came from, then the lane's word, cut at its end.
-A task's PRs are rows of their own under it, one step in, each with its
-chip, so the task's row wears none. A blocked row's sub line names its blockers (`blocked by
+A task's PRs are rows of their own under it, one step in, one line each
+(`repo#N (chip)`), so the task's row wears none. A blocked row's sub line names its blockers (`blocked by
 AUG-0012`); a stopped row's says why it ended; a ready row's says
 `yours to close` or `its agent closed it`; a working row whose task is
 already merged says `merged, agent working` (working outranks merged: an

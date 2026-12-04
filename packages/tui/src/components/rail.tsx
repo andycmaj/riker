@@ -18,7 +18,6 @@ import { FILTER_COMMANDS } from "../keymap";
 import { useRiker } from "../context/riker";
 import { Lane, LANE_META } from "@riker/core/lanes";
 import {
-  ageLabel,
   baseKey,
   isChildRow,
   moreRowTask,
@@ -58,7 +57,6 @@ import {
 import { ReviewRailRow } from "./review-rail-row";
 import { WinRailRow } from "./win-rail-row";
 import type { TaskActions } from "./task-actions";
-import { childHint } from "../rail-child";
 
 export { RAIL_WIDTH };
 
@@ -117,11 +115,13 @@ export function Rail(props: { actions: TaskActions }) {
     for (const section of riker.shownRail()) {
       row += first ? 1 : 2;
       first = false;
-      for (const item of section.items) {
+      for (let at = 0; at < section.items.length; at++) {
+        const item = section.items[at];
+        const height = isChildRow(item) ? 1 : 2;
         if (item.key === key) {
-          return { top: row, height: 2 };
+          return { top: row, height };
         }
-        row += 3;
+        row += height + (gapAfter(section.items, at) ? 1 : 0);
       }
     }
     return { top: 0, height: 1 };
@@ -277,7 +277,7 @@ export function Rail(props: { actions: TaskActions }) {
                   </text>
                 </box>
                 <Index each={section().items}>
-                  {(item) => {
+                  {(item, at) => {
                     const row: RowProps = {
                       get item() {
                         return item();
@@ -300,6 +300,9 @@ export function Rail(props: { actions: TaskActions }) {
                       },
                       get focused() {
                         return focused();
+                      },
+                      get gapAfter() {
+                        return gapAfter(section().items, at);
                       },
                       theme,
                     };
@@ -409,6 +412,12 @@ function EmptyRail() {
   );
 }
 
+// A blank line follows a row unless the next one is nested under it.
+function gapAfter(items: RailItem[], at: number): boolean {
+  const next = items[at + 1];
+  return !next || !isChildRow(next);
+}
+
 // The row of anything with no row of its own kind: a task, a task's PR or
 // followed thread (each marked with its source), Home, a project.
 function RailRow(props: RowProps) {
@@ -420,19 +429,14 @@ function RailRow(props: RowProps) {
   const indent = () =>
     ((props.nested ? 1 : 0) + (isChildRow(props.item) ? 1 : 0)) * NEST;
   const nerd = () => nerdFont(riker.desk.config());
-  // A nested row under the cursor says its own keys first: "P ghdash · o
-  // open" (rail-child.ts).
-  const withKeys = (sub: string) =>
-    props.cursor && props.focused
-      ? [childHint(props.item), sub].filter(Boolean).join(" · ")
-      : sub;
   const view = createMemo((): RowView => {
     const item = props.item;
     const now = riker.now();
     switch (item.type) {
       case "task": {
         const muted = theme().borderSubtle ?? theme().textMuted;
-        // One of the task's PRs, under its row: where it stands alone.
+        // One of the task's PRs, under its row, on one line: where it
+        // stands alone.
         if (item.pr) {
           const chip = item.pr.status ? prChip(item.pr.status) : null;
           return {
@@ -440,23 +444,23 @@ function RailRow(props: RowProps) {
             bar2: muted,
             mark: sourceMark("github", nerd()),
             markColor: item.fresh ? theme().warning : theme().textMuted,
-            title: `${item.pr.repo}#${item.pr.number}`,
-            titleColor: theme().textMuted,
-            sub: withKeys(!chip ? "not read yet" : item.fresh ? "new" : ""),
+            title: `${item.pr.repo.split("/").pop()}#${item.pr.number}`,
+            titleColor: item.fresh ? theme().text : theme().textMuted,
+            sub: "",
+            oneLine: true,
             // Its number is the title already.
-            chip: chip && {
-              text: chip.text.replace(/^#\d+ /, ""),
-              color: toneColor(theme(), chip.tone),
-            },
+            chip: chip
+              ? {
+                  text: chip.text.replace(/^#\d+ /, ""),
+                  color: toneColor(theme(), chip.tone),
+                }
+              : { text: "not read yet", color: theme().textMuted },
           };
         }
         // A Slack thread it follows: what it is about, and whether a reply
         // came since you last looked.
         if (item.thread) {
           const t = item.thread;
-          const heard = t.lastAt
-            ? `${t.lastAuthor ?? "someone"} ${ageLabel(t.lastAt, now)}`
-            : "no message yet";
           return {
             bar: muted,
             bar2: muted,
@@ -465,9 +469,10 @@ function RailRow(props: RowProps) {
             title: t.title,
             // Seen but still unanswered: on you, quietly.
             titleColor: t.reply ? theme().text : theme().textMuted,
-            sub: withKeys([t.where, heard].filter(Boolean).join(" · ")),
+            sub: "",
+            oneLine: true,
             chip: item.fresh
-              ? { text: "● new reply", color: theme().warning }
+              ? { text: "new reply", color: theme().warning }
               : null,
           };
         }
@@ -483,7 +488,12 @@ function RailRow(props: RowProps) {
               ? `${item.more} quiet, shown`
               : `${item.more} more, quiet`,
             titleColor: theme().textMuted,
-            sub: item.expanded ? "space hides them" : "space shows them",
+            sub: "",
+            oneLine: true,
+            chip: {
+              text: item.expanded ? "space hides" : "space shows",
+              color: theme().textMuted,
+            },
           };
         }
         if (item.task.kind === Kind.home) {

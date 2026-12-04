@@ -120,21 +120,23 @@ test("every task row shows its ref whole; the title is cut first", async () => {
   expect(row("CSV import fails")).toMatch(/…\s+RIKER-0006\b/);
   expect(rail.join("\n")).not.toMatch(/R[A-Z-]*\d*…/);
   // A PR's child row and a project row carry no ref.
-  expect(row("northwind/ledger#219")).not.toContain("RIKER-");
+  expect(row("ledger#219")).not.toContain("RIKER-");
   expect(row("ledger fixes")).not.toContain("RIKER-");
 
-  // Every PR is a row of its own, one step in from its task's, one PR or
-  // several, marked GitHub, so the task's row wears no PR chip. The mark is
-  // the Nerd Font one where this machine has the font.
+  // Every PR is a row of its own, one line, one step in from its task's,
+  // one PR or several, marked GitHub, so the task's row wears no PR chip.
+  // The mark is the Nerd Font one where this machine has the font.
   const gh = rail.join("").includes(SOURCE_MARK.github.nerdMark)
     ? SOURCE_MARK.github.nerdMark
     : SOURCE_MARK.github.mark;
   const col = (text: string) => row(text).indexOf(text);
-  expect(col(`${gh} northwind/ledger#219`)).toBe(col("↑ CSV import") + 2);
-  expect(col(`${gh} northwind/schemas#57`)).toBe(col("↑ CSV import") + 2);
-  expect(row("northwind/ledger#215")).toContain(gh);
+  expect(col(`${gh} ledger#219`)).toBe(col("↑ CSV import") + 2);
+  expect(col(`${gh} schemas#57`)).toBe(col("↑ CSV import") + 2);
+  expect(row("ledger#215")).toContain(gh);
   expect(sub("Bump pydantic")).not.toContain("#215");
-  expect(sub("northwind/ledger#215")).toContain("merged");
+  expect(row("ledger#215")).toContain("ledger#215 (merged)");
+  // Nested rows sit right under their task's, no blank line between.
+  expect(sub("ledger#219")).toContain("schemas#57");
 
   // A row with a PR chip, and one without: the lane's word stays.
   expect(sub("CSV import fails on a")).toContain("ready to send");
@@ -212,9 +214,7 @@ test("a followed Slack thread is a nested row with its source mark", async () =>
   const mark = lines.join("").includes(SOURCE_MARK.slack.nerdMark)
     ? SOURCE_MARK.slack.nerdMark
     : SOURCE_MARK.slack.mark;
-  expect(lines[at]).toContain(`${mark} certs expire friday`);
-  expect(lines[at + 1]).toContain("new reply");
-  expect(lines[at + 1]).toContain("#infra");
+  expect(lines[at]).toContain(`${mark} certs expire friday (new reply)`);
 });
 
 // A mark beside the title says priority without color.

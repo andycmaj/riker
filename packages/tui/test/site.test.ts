@@ -57,6 +57,19 @@ test("the index, the README and the architecture page share one tagline", () => 
   );
 });
 
+// The stamp names one commit; what changed belongs in the commit message.
+test("the architecture page's footer stamp names one commit and no history", () => {
+  const html = readFileSync(join(DOCS_DIR, "architecture.html"), "utf8");
+  const stamps = [
+    ...html.matchAll(/<footer class="stamp">([\s\S]*?)<\/footer>/g),
+  ];
+  expect(stamps.length).toBe(1);
+  const stamp = stamps[0]?.[1] ?? "";
+  expect(stamp).toMatch(
+    /^Checked against andycmaj\/riker at [0-9a-f]{7,40}\. Published to GitHub Pages by <code>bun run docs:site<\/code>\.$/,
+  );
+});
+
 // Anything that reads like a credential, a home path, an email or a Slack
 // id stays off the public site.
 const PRIVATE: [string, RegExp][] = [

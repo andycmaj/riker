@@ -626,7 +626,9 @@ Tests live beside their package (`packages/<name>/test/`).
   (standalone HTML, hosted as is). A change to what it shows (a package or
   `RikerPlugin` field, a triage rule, a lifecycle transition, a move verb,
   a task action, a table, a one-door file, a source file) updates the page
-  in the same branch, and its footer's commit stamp. Done when headless
+  in the same branch, and its footer's commit stamp: replace the commit,
+  never add what changed (that is the commit message; a test holds the
+  stamp to one sentence). Done when headless
   Chrome's `--dump-dom` shows every section filled and no console errors.
 - **`docs/keyboard.html` is the keyboard reference** (standalone, beside
   it): what the footer lists in each place and every binding by scope, as

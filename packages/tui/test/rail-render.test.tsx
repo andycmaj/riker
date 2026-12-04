@@ -8,6 +8,7 @@ import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import * as store from "@riker/core/store";
 import { SOURCE_MARK } from "@riker/core/rail";
+import { reviewNodes } from "@riker/core/reviews";
 import { SEEN_AFTER_MS } from "../src/context/riker";
 
 let destroy: (() => void) | undefined;
@@ -120,21 +121,23 @@ test("every task row shows its ref whole; the title is cut first", async () => {
   expect(row("CSV import fails")).toMatch(/…\s+RIKER-0006\b/);
   expect(rail.join("\n")).not.toMatch(/R[A-Z-]*\d*…/);
   // A PR's child row and a project row carry no ref.
-  expect(row("northwind/ledger#219")).not.toContain("RIKER-");
+  expect(row("ledger#219")).not.toContain("RIKER-");
   expect(row("ledger fixes")).not.toContain("RIKER-");
 
-  // Every PR is a row of its own, one step in from its task's, one PR or
-  // several, marked GitHub, so the task's row wears no PR chip. The mark is
-  // the Nerd Font one where this machine has the font.
+  // Every PR is a row of its own, one line, one step in from its task's,
+  // one PR or several, marked GitHub, so the task's row wears no PR chip.
+  // The mark is the Nerd Font one where this machine has the font.
   const gh = rail.join("").includes(SOURCE_MARK.github.nerdMark)
     ? SOURCE_MARK.github.nerdMark
     : SOURCE_MARK.github.mark;
   const col = (text: string) => row(text).indexOf(text);
-  expect(col(`${gh} northwind/ledger#219`)).toBe(col("↑ CSV import") + 2);
-  expect(col(`${gh} northwind/schemas#57`)).toBe(col("↑ CSV import") + 2);
-  expect(row("northwind/ledger#215")).toContain(gh);
+  expect(col(`${gh} ledger#219`)).toBe(col("↑ CSV import") + 2);
+  expect(col(`${gh} schemas#57`)).toBe(col("↑ CSV import") + 2);
+  expect(row("ledger#215")).toContain(gh);
   expect(sub("Bump pydantic")).not.toContain("#215");
-  expect(sub("northwind/ledger#215")).toContain("merged");
+  expect(row("ledger#215")).toContain("ledger#215 (merged)");
+  // Nested rows sit right under their task's, no blank line between.
+  expect(sub("ledger#219")).toContain("schemas#57");
 
   // A row with a PR chip, and one without: the lane's word stays.
   expect(sub("CSV import fails on a")).toContain("ready to send");
@@ -212,9 +215,7 @@ test("a followed Slack thread is a nested row with its source mark", async () =>
   const mark = lines.join("").includes(SOURCE_MARK.slack.nerdMark)
     ? SOURCE_MARK.slack.nerdMark
     : SOURCE_MARK.slack.mark;
-  expect(lines[at]).toContain(`${mark} certs expire friday`);
-  expect(lines[at + 1]).toContain("new reply");
-  expect(lines[at + 1]).toContain("#infra");
+  expect(lines[at]).toContain(`${mark} certs expire friday (new reply)`);
 });
 
 // A mark beside the title says priority without color.
@@ -269,3 +270,51 @@ test("a task looked at a moment gets a seen time; one passed over does not", asy
   expect(store.getTask(passed.id)!.seen_at ?? null).toBeNull();
   expect(store.getTask(looked.id)!.seen_at).toBeTruthy();
 }, 15000);
+
+// A review on a task's PR is one line under the PR's, one step further in.
+test("a review waiting on a PR is a row under it, its mark the verdict", async () => {
+  const { rail, settle } = await demoRail();
+  const key = "github:northwind/ledger#219";
+  const status = store.prStatus(key)!;
+  store.setPrStatus({ ...status, merge_state: "blocked" });
+  store.setPrReviews(
+    { repo: "northwind/ledger", number: 219, key },
+    reviewNodes(
+      [
+        {
+          id: 7,
+          state: "CHANGES_REQUESTED",
+          body: "Needs a test.",
+          submittedAt: new Date(Date.now() - 2.5 * 3600_000).toISOString(),
+          author: "octo",
+          bot: false,
+          commit: null,
+          comments: 1,
+        },
+      ],
+      [
+        {
+          reviewId: 7,
+          resolved: false,
+          path: "a.ts",
+          line: 1,
+          body: "Why?",
+        },
+      ],
+      {
+        since: "2000-01-01T00:00:00Z",
+        headAt: null,
+        me: new Set(),
+        ignoreBots: new Set(),
+      },
+    ),
+    new Date().toISOString(),
+  );
+  await settle();
+  const lines = rail();
+  const pr = lines.findIndex((l) => l.includes("ledger#219"));
+  expect(lines[pr + 1]).toMatch(/✗ @octo changes · 1 open · 2h/);
+  const col = (l: string, text: string) => l.indexOf(text);
+  // One step (two cells) in from the PR's mark: under its title.
+  expect(col(lines[pr + 1], "✗")).toBe(col(lines[pr], "ledger#219"));
+});

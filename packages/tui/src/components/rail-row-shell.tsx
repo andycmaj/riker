@@ -1,5 +1,7 @@
 // What every rail row shares: the two-line layout (bar, mark, title, ref;
-// bar, chip, sub line) and what a task's row says of where it stands. Each
+// bar, chip, sub line), or one line for a row nested under a task's (bar,
+// mark, title, its chip in parens), and what a task's row says of where it
+// stands. Each
 // kind of row (rail.tsx's RailRow, ReviewRailRow, WinRailRow) works out its
 // own RowView and draws it here.
 
@@ -44,6 +46,8 @@ export interface RowView {
   // so the title is cut to make room and the ref never is.
   ref?: string;
   chip?: { text: string; color: ThemeColor } | null;
+  // One line: the title then the chip, `(chip)`, and no sub line.
+  oneLine?: boolean;
 }
 
 // Two cells for urgent: ‼ is drawn as a wide emoji by some terminals.
@@ -61,6 +65,9 @@ export interface RowProps {
   onTable: boolean;
   twin: boolean;
   focused: boolean;
+  // A blank line under it: none between a task's row and the rows nested
+  // under it, so they read as one block.
+  gapAfter: boolean;
   theme: Theme;
 }
 
@@ -122,6 +129,11 @@ export function useTaskStanding(): (
     // cut sub line keeps it.
     if (item.lane === Lane.working && item.task.merged_at) {
       return "merged, agent working";
+    }
+    // What a reviewer said: changes asked, a comment, an approval with
+    // notes left open.
+    if (item.lane === Lane.feedback && item.feedback) {
+      return item.feedback;
     }
     // Past review: its PR waits in GitHub's merge queue, or was put out.
     if (item.lane === Lane.review) {
@@ -201,12 +213,25 @@ export function RailRowShell(
   const bg = () =>
     lit() ? (props.focused ? theme().primary : theme().secondary) : undefined;
   const subWidth = () => RAIL_WIDTH - 7 - props.indent;
+  const titleRoom = () =>
+    RAIL_WIDTH -
+    9 -
+    props.indent -
+    (view().tags ? (view().tags ?? "").length + 1 : 0) -
+    (view().prio ? (view().prio?.mark.length ?? 0) + 1 : 0) -
+    // The ref, the gap before it and its margin off the scrollbar.
+    (view().ref ? (view().ref ?? "").length + 2 : 0);
+  // On one line the chip follows the title, which is cut first.
+  const chipText = () => {
+    const chip = view().oneLine ? view().chip : null;
+    return chip ? ` (${chip.text})` : "";
+  };
 
   return (
     <box
       flexDirection="row"
       marginLeft={props.indent}
-      marginBottom={1}
+      marginBottom={props.gapAfter ? 1 : 0}
       onMouseDown={onPress(() => props.onPress())}
     >
       <text fg={props.onTable ? theme().accent : theme().textMuted}>
@@ -230,16 +255,19 @@ export function RailRowShell(
             fg={lit() ? selFg() : view().titleColor}
             attributes={lit() ? 1 : 0}
           >
-            {truncate(
-              view().title,
-              RAIL_WIDTH -
-                9 -
-                props.indent -
-                (view().tags ? (view().tags ?? "").length + 1 : 0) -
-                (view().prio ? (view().prio?.mark.length ?? 0) + 1 : 0) -
-                // The ref, the gap before it and its margin off the scrollbar.
-                (view().ref ? (view().ref ?? "").length + 2 : 0),
-            )}
+            <span>
+              {truncate(
+                view().title,
+                Math.max(1, titleRoom() - chipText().length),
+              )}
+            </span>
+            <span
+              style={{
+                fg: lit() ? selFg() : (view().chip?.color ?? theme().textMuted),
+              }}
+            >
+              {chipText()}
+            </span>
           </text>
           <Show when={view().ref}>
             <box flexGrow={1} />
@@ -248,31 +276,36 @@ export function RailRowShell(
             </text>
           </Show>
         </box>
-        <box flexDirection="row" gap={1}>
-          <text bg={view().bar2}> </text>
-          <Show
-            when={view().chip}
-            fallback={
-              <text fg={lit() ? selFg() : theme().textMuted}>
-                {truncate(view().sub, subWidth())}
-              </text>
-            }
-          >
-            {(chip: Accessor<{ text: string; color: ThemeColor }>) => (
-              <text fg={lit() ? selFg() : theme().textMuted}>
-                <span style={{ fg: lit() ? selFg() : chip().color }}>
-                  {chip().text}
-                </span>
-                <span>
-                  {(() => {
-                    const room = Math.max(0, subWidth() - chip().text.length);
-                    return truncate(view().sub ? ` · ${view().sub}` : "", room);
-                  })()}
-                </span>
-              </text>
-            )}
-          </Show>
-        </box>
+        <Show when={!view().oneLine}>
+          <box flexDirection="row" gap={1}>
+            <text bg={view().bar2}> </text>
+            <Show
+              when={view().chip}
+              fallback={
+                <text fg={lit() ? selFg() : theme().textMuted}>
+                  {truncate(view().sub, subWidth())}
+                </text>
+              }
+            >
+              {(chip: Accessor<{ text: string; color: ThemeColor }>) => (
+                <text fg={lit() ? selFg() : theme().textMuted}>
+                  <span style={{ fg: lit() ? selFg() : chip().color }}>
+                    {chip().text}
+                  </span>
+                  <span>
+                    {(() => {
+                      const room = Math.max(0, subWidth() - chip().text.length);
+                      return truncate(
+                        view().sub ? ` · ${view().sub}` : "",
+                        room,
+                      );
+                    })()}
+                  </span>
+                </text>
+              )}
+            </Show>
+          </box>
+        </Show>
       </box>
     </box>
   );

@@ -125,7 +125,7 @@ a month, entries of earlier months move out of the block, as written, into
 rename), readable by the owner only.
 
 On first write the journal is attached to its project as a doc
-(`project_links`, a `file://` URL titled "Journal"), so every task brief
+(a `refs` edge to a `file://` URL titled "Journal"), so every task brief
 in the project names it and the Documents view lists it.
 
 

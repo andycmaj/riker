@@ -685,3 +685,140 @@ describe("the merge status ladder, from GitHub's answer", () => {
     });
   });
 });
+
+describe("reviews on the owner's PRs", () => {
+  const PR = "https://github.com/acme/ledger/pull/230";
+  const KEY = "github:acme/ledger#230";
+  const T0 = "2026-12-01T10:00:00Z";
+
+  // A PR whose last reviews and threads are `reviews` and `threads`.
+  const answer =
+    (
+      reviews: NonNullable<GhPrView["reviews"]>["nodes"],
+      threads: NonNullable<GhPrView["reviewThreads"]>["nodes"] = [],
+      merge = "BLOCKED",
+    ): PrFetch =>
+    async (prs) => ({
+      views: new Map(
+        prs.map((p) => [
+          p.url,
+          {
+            state: "OPEN",
+            mergeStateStatus: merge,
+            headCommittedAt: T0,
+            reviews: { nodes: reviews },
+            reviewThreads: { nodes: threads },
+          },
+        ]),
+      ),
+      budget: null,
+    });
+
+  const review = (id: number, login: string, extra = {}) => ({
+    databaseId: id,
+    state: "CHANGES_REQUESTED",
+    body: "Please add a test.",
+    submittedAt: `2026-12-02T10:0${id}:00Z`,
+    author: { __typename: "User", login },
+    commit: { oid: "abc" },
+    comments: { totalCount: 1 },
+    ...extra,
+  });
+
+  const thread = (reviewId: number, resolved = false) => ({
+    isResolved: resolved,
+    comments: {
+      nodes: [
+        {
+          path: "src/export.ts",
+          line: 12,
+          body: "Missing a case.",
+          pullRequestReview: { databaseId: reviewId },
+        },
+      ],
+    },
+  });
+
+  function workTask() {
+    const t = issueTask();
+    linkPr(t.id, PR);
+    return t;
+  }
+
+  const watch = {
+    me: new Set(["me"]),
+    ignoreBots: new Set(["github-actions"]),
+  };
+
+  test("the first read only marks where a PR's reviews start; later ones make nodes", async () => {
+    workTask();
+    const fetch = answer([review(1, "octo")], [thread(1)]);
+    await refreshPrStatuses({ fetch, watch });
+    expect(store.reviewsSince(KEY)).not.toBeNull();
+    expect(store.reviewsOfPr(KEY)).toEqual([]);
+    // Watched from long ago: the review is newer, so it is a node now.
+    store.setReviewsSince(KEY, T0);
+    await refreshPrStatuses({ fetch, watch });
+    expect(store.reviewsOfPr(KEY)).toMatchObject([
+      {
+        key: `${KEY}/review/1`,
+        state: "changes",
+        title: "Please add a test.",
+        meta: {
+          author: "octo",
+          handled: false,
+          threads: [{ path: "src/export.ts", line: 12, resolved: false }],
+        },
+      },
+    ]);
+    expect(store.prStatus(KEY)?.merge_state).toBe("blocked");
+  });
+
+  test("a resolved thread handles its review on the next read", async () => {
+    workTask();
+    store.setReviewsSince(KEY, T0);
+    await refreshPrStatuses({
+      fetch: answer([review(1, "octo")], [thread(1)]),
+      watch,
+    });
+    await refreshPrStatuses({
+      fetch: answer([review(1, "octo")], [thread(1, true)]),
+      watch,
+    });
+    expect(store.reviewsOfPr(KEY)[0].meta).toMatchObject({
+      handled: true,
+      why: "threads resolved",
+    });
+  });
+
+  test("the owner's and CI bots' reviews make none; a PR it only reviews is not watched", async () => {
+    workTask();
+    store.setReviewsSince(KEY, T0);
+    await refreshPrStatuses({
+      fetch: answer([
+        review(1, "me"),
+        review(2, "github-actions", {
+          author: { __typename: "Bot", login: "github-actions" },
+        }),
+        review(3, "copilot-pull-request-reviewer", {
+          author: { __typename: "Bot", login: "copilot-pull-request-reviewer" },
+        }),
+      ]),
+      watch,
+    });
+    expect(store.reviewsOfPr(KEY).map((r) => r.meta.author)).toEqual([
+      "copilot-pull-request-reviewer",
+    ]);
+
+    const other = "https://github.com/acme/ledger/pull/231";
+    const asked = store.createTask({
+      title: "Review it",
+      kind: Kind.coding,
+      channel: "github",
+    });
+    store.addEdge(asked.id, "reviews", other, "triage");
+    store.setReviewsSince("github:acme/ledger#231", T0);
+    await refreshPrStatus(asked, answer([review(4, "octo")]), undefined, watch);
+    expect(store.reviewsOfPr("github:acme/ledger#231")).toEqual([]);
+  });
+});

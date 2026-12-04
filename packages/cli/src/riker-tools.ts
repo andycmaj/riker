@@ -9,9 +9,12 @@ import { envVar } from "@riker/core/brand";
 import { adoptHook, paneEnv } from "@riker/core/adopt";
 import {
   formatFeedback,
+  formatReviews,
   linkPr,
   markFeedbackRead,
+  markReviewsRead,
   unreadFeedback,
+  unreadReviews,
 } from "@riker/core/feedback";
 import {
   filedThisSession,
@@ -346,8 +349,19 @@ const feedback = defineCommand({
   async run() {
     const { taskId } = await env();
     const messages = unreadFeedback(taskId);
-    console.log(formatFeedback(messages));
+    const reviews = unreadReviews(taskId);
+    console.log(
+      reviews.length > 0 && messages.length === 0
+        ? formatReviews(reviews)
+        : [
+            reviews.length ? formatReviews(reviews) : "",
+            formatFeedback(messages),
+          ]
+            .filter(Boolean)
+            .join("\n\n"),
+    );
     markFeedbackRead(taskId, messages);
+    markReviewsRead(taskId, reviews);
     printNotesLeft(taskId);
   },
 });

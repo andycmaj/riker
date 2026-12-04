@@ -1256,7 +1256,9 @@ export function useActions(dialogs: Dialogs) {
   function openLink(item: RailItem) {
     // A PR or thread nested under the task: that one.
     const nested =
-      item.type === "task" ? (item.pr?.url ?? item.thread?.url) : null;
+      item.type === "task"
+        ? (item.pr?.url ?? item.prReview?.url ?? item.thread?.url)
+        : null;
     if (nested) {
       open(nested);
       return;
@@ -1604,13 +1606,17 @@ export function useActions(dialogs: Dialogs) {
       },
       [Commands.PR_DASH]: () => {
         const item = get();
-        // A nested thread or +N row has no PR of its own.
+        // A nested thread or +N row has no PR of its own; a review's is
+        // the one it was submitted for.
         const child = childKind(item);
-        if (child && child !== ChildKind.pr) {
+        if (child && child !== ChildKind.pr && child !== ChildKind.review) {
           return false;
         }
         return onTask((t) =>
-          prDash(t, item?.type === "task" ? item.pr : undefined),
+          prDash(
+            t,
+            item?.type === "task" ? (item.pr ?? item.prReview?.pr) : undefined,
+          ),
         )();
       },
       [Commands.ACTIONS]: onTask(pickAction),

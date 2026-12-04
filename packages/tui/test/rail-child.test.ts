@@ -6,9 +6,7 @@ import {
   CHILD_ACTIONS,
   ChildKind,
   childActions,
-  childHint,
   childKind,
-  keyLabel,
   nestedLinks,
 } from "../src/rail-child";
 
@@ -68,12 +66,6 @@ test("a PR row offers ghdash and open; a thread open; a +N row show all", () => 
   expect(cmds(pr)).toEqual([Commands.PR_DASH, Commands.OPEN_URL]);
   expect(cmds(thread)).toEqual([Commands.OPEN_URL]);
   expect(cmds(more)).toEqual([Commands.EXPAND]);
-  expect(childHint(pr)).toBe("P ghdash · o open");
-  expect(childHint(thread)).toBe("o open");
-  expect(childHint(more)).toBe("space show all");
-  expect(childHint(row({ ...more, expanded: true } as never))).toBe(
-    "space hide",
-  );
 });
 
 test("no kind binds one key twice", () => {
@@ -81,8 +73,6 @@ test("no kind binds one key twice", () => {
     const keys = actions.map((a) => a.key);
     expect(new Set(keys).size).toBe(keys.length);
   }
-  expect(keyLabel("shift+p")).toBe("P");
-  expect(keyLabel("o")).toBe("o");
 });
 
 test("o on a task's row offers every nested PR and thread, hidden ones too", () => {

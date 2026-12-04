@@ -1,6 +1,6 @@
 // What the owner can do on a row nested under a task's (core/rail.ts): its
 // own Subject's keys, by what the row is. The keymap binds these on the
-// rail, the footer lists them, and the row under the cursor says them.
+// rail and the footer lists them.
 // Every other key on a nested row acts on its task.
 
 import { Commands } from "./commands";
@@ -8,6 +8,7 @@ import type { RailItem } from "@riker/core/rail";
 
 export const ChildKind = {
   pr: "pr",
+  review: "review",
   thread: "thread",
   more: "more",
 } as const;
@@ -29,6 +30,9 @@ export function childKind(item: RailItem | null | undefined): ChildKind | null {
   if (item.pr) {
     return ChildKind.pr;
   }
+  if (item.prReview) {
+    return ChildKind.review;
+  }
   if (item.thread) {
     return ChildKind.thread;
   }
@@ -48,6 +52,20 @@ export const CHILD_ACTIONS: Record<ChildKind, ChildAction[]> = {
       cmd: Commands.OPEN_URL,
       word: "open",
       desc: "open this PR in the browser",
+    },
+  ],
+  review: [
+    {
+      key: "shift+p",
+      cmd: Commands.PR_DASH,
+      word: "ghdash",
+      desc: "the review's PR in ghdash, on the Canvas (again closes)",
+    },
+    {
+      key: "o",
+      cmd: Commands.OPEN_URL,
+      word: "open",
+      desc: "open this review in the browser",
     },
   ],
   thread: [
@@ -78,19 +96,6 @@ export function childActions(item: RailItem | null | undefined): ChildAction[] {
   return CHILD_ACTIONS[kind].map((a) =>
     kind === ChildKind.more && open ? { ...a, word: "hide" } : a,
   );
-}
-
-// A key as the footer spells it: shift+p is P.
-export function keyLabel(key: string): string {
-  const shifted = key.match(/^shift\+(.)$/);
-  return shifted ? shifted[1].toUpperCase() : key;
-}
-
-// What a nested row under the cursor says of its keys: "P ghdash · o open".
-export function childHint(item: RailItem | null | undefined): string {
-  return childActions(item)
-    .map((a) => `${keyLabel(a.key)} ${a.word}`)
-    .join(" · ");
 }
 
 export interface NestedLink {

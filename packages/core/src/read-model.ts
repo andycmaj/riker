@@ -68,6 +68,7 @@ function rail(now: Date, pending: Set<number>): RailSection[] {
     now,
     prStates: held.states,
     prs: held.prs,
+    feedback: held.feedback,
     threads: threadsByTask(),
     blockers: store.allBlockers(),
     wins: store.winsOn(localDay(now)),
@@ -143,6 +144,7 @@ function reads(desk: LiveCheck) {
     isLive: [[T.sessions, T.tasks], (task: TaskRow) => desk.isLive(task)],
     prStatus: [[T.prStatus], store.prStatus],
     taskPr: [[T.tasks, T.edges, T.subjects, T.messages], taskPr],
+    reviewNode: [[T.subjects, T.edges], store.reviewNode],
     taskPrStatus: [
       [T.tasks, T.edges, T.subjects, T.messages, T.prStatus],
       taskPrStatus,

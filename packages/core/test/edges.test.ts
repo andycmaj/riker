@@ -1,16 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { db, openDb, useDb } from "../src/db";
-import {
-  EDGES_BACKFILLED,
-  edgeDrift,
-  EdgeKind,
-  MENTIONS_BACKFILLED,
-  REVIEW_LINK_BY,
-  REVIEW_LINK_TITLE,
-  syncEdges,
-} from "../src/edges";
+import { db } from "../src/db";
+import { EdgeKind } from "../src/edges";
 import { relatedText, taskLine } from "../src/lookup";
 import * as store from "../src/store";
 import { Kind } from "../src/types";
@@ -48,7 +38,7 @@ function task(extra: Partial<store.NewTask> = {}) {
   });
 }
 
-describe("dual writes", () => {
+describe("writes", () => {
   test("a task's thread is where it came from", () => {
     const t = task({
       threadKey: "slack:C1:1700000000.000100",
@@ -68,10 +58,10 @@ describe("dual writes", () => {
     ]);
   });
 
-  test("a review asked in Slack reviews the PR, follows the ask, keeps the link", () => {
+  test("a review asked in Slack reviews the PR and follows the ask", () => {
     const pr = "https://github.com/acme/app/pull/12";
     const t = task({ threadKey: "slack:D1:dm", url: pr });
-    store.addEdge(t.id, EdgeKind.refs, pr, REVIEW_LINK_BY, REVIEW_LINK_TITLE);
+    store.addEdge(t.id, EdgeKind.reviews, pr, "triage");
     store.addEdge(t.id, EdgeKind.follows, "github:acme/app#12", "riker");
     store.addEdge(
       t.id,
@@ -82,7 +72,6 @@ describe("dual writes", () => {
     expect(edgesOf(`task:${t.id}`)).toEqual([
       "came_from slack:D1:dm",
       "follows slack:D1:1700000000.000200",
-      "refs github:acme/app#12",
       "reviews github:acme/app#12",
     ]);
   });
@@ -126,12 +115,23 @@ describe("dual writes", () => {
     expect(edgesOf(`project:${p.id}`)).toEqual([]);
   });
 
-  test("a URL changed moves its edge", () => {
+  test("a URL changed adds its PR; the PR held before stays until unlinked", () => {
     const t = task();
     store.updateTask(t.id, { url: "https://github.com/acme/app/pull/1" });
     expect(edgesOf(`task:${t.id}`)).toEqual(["works_on github:acme/app#1"]);
     store.updateTask(t.id, { url: "https://github.com/acme/app/pull/2" });
+    expect(edgesOf(`task:${t.id}`)).toEqual([
+      "works_on github:acme/app#1",
+      "works_on github:acme/app#2",
+    ]);
+    store.unlinkSubject(t.id, "github:acme/app#1");
     expect(edgesOf(`task:${t.id}`)).toEqual(["works_on github:acme/app#2"]);
+  });
+
+  test("a thread changed moves where it came from", () => {
+    const t = task({ threadKey: "slack:C1:1.0" });
+    store.updateTask(t.id, { thread_key: "slack:C1:2.0" });
+    expect(edgesOf(`task:${t.id}`)).toEqual(["came_from slack:C1:2.0"]);
   });
 
   test("a PR Subject learns it is a PR and where it opens", () => {
@@ -150,154 +150,6 @@ describe("dual writes", () => {
       url: "https://github.com/Acme/App/pull/3",
     });
   });
-});
-
-// The edges every store write leaves are exactly what the legacy rows say:
-// rebuilt from those rows alone, they come out the same.
-describe("parity with the legacy tables", () => {
-  function busyDay() {
-    const p = store.createProject({ name: "p", tmuxSession: "p" });
-    const a = task({
-      threadKey: "github:acme/app#1",
-      url: "https://github.com/acme/app/issues/1",
-    });
-    const b = task({
-      threadKey: "slack:C1:1700000000.000100",
-      projectId: p.id,
-    });
-    const review = "https://github.com/acme/app/pull/7";
-    const c = task({ threadKey: "github:acme/app#7", url: review });
-    store.addEdge(
-      c.id,
-      EdgeKind.refs,
-      review,
-      REVIEW_LINK_BY,
-      REVIEW_LINK_TITLE,
-    );
-    store.addEdge(a.id, EdgeKind.follows, "github:acme/app#2", "riker");
-    store.addEdge(a.id, EdgeKind.follows, "github:other/lib#40", "riker");
-    store.addEdge(
-      b.id,
-      EdgeKind.follows,
-      "slack:D9:1700000000.000300",
-      "riker",
-    );
-    store.addEdge(
-      b.id,
-      EdgeKind.refs,
-      "https://acme.slack.com/archives/C1/p1700000001000000?thread_ts=1700000000.000100",
-      "you",
-      "same thread",
-    );
-    store.addEdge(
-      b.id,
-      EdgeKind.refs,
-      "/tmp/plan.md",
-      "agent RIKER-0002",
-      null,
-    );
-    store.addEdge(a.id, EdgeKind.refs, "https://example.com/x", "you", null);
-    store.removeEdge(a.id, EdgeKind.refs, "https://example.com/x");
-    store.addProjectEdge(p.id, "https://example.com/brief", "you", "brief");
-    store.updateTask(b.id, {
-      url: "https://acme.slack.com/archives/C1/p1700000000000100",
-    });
-    return { a, b, c, p };
-  }
-
-  test("store writes leave no drift", () => {
-    busyDay();
-    expect(edgeDrift(db())).toEqual({ extra: [], missing: [] });
-  });
-
-  test("rebuilt from the legacy rows, the edges are the same", () => {
-    busyDay();
-    const written = edges();
-    db().exec("DELETE FROM edges");
-    syncEdges(db());
-    expect(edges()).toEqual(written);
-  });
-
-  test("a write behind the store's back shows as drift", () => {
-    const { a } = busyDay();
-    db()
-      .query(
-        "INSERT INTO task_threads (task_id, thread_key, linked_at) VALUES (?, ?, ?)",
-      )
-      .run(a.id, "github:acme/app#99", new Date().toISOString());
-    db()
-      .query("DELETE FROM task_links WHERE task_id = ?")
-      .run(a.id + 1);
-    const drift = edgeDrift(db());
-    expect(drift.missing).toEqual([`task:${a.id} works_on github:acme/app#99`]);
-    expect(drift.extra.length).toBeGreaterThan(0);
-  });
-});
-
-describe("backfill", () => {
-  test("a database from before edges gets them once, at open", () => {
-    const file = join(process.env.RIKER_HOME!, "old.db");
-    const old = openDb(file);
-    old.exec("DROP TABLE edges; DROP TABLE subjects");
-    old.query("DELETE FROM kv WHERE key = ?").run(EDGES_BACKFILLED);
-    old
-      .query(
-        "INSERT INTO tasks (title, kind, channel, thread_key, url, created_at, updated_at) VALUES ('t', 'coding', 'github', 'github:acme/app#5', 'https://github.com/acme/app/pull/5', '2026-01-01', '2026-01-01')",
-      )
-      .run();
-    old
-      .query(
-        "INSERT INTO task_links (task_id, url, title, added_by, created_at) VALUES (1, 'https://example.com', 'x', 'you', '2026-01-02')",
-      )
-      .run();
-    old.close();
-
-    const reopened = openDb(file);
-    useDb(reopened);
-    expect(edgesOf("task:1")).toEqual([
-      "came_from github:acme/app#5",
-      "refs url:https://example.com",
-      "works_on github:acme/app#5",
-    ]);
-    expect(edgeDrift(reopened)).toEqual({ extra: [], missing: [] });
-
-    // Once: an edge taken away by hand stays away on the next open.
-    reopened.exec("DELETE FROM edges");
-    reopened.close();
-    const again = openDb(file);
-    expect(again.query("SELECT COUNT(*) AS n FROM edges").get()).toEqual({
-      n: 0,
-    });
-    again.close();
-  });
-});
-
-// Every write to a legacy table goes through the store, which keeps the
-// edges in step; one anywhere else drifts.
-test("only the store writes the legacy tables", () => {
-  const root = join(import.meta.dir, "../..");
-  const allowed = new Set(["core/src/store.ts", "core/src/migrate-home.ts"]);
-  const write =
-    /\b(INSERT\s+(OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM)\s+(task_threads|task_links|project_links)\b/i;
-  const offenders: string[] = [];
-  for (const pkg of readdirSync(root)) {
-    const src = join(root, pkg, "src");
-    let files: string[] = [];
-    try {
-      files = readdirSync(src, { recursive: true }) as string[];
-    } catch {
-      continue;
-    }
-    for (const f of files) {
-      if (!/\.tsx?$/.test(f) || allowed.has(`${pkg}/src/${f}`)) {
-        continue;
-      }
-      if (write.test(readFileSync(join(src, f), "utf8"))) {
-        offenders.push(`${pkg}/src/${f}`);
-      }
-    }
-  }
-  expect(offenders).toEqual([]);
 });
 
 describe("routing and holding read edges", () => {
@@ -325,13 +177,9 @@ describe("routing and holding read edges", () => {
     const pr = "https://github.com/acme/app/pull/4";
     expect(store.addEdge(t.id, EdgeKind.worksOn, pr, "you")).toBeNull();
     expect(store.addEdge(t.id, EdgeKind.reviews, pr, "you")).toBeNull();
-    expect(edgesOf(`task:${t.id}`)).toEqual([
-      "refs github:acme/app#4",
-      "reviews github:acme/app#4",
-    ]);
+    expect(edgesOf(`task:${t.id}`)).toEqual(["reviews github:acme/app#4"]);
     expect(store.addEdge(t.id, EdgeKind.worksOn, pr, "you")).toBeNull();
     expect(edgesOf(`task:${t.id}`)).toEqual(["works_on github:acme/app#4"]);
-    expect(edgeDrift(db())).toEqual({ extra: [], missing: [] });
   });
 
   test("a held PR is refused to another open task, by either kind", () => {
@@ -435,42 +283,19 @@ describe("mentions", () => {
     ]);
   });
 
-  test("mentions route nothing, hold nothing, and leave no drift", () => {
+  test("mentions route nothing and hold nothing", () => {
     const t = task({ threadKey: "slack:C9:1700000000.000100" });
     message("slack:C9:1700000000.000100", `review ${pr} please`);
     expect(store.openTaskForThread("github:acme/app#40")).toBeNull();
     expect(store.holderOf("github:acme/app#40")).toBeNull();
     const other = task();
     expect(store.addEdge(other.id, EdgeKind.worksOn, pr, "you")).toBeNull();
-    expect(edgeDrift(db())).toEqual({ extra: [], missing: [] });
-    syncEdges(db());
     expect(edgesOf("slack:C9:1700000000.000100")).toEqual([
       "mentions github:acme/app#40",
     ]);
     expect(edgesOf(`task:${t.id}`)).toEqual([
       "came_from slack:C9:1700000000.000100",
     ]);
-  });
-
-  test("a database with messages from before mentions gets them once, at open", () => {
-    const file = join(process.env.RIKER_HOME!, "old.db");
-    const old = openDb(file);
-    old.query("DELETE FROM kv WHERE key = ?").run(MENTIONS_BACKFILLED);
-    old
-      .query(
-        `INSERT INTO messages (channel, external_id, thread_key, author, author_name, title, body, received_at)
-         VALUES ('slack', 'x1', 'slack:C9:1.0', 'U3', 'Priya', 't', ?, '2026-01-01')`,
-      )
-      .run(`see ${pr}`);
-    old.close();
-    const reopened = openDb(file);
-    useDb(reopened);
-    expect(edgesOf("slack:C9:1.0")).toEqual(["mentions github:acme/app#40"]);
-    reopened.exec("DELETE FROM edges WHERE kind = 'mentions'");
-    reopened.close();
-    const again = openDb(file);
-    useDb(again);
-    expect(edgesOf("slack:C9:1.0")).toEqual([]);
   });
 });
 

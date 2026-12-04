@@ -5,6 +5,7 @@
 // Home, a project's manager and a System task are their chat. A coding
 // task has no box: its agent is talked to in its terminal.
 
+import { ReviewView } from "./review-view";
 import {
   createEffect,
   createMemo,
@@ -158,6 +159,13 @@ export function Canvas(props: {
     const t = task();
     return t ? agentTerminal(terminals, t) : undefined;
   });
+  // A review row under the selected task (core/reviews.ts): the Canvas
+  // shows that review in place of the task's own body.
+  const shownReview = createMemo((): string | null => {
+    const key = riker.selectedRowKey();
+    const row = key ? riker.shownItems().find((i) => i.key === key) : null;
+    return row?.type === "task" && row.prReview ? row.prReview.key : null;
+  });
   const dash = createMemo(() => {
     const t = task();
     return t ? overTerminal(terminals, t.id) : undefined;
@@ -299,38 +307,48 @@ export function Canvas(props: {
                 }
               >
                 <Show
-                  when={term()}
+                  when={!shownReview()}
                   fallback={
-                    <Show
-                      when={hasTabs(t())}
-                      fallback={
-                        <TaskChat
-                          task={t()}
-                          width={width()}
-                          log={log}
-                          scrollRef={(r) => (scrollRef = r)}
-                        />
-                      }
-                    >
-                      <TaskTabs
-                        task={t()}
-                        width={width()}
-                        scrollRef={(r) => (scrollRef = r)}
-                      />
-                    </Show>
+                    <ReviewView
+                      reviewKey={shownReview()!}
+                      scrollRef={(r) => (scrollRef = r)}
+                    />
                   }
                 >
-                  {(tm: Accessor<TermState>) => (
-                    <TerminalHost
-                      id={tm().id}
-                      attached={attached}
-                      pane={() => pane}
-                      onDetach={leave}
-                      onJump={() => void props.actions[Commands.JUMP]?.()}
-                      railChord={railChord}
-                      splitFocused={() => riker.desk.splitFocused(t().id)}
-                    />
-                  )}
+                  <Show
+                    when={term()}
+                    fallback={
+                      <Show
+                        when={hasTabs(t())}
+                        fallback={
+                          <TaskChat
+                            task={t()}
+                            width={width()}
+                            log={log}
+                            scrollRef={(r) => (scrollRef = r)}
+                          />
+                        }
+                      >
+                        <TaskTabs
+                          task={t()}
+                          width={width()}
+                          scrollRef={(r) => (scrollRef = r)}
+                        />
+                      </Show>
+                    }
+                  >
+                    {(tm: Accessor<TermState>) => (
+                      <TerminalHost
+                        id={tm().id}
+                        attached={attached}
+                        pane={() => pane}
+                        onDetach={leave}
+                        onJump={() => void props.actions[Commands.JUMP]?.()}
+                        railChord={railChord}
+                        splitFocused={() => riker.desk.splitFocused(t().id)}
+                      />
+                    )}
+                  </Show>
                 </Show>
               </Show>
               <PendingCard taskId={t().id} />

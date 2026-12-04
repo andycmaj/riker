@@ -17,17 +17,17 @@ import {
   removable,
 } from "../src/documents";
 import { DocName, docPath, ensureDocs } from "../src/docs";
-import { legacyEdges, type LegacyRows } from "../src/edges";
 import { linkTarget, urlsIn } from "../src/links";
 import { paths } from "../src/paths";
 import { EdgeKind } from "../src/edges";
+import { maybePr, parseSubject, projectNode, taskNode } from "../src/subjects";
 import * as store from "../src/store";
 import { Kind, NoteLabel, TurnRole, Verdict } from "../src/types";
 import { freshHome } from "./support/helpers";
 
 beforeEach(() => freshHome());
 
-interface LegacyTask {
+interface FixtureTask {
   id: number;
   title: string;
   url: string | null;
@@ -35,13 +35,48 @@ interface LegacyTask {
   created_at: string;
 }
 
-// What is stored as the legacy rows say it, as the edges they make.
+interface FixtureLink {
+  url: string;
+  title: string | null;
+  added_by: string;
+  created_at: string;
+}
+
+type Edge = store.DocumentSources["edges"][number];
+
+function edge(
+  from: string,
+  kind: EdgeKind,
+  target: string,
+  by: string,
+  note: string | null,
+  at: string,
+): Edge[] {
+  const ref = parseSubject(target);
+  return ref
+    ? [
+        {
+          from_key: from,
+          kind,
+          to_key: ref.key,
+          by,
+          note,
+          at,
+          source: ref.source,
+          type: ref.type,
+          url: ref.url,
+        },
+      ]
+    : [];
+}
+
+// What is stored, as the edges a task's URL, threads and links make.
 function sources(
   patch: Partial<Omit<store.DocumentSources, "edges" | "tasks">> & {
-    tasks?: LegacyTask[];
-    taskLinks?: LegacyRows["taskLinks"];
-    projectLinks?: LegacyRows["projectLinks"];
-    threads?: LegacyRows["threads"];
+    tasks?: FixtureTask[];
+    taskLinks?: (FixtureLink & { task_id: number })[];
+    projectLinks?: (FixtureLink & { project_id: number })[];
+    threads?: { task_id: number; thread_key: string; linked_at: string }[];
   } = {},
 ): store.DocumentSources {
   const tasks = patch.tasks ?? [
@@ -67,22 +102,52 @@ function sources(
       created_at: "2026-11-03T00:00:00Z",
     },
   ];
-  const edges = legacyEdges({
-    tasks: tasks.map((t) => ({ ...t, thread_key: null })),
-    threads: patch.threads ?? [],
-    taskLinks: patch.taskLinks ?? [],
-    projectLinks: patch.projectLinks ?? [],
-  }).map((e) => ({
-    from_key: e.from,
-    kind: e.kind,
-    to_key: e.to.key,
-    by: e.by,
-    note: e.note,
-    at: e.at,
-    source: e.to.source,
-    type: e.to.type,
-    url: e.to.url,
-  }));
+  const edges: Edge[] = [
+    ...tasks.flatMap((t) => {
+      const ref = t.url ? parseSubject(t.url) : null;
+      return ref
+        ? edge(
+            taskNode(t.id),
+            ref.type === "pr" ? EdgeKind.worksOn : EdgeKind.cameFrom,
+            t.url!,
+            "riker",
+            null,
+            t.created_at,
+          )
+        : [];
+    }),
+    ...(patch.threads ?? []).flatMap((th) => {
+      const ref = parseSubject(th.thread_key);
+      return edge(
+        taskNode(th.task_id),
+        ref && maybePr(ref) ? EdgeKind.worksOn : EdgeKind.follows,
+        th.thread_key,
+        "riker",
+        null,
+        th.linked_at,
+      );
+    }),
+    ...(patch.taskLinks ?? []).flatMap((l) =>
+      edge(
+        taskNode(l.task_id),
+        EdgeKind.refs,
+        l.url,
+        l.added_by,
+        l.title,
+        l.created_at,
+      ),
+    ),
+    ...(patch.projectLinks ?? []).flatMap((l) =>
+      edge(
+        projectNode(l.project_id),
+        EdgeKind.refs,
+        l.url,
+        l.added_by,
+        l.title,
+        l.created_at,
+      ),
+    ),
+  ];
   return {
     edges,
     projects: [

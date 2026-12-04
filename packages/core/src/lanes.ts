@@ -13,6 +13,7 @@ export const Lane = {
   working: "working",
   queued: "queued",
   merged: "merged",
+  feedback: "feedback",
   review: "review",
   blocked: "blocked",
   idle: "idle",
@@ -49,6 +50,8 @@ export const LANE_META: Record<Lane, LaneMeta> = {
     nerdMark: "\uf419",
     tone: "accent",
   },
+  // A review on your PR waits on you (core/reviews.ts).
+  feedback: { word: "feedback on your PR", mark: "✎", tone: "warning" },
   review: { word: "PR in review", mark: "◎", tone: "secondary" },
   blocked: { word: "blocked by a task", mark: "⊘", tone: "muted" },
   idle: { word: "agent idle", mark: "◇", tone: "secondary" },
@@ -83,6 +86,9 @@ export interface LaneFacts {
   prState?: string | null;
   // How many open tasks it waits on.
   blockers?: number;
+  // What unhandled reviews on its open PRs say (core/reviews.ts
+  // feedbackWord), when one waits and GitHub does not call the PR ready.
+  feedback?: string | null;
 }
 
 // Where an open task is in its life, from facts already stored: nothing to
@@ -91,6 +97,7 @@ export const Phase = {
   open: "open",
   blocked: "blocked",
   review: "review",
+  feedback: "feedback",
   merged: "merged",
   later: "later",
   done: "done",
@@ -104,6 +111,9 @@ export function phaseOf(task: TaskRow, facts: LaneFacts): Phase {
   }
   if (task.merged_at) {
     return Phase.merged;
+  }
+  if (facts.feedback) {
+    return Phase.feedback;
   }
   if (facts.prState === PrState.open || facts.prState === PrState.draft) {
     return Phase.review;
@@ -142,6 +152,10 @@ export function laneOf(task: TaskRow, facts: LaneFacts): Lane {
   // Landed work is past review: it only waits to be closed.
   if (phase === Phase.merged) {
     return Lane.merged;
+  }
+  // A reviewer answered: newer than the agent's own "ready".
+  if (phase === Phase.feedback) {
+    return Lane.feedback;
   }
   // Its agent is finished and the result is on you, PR open or not.
   if (task.agent_state === AgentState.ready) {

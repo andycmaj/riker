@@ -77,9 +77,9 @@ describe("table versions", () => {
     before = tableVersions();
     store.addEdge(t.id, EdgeKind.refs, "https://example.com", "you", null);
     store.removeEdge(t.id, EdgeKind.refs, "https://example.com");
-    // A link is an edge to its Subject too.
+    // A link is an edge to its Subject.
     expect(changedTables(before).sort()).toEqual(
-      [Table.taskLinks, Table.subjects, Table.edges].sort(),
+      [Table.subjects, Table.edges].sort(),
     );
   });
 
@@ -207,6 +207,7 @@ describe("read model", () => {
       isLive: (r) => r.isLive(plain),
       prStatus: (r) => r.prStatus("github:o/r#7"),
       taskPr: (r) => [r.taskPr(plain), r.taskPr(withPr), r.taskPr(bare)],
+      reviewNode: (r) => r.reviewNode("github:o/r#7/review/1"),
       taskPrStatus: (r) => [r.taskPrStatus(plain), r.taskPrStatus(bare)],
       workPrs: (r) => [r.workPrs(plain), r.workPrs(withPr)],
       briefEditable: (r) => r.briefEditable(plain.id),

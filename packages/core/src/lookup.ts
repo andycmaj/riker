@@ -2,7 +2,9 @@
 // model reads back. The Assistant and agents look things up here before they
 // move anything.
 
+import { EdgeKind } from "./edges";
 import { peopleBlock } from "./people";
+import { reviewWord } from "./reviews";
 import type { RikerConfig } from "./config";
 import {
   journalSwitch,
@@ -112,7 +114,26 @@ export function subjectLine(s: store.TaskSubject): string {
 // follows, the PRs it holds, its links.
 export function subjectsBlock(taskId: number): string {
   const lines = store.subjectsOfTask(taskId).map(subjectLine);
-  return lines.length ? ["Subjects:", ...lines].join("\n") : "";
+  return [
+    lines.length ? ["Subjects:", ...lines].join("\n") : "",
+    reviewsBlock(taskId),
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+// Reviews on the PRs a task works on that still wait on it
+// (core/reviews.ts): `riker-tools feedback` reads them whole.
+function reviewsBlock(taskId: number): string {
+  const lines = store
+    .edgesOfTask(taskId, [EdgeKind.worksOn])
+    .flatMap((e) => store.reviewsOfPr(e.to_key))
+    .filter((r) => !r.meta.handled)
+    .map((r) => {
+      const open = r.meta.threads.filter((t) => !t.resolved).length;
+      return `- ${r.key} @${r.meta.author} ${reviewWord(r.state)}${open ? `, ${open} open threads` : ""}: ${r.title ?? ""}`;
+    });
+  return lines.length ? ["Reviews waiting on you:", ...lines].join("\n") : "";
 }
 
 // What a URL or key reaches within two edges: the tasks, then the Subjects.

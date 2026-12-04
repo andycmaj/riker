@@ -949,8 +949,8 @@ describe("review requests become coding tasks", () => {
     });
     expect(task.url).toBe("https://github.com/acme/api/pull/40");
     expect(heard(task.id)).toContain("github:acme/api#40");
+    // The PR is reviewed, not linked; the ask stays a link.
     expect(store.linksForTask(task.id).map((l) => l.url)).toEqual([
-      "https://github.com/acme/api/pull/40",
       "https://acme.slack.com/archives/C9/p100",
     ]);
   });

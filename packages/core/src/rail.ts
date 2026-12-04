@@ -5,6 +5,7 @@
 // when one needs you.
 
 import { Lane, LANE_META, laneOf, type Tone } from "./lanes";
+import type { ReviewState } from "./reviews";
 import { SubjectSource } from "./subjects";
 import {
   AgentState,
@@ -23,6 +24,22 @@ export interface RailPr {
   number: number;
   url: string;
   status: PrStatusRow | null;
+  // Its reviews not handled yet (core/reviews.ts), each a row under it.
+  reviews?: RailReview[];
+}
+
+// A review on a PR the task works on, as its row under the PR's shows it.
+export interface RailReview {
+  key: string;
+  url: string | null;
+  // The PR it was submitted for.
+  pr: { key: string; repo: string; number: number; url: string };
+  state: ReviewState;
+  author: string;
+  submittedAt: string;
+  comments: number;
+  // Its inline threads not resolved yet.
+  open: number;
 }
 
 // A Slack thread a task follows, as its child row shows it. The rail nests
@@ -213,6 +230,10 @@ export type RailItem =
       pr?: RailPr;
       // One of the Slack threads it follows, as a row under it the same way.
       thread?: RailThread;
+      // A review on one of its PRs, as a row under that PR's.
+      prReview?: RailReview;
+      // What unhandled reviews on its PRs say, while its lane is feedback.
+      feedback?: string;
       // A nested PR or thread that changed since the owner last looked at
       // the task (seen_at): a new reply, a new read of the PR.
       fresh?: boolean;
@@ -263,18 +284,30 @@ export const isChildRow = (item: RailItem) =>
   item.type === "task" &&
   (item.pr !== undefined ||
     item.thread !== undefined ||
+    item.prReview !== undefined ||
     item.more !== undefined);
+
+// How far a row sits in from its task's: a review under its PR is two.
+export function childDepth(item: RailItem): number {
+  if (item.type !== "task") {
+    return 0;
+  }
+  return item.prReview ? 2 : isChildRow(item) ? 1 : 0;
+}
 
 // Whether a nested Subject changed since the owner last looked at its task
 // (`seen`, null before they ever have): a thread whose last word is someone
 // else's and came after, a PR a read said something new of after, or one
 // not read yet (nobody knows).
 export function changedSince(
-  child: { pr?: RailPr; thread?: RailThread },
+  child: { pr?: RailPr; thread?: RailThread; prReview?: RailReview },
   seen: string | null | undefined,
 ): boolean {
   const after = (at: string | null | undefined) =>
     Boolean(at) && (!seen || at! > seen);
+  if (child.prReview) {
+    return after(child.prReview.submittedAt);
+  }
   if (child.thread) {
     return child.thread.reply && after(child.thread.lastAt);
   }
@@ -340,6 +373,8 @@ export interface RailInput {
   prStates?: Map<number, string>;
   // Task id -> its PRs.
   prs?: Map<number, RailPrs>;
+  // Task id -> what unhandled reviews on its open PRs say.
+  feedback?: Map<number, string>;
   // Task id -> the Slack threads it follows.
   threads?: Map<number, RailThread[]>;
   // Task id -> the open tasks it waits on.
@@ -477,6 +512,9 @@ export function buildRail(input: RailInput): RailSection[] {
         ? null
         : (input.prStates?.get(task.id) ?? null),
       blockers,
+      feedback: reviews.has(task.id)
+        ? null
+        : (input.feedback?.get(task.id) ?? null),
     });
     // The rail's clock ticks by the minute: an ask newer than it is now.
     const asked = reviews.has(task.id)
@@ -503,6 +541,9 @@ export function buildRail(input: RailInput): RailSection[] {
       copy: false,
       tags: [],
       prStatus: input.prs?.get(task.id)?.chip ?? null,
+      ...(lane === Lane.feedback
+        ? { feedback: input.feedback?.get(task.id) }
+        : {}),
       ...(reviews.has(task.id) ? reviewFields(input.prs?.get(task.id)) : {}),
     };
     // A Win is listed under Wins for the day, done ones too (the box shows
@@ -598,15 +639,25 @@ export function buildRail(input: RailInput): RailSection[] {
       );
       const threads = input.threads?.get(item.task.id) ?? [];
       const children: RailItem[] = [
-        ...prs.map((pr): TaskItem => ({
-          ...item,
-          key: under(pr.key),
-          copy: true,
-          tags: [],
-          pr,
-          prStatus: pr.status,
-          fresh: changedSince({ pr }, item.task.seen_at),
-        })),
+        ...prs.flatMap((pr): TaskItem[] => [
+          {
+            ...item,
+            key: under(pr.key),
+            copy: true,
+            tags: [],
+            pr,
+            prStatus: pr.status,
+            fresh: changedSince({ pr }, item.task.seen_at),
+          },
+          ...(pr.reviews ?? []).map((prReview): TaskItem => ({
+            ...item,
+            key: under(prReview.key),
+            copy: true,
+            tags: [],
+            prReview,
+            fresh: changedSince({ prReview }, item.task.seen_at),
+          })),
+        ]),
         ...threads.map((thread): TaskItem => ({
           ...item,
           key: under(thread.key),
@@ -772,7 +823,13 @@ export const RAIL_FILTERS: {
     ...pill(Lane.stopped),
     word: "stopped, or waiting to start",
   },
-  { filter: "review", lanes: [Lane.review], ...pill(Lane.review) },
+  // The PR loop: a reviewer answered, or it waits on review and checks.
+  {
+    filter: "review",
+    lanes: [Lane.feedback, Lane.review],
+    ...pill(Lane.review),
+    word: "feedback on your PR, or PR in review",
+  },
   {
     filter: "open",
     lanes: [Lane.yours, Lane.asked],

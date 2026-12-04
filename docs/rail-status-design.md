@@ -49,14 +49,30 @@ check elsewhere changes:
 | --- | --- | --- |
 | open | open, none of the below | being worked, or on you |
 | blocked | open, one or more rows in `task_blockers` | waits for other tasks to finish |
+| feedback | open, a PR it works on has a review not handled, and GitHub does not call that PR ready to merge | a reviewer answered; on you |
 | review | open, its PR's last read is open or draft | in the PR loop: checks, review, merge |
 | merged | open, `merged_at` set | landed; ready to clean up, not done |
 | later | `status = later` | put away until `remind_at` |
 | done | `status = done` | closed by you, or by its agent |
 | dropped | `status = dropped` | not a task |
 
-`phaseOf(task, facts)` in `lanes.ts`, first match: merged, review,
-blocked, open.
+`phaseOf(task, facts)` in `lanes.ts`, first match: merged, feedback,
+review, blocked, open.
+
+### Feedback on your PR
+
+A review submitted on a PR the task works on is a Subject of its own
+(`core/reviews.ts`, docs/subjects-design.md, Code review nodes): who, the
+verdict, the body and its inline threads. It waits on the owner until it
+is handled: its threads all resolved; with none, an approval at once,
+changes asked or a comment once a commit lands after it; dismissed, or
+replaced by the same reviewer's later review. While one waits on an open
+PR that GitHub's `mergeStateStatus` does not call ready (`clean`,
+`has_hooks`), the task is in phase feedback, its lane's word the most
+pressing review: `changes requested`, `review submitted`, or `approved,
+with notes`. Each review waiting is a one-line row under its PR's
+(`t<id>/<review key>`, a copy): `✗ @octo changes · 2 open · 3h`. Enter
+shows it on the Canvas; `o` opens it on GitHub, `P` its PR in ghdash.
 
 ### Blocked on another task (AUG-0018)
 
@@ -119,7 +135,8 @@ Ready is the agent's state, merged the task's phase. Merged outranks
 ready: once the work landed, review is over and only closing is left
 ("merged, ready to close"), whatever the agent said. Ready outranks the
 review and blocked phases: the agent is finished and the PR or blocker
-is yours to look at. The two never show at once, and share one pill.
+is yours to look at. The two never show at once, and share one pill. Feedback outranks ready: a reviewer's answer
+came after the agent said it was done.
 
 ### Merged (AUG-0099)
 
@@ -237,13 +254,14 @@ then the agent at rest, then whose it is.
 | 5 | working | spinner ◐ | info | agent working | agent working |
 | 6 | queued | ◌ | muted | waiting to start | agent queued |
 | 7 | merged | `U+F419` (nf-oct-git_merge) or » | accent (purple) | merged, ready to close | phase merged |
-| 8 | ready | ◈ | success | ready: yours to close | agent ready, task open |
-| 9 | review | ◎ | secondary | PR in review | phase review |
-| 10 | blocked | ⊘ | muted | blocked by a task | phase blocked |
-| 11 | idle | ◇ | secondary | agent idle | agent idle |
-| 12 | stopped | ■ | muted | agent stopped | agent stopped |
-| 13 | theirs | → | muted | waiting on them | `waiting_on` set |
-| 14 | yours / asked | • / ? | text / primary | on you / asked you | the rest |
+| 8 | feedback | ✎ | warning | changes requested, review submitted, approved, with notes | phase feedback |
+| 9 | ready | ◈ | success | ready: yours to close | agent ready, task open |
+| 10 | review | ◎ | secondary | PR in review | phase review |
+| 11 | blocked | ⊘ | muted | blocked by a task | phase blocked |
+| 12 | idle | ◇ | secondary | agent idle | agent idle |
+| 13 | stopped | ■ | muted | agent stopped | agent stopped |
+| 14 | theirs | → | muted | waiting on them | `waiting_on` set |
+| 15 | yours / asked | • / ? | text / primary | on you / asked you | the rest |
 
 `saved` and the old `blocked` lane go. The legend reads `LANE_META`, so it
 follows. A lane with a `nerdMark` shows it only where the font is a Nerd
@@ -251,8 +269,8 @@ Font (`laneMeta`, `core/glyphs.ts`: config `nerdFont`, else one installed),
 and its plain `mark` elsewhere. The title line ends with the task's ref,
 whole: the owner names tasks by it, so a long title is cut first. A sub
 line reads age, where it came from, then the lane's word, cut at its end.
-A task's PRs are rows of their own under it, one step in, each with its
-chip, so the task's row wears none. A blocked row's sub line names its blockers (`blocked by
+A task's PRs are rows of their own under it, one step in, one line each
+(`repo#N (chip)`), so the task's row wears none. A blocked row's sub line names its blockers (`blocked by
 AUG-0012`); a stopped row's says why it ended; a ready row's says
 `yours to close` or `its agent closed it`; a working row whose task is
 already merged says `merged, agent working` (working outranks merged: an
@@ -293,7 +311,7 @@ one thing share a pill:
 | 4 | working ◐ | working |
 | 5 | idle ◇ | idle |
 | 6 | stopped ■ | stopped, queued (not running: needs Start or Continue) |
-| 7 | review ◎ | review |
+| 7 | review ◎ | feedback, review (the PR loop) |
 | 8 | open • | yours, asked |
 | 9 | waiting → | blocked, theirs, later |
 

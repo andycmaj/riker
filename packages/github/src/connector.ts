@@ -41,6 +41,7 @@ import {
   refreshPrEndRest,
   refreshPrStatus,
   refreshPrStatuses,
+  reviewWatch,
   type PrFetch,
   type PrRefresh,
 } from "./pr-status";
@@ -171,7 +172,7 @@ export class GithubConnector implements Connector {
       return rest();
     }
     try {
-      await refreshPrStatus(task, this.prs, prs);
+      await refreshPrStatus(task, this.prs, prs, this.reviewWatch());
       for (const pr of prs) {
         gate.prSucceeded(pr.url);
       }
@@ -214,6 +215,11 @@ export class GithubConnector implements Connector {
   // already paused (its headers, or a pause the call ran into); through a
   // seam, gh api rate_limit (free) says when
   // the spent budget comes back.
+  // Whose reviews on the owner's PRs make nodes, from config as it is now.
+  private reviewWatch() {
+    return reviewWatch(githubConfig.of(this.ctx.config.get()).reviewBotsIgnore);
+  }
+
   private async githubLimited(budget: GhBudget): Promise<void> {
     if (this.githubGate().pause(budget)) {
       return;
@@ -319,7 +325,11 @@ export class GithubConnector implements Connector {
         // On the same clock: what the rail says about each task's PR.
         graphHeld
           ? Promise.resolve(null)
-          : refreshPrStatuses({ fetch: this.prs, gate }),
+          : refreshPrStatuses({
+              fetch: this.prs,
+              gate,
+              watch: this.reviewWatch(),
+            }),
       ]);
       if (notified.status === "rejected") {
         throw notified.reason;

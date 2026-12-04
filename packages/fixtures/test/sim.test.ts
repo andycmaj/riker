@@ -19,7 +19,7 @@ import { Engine } from "@riker/core/engine";
 import { unreadFeedback } from "@riker/core/feedback";
 import { pollGithub } from "@riker/github/ingest";
 import { setMux } from "@riker/core/mux";
-import { prChip, type PrRef } from "@riker/core/pr";
+import { prChip, prsByTask, type PrRef } from "@riker/core/pr";
 import { prBatchQuery, prPeople, readPrView } from "@riker/github/pr-status";
 import * as store from "@riker/core/store";
 import { Kind, PrChecks, PrReview, PrState } from "@riker/core/types";
@@ -281,6 +281,65 @@ describe("the engine on the sim", () => {
     expect(pr?.state).toBe(PrState.merged);
     expect(prChip(pr!).text).toBe("#1 merged");
     expect(store.getTask(work.id)?.merged_at).not.toBeNull();
+  });
+
+  test("a review on the owner's PR is a node, and its task waits on it until it is handled", async () => {
+    fakeBrain(() => null);
+    const work = store.createTask({
+      title: "work",
+      kind: Kind.coding,
+      repo: SIM_REPO,
+      branch: checkout.work.branch,
+      channel: "github",
+    });
+    const s = simState({ work: { taskId: work.id, ...checkout.work } });
+    const github = githubPlugin({ api: simApi(file), prs: simPrFetch(file) });
+    new Engine({
+      config: testConfig(),
+      offline: true,
+      plugins: [triagePlugin(), github],
+    });
+    const step = async (e?: SimEvent) => {
+      if (e) {
+        linkOpened(s, applyEvent(s, e));
+      }
+      saveState(file, s);
+      await github.connector.poll(true);
+      await Bun.sleep(5);
+    };
+    const key = `github:${SIM_REPO.toLowerCase()}#1`;
+    const waiting = () => prsByTask().feedback.get(work.id) ?? null;
+    // The first read watches the PR from then on.
+    await step({ type: "pr-open", mine: true, reviewer: "alice" });
+    expect(store.reviewsSince(key)).not.toBeNull();
+    await step({ type: "review", by: "alice", verdict: "changes" });
+    expect(store.reviewsOfPr(key)).toMatchObject([
+      { state: "changes", meta: { author: "alice", handled: false } },
+    ]);
+    expect(waiting()).toBe("changes requested");
+    await step({ type: "resolve" });
+    expect(store.reviewsOfPr(key)[0].meta.why).toBe("threads resolved");
+    expect(waiting()).toBeNull();
+    // A comment with no threads waits for a push.
+    await step({ type: "review", by: "bob", verdict: "comment", comments: 0 });
+    expect(waiting()).toBe("review submitted");
+    await step({ type: "push" });
+    expect(store.reviewsOfPr(key)[1].meta.why).toBe("pushed after");
+    expect(waiting()).toBeNull();
+    // Approved with CI green: GitHub calls it ready, nothing waits.
+    await step({
+      type: "review",
+      by: "alice",
+      verdict: "comment",
+      comments: 1,
+    });
+    expect(waiting()).toBe("review submitted");
+    // Alice's approval replaces her change request in GitHub's decision.
+    await step({ type: "review", by: "alice", verdict: "approve" });
+    await step({ type: "ci", result: "pass" });
+    await step({ type: "resolve" });
+    expect(store.prStatus(key)?.merge_state).toBe("clean");
+    expect(waiting()).toBeNull();
   });
 
   test("every scenario plays", () => {

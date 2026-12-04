@@ -480,6 +480,9 @@ export interface PrStatusRow {
   base?: string | null;
   // When a read last said something new of it; null before one has.
   changed_at?: string | null;
+  // GitHub's mergeStateStatus, lowercased (clean, blocked, behind, dirty,
+  // unstable, has_hooks, unknown); null until a read says it.
+  merge_state?: string | null;
 }
 
 export interface KnowledgeRow {

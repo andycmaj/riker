@@ -12,7 +12,7 @@ import { loadConfig } from "@riker/core/config";
 import { databaseReport } from "@riker/core/db-report";
 import { migrateHome, planHomeMigration } from "@riker/core/migrate-home";
 import { paths } from "@riker/core/paths";
-import * as store from "@riker/core/store";
+import { db } from "@riker/core/db";
 import { setMux, TmuxMux } from "@riker/core/mux";
 import { copyLegacyTags } from "@riker/core/projects";
 import { VERSION } from "@riker/core/version";
@@ -226,10 +226,9 @@ const migrate = defineCommand({
       return;
     }
     // The database's own migrations: --check reads it without opening it
-    // for writing; otherwise it is opened (which migrates it) and its edges
-    // repaired, as a start does.
+    // for writing; otherwise it is opened, which migrates it.
     if (!args.check) {
-      store.healEdges();
+      db();
     }
     console.log(databaseReport(paths.db()).join("\n"));
     // Windows aug tagged get Riker's tags too (the engine also does this at

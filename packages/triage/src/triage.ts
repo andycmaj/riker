@@ -24,11 +24,7 @@ import { docsBlock } from "@riker/core/prompts";
 import { guideOffer } from "@riker/core/guide-turn";
 import { EdgeKind } from "@riker/core/edges";
 import { SubjectType } from "@riker/core/subjects";
-import {
-  REVIEW_LINK_BY,
-  REVIEW_LINK_TITLE,
-  reviewTaskFor,
-} from "@riker/core/pr";
+import { reviewTaskFor } from "@riker/core/pr";
 import { finishSuperseded, holdForStart } from "@riker/core/lifecycle";
 import { err, ok, type Result } from "@riker/core/result";
 import { projectRepos } from "@riker/core/rows";
@@ -1418,13 +1414,7 @@ function createReview(
     });
     // Marked as a review of someone else's PR: the guide opens it in
     // Plannotator's PR mode, where the owner posts their review to GitHub.
-    store.addEdge(
-      created.id,
-      EdgeKind.reviews,
-      pr.url,
-      REVIEW_LINK_BY,
-      REVIEW_LINK_TITLE,
-    );
+    store.addEdge(created.id, EdgeKind.reviews, pr.url, "triage");
     linkDmReplies(created.id, message);
     // Asked for in Slack: reviewing the PR brings its reviews and CI here,
     // and the ask stays a link.

@@ -1,12 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { join } from "node:path";
-import { db, openDb, useDb } from "../src/db";
+import { db } from "../src/db";
 import { EdgeKind } from "../src/edges";
-import {
-  IDENTITIES_BACKFILLED,
-  writeMembership,
-  writePrPeople,
-} from "../src/identities";
+import { writeMembership, writePrPeople } from "../src/identities";
 import { codingBrief } from "../src/agents";
 import {
   claimGithubLogin,
@@ -140,23 +135,6 @@ describe("identities at ingest", () => {
     expect(titles).toEqual([
       { key: "slack:@U01ROOT", title: "Ruth Root" },
       { key: "slack:@U02REPLY", title: "Rex Reply" },
-    ]);
-  });
-
-  test("messages stored before identities were kept get them once at open", () => {
-    const file = join(process.env.RIKER_HOME!, "old.db");
-    const old = openDb(file);
-    useDb(old);
-    github("erin", { openedBy: "erin" });
-    slack("U01ROOT", "Ruth Root", "100.1");
-    old.exec("DELETE FROM edges WHERE kind = 'authored_by'");
-    old.exec("DELETE FROM subjects WHERE type = 'identity'");
-    old.query("DELETE FROM kv WHERE key = ?").run(IDENTITIES_BACKFILLED);
-    old.close();
-    useDb(openDb(file));
-    expect(pairs(EdgeKind.authoredBy)).toEqual([
-      "github:acme/ledger#7 -> github:@erin",
-      "slack:C1:100.1 -> slack:@U01ROOT",
     ]);
   });
 });

@@ -16,7 +16,6 @@ import type { ReviewSource } from "../src/plugins";
 import { setBrain, type BrainResult } from "../src/brain";
 import { Engine } from "../src/engine";
 import { guideOffer, reviewExit } from "../src/guide-turn";
-import { REVIEW_LINK_BY, REVIEW_LINK_TITLE } from "../src/pr";
 import { runMove } from "../src/moves";
 import { isRunning, setGuidePrReviews } from "../src/run-action";
 import { setMux, type MadeWorktree, type Worktree } from "../src/mux";
@@ -169,10 +168,9 @@ describe("the guide on a review with no worktree", () => {
     const { engine, task } = review();
     store.addEdge(
       task.id,
-      EdgeKind.refs,
+      EdgeKind.reviews,
       "https://github.com/acme/api/pull/40",
-      REVIEW_LINK_BY,
-      REVIEW_LINK_TITLE,
+      "triage",
     );
     await engine.desk.prepareAction(task.id, "guide");
     const started = engine.desk.runAction(task.id, "guide");
@@ -208,10 +206,9 @@ describe("the guide on a review with no worktree", () => {
       const { engine, task } = review();
       store.addEdge(
         task.id,
-        EdgeKind.refs,
+        EdgeKind.reviews,
         "https://github.com/acme/api/pull/40",
-        REVIEW_LINK_BY,
-        REVIEW_LINK_TITLE,
+        "triage",
       );
       await engine.desk.prepareAction(task.id, "guide");
       const started = engine.desk.runAction(task.id, "guide");
@@ -308,10 +305,9 @@ describe("the guide on a review with no worktree", () => {
     expect(line).toContain("goes to the agent, not GitHub");
     store.addEdge(
       task.id,
-      EdgeKind.refs,
+      EdgeKind.reviews,
       "https://github.com/acme/api/pull/40",
-      REVIEW_LINK_BY,
-      REVIEW_LINK_TITLE,
+      "triage",
     );
     expect(guideOffer(config(), task)).toContain(
       "Post to GitHub there sends your review",
@@ -363,10 +359,9 @@ describe("the guide on a PR asked of the owner reads the PR and what changed sin
     });
     store.addEdge(
       t.id,
-      EdgeKind.refs,
+      EdgeKind.reviews,
       "https://github.com/acme/api/pull/40",
-      REVIEW_LINK_BY,
-      REVIEW_LINK_TITLE,
+      "triage",
     );
     return { engine, task: store.getTask(t.id)! };
   }

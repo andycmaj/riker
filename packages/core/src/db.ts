@@ -4,9 +4,9 @@
 
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
-import { backfillEdges, backfillMentions, EDGES_SCHEMA } from "./edges";
-import { backfillIdentities, PEOPLE_SCHEMA } from "./identities";
-import { subjectKey } from "./subjects";
+import { EDGES_SCHEMA } from "./edges";
+import { PEOPLE_SCHEMA } from "./identities";
+import { maybePr, parseSubject } from "./subjects";
 import { paths, ensureHome } from "./paths";
 import { costBefore } from "./session-log";
 
@@ -190,39 +190,6 @@ CREATE TABLE IF NOT EXISTS project_goals (
   met_at TEXT
 );
 CREATE INDEX IF NOT EXISTS project_goals_project ON project_goals(project_id);
-
--- Docs a project leans on (a Notion page, a spec), as task_links are a
--- task's. Every task in the project sees them in its brief.
-CREATE TABLE IF NOT EXISTS project_links (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  project_id INTEGER NOT NULL REFERENCES projects(id),
-  url TEXT NOT NULL,
-  title TEXT,
-  added_by TEXT NOT NULL,
-  created_at TEXT NOT NULL,
-  UNIQUE (project_id, url)
-);
-
--- More threads that belong to a task: the PR its worktree opened, beside
--- the issue it came from.
-CREATE TABLE IF NOT EXISTS task_threads (
-  task_id INTEGER NOT NULL REFERENCES tasks(id),
-  thread_key TEXT NOT NULL,
-  linked_at TEXT NOT NULL,
-  PRIMARY KEY (thread_key, task_id)
-);
-
--- URLs attached to a task by hand: a doc, a Slack thread, a ticket
--- elsewhere. Unlike task_threads, Riker never reads what is behind them.
-CREATE TABLE IF NOT EXISTS task_links (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  task_id INTEGER NOT NULL REFERENCES tasks(id),
-  url TEXT NOT NULL,
-  title TEXT,
-  added_by TEXT NOT NULL,
-  created_at TEXT NOT NULL,
-  UNIQUE (task_id, url)
-);
 
 -- Moves asked for from another process (riker-tools, run by the Assistant or
 -- an agent). The engine claims each one, runs it, and writes the result back.
@@ -416,10 +383,12 @@ CREATE INDEX IF NOT EXISTS stories_task ON stories(task_id);
 let shared: Database | undefined;
 
 // The shape of riker.db this Riker writes, bumped by a migration an older
-// Riker cannot live with (pr_status by Subject is 1). A database stamped
+// Riker cannot live with (pr_status by Subject is 1; links and threads as
+// edges only, with task_threads, task_links and project_links gone, is 2).
+// A database stamped
 // newer than this is refused before anything writes to it, so an older
 // Riker says so instead of failing write by write.
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 export const SCHEMA_KEY = "schema.version";
 
 export class NewerSchema extends Error {}
@@ -569,9 +538,6 @@ export const Table = {
   corrections: "corrections",
   projects: "projects",
   goals: "project_goals",
-  projectLinks: "project_links",
-  taskThreads: "task_threads",
-  taskLinks: "task_links",
   moves: "moves",
   prStatus: "pr_status",
   proposals: "doc_proposals",
@@ -835,12 +801,7 @@ export function migrate(db: Database): void {
       "CREATE INDEX IF NOT EXISTS messages_state ON messages(state, next_at)",
     );
   }
-  const messageCols = columns(db, "messages");
-  if (
-    messageCols.includes("subject_key") &&
-    messageCols.includes("thread_key")
-  ) {
-    messageSubjects(db);
+  if (columns(db, "messages").includes("subject_key")) {
     db.exec(
       "CREATE INDEX IF NOT EXISTS messages_subject ON messages(subject_key)",
     );
@@ -858,89 +819,145 @@ export function migrate(db: Database): void {
   }
   backfillTriage(db);
   remindersToTimers(db);
-  prStatusBySubject(db);
-  if (
-    [
-      "kv",
-      "tasks",
-      "task_threads",
-      "task_links",
-      "project_links",
-      "edges",
-    ].every((t) => columns(db, t).length > 0)
-  ) {
-    backfillEdges(db);
-  }
-  if (["kv", "messages", "edges"].every((t) => columns(db, t).length > 0)) {
-    backfillMentions(db);
-    backfillIdentities(db);
-  }
+  dropLinkTables(db);
   // Watching is gone: a watched task stays as it was, an ordinary task.
   if (columns(db, "tasks").includes("watching")) {
     db.exec("ALTER TABLE tasks DROP COLUMN watching");
   }
 }
 
-// A message with no subject_key (stored before the column, or by a Riker
-// that does not fill it) gets its thread's key; a thread key no source
-// parses is its own key, so none is left empty to be looked at again.
-function messageSubjects(db: Database): void {
-  const rows = db
-    .query("SELECT id, thread_key FROM messages WHERE subject_key IS NULL")
-    .all() as { id: number; thread_key: string }[];
-  if (rows.length === 0) {
+export class TooOld extends Error {}
+
+const LINK_TABLES = ["task_threads", "task_links", "project_links"] as const;
+
+// Set once a Riker had made the edges from the link tables.
+const LEGACY_EDGES_KEY = "edges.backfilled";
+
+const TOO_OLD =
+  "riker.db is from before Subjects and edges. Open it once with Riker 0.0.3, then with this one.";
+
+// The link tables (task_threads: task_id, thread_key, linked_at; task_links
+// and project_links: url, title, added_by, created_at) said again by edges
+// from schema 1 on. A database whose edges were never made from them is
+// refused: Riker 0.0.3 makes them. Otherwise they go, after a copy beside
+// the database, and any row an older riker-tools wrote with no edge
+// becomes one first.
+function dropLinkTables(db: Database): void {
+  // pr_status by task, which 0.0.3 rebuilt by Subject.
+  if (columns(db, "pr_status").includes("task_id")) {
+    throw new TooOld(TOO_OLD);
+  }
+  const present = LINK_TABLES.filter((t) => columns(db, t).length > 0);
+  if (present.length === 0) {
     return;
   }
-  const put = db.query("UPDATE messages SET subject_key = ? WHERE id = ?");
+  const made = db.query("SELECT 1 FROM kv WHERE key = ?").get(LEGACY_EDGES_KEY);
+  const rows = present.reduce(
+    (n, t) =>
+      n + (db.query(`SELECT COUNT(*) AS n FROM ${t}`).get() as { n: number }).n,
+    0,
+  );
+  if (!made && rows > 0) {
+    throw new TooOld(TOO_OLD);
+  }
+  if (rows > 0) {
+    backupBefore(db, "drop-link-tables");
+  }
   db.transaction(() => {
-    for (const r of rows) {
-      put.run(subjectKey(r.thread_key) ?? r.thread_key, r.id);
+    if (rows > 0) {
+      carryLinkRows(db, present);
     }
+    for (const t of present) {
+      db.exec(`DROP TABLE ${t}`);
+    }
+    db.query(
+      `DELETE FROM table_versions WHERE name IN (${LINK_TABLES.map(() => "?").join(", ")})`,
+    ).run(...LINK_TABLES);
+    db.query("DELETE FROM kv WHERE key IN (?, ?)").run(
+      LEGACY_EDGES_KEY,
+      "edges.drift",
+    );
   })();
 }
 
-// pr_status rows keyed by task (task_id): each becomes its PR's row, the
-// latest read of a PR two tasks shared winning.
-function prStatusBySubject(db: Database): void {
-  if (!columns(db, "pr_status").includes("task_id")) {
-    return;
-  }
-  backupBefore(db, "pr-status-by-subject");
-  const rows = db
-    .query("SELECT * FROM pr_status ORDER BY fetched_at")
-    .all() as Record<string, string | number | null>[];
-  db.transaction(() => {
-    db.exec(prStatusDdl("pr_status_by_subject"));
-    const put = db.query(
-      `INSERT OR REPLACE INTO pr_status_by_subject (subject_key, repo, number, url, state, checks,
-         review, mergeable, fetched_at, error, queue, queue_position, queue_reason, base)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    );
-    for (const r of rows) {
-      const key = subjectKey(String(r.url));
-      if (!key) {
-        continue;
+function carryLinkRows(db: Database, present: readonly string[]): void {
+  const put = db.query(
+    `INSERT OR IGNORE INTO edges (from_key, kind, to_key, by, note, at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  );
+  const subject = db.query(
+    `INSERT OR IGNORE INTO subjects (key, source, type, url, first_seen)
+     VALUES (?, ?, ?, ?, ?)`,
+  );
+  const carry = (
+    from: string,
+    kind: string,
+    target: string,
+    by: string,
+    note: string | null,
+    at: string,
+  ) => {
+    const ref = parseSubject(target);
+    if (ref) {
+      subject.run(ref.key, ref.source, ref.type, ref.url, at);
+      put.run(from, kind, ref.key, by, note, at);
+    }
+  };
+  if (present.includes("task_threads")) {
+    const threads = db
+      .query("SELECT task_id, thread_key, linked_at FROM task_threads")
+      .all() as { task_id: number; thread_key: string; linked_at: string }[];
+    for (const t of threads) {
+      const ref = parseSubject(t.thread_key);
+      const kind = ref && maybePr(ref) ? "works_on" : "follows";
+      const reviewed = ref
+        ? db
+            .query(
+              "SELECT 1 FROM edges WHERE from_key = ? AND kind = 'reviews' AND to_key = ?",
+            )
+            .get(`task:${t.task_id}`, ref.key)
+        : null;
+      if (!reviewed) {
+        carry(
+          `task:${t.task_id}`,
+          kind,
+          t.thread_key,
+          "riker",
+          null,
+          t.linked_at,
+        );
       }
-      put.run(
-        key,
-        r.repo,
-        r.number,
-        r.url,
-        r.state,
-        r.checks,
-        r.review,
-        r.mergeable,
-        r.fetched_at,
-        r.error,
-        r.queue ?? "none",
-        r.queue_position ?? null,
-        r.queue_reason ?? null,
-        r.base ?? null,
+    }
+  }
+  for (const [table, col, node] of [
+    ["task_links", "task_id", "task"],
+    ["project_links", "project_id", "project"],
+  ] as const) {
+    if (!present.includes(table)) {
+      continue;
+    }
+    const links = db
+      .query(
+        `SELECT ${col} AS id, url, title, added_by, created_at FROM ${table}`,
+      )
+      .all() as {
+      id: number;
+      url: string;
+      title: string | null;
+      added_by: string;
+      created_at: string;
+    }[];
+    for (const l of links) {
+      carry(
+        `${node}:${l.id}`,
+        "refs",
+        l.url,
+        l.added_by,
+        l.title,
+        l.created_at,
       );
     }
-    db.exec("DROP TABLE pr_status");
-    db.exec("ALTER TABLE pr_status_by_subject RENAME TO pr_status");
-  })();
+  }
 }
 
 // A spend row with no session holds its session's running total (claude -p

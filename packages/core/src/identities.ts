@@ -4,7 +4,7 @@
 // who has (`review_requested`, `reviewed_by`), and which teams an account
 // is in (`member_of`). Only what a source already said is written; nothing
 // here decides that two accounts are one human (core/people.ts does, by
-// fixed rules). No store import: db.ts backfills with it.
+// fixed rules). No store import: it writes inside the store's insert.
 // docs/subjects-design.md, People.
 
 import type { Database } from "bun:sqlite";
@@ -222,28 +222,5 @@ export function writeMembership(
     for (const key of keep) {
       putEdge(db, identityKey, EdgeKind.memberOf, key, "github", at);
     }
-  })();
-}
-
-// Once per database: the identities every stored message names.
-export const IDENTITIES_BACKFILLED = "identities.backfilled";
-
-export function backfillIdentities(db: Database): void {
-  if (db.query("SELECT 1 FROM kv WHERE key = ?").get(IDENTITIES_BACKFILLED)) {
-    return;
-  }
-  db.transaction(() => {
-    const rows = db
-      .query(
-        "SELECT channel, thread_key, author, author_name, meta, received_at FROM messages ORDER BY id",
-      )
-      .all() as IdentitySource[];
-    for (const m of rows) {
-      writeIdentities(db, m);
-    }
-    db.query("INSERT INTO kv (key, value) VALUES (?, ?)").run(
-      IDENTITIES_BACKFILLED,
-      new Date().toISOString(),
-    );
   })();
 }

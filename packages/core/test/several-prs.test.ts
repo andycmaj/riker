@@ -1,6 +1,4 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { join } from "node:path";
-import { db, openDb, useDb } from "../src/db";
 import { EdgeKind } from "../src/edges";
 import { checkMerge, unmergedWork } from "../src/merge";
 import { setMux } from "../src/mux";
@@ -196,34 +194,6 @@ describe("the rail", () => {
 });
 
 describe("pr_status by Subject", () => {
-  test("rows keyed by task become their PR's rows", () => {
-    const file = join(process.env.RIKER_HOME!, "old.db");
-    const old = openDb(file);
-    old.exec("DROP TABLE pr_status");
-    old.exec(`CREATE TABLE pr_status (
-      task_id INTEGER PRIMARY KEY, repo TEXT NOT NULL, number INTEGER NOT NULL,
-      url TEXT NOT NULL, state TEXT NOT NULL, checks TEXT NOT NULL,
-      review TEXT NOT NULL, mergeable TEXT NOT NULL, fetched_at TEXT NOT NULL,
-      error TEXT, queue TEXT NOT NULL DEFAULT 'none', queue_position INTEGER,
-      queue_reason TEXT, base TEXT)`);
-    const insert = old.query(
-      `INSERT INTO pr_status (task_id, repo, number, url, state, checks, review, mergeable, fetched_at)
-       VALUES (?, 'Acme/Api', 12, 'https://github.com/Acme/Api/pull/12', ?, 'pass', 'none', 'clean', ?)`,
-    );
-    // Two tasks read the same PR: the later read is the one kept.
-    insert.run(1, "open", "2026-11-01T00:00:00Z");
-    insert.run(2, "merged", "2026-11-02T00:00:00Z");
-    old.close();
-
-    useDb(openDb(file));
-    expect(
-      db().query("SELECT subject_key, state FROM pr_status").all(),
-    ).toEqual([{ subject_key: "github:acme/api#12", state: "merged" }]);
-    expect(store.prStatus("github:acme/api#12")?.url).toBe(
-      "https://github.com/Acme/Api/pull/12",
-    );
-  });
-
   test("a read says the PR's Subject's state too", () => {
     twoPrTask();
     read(API, PrState.merged);

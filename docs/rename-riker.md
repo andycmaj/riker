@@ -101,10 +101,11 @@ only the new one.
   still resolve for running agents.
 - DB, in one transaction: `turns.author`, `sessions.started_by`; repo slug
   `andycmaj/aug` to `andycmaj/riker` in `tasks.repo`, `projects.repos` and
-  `pr_status.repo`; the slug at the start of `task_threads.thread_key` and
-  `messages.thread_key` (`github:andycmaj/aug#10`, or the PR's thread would
-  split once GitHub answers with the new name) and of PR URLs in `tasks.url`,
-  `pr_status.url` and `task_links.url`. A slug that only starts the same
+  `pr_status.repo`; the slug at the start of `messages.thread_key` and
+  `subject_key`, `subjects.key` and `edges` keys (`github:andycmaj/aug#10`,
+  or the PR's thread would split once GitHub answers with the new name),
+  and of PR URLs in `tasks.url`, `subjects.url` and `pr_status.url` (and
+  `task_threads`/`task_links` in a home no Riker has opened since). A slug that only starts the same
   (`andycmaj/aug-tools`) is left alone, and so is free text (titles, chat,
   notes, worktree paths).
 - `config.json`: `github.repos` key renamed to `andycmaj/riker`; the path

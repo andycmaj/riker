@@ -77,9 +77,9 @@ describe("table versions", () => {
     before = tableVersions();
     store.addEdge(t.id, EdgeKind.refs, "https://example.com", "you", null);
     store.removeEdge(t.id, EdgeKind.refs, "https://example.com");
-    // A link is an edge to its Subject too.
+    // A link is an edge to its Subject.
     expect(changedTables(before).sort()).toEqual(
-      [Table.taskLinks, Table.subjects, Table.edges].sort(),
+      [Table.subjects, Table.edges].sort(),
     );
   });
 

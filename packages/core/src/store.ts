@@ -5,21 +5,15 @@
 import type { SQLQueryBindings } from "bun:sqlite";
 import { db, hasKnowledgeFts, now } from "./db";
 import {
-  EDGES_DRIFT_KEY,
-  edgeDrift,
   EdgeKind,
   HOLDING,
   PEOPLE_KINDS,
   type LinkKind,
-  REVIEW_LINK_BY,
-  REVIEW_LINK_TITLE,
   ROUTING,
-  syncEdges,
   upsertSubject,
   writeMentions,
 } from "./edges";
 import { writeIdentities } from "./identities";
-import { logger } from "./log";
 import { noteReadBy, projectRepos, taskRef } from "./rows";
 import {
   githubItem,
@@ -95,8 +89,6 @@ export {
   taskRef,
   turnSteps,
 } from "./rows";
-
-const log = logger("store");
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
@@ -228,15 +220,52 @@ function insertTask(t: NewTask): TaskRow {
     t.goalId ?? null,
   );
   if (t.threadKey || t.url) {
-    mirrorTask(id);
+    writeOwnEdges(getTask(id)!, at);
   }
   return getTask(id)!;
 }
 
-// The task's edges, from its thread, URL, linked threads and links: every
-// write to one of those ends here (core/edges.ts).
-function mirrorTask(taskId: number): void {
-  syncEdges(db(), { task: taskId });
+// What a task's own columns say: its thread is where it came from, its URL
+// the PR it works on (unless it reviews it), else where it came from too.
+function ownEdges(task: TaskRow): { kind: EdgeKind; ref: SubjectRef }[] {
+  const out: { kind: EdgeKind; ref: SubjectRef }[] = [];
+  const thread = task.thread_key ? parseSubject(task.thread_key) : null;
+  if (thread) {
+    out.push({ kind: EdgeKind.cameFrom, ref: thread });
+  }
+  const url = task.url ? parseSubject(task.url) : null;
+  if (url) {
+    out.push({
+      kind: isPrRef(url) ? EdgeKind.worksOn : EdgeKind.cameFrom,
+      ref: url,
+    });
+  }
+  return out;
+}
+
+// A task's own columns' edges; `before`'s came_from edges go once nothing
+// says them. A PR the task held by its old URL stays held: taking a PR off
+// a task is `unlink`'s.
+function writeOwnEdges(task: TaskRow, at: string, before?: TaskRow): void {
+  const from = taskNode(task.id);
+  const want = ownEdges(task);
+  if (before) {
+    const kept = new Set(want.map((e) => e.ref.key));
+    for (const e of ownEdges(before)) {
+      if (e.kind === EdgeKind.cameFrom && !kept.has(e.ref.key)) {
+        dropEdge(from, EdgeKind.cameFrom, e.ref.key);
+      }
+    }
+  }
+  for (const e of want) {
+    if (
+      e.kind === EdgeKind.worksOn &&
+      hasEdge(from, EdgeKind.reviews, e.ref.key)
+    ) {
+      continue;
+    }
+    putEdge(from, e.kind, e.ref, "riker", null, at);
+  }
   changed();
 }
 
@@ -334,29 +363,6 @@ export function lastTaskForThread(threadKey: string): TaskRow | null {
 }
 
 // ── edges (core/edges.ts) ────────────────────────────────────────────────
-
-// The edges made what the link tables say again, where a Riker older than
-// them wrote those tables (an agent's riker-tools from before an upgrade).
-// What disagreed is kept in kv for `riker migrate --check`.
-
-export function healEdges(): { extra: string[]; missing: string[] } {
-  const drift = edgeDrift(db());
-  if (drift.extra.length + drift.missing.length > 0) {
-    batch(() => {
-      syncEdges(db());
-      changed();
-    });
-  }
-  kvSet(
-    EDGES_DRIFT_KEY,
-    JSON.stringify({
-      at: now(),
-      extra: drift.extra.length,
-      missing: drift.missing.length,
-    }),
-  );
-  return drift;
-}
 
 export interface EdgeRow {
   from_key: string;
@@ -517,10 +523,7 @@ export function related(urlOrKey: string, depth = 2): Related {
 // reviews (held by one open task at most: refused with the holder when
 // another has it), a thread it follows, a link it refs. A task holds a PR
 // one way, so reviewing replaces working on and the other way round;
-// following a PR is working on it, unless the task reviews it already. A
-// link by triage's review mark (REVIEW_LINK_BY) on a PR is reviewing it.
-// The edges are written, then the legacy rows that say them (`mirror*`),
-// then `settle` checks the two agree.
+// following a PR is working on it, unless the task reviews it already.
 export function addEdge(
   taskId: number,
   kind: LinkKind,
@@ -534,7 +537,7 @@ export function addEdge(
     return null;
   }
   const from = taskNode(taskId);
-  const as = edgeAs(kind, ref, by);
+  const as = edgeAs(kind, ref);
   return batch(() => {
     if (kind === EdgeKind.follows && hasEdge(from, EdgeKind.reviews, ref.key)) {
       return null;
@@ -548,61 +551,65 @@ export function addEdge(
     if (as === EdgeKind.worksOn) {
       worksOn(task, ref, by);
     } else if (as === EdgeKind.reviews) {
-      reviews(task, ref, urlOrKey, note);
-    } else if (as === EdgeKind.follows) {
-      putEdge(from, EdgeKind.follows, ref, by, null);
-      mirrorThread(taskId, threadKeyOf(ref));
+      reviews(task, ref, urlOrKey, by, note);
     } else {
-      putEdge(from, EdgeKind.refs, ref, by, note);
-      mirrorTaskLink(taskId, urlOrKey, note, by);
+      putEdge(from, as, ref, by, as === EdgeKind.refs ? note : null);
     }
     // A thread key cannot say a PR from an issue; the URL given can.
     upsertSubject(db(), ref, now());
-    settle({ task: taskId });
+    changed();
     return null;
   });
 }
 
-// Taking a tie off takes off every spelling of its Subject: `refs` a
-// link, `follows` a thread the task follows or a PR it works on by one.
-// A PR link that was the review mark ends the review, and a PR thread
-// taken off ends the work on it, unless the task's own URL, or a thread it
-// still follows, is that PR.
+// Taking a tie off takes off every spelling of its Subject (one key):
+// `refs` a link, `follows` a thread the task follows or a PR it works on
+// by one. A PR stays held while the task's own URL is that PR.
 export function removeEdge(
   taskId: number,
   kind: typeof EdgeKind.refs | typeof EdgeKind.follows,
   urlOrKey: string,
 ): boolean {
   const task = getTask(taskId);
-  if (!task) {
+  const key = subjectKey(urlOrKey);
+  if (!task || !key) {
     return false;
   }
   return batch(() => {
     const did =
       kind === EdgeKind.refs
-        ? dropLinks(task, urlOrKey)
-        : dropThreads(task, urlOrKey);
+        ? dropEdge(taskNode(taskId), EdgeKind.refs, key)
+        : dropThread(task, key);
     if (did) {
-      settle({ task: taskId });
+      changed();
     }
     return did;
   });
 }
 
-// Every tie to one Subject a task was given, links and followed threads,
-// comes off; what it came from stays.
+// Every tie to one Subject a task was given comes off: a link, a followed
+// thread, a PR it works on or reviews. What it came from stays, and so
+// does work on a PR that is the task's own URL.
 export function unlinkSubject(taskId: number, urlOrKey: string): boolean {
   const task = getTask(taskId);
-  if (!task) {
+  const key = subjectKey(urlOrKey);
+  if (!task || !key) {
     return false;
   }
   return batch(() => {
-    const links = dropLinks(task, urlOrKey);
-    const threads = dropThreads(task, urlOrKey);
-    if (links || threads) {
-      settle({ task: taskId });
+    const from = taskNode(taskId);
+    const link = dropEdge(from, EdgeKind.refs, key);
+    const thread = dropThread(task, key);
+    const review = dropEdge(from, EdgeKind.reviews, key);
+    const own = review ? ownPr(task, key) : null;
+    if (own) {
+      putEdge(from, EdgeKind.worksOn, own, "riker", null);
     }
-    return links || threads;
+    const did = link || thread || review;
+    if (did) {
+      changed();
+    }
+    return did;
   });
 }
 
@@ -621,62 +628,21 @@ export function linkedThreads(taskId: number): string[] {
   return [...new Set(keys)];
 }
 
-function dropLinks(task: TaskRow, urlOrKey: string): boolean {
-  const key = subjectKey(urlOrKey);
-  const rows = legacyTaskLinks(task.id).filter((l) =>
-    sameSubject(l.url, urlOrKey, key),
-  );
-  if (rows.length === 0) {
-    return false;
-  }
+function dropThread(task: TaskRow, key: string): boolean {
   const from = taskNode(task.id);
-  for (const r of rows) {
-    run("DELETE FROM task_links WHERE id = ?", r.id);
-  }
-  if (key) {
-    dropEdge(from, EdgeKind.refs, key);
-    if (rows.some((r) => isReviewMark(r))) {
-      dropEdge(from, EdgeKind.reviews, key);
-      const held = heldOtherwise(task, key);
-      if (held) {
-        putEdge(from, EdgeKind.worksOn, held, "riker", null);
-      }
-    }
-  }
-  return true;
-}
-
-function dropThreads(task: TaskRow, urlOrKey: string): boolean {
-  const key = subjectKey(urlOrKey);
-  const rows = legacyThreads(task.id).filter((t) =>
-    sameSubject(t.thread_key, urlOrKey, key),
-  );
-  if (rows.length === 0) {
-    return false;
-  }
-  for (const r of rows) {
-    run(
-      "DELETE FROM task_threads WHERE task_id = ? AND thread_key = ?",
-      task.id,
-      r.thread_key,
-    );
-  }
-  if (key) {
-    const from = taskNode(task.id);
-    dropEdge(from, EdgeKind.follows, key);
-    if (!heldOtherwise(task, key)) {
-      dropEdge(from, EdgeKind.worksOn, key);
-    }
-  }
-  return true;
+  const followed = dropEdge(from, EdgeKind.follows, key);
+  const worked = ownPr(task, key)
+    ? false
+    : dropEdge(from, EdgeKind.worksOn, key);
+  return followed || worked;
 }
 
 // What a write means: only a GitHub number can be held, and following one
 // is working on it.
-function edgeAs(kind: LinkKind, ref: SubjectRef, by: string): LinkKind {
+function edgeAs(kind: LinkKind, ref: SubjectRef): LinkKind {
   const holdable = maybePr(ref);
   if (kind === EdgeKind.refs) {
-    return by === REVIEW_LINK_BY && isPrRef(ref) ? EdgeKind.reviews : kind;
+    return kind;
   }
   if (kind === EdgeKind.follows) {
     return holdable ? EdgeKind.worksOn : kind;
@@ -687,75 +653,42 @@ function edgeAs(kind: LinkKind, ref: SubjectRef, by: string): LinkKind {
   return kind;
 }
 
-function isReviewMark(l: LegacyLink): boolean {
-  const ref = parseSubject(l.url);
-  return l.added_by === REVIEW_LINK_BY && ref !== null && isPrRef(ref);
-}
-
-// The PR a task's own URL or a thread it follows is, as the rows say it.
-function heldOtherwise(task: TaskRow, key: string): SubjectRef | null {
+// The PR a task's own URL is, when it is this one.
+function ownPr(task: TaskRow, key: string): SubjectRef | null {
   const url = task.url ? parseSubject(task.url) : null;
-  if (url && url.key === key && isPrRef(url)) {
-    return url;
-  }
-  for (const t of legacyThreads(task.id)) {
-    const ref = parseSubject(t.thread_key);
-    if (ref && ref.key === key && maybePr(ref)) {
-      return ref;
-    }
-  }
-  return null;
+  return url && url.key === key && isPrRef(url) ? url : null;
 }
 
 function worksOn(task: TaskRow, ref: SubjectRef, by: string): void {
   const from = taskNode(task.id);
-  const marks = legacyTaskLinks(task.id).filter(
-    (l) => isReviewMark(l) && subjectKey(l.url) === ref.key,
-  );
-  for (const l of marks) {
-    run("DELETE FROM task_links WHERE id = ?", l.id);
-  }
-  if (marks.length > 0) {
-    dropEdge(from, EdgeKind.reviews, ref.key);
-    if (!legacyTaskLinks(task.id).some((l) => subjectKey(l.url) === ref.key)) {
-      dropEdge(from, EdgeKind.refs, ref.key);
-    }
-  }
+  dropEdge(from, EdgeKind.reviews, ref.key);
   putEdge(from, EdgeKind.worksOn, ref, by, null);
-  const threadKey = threadKeyOf(ref);
-  if (task.thread_key === threadKey && !task.url && isPrRef(ref) && ref.url) {
+  if (
+    task.thread_key === threadKeyOf(ref) &&
+    !task.url &&
+    isPrRef(ref) &&
+    ref.url
+  ) {
     patchRow<TaskRow>("tasks", task.id, { url: ref.url }, "updated_at");
-  } else {
-    mirrorThread(task.id, threadKey);
   }
 }
 
-// The review mark is a link of its own; a thread the task followed on the
-// PR goes, since reviewing it is what the task hears it by now.
+// A PR reviewed is no longer worked on or followed: reviewing it is what
+// the task hears it by.
 function reviews(
   task: TaskRow,
   ref: SubjectRef,
   urlOrKey: string,
+  by: string,
   note: string | null,
 ): void {
   const from = taskNode(task.id);
-  const title = note ?? REVIEW_LINK_TITLE;
   const item = githubItem(ref);
   const url = item ? prUrlOf(item.repo, item.number) : urlOrKey;
   const pr = parseSubject(url) ?? ref;
   dropEdge(from, EdgeKind.worksOn, ref.key);
-  putEdge(from, EdgeKind.reviews, pr, REVIEW_LINK_BY, title);
-  putEdge(from, EdgeKind.refs, pr, REVIEW_LINK_BY, title);
-  for (const t of legacyThreads(task.id)) {
-    if (subjectKey(t.thread_key) === ref.key) {
-      run(
-        "DELETE FROM task_threads WHERE task_id = ? AND thread_key = ?",
-        task.id,
-        t.thread_key,
-      );
-    }
-  }
-  mirrorTaskLink(task.id, url, title, REVIEW_LINK_BY);
+  dropEdge(from, EdgeKind.follows, ref.key);
+  putEdge(from, EdgeKind.reviews, pr, by, note);
 }
 
 function isPrRef(ref: SubjectRef): boolean {
@@ -783,122 +716,36 @@ function hasEdge(from: string, kind: EdgeKind, to: string): boolean {
   );
 }
 
-// An edge said again keeps its time and who made it, and takes a new note;
-// the review mark is who made a link it lands on.
+// An edge said again keeps its time and who made it, and takes a new note.
 function putEdge(
   from: string,
   kind: EdgeKind,
   ref: SubjectRef,
   by: string,
   note: string | null,
+  at: string = now(),
 ): void {
-  const at = now();
   upsertSubject(db(), ref, at);
   run(
     `INSERT INTO edges (from_key, kind, to_key, by, note, at) VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT (from_key, kind, to_key) DO UPDATE SET
-       note = COALESCE(excluded.note, note),
-       by = CASE WHEN excluded.by = ? THEN excluded.by ELSE by END`,
+       note = COALESCE(excluded.note, note)`,
     from,
     kind,
     ref.key,
     by,
     note,
     at,
-    REVIEW_LINK_BY,
   );
 }
 
-function dropEdge(from: string, kind: EdgeKind, to: string): void {
-  run(
-    "DELETE FROM edges WHERE from_key = ? AND kind = ? AND to_key = ?",
-    from,
-    kind,
-    to,
+// True when there was one to take off.
+function dropEdge(from: string, kind: EdgeKind, to: string): boolean {
+  return (
+    db()
+      .query("DELETE FROM edges WHERE from_key = ? AND kind = ? AND to_key = ?")
+      .run(from, kind, to).changes > 0
   );
-}
-
-// Until stage 5 drops task_threads, task_links and project_links, each
-// edge write leaves the rows that say it, and the two must agree. A write
-// whose rows say other edges than it wrote is a bug in one of them: loud
-// under test, repaired from the rows (and logged) otherwise.
-function settle(only: { task: number } | { project: number }): void {
-  const drift = edgeDrift(db(), only);
-  if (drift.extra.length + drift.missing.length > 0) {
-    const what = `edges out of step with their rows (extra: ${drift.extra.join(", ") || "none"}; missing: ${drift.missing.join(", ") || "none"})`;
-    if (process.env.NODE_ENV === "test") {
-      throw new Error(what);
-    }
-    log.warn(what);
-    syncEdges(db(), only);
-  }
-  changed();
-}
-
-interface LegacyLink {
-  id: number;
-  url: string;
-  title: string | null;
-  added_by: string;
-}
-
-function legacyTaskLinks(taskId: number): LegacyLink[] {
-  return all<LegacyLink>(
-    "SELECT id, url, title, added_by FROM task_links WHERE task_id = ? ORDER BY id",
-    taskId,
-  );
-}
-
-function legacyThreads(taskId: number): { thread_key: string }[] {
-  return all<{ thread_key: string }>(
-    "SELECT thread_key FROM task_threads WHERE task_id = ? ORDER BY linked_at",
-    taskId,
-  );
-}
-
-function mirrorThread(taskId: number, threadKey: string): void {
-  run(
-    "INSERT OR IGNORE INTO task_threads (task_id, thread_key, linked_at) VALUES (?, ?, ?)",
-    taskId,
-    threadKey,
-    now(),
-  );
-}
-
-// One row per Subject: a link said again, however it is spelled, takes the
-// new title (the review mark too) and keeps its place.
-function mirrorTaskLink(
-  taskId: number,
-  url: string,
-  title: string | null,
-  addedBy: string,
-): void {
-  const key = subjectKey(url);
-  const had = legacyTaskLinks(taskId).find((l) => sameSubject(l.url, url, key));
-  if (had) {
-    run(
-      `UPDATE task_links SET title = COALESCE(?, title),
-         added_by = CASE WHEN ? = ? THEN ? ELSE added_by END WHERE id = ?`,
-      title,
-      addedBy,
-      REVIEW_LINK_BY,
-      REVIEW_LINK_BY,
-      had.id,
-    );
-    return;
-  }
-  run(
-    "INSERT INTO task_links (task_id, url, title, added_by, created_at) VALUES (?, ?, ?, ?, ?)",
-    taskId,
-    url,
-    title,
-    addedBy,
-    now(),
-  );
-}
-
-function sameSubject(stored: string, url: string, key: string | null): boolean {
-  return stored === url || (key !== null && subjectKey(stored) === key);
 }
 
 function linksFrom(node: string): LinkRow[] {
@@ -939,8 +786,12 @@ export function updateTask(id: number, patch: TaskPatch): void {
     return;
   }
   batch(() => {
+    const before = getTask(id);
     patchRow<TaskRow>("tasks", id, patch, "updated_at");
-    mirrorTask(id);
+    const after = getTask(id);
+    if (before && after) {
+      writeOwnEdges(after, now(), before);
+    }
   });
 }
 
@@ -1213,8 +1064,7 @@ export function addProjectEdge(
   }
   return batch(() => {
     putEdge(projectNode(projectId), EdgeKind.refs, ref, by, note);
-    mirrorProjectLink(projectId, urlOrKey, note, by);
-    settle({ project: projectId });
+    changed();
     return projectLink(projectId, ref.key);
   });
 }
@@ -1224,57 +1074,16 @@ export function removeProjectEdge(
   urlOrKey: string,
 ): boolean {
   const key = subjectKey(urlOrKey);
-  const rows = legacyProjectLinks(projectId).filter((l) =>
-    sameSubject(l.url, urlOrKey, key),
-  );
-  if (rows.length === 0) {
+  if (!key) {
     return false;
   }
-  batch(() => {
-    for (const r of rows) {
-      run("DELETE FROM project_links WHERE id = ?", r.id);
+  return batch(() => {
+    const did = dropEdge(projectNode(projectId), EdgeKind.refs, key);
+    if (did) {
+      changed();
     }
-    if (key) {
-      dropEdge(projectNode(projectId), EdgeKind.refs, key);
-    }
-    settle({ project: projectId });
+    return did;
   });
-  return true;
-}
-
-function legacyProjectLinks(projectId: number): LegacyLink[] {
-  return all<LegacyLink>(
-    "SELECT id, url, title, added_by FROM project_links WHERE project_id = ? ORDER BY id",
-    projectId,
-  );
-}
-
-function mirrorProjectLink(
-  projectId: number,
-  url: string,
-  title: string | null,
-  addedBy: string,
-): void {
-  const key = subjectKey(url);
-  const had = legacyProjectLinks(projectId).find((l) =>
-    sameSubject(l.url, url, key),
-  );
-  if (had) {
-    run(
-      "UPDATE project_links SET title = COALESCE(?, title) WHERE id = ?",
-      title,
-      had.id,
-    );
-    return;
-  }
-  run(
-    "INSERT INTO project_links (project_id, url, title, added_by, created_at) VALUES (?, ?, ?, ?, ?)",
-    projectId,
-    url,
-    title,
-    addedBy,
-    now(),
-  );
 }
 
 export function linksForProject(projectId: number): LinkRow[] {

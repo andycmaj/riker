@@ -26,7 +26,6 @@ import {
   type RailFilter,
 } from "../src/rail";
 import { railProjects } from "../src/lookup";
-import { REVIEW_LINK_BY } from "../src/pr";
 import { taskClosed } from "../src/lifecycle";
 import { fireDue, routeTimer } from "../src/timers";
 import { EdgeKind } from "../src/edges";
@@ -262,17 +261,15 @@ describe("rail", () => {
     });
     store.addEdge(
       tagged.id,
-      EdgeKind.refs,
+      EdgeKind.reviews,
       "https://github.com/northwind/web/pull/91",
-      REVIEW_LINK_BY,
-      "the pull request to review",
+      "triage",
     );
     store.addEdge(
       early.id,
-      EdgeKind.refs,
+      EdgeKind.reviews,
       "https://github.com/northwind/web/pull/92",
-      REVIEW_LINK_BY,
-      "the pull request to review",
+      "triage",
     );
     const reviews = store.tasksFromReviewRequests();
     expect([...reviews].sort((a, b) => a - b)).toEqual(

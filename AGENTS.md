@@ -147,11 +147,9 @@ Tests live beside their package (`packages/<name>/test/`).
   Subject, at its address), a message matches a task by
   `messages.subject_key`. Every write goes through `store.addEdge()`/
   `removeEdge()`/`unlinkSubject()` (a task) or `addProjectEdge()`/
-  `removeProjectEdge()`: the edges first, then `task_threads`,
-  `task_links` and `project_links` as their mirror until those tables go,
-  checked against `core/edges.ts`'s mapping on each write (a disagreement
-  throws under `bun test`). Write those tables only through `store.ts` (a
-  test fails otherwise). `addEdge()` is how a task takes a PR: `works_on`
+  `removeProjectEdge()`; a task's own `thread_key` and `url` columns write
+  their `came_from`/`works_on` edge with the row. `addEdge()` is how a
+  task takes a PR: `works_on`
   and `reviews` hold it for one open task, and another is refused with
   the holder; `move link --as` reaches it. Briefs carry a
   task's Subjects as one section (`lookup.subjectsBlock`), and

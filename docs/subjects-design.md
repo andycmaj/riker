@@ -1,6 +1,6 @@
 # Subjects: external entities as a graph
 
-Status: accepted (decisions below). Stages 0 to 4 are built.
+Status: accepted (decisions below). Stages 0 to 5 are built.
 
 A **Subject** is a thing outside Riker that work is about: a PR, an issue, a
 repo, a Slack thread, a Notion page, a doc or artifact, a CI run. Subjects
@@ -301,8 +301,9 @@ Each stage ships alone and leaves Riker working.
    `@person` in search and briefs.
    Identities are cheap and can start writing as early as stage 1. People
    and merging wait for this stage.
-5. **Drop the legacy tables** (`task_threads`, `task_links`,
-   `project_links`) one release after stage 2 has shown no mismatches.
+5. **Drop the legacy tables** (built). `task_threads`, `task_links` and
+   `project_links` are gone, with the mirror, the drift check and the
+   one-off backfills.
 
 ## First slice
 
@@ -316,7 +317,7 @@ refresh, any action besides "open", status rollup, Knowledge edges,
 PR → issue/page edges, the `related` query (`subjects` is enough at
 first), and people beyond identity rows (no `people` table, no merging).
 
-## As built: stages 0 to 3, and the readers before stage 5
+## As built: stages 0 to 3
 
 - **Keys** (`core/subjects.ts`): `parseSubject()` and `subjectKey()`. The
   parsers live in core, not in each plugin: a stored key has to resolve
@@ -325,39 +326,17 @@ first), and people beyond identity rows (no `people` table, no merging).
   thread key of any other channel (`timer:<id>`) is a Subject of that
   source, keyed as it is, so every thread routes. The table test is
   `packages/core/test/subjects.test.ts`.
-- **One mapping** (`core/edges.ts`): `legacyEdges()` says which edges the
-  legacy rows mean. A task's `thread_key` is `came_from`; its `url` is
-  `works_on` when it is a PR (`reviews` when a review link names it), else
-  `came_from`; a `task_threads` row is `works_on`/`reviews` for a PR, else
-  `follows`; a link is `refs` with its title as the edge's note. The
-  backfill runs it over every row once at open (`kv` `edges.backfilled`);
-  the store runs it over one task or project after each write to those
-  rows (`syncEdges`), so the edges always say what the rows say.
-  `edgeDrift()` names any disagreement, and a test fails on a write to a
-  legacy table outside `store.ts` (`migrate-home.ts` rewrites them, then
-  resyncs).
 - **Holding** (`store.addEdge()`): the one way a task takes on a Subject.
   It refuses `works_on`/`reviews` to a PR another open task holds and
-  returns the holder. Reviewing a PR replaces working on it and takes the
-  task's thread rows on it off; working on it takes the review mark off;
-  following a PR the task reviews changes nothing. `reviewTaskFor(pr)`
+  returns the holder. Reviewing a PR replaces working on or following it;
+  working on it ends the review; following a PR the task reviews changes
+  nothing. `reviewTaskFor(pr)`
   (`core/pr.ts`) is the join-or-reopen policy triage's reviews use.
   `riker-tools pr` adds a PR and names the holder when refused.
-- **Writes are edges first**: `addEdge()`, `removeEdge()` and
-  `unlinkSubject()` for a task and `addProjectEdge()`/
-  `removeProjectEdge()` for a project write the edges, then the legacy
-  rows that say them, one row per Subject (a link said again by another
-  spelling takes the new title). Then `settle` runs `edgeDrift()` over
-  that one task or project: a disagreement throws under `bun test` and is
-  repaired from the rows (and logged) otherwise. Stage 5 deletes the
-  mirror and the check. Nothing outside `store.ts` calls a legacy writer;
-  a task's own `thread_key` and `url` still reach the edges through
-  `syncEdges` (columns, not dropped tables).
 - **Readers**: `openTaskForThread`/`lastTaskForThread` (routing),
   `taskPr`/`taskPrs`/`reviewedPr`, the rail's review set and the Docs tab
   read edges. Unlinking takes off every spelling of one Subject.
-- **Several PRs**: `pr_status` is keyed by `subject_key` (the migration
-  keeps the latest read of a PR two tasks shared), and a read writes the
+- **Several PRs**: `pr_status` is keyed by `subject_key`, and a read writes the
   Subject's `state`. The GitHub poll reads every PR an open task works on
   or reviews, once each. `tasks.merged_at` stays the mark merge.ts writes:
   with several work PRs, from them alone (decision 2). Two or more work
@@ -372,10 +351,8 @@ first), and people beyond identity rows (no `people` table, no merging).
   for undo and `unlink`) are its `follows`/`works_on` edges but what it
   came from and its own URL. Feedback reads a task's routing edges and
   each Subject's messages by `messages.subject_key` (filled at insert,
-  backfilled at open, the thread key itself when no source parses it), so
-  GitHub's casing in a thread key no longer hides a message.
-  `packages/core/test/edge-readers.test.ts` empties the legacy tables
-  under each reader. Only `store.ts`'s own mirror reads them now.
+  the thread key itself when no source parses it), so GitHub's casing in
+  a thread key does not hide a message.
 
 ## As built: stage 4
 
@@ -387,9 +364,7 @@ first), and people beyond identity rows (no `people` table, no merging).
   uploads are left out. One edge per pair; its `evidence` keeps every
   message that said it (`{"messages": [ids]}`) and its time is the first,
   so a reader can ask what one message linked though its DM has linked
-  others before. Mentions neither route nor hold, and are not one of the
-  kinds the legacy rows mirror, so `edgeDrift` never sees them. Every
-  stored message is backfilled once at open (`kv` `mentions.backfilled`).
+  others before. Mentions neither route nor hold.
 - **`move link <ref> <url> [--as refs|follows|works_on|reviews]`**: through
   `store.addEdge()` (`desk.link`). `works_on`/`reviews` take a PR, `follows`
   a PR, issue or Slack thread; a held PR is refused naming the holder,
@@ -426,8 +401,7 @@ first), and people beyond identity rows (no `people` table, no merging).
   `meta.openedBy`, read when the item fetched is the PR or issue itself or
   the PR was read; a Slack thread's root message) and `review_requested`
   from a PR to each login and team `meta.requested` names (`users` beside
-  `me` and `teams`). Every stored message is backfilled once at open
-  (`kv` `identities.backfilled`).
+  `me` and `teams`).
 - **A PR read** (`@riker/github` `pr-status.ts` `prPeople`): the same
   GraphQL batch asks `author`, `latestReviews` and `reviewRequests`
   (still one point for 25 PRs) and `writePrPeople` writes `authored_by`,
@@ -477,56 +451,23 @@ first), and people beyond identity rows (no `people` table, no merging).
   person or writing their note, and taking an `identity_of` back from the
   TUI.
 
-## Rolling out to other Riker homes
+## As built: stage 5
 
-Every home migrates itself the first time any Riker process opens its
-`riker.db` (`openDb`): the TUI, a hook or `riker-tools`. Two steps run, in
-one transaction each:
-
-- **Edges**: the `subjects` and `edges` tables are made, and filled from
-  the legacy rows once (`kv` `edges.backfilled`). This only adds: an older
-  Riker ignores the new tables.
-- **`pr_status`**: the table is rebuilt, keyed by `subject_key` instead of
-  `task_id`. This is the one step an older Riker cannot live with: its
-  writes name `task_id` and fail.
-
-What can go wrong, and what covers it:
-
-1. **An old engine against a migrated database.** A hook or `riker-tools`
-   from the new version opens the database while the old TUI still runs,
-   and the old engine's `pr_status` writes start failing. The cover is to
-   quit Riker before upgrading, said in the release notes. A compiled
-   binary runs its hooks through itself, so they upgrade with it; a dev
-   checkout runs the main checkout's riker-tools, which upgrades on pull.
-2. **Old writers after the migration.** An agent session started before
-   the upgrade can still call an old `riker-tools pr`, which writes
-   `task_threads` with no edge. The cover is a `syncEdges` run at each
-   engine start, which makes the edges what the rows say again, with any
-   drift it repaired logged.
-3. **Going back a version.** After the `pr_status` rebuild, an older Riker
-   cannot write PR status. The cover is a copy of `riker.db` taken before
-   any migration that is not additive (`riker.db.before-<step>`), named in
-   the log and in `riker migrate --check`.
-4. **The next time.** A schema version in `kv`: a Riker that finds the
-   database newer than itself says so and stops before writing, rather than
-   failing write by write.
-
-Releases:
-
-- **N (this slice)**: the two steps above and all four covers. The backup
-  is taken before the `pr_status` rebuild (`db.ts` `backupBefore`). The
-  heal runs at each engine start and in `riker migrate`
-  (`store.healEdges`, its count kept in `kv` `edges.drift`). The schema
-  version is `SCHEMA_VERSION` (1). `riker migrate --check` reads all of it
-  without writing (`core/db-report.ts`). Release notes: quit Riker,
-  upgrade, start.
-- **N+1**: the remaining readers move to edges (built), and every home
-  starts N+1 with no drift. Its only schema change is additive:
-  `messages.subject_key`.
-- **N+2 (stage 5)**: the migration backs up, resyncs and checks that drift
-  is empty, then drops `task_threads`, `task_links` and `project_links`.
-  The schema version moves, so N and N+1 refuse this database instead of
-  breaking on it.
+- **Edges only.** `store.addEdge()`, `removeEdge()`, `unlinkSubject()`,
+  `addProjectEdge()` and `removeProjectEdge()` write edges and nothing
+  else. A task's own `thread_key` and `url` write their edge with the row
+  (`came_from`, or `works_on` for a PR URL the task does not review); a
+  new thread takes the old `came_from` off, a new PR URL leaves the old PR
+  held until it is unlinked. A review is its `reviews` edge, by whoever
+  asked for it: no link marks it, so it is not one of the task's links.
+- **Upgrading a home** (`db.ts` `dropLinkTables`, schema 2): the first open
+  copies `riker.db` to `riker.db.before-drop-link-tables`, makes an edge
+  of any link table row that has none (what an older riker-tools wrote),
+  and drops the three tables. A database whose edges were never made from
+  them, or whose `pr_status` is still keyed by task, is refused: Riker
+  0.0.3 makes the edges. `riker migrate --check` says which
+  (`core/db-report.ts`). Messages, identities and mentions are written
+  at insert; nothing backfills them from older rows.
 
 ## Risks
 
@@ -553,9 +494,6 @@ Releases:
   of it goes to the published docs site (`site.test.ts` already fails on
   Slack ids). Briefs carry names and notes only for people on that task's
   Subjects.
-- **Dual write drift** in stages 1 and 2. Every legacy writer has to be
-  covered. A boundary-style test can fail on any write to a legacy table
-  outside `store.ts`.
 
 ## Decisions
 

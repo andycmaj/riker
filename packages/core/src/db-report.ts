@@ -1,13 +1,12 @@
 // What a home's riker.db holds of Riker's migrations, read without changing
-// it: its schema version, whether pr_status is keyed by PR yet, whether the
-// edges are made and in step with the link tables, and the backups taken.
+// it: its schema version, whether the link tables the edges replaced are
+// still there, and the backups taken.
 // `riker migrate --check` prints it; docs/subjects-design.md (Rolling out to
 // other Riker homes) is what each line means for an upgrade.
 
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { BACKUP_KEY, SCHEMA_VERSION, schemaVersion } from "./db";
-import { EDGES_DRIFT_KEY, edgeDrift } from "./edges";
 
 function hasTable(db: Database, name: string): boolean {
   return Boolean(
@@ -47,38 +46,26 @@ export function databaseReport(file: string): string[] {
     const cols = (
       db.query("PRAGMA table_info(pr_status)").all() as { name: string }[]
     ).map((c) => c.name);
-    if (cols.includes("task_id")) {
+    const links = ["task_threads", "task_links", "project_links"].filter((t) =>
+      hasTable(db, t),
+    );
+    if (
+      cols.includes("task_id") ||
+      (links.length > 0 && !kv(db, "edges.backfilled"))
+    ) {
       lines.push(
-        "db: pr_status is keyed by task; the next start copies riker.db, then keys it by PR (an older Riker cannot write it after)",
+        "db: from before Subjects and edges: open it once with Riker 0.0.3 first; this one refuses it",
       );
-    } else {
-      lines.push("db: pr_status is keyed by PR");
+    } else if (links.length > 0) {
+      lines.push(
+        `db: ${links.join(", ")} still there; the next start copies riker.db, then drops them (edges say what they said)`,
+      );
     }
-    if (!hasTable(db, "edges")) {
-      lines.push(
-        "db: no edges yet; the next start makes them from the link tables",
-      );
-    } else {
-      const drift = edgeDrift(db);
+    if (hasTable(db, "edges")) {
       const n = (
         db.query("SELECT COUNT(*) AS n FROM edges").get() as { n: number }
       ).n;
-      lines.push(
-        drift.extra.length + drift.missing.length === 0
-          ? `db: ${n} edges, in step with the link tables`
-          : `db: ${n} edges; ${drift.missing.length} missing and ${drift.extra.length} extra against the link tables (the next start repairs them)`,
-      );
-      const last = kv(db, EDGES_DRIFT_KEY);
-      if (last) {
-        const seen = JSON.parse(last) as {
-          at: string;
-          extra: number;
-          missing: number;
-        };
-        lines.push(
-          `db: last repair (${seen.at}, at a start or riker migrate) found ${seen.missing} missing and ${seen.extra} extra`,
-        );
-      }
+      lines.push(`db: ${n} edges`);
     }
     const backups = kv(db, BACKUP_KEY);
     for (const path of backups ? (JSON.parse(backups) as string[]) : []) {

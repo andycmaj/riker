@@ -1,12 +1,10 @@
-// What reads a task's or project's links and threads reads its edges:
-// each test empties task_threads, task_links and project_links behind the
-// store's back where it can, so a reader still on them shows nothing.
+// What reads a task's or project's links, threads and PRs reads its edges,
+// and what writes them writes edges: holding, reviewing, unlinking.
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { codingBrief } from "../src/agents";
-import { db, migrate } from "../src/db";
 import { sessionLinks } from "../src/digests";
-import { edgeDrift, EdgeKind, REVIEW_LINK_BY } from "../src/edges";
+import { EdgeKind } from "../src/edges";
 import { Engine } from "../src/engine";
 import { linkPr, unreadFeedback } from "../src/feedback";
 import { projectContext, projectDetail, taskDetail } from "../src/lookup";
@@ -21,12 +19,6 @@ beforeEach(() => {
   engine = new Engine({ config: testConfig() });
 });
 afterEach(() => engine.stop());
-
-function dropLegacy(): void {
-  db().exec(
-    "DELETE FROM task_threads; DELETE FROM task_links; DELETE FROM project_links",
-  );
-}
 
 function codingTask(extra: Partial<store.NewTask> = {}) {
   const t = store.createTask({
@@ -65,7 +57,6 @@ describe("feedback", () => {
   test("a PR's messages reach the task that holds it, however GitHub cased its repo", () => {
     const t = codingTask({ threadKey: "slack:C1:1700000000.000100" });
     linkPr(t.id, "https://github.com/acme/ledger/pull/230");
-    dropLegacy();
     const m = onThread("github:Acme/Ledger#230", "Please add a test");
     expect(m.subject_key).toBe("github:acme/ledger#230");
     expect(unreadFeedback(t.id).map((x) => x.body)).toEqual([
@@ -82,7 +73,7 @@ describe("feedback", () => {
       t.id,
       EdgeKind.reviews,
       "https://github.com/acme/api/pull/40",
-      REVIEW_LINK_BY,
+      "triage",
     );
     onThread("slack:C1:1700000000.000100", "the ask", "2020-01-01T00:00:00Z");
     onThread("github:acme/api#40", "CI failed");
@@ -91,15 +82,6 @@ describe("feedback", () => {
       "CI failed",
       "any news?",
     ]);
-  });
-
-  test("a message stored without its Subject gets it when the database opens", () => {
-    const m = onThread("github:Acme/Ledger#7", "old");
-    const odd = onThread("custom thread", "unparsed");
-    db().exec("UPDATE messages SET subject_key = NULL");
-    migrate(db());
-    expect(store.getMessage(m.id)!.subject_key).toBe("github:acme/ledger#7");
-    expect(store.getMessage(odd.id)!.subject_key).toBe("custom thread");
   });
 });
 
@@ -113,7 +95,6 @@ describe("links in briefs and details", () => {
       "you",
       "spec",
     );
-    dropLegacy();
     expect(store.linksForTask(t.id).map((l) => l.url)).toEqual([
       "https://example.com/spec",
     ]);
@@ -127,7 +108,6 @@ describe("links in briefs and details", () => {
     store.updateProject(p.id, { brief: "Ship it." });
     store.addProjectEdge(p.id, "https://example.com/plan", "you", "the plan");
     const t = codingTask({ projectId: p.id });
-    dropLegacy();
     const line = "the plan https://example.com/plan";
     expect(projectContext(t)).toContain(line);
     expect(projectDetail(store.getProject(p.id)!)).toContain(`- ${line}`);
@@ -173,7 +153,6 @@ describe("threads a task was given", () => {
     });
     store.addEdge(t.id, EdgeKind.follows, "slack:D9:1700000000.000300", "you");
     linkPr(t.id, "https://github.com/acme/ledger/pull/230");
-    dropLegacy();
     expect(store.linkedThreads(t.id)).toEqual([
       "slack:D9:1700000000.000300",
       "github:acme/ledger#230",
@@ -186,7 +165,8 @@ describe("threads a task was given", () => {
     linkPr(t.id, "https://github.com/acme/ledger/pull/230");
     store.addEdge(t.id, EdgeKind.follows, "github:Acme/API#40", "you");
     expect(store.unlinkSubject(t.id, "github:acme/ledger#230")).toBe(true);
-    expect(store.removeEdge(t.id, EdgeKind.follows, own)).toBe(true);
+    // Its own URL holds it: there is nothing to take off.
+    expect(store.removeEdge(t.id, EdgeKind.follows, own)).toBe(false);
     expect(store.edgesOfTask(t.id).map((e) => `${e.kind} ${e.to_key}`)).toEqual(
       ["works_on github:acme/api#40"],
     );
@@ -207,39 +187,34 @@ describe("undo", () => {
   });
 });
 
-describe("writes are edges first, mirrored", () => {
-  test("unlinking the review mark ends the review; the task's own PR is worked on again", () => {
+describe("writes", () => {
+  test("unlinking a reviewed PR ends the review; the task's own PR is worked on again", () => {
     const pr = "https://github.com/acme/api/pull/40";
     const t = codingTask({ url: pr });
-    store.addEdge(t.id, EdgeKind.reviews, pr, REVIEW_LINK_BY);
+    store.addEdge(t.id, EdgeKind.reviews, pr, "triage");
     const kinds = () =>
       store.edgesOfTask(t.id).map((e) => `${e.kind} ${e.to_key}`);
-    expect(kinds()).toEqual([
-      "reviews github:acme/api#40",
-      "refs github:acme/api#40",
-    ]);
-    expect(store.removeEdge(t.id, EdgeKind.refs, `${pr}/files`)).toBe(true);
+    expect(kinds()).toEqual(["reviews github:acme/api#40"]);
+    expect(store.unlinkSubject(t.id, `${pr}/files`)).toBe(true);
     expect(kinds()).toEqual(["works_on github:acme/api#40"]);
-    expect(edgeDrift(db())).toEqual({ extra: [], missing: [] });
   });
 
   test("following a PR the task reviews changes nothing", () => {
     const pr = "https://github.com/acme/api/pull/40";
     const t = codingTask();
-    store.addEdge(t.id, EdgeKind.reviews, pr, REVIEW_LINK_BY);
+    store.addEdge(t.id, EdgeKind.reviews, pr, "triage");
     const before = store.edgesOfTask(t.id);
     store.addEdge(t.id, EdgeKind.follows, "github:Acme/API#40", "triage");
     expect(store.edgesOfTask(t.id)).toEqual(before);
   });
 
-  test("working on a PR the task reviewed takes the review mark off", () => {
+  test("working on a PR the task reviewed ends the review", () => {
     const pr = "https://github.com/acme/api/pull/40";
     const t = codingTask();
-    store.addEdge(t.id, EdgeKind.reviews, pr, REVIEW_LINK_BY);
+    store.addEdge(t.id, EdgeKind.reviews, pr, "triage");
     store.addEdge(t.id, EdgeKind.worksOn, pr, "agent");
     expect(store.edgesOfTask(t.id).map((e) => e.kind)).toEqual(["works_on"]);
     expect(store.linksForTask(t.id)).toEqual([]);
-    expect(edgeDrift(db())).toEqual({ extra: [], missing: [] });
   });
 
   test("a link said again by another spelling is one link, with the new title", () => {
@@ -249,8 +224,5 @@ describe("writes are edges first, mirrored", () => {
     expect(store.linksForTask(t.id).map((l) => [l.url, l.title])).toEqual([
       ["https://example.com/a", "A"],
     ]);
-    expect(db().query("SELECT COUNT(*) AS n FROM task_links").get()).toEqual({
-      n: 1,
-    });
   });
 });

@@ -89,8 +89,6 @@ export function taskPr(task: TaskRow): PrRef | null {
   return null;
 }
 
-export { REVIEW_LINK_BY, REVIEW_LINK_TITLE } from "./edges";
-
 // The task a review of this PR belongs to: the open one on it (holding it,
 // or hearing from it), else the last one when it was done, so a review asked
 // again brings it back. A manual review asks the same.

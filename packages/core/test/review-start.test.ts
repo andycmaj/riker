@@ -15,7 +15,6 @@ import { Engine } from "../src/engine";
 import type { MadeWorktree, Worktree } from "../src/mux";
 import { setMux } from "../src/mux";
 import type { PrHead, ReviewSource } from "../src/plugins";
-import { REVIEW_LINK_BY, REVIEW_LINK_TITLE } from "../src/pr";
 import { EdgeKind } from "../src/edges";
 import * as store from "../src/store";
 import { Kind, TurnRole } from "../src/types";
@@ -117,13 +116,7 @@ function asked(head: ReviewSource["head"] | undefined, reviewed = true) {
   const t = engine.desk.newTask("Review acme/api#40", Kind.coding);
   store.updateTask(t.id, { repo: "acme/api", branch: "pr:40", url: pr.url });
   if (reviewed) {
-    store.addEdge(
-      t.id,
-      EdgeKind.refs,
-      pr.url,
-      REVIEW_LINK_BY,
-      REVIEW_LINK_TITLE,
-    );
+    store.addEdge(t.id, EdgeKind.reviews, pr.url, "triage");
   }
   return { engine, task: store.getTask(t.id)! };
 }

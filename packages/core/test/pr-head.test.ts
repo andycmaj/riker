@@ -15,7 +15,6 @@ import { setBrain, type BrainResult } from "../src/brain";
 import { Engine } from "../src/engine";
 import { paths } from "../src/paths";
 import type { PrHead, ReviewSource } from "../src/plugins";
-import { REVIEW_LINK_BY, REVIEW_LINK_TITLE } from "../src/pr";
 import { syncPrHead, type HeadInput } from "../src/pr-head";
 import { setMux } from "../src/mux";
 import { EdgeKind } from "../src/edges";
@@ -320,13 +319,7 @@ describe("the guide on a PR pushed to since its worktree was made", () => {
       worktree: w.mine,
       url: pr.url,
     });
-    store.addEdge(
-      t.id,
-      EdgeKind.refs,
-      pr.url,
-      REVIEW_LINK_BY,
-      REVIEW_LINK_TITLE,
-    );
+    store.addEdge(t.id, EdgeKind.reviews, pr.url, "triage");
     return { engine, task: store.getTask(t.id)! };
   }
 

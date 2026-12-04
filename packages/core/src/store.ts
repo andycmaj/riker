@@ -1727,18 +1727,49 @@ export function pendingAction(
   return { turn, action: JSON.parse(turn.action) as DraftAction };
 }
 
-// Tasks a GitHub review request filed: the rail keeps them under Code Reviews.
 // Tasks a review ask filed: GitHub's review request, or the PR link triage
 // marks a review with (`markedBy`, core/pr.ts), so a tag or a Slack ask
-// counts too.
+// counts too. The rail keeps them under Code Reviews. An ask on a PR the
+// task works on, or on one the owner opened, is not a review: GitHub sends
+// review_requested on the owner's own PR when they ask others to review it.
 export function tasksFromReviewRequests(): Set<number> {
   return new Set(
     all<{ task_id: number }>(
-      `SELECT DISTINCT task_id FROM messages WHERE task_id IS NOT NULL AND channel = 'github' AND json_extract(meta, '$.reason') = 'review_requested'
-       UNION SELECT CAST(substr(from_key, 6) AS INTEGER) FROM edges
-         WHERE kind = '${EdgeKind.reviews}' AND from_key LIKE 'task:%'`,
+      `WITH mine AS (
+         SELECT from_key FROM edges
+         WHERE kind = '${EdgeKind.identityOf}' AND state = 'confirmed'
+           AND to_key IN (SELECT 'person:' || id FROM people WHERE me = 1)
+       ),
+       asks AS (
+         SELECT task_id, lower(thread_key) AS pr,
+           lower(json_extract(meta, '$.openedBy')) AS opened
+         FROM messages WHERE task_id IS NOT NULL AND channel = 'github'
+           AND json_extract(meta, '$.reason') = 'review_requested'
+         UNION
+         SELECT CAST(substr(from_key, 6) AS INTEGER), to_key, NULL FROM edges
+         WHERE kind = '${EdgeKind.reviews}' AND from_key LIKE 'task:%'
+       )
+       SELECT DISTINCT task_id FROM asks a
+       WHERE NOT EXISTS (
+           SELECT 1 FROM edges w WHERE w.from_key = 'task:' || a.task_id
+             AND w.kind = '${EdgeKind.worksOn}' AND w.to_key = a.pr)
+         AND NOT EXISTS (
+           SELECT 1 FROM edges au WHERE au.from_key = a.pr
+             AND au.kind = '${EdgeKind.authoredBy}'
+             AND au.to_key IN (SELECT from_key FROM mine))
+         AND (a.opened IS NULL
+           OR 'github:@' || a.opened NOT IN (SELECT from_key FROM mine))`,
     ).map((r) => r.task_id),
   );
+}
+
+// Who opened a PR, as identity keys: the authored_by edges ingest wrote.
+export function prAuthors(prKey: string): string[] {
+  return all<{ to_key: string }>(
+    "SELECT to_key FROM edges WHERE from_key = ? AND kind = ?",
+    prKey.toLowerCase(),
+    EdgeKind.authoredBy,
+  ).map((r) => r.to_key);
 }
 
 export function tasksWithPendingAction(): Set<number> {

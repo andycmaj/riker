@@ -81,6 +81,7 @@ describe("the triage chain is recorded", () => {
       ["noise", "pass"],
       ["same thread", "pass"],
       ["after close", "pass"],
+      ["own PR review ask", "pass"],
       ["review ask", "pass"],
       ["slack review ask", "pass"],
       ["others' review", "pass"],

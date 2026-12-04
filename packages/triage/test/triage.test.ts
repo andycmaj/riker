@@ -243,6 +243,7 @@ describe("triage routing", () => {
       thread?: string;
       body?: string;
       requested?: { me: boolean; teams: string[] };
+      openedBy?: string;
     } = {},
   ): MessageRow {
     return store.insertMessage({
@@ -261,6 +262,7 @@ describe("triage routing", () => {
         type: opts.type ?? "PullRequest",
         reason: opts.reason ?? "review_requested",
         ...(opts.requested ? { requested: opts.requested } : {}),
+        ...(opts.openedBy ? { openedBy: opts.openedBy } : {}),
       },
     })!;
   }
@@ -322,6 +324,34 @@ describe("triage routing", () => {
       effects: [],
     });
     expect(message(m.id).verdict).toBe("fyi");
+    expect(calls).toHaveLength(0);
+  });
+
+  test("someone else's PR asking you is a review, with your login claimed", async () => {
+    claimGithubLogin("andy");
+    fakeBrain(() => verdict("task"));
+    const out = await triage(
+      ghNotice(1, { openedBy: "erin", requested: { me: true, teams: [] } }),
+      { config: config() },
+    );
+    expect(out.verdict).toBe("coding");
+    expect(out.taskId).not.toBeNull();
+  });
+
+  test("a review request on your own PR is filed to read, never a review task", async () => {
+    claimGithubLogin("andy");
+    const calls = fakeBrain(() => verdict("task"));
+    const m = ghNotice(1, {
+      openedBy: "andy",
+      requested: { me: true, teams: [] },
+    });
+    const out = await triage(m, { config: config() });
+    expect(out).toEqual({
+      verdict: "fyi",
+      taskId: null,
+      reason: "a review request on your own PR",
+      effects: [],
+    });
     expect(calls).toHaveLength(0);
   });
 
@@ -551,6 +581,7 @@ describe("triage chain", () => {
       "noise",
       "same thread",
       "after close",
+      "own PR review ask",
       "review ask",
       "slack review ask",
       "others' review",

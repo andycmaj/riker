@@ -150,11 +150,14 @@ test("Docs lists the demo's PRs, issues and project doc, one row per address", a
   expect(frame()).toContain("6 Docs");
   expect(frame()).toContain("month-end close runbook");
   expect(frame()).toContain("northwind/ledger#219");
-  // The demo's PR #88 is both a task's URL and its thread: one row.
-  await find("northwind/web#88");
+  // The demo's PR #88 is a task's URL, its thread and the PR it reviews
+  // (titled by its review link): one row.
+  await find("pull request to review");
   const rows = frame()
     .split("\n")
-    .filter((l) => l.includes("northwind/web#88") && !l.includes('/ "'));
+    .filter(
+      (l) => l.includes("the pull request to review") && !l.includes('/ "'),
+    );
   expect(rows).toHaveLength(1);
   expect(rows[0]).toContain("PR");
   expect(rows[0]).toContain("github.com");

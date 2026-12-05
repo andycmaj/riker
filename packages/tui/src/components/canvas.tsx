@@ -30,7 +30,7 @@ import {
   Pane,
   truncate,
   useFocus,
-  useKeymap,
+  useInputEscapes,
   usePane,
   useScope,
   useTheme,
@@ -72,16 +72,11 @@ import { docReviewId } from "./use-doc-review";
 import { prDashId, usePrDash } from "./use-pr-dash";
 import { RAIL_WIDTH } from "./rail";
 import {
-  chordLetter,
-  isRelease,
-  RailChord,
-  railChordKeys,
-} from "../rail-chord";
-import {
   Badge,
   CHANNEL_WORD,
   dayClock,
   KeyHints,
+  useKeyFor,
   priorityColor,
   toneColor,
   useLaneMeta,
@@ -143,7 +138,6 @@ export function Canvas(props: {
   const terminals = useTerminals();
   const { isPaneFocused, setActivePane, sidebarVisible } = useFocus();
   const leave = () => setActivePane("rail");
-  const railChord = () => railChordKeys(riker.desk.config().keys);
   const dims = useTerminalDimensions();
   let pane: Renderable | undefined;
   let scrollRef: ScrollBoxRenderable | undefined;
@@ -343,8 +337,7 @@ export function Canvas(props: {
                         attached={attached}
                         pane={() => pane}
                         onDetach={leave}
-                        onJump={() => void props.actions[Commands.JUMP]?.()}
-                        railChord={railChord}
+                        agent
                         splitFocused={() => riker.desk.splitFocused(t().id)}
                       />
                     )}
@@ -587,6 +580,7 @@ function TaskChat(props: {
 }) {
   const riker = useRiker();
   const theme = useTheme();
+  const key = useKeyFor();
   const turns = createMemo(() => riker.turns(props.task.id));
   const latestAgentId = createMemo(
     () => [...turns()].reverse().find((t) => t.role === "agent")?.id ?? null,
@@ -609,7 +603,7 @@ function TaskChat(props: {
     const t = props.task;
     if (t.kind === Kind.home) {
       return [
-        ["i", "talk"],
+        [key(Commands.TYPE), "talk"],
         ["alt+j/k", "cards"],
         ["space", "fold (empty box)"],
         ["@", "name a task or project"],
@@ -617,28 +611,31 @@ function TaskChat(props: {
     }
     if (t.kind === Kind.manager) {
       return [
-        ["i", "talk to the manager"],
+        [key(Commands.TYPE), "talk to the manager"],
         ["alt+j/k", "cards"],
         ["space", "fold (empty box)"],
-        ["S", "stop its turn"],
+        [key(Commands.STOP), "stop its turn"],
       ];
     }
     if (t.kind === Kind.system) {
       return proposals().length
         ? [
-            ["e", "read the diff"],
-            ["y", "accept"],
-            ["x", "reject"],
+            [key(Commands.DOC_REVIEW), "read the diff"],
+            [key(Commands.DOC_ACCEPT), "accept"],
+            [key(Commands.DOC_REJECT), "reject"],
             ...(proposals().some((p) => p.source !== ProposalSource.shipped)
-              ? ([["i", "notes to redraft it"]] as [string, string][])
+              ? ([[key(Commands.TYPE), "notes to redraft it"]] as [
+                  string,
+                  string,
+                ][])
               : []),
           ]
         : [
-            ["y", "accept"],
-            ["x", "skip"],
+            [key(Commands.DOC_ACCEPT), "accept"],
+            [key(Commands.DOC_REJECT), "skip"],
           ];
     }
-    return [["i", "type"]];
+    return [[key(Commands.TYPE), "type"]];
   });
 
   return (
@@ -837,38 +834,13 @@ function ChatInput(props: {
     }
   });
 
-  // jk or kj typed fast goes back to the rail (rail-chord.ts). The box types
-  // the first letter as usual, so a lone j or k never waits; the chord takes
-  // it back out. Ahead of every layer, like a terminal's passthrough.
-  const chord = new RailChord<string>(
-    () => railChordKeys(riker.desk.config().keys),
-    () => {},
-  );
-  const stopChord = useKeymap().intercept("key", (ctx) => {
-    // The field itself, not the pane: a dialog over it (go to, the palette)
-    // has a box of its own, where jk is just typed.
-    if (!input?.focused || props.hidden()) {
-      return chord.drop();
-    }
-    if (isRelease(ctx.event)) {
-      return;
-    }
-    const letter = chordLetter(ctx.event);
-    const fed = chord.feed(letter, letter ?? "");
-    if (fed.step !== "fire") {
-      return;
-    }
-    ctx.consume({ preventDefault: true, stopPropagation: true });
-    const at = input?.cursorOffset ?? 0;
-    if (input && at > 0 && input.value.slice(at - 1, at) === fed.held) {
-      input.deleteCharBackward();
-      track();
-    }
-    setActivePane("rail");
-  });
-  onCleanup(() => {
-    stopChord();
-    chord.drop();
+  // k,j typed fast goes back to the rail (an escape sequence). The box types
+  // the first letter as usual, so a lone k never waits, and takes it back
+  // out. The field itself, not the pane: a dialog over it (go to, the
+  // palette) has a box of its own, where k,j is just typed.
+  useInputEscapes("input", () => input, {
+    enabled: () => !props.hidden(),
+    onRetract: track,
   });
 
   useScope(
@@ -920,7 +892,7 @@ function ChatInput(props: {
         }
         setActivePane("canvas");
       },
-      [Commands.INPUT_TO_RAIL]: () => setActivePane("rail"),
+      [Commands.ESCAPE_RAIL]: () => setActivePane("rail"),
       [Commands.INPUT_EDITOR]: () => {
         const id = props.draft;
         const text = input?.value ?? "";
@@ -1009,6 +981,7 @@ function ProjectView(props: {
   talking: boolean;
 }) {
   const theme = useTheme();
+  const key = useKeyFor();
   const riker = useRiker();
   const p = () => riker.project(props.item.project.id) ?? props.item.project;
   const candidates = createMemo(() =>
@@ -1084,12 +1057,12 @@ function ProjectView(props: {
       </Show>
       <KeyHints
         hints={[
-          ["i", "talk to its manager"],
-          ["T", "tmux"],
-          ["x", "archive"],
-          ["V", "journal"],
-          ["J", "journal on/off"],
-          ["I", "info"],
+          [key(Commands.PROJECT_TALK), "talk to its manager"],
+          [key(Commands.JUMP), "tmux"],
+          [key(Commands.PROJECT_ARCHIVE), "archive"],
+          [key(Commands.JOURNAL_READ), "journal"],
+          [key(Commands.JOURNAL_SWITCH), "journal on/off"],
+          [key(Commands.INFO), "info"],
         ]}
       />
     </box>
@@ -1098,6 +1071,7 @@ function ProjectView(props: {
 
 function Opening() {
   const theme = useTheme();
+  const key = useKeyFor();
   const riker = useRiker();
   const metaOf = useLaneMeta();
   const hour = () => riker.now().getHours();
@@ -1144,10 +1118,10 @@ function Opening() {
       <box marginTop={1}>
         <KeyHints
           hints={[
-            ["n", "walk me through my tasks"],
-            ["a", "home"],
-            ["N", "new task"],
-            ["v", "board"],
+            [key(Commands.WALK_NEXT), "walk me through my tasks"],
+            [key(Commands.GO_HOME), "home"],
+            [key(Commands.NEW_TASK), "new task"],
+            [key(Commands.VIEW_TOGGLE), "board"],
           ]}
         />
       </box>

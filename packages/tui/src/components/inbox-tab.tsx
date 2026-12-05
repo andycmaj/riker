@@ -4,6 +4,7 @@
 
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { truncate, useTheme, type ThemeColor } from "@andycmaj/opentui-app";
+import { useKeyFor } from "./ui";
 import { Commands } from "../commands";
 import { useRiker } from "../context/riker";
 import {
@@ -293,6 +294,7 @@ function InboxView(props: {
   query: string;
   width: number;
 }) {
+  const key = useKeyFor();
   const theme = useTheme();
   const riker = useRiker();
 
@@ -329,7 +331,7 @@ function InboxView(props: {
             count: props.counts[f.filter],
             on: f.filter === props.filter,
           }))}
-          hint="f next"
+          hint={`${key(Commands.INBOX_FILTER)} next`}
           query={props.query}
           onPill={props.onPill}
         />
@@ -435,6 +437,7 @@ function readJson<T>(text: string | null): T | null {
 // The open row: each step the chain ran, the model's verdict, the input,
 // the body (capped unless revealed) and the runs before this one.
 function Detail(props: { row: InboxRow; revealed: boolean; width: number }) {
+  const key = useKeyFor();
   const theme = useTheme();
   const riker = useRiker();
   const width = () => Math.max(20, props.width - 8);
@@ -469,7 +472,7 @@ function Detail(props: { row: InboxRow; revealed: boolean; width: number }) {
                       ? `${RESULT_WORDS[idea().result]}: ${taskRef(idea().idea.made_task_id!)}`
                       : RESULT_WORDS[idea().result],
                     idea().result === InboxResult.idea
-                      ? "m approve · x dismiss"
+                      ? `${key(Commands.MAKE_TASK)} approve · ${key(Commands.DISMISS_IDEA)} dismiss`
                       : null,
                   ]
                     .filter(Boolean)

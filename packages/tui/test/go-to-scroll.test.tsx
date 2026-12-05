@@ -35,7 +35,7 @@ async function openGoTo(height: number) {
     await setup.renderOnce();
   };
   await settle();
-  setup.mockInput.pressKey("\\", { ctrl: true });
+  setup.mockInput.pressKey("/");
   await settle();
   const down = async (times: number) => {
     for (let i = 0; i < times; i++) {

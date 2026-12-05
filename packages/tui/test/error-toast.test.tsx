@@ -4,6 +4,7 @@
 // toasts go on their own.
 
 import { afterEach, expect, test } from "bun:test";
+import { pressKeys } from "./support/keys";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -74,7 +75,7 @@ test("the hint names the key, the repeats and what waits under it", () => {
   expect(errorHint({ ...e, times: 3 }, 2, false)).toBe(
     "×3 · esc dismiss · 2 more",
   );
-  expect(errorHint(e, 0, true)).toBe("ctrl+] then esc dismiss");
+  expect(errorHint(e, 0, true)).toBe("ctrl+\\ then esc dismiss");
 });
 
 // The real app. ctrl+z with nothing to undo raises an error toast.
@@ -119,7 +120,7 @@ async function boot(opts: { undoSays?: string } = {}) {
   await settle();
   const frame = () => setup.captureCharFrame();
   const press = async (key: string, mods?: { ctrl?: boolean }) => {
-    setup.mockInput.pressKey(key, mods);
+    pressKeys(setup.mockInput, key, mods);
     await settle();
   };
   const type = async (text: string) => {
@@ -143,7 +144,7 @@ async function boot(opts: { undoSays?: string } = {}) {
     }
   };
   const goTo = async (words: string) => {
-    await press("\\", { ctrl: true });
+    await press("/");
     await type(words);
     await press("RETURN");
   };
@@ -184,7 +185,7 @@ test("in the chat box, Esc dismisses the error and the box keeps focus", async (
   const s = await boot();
   await s.goTo("Badge printer");
   await s.raise();
-  await s.press("i");
+  await s.press("a,i");
   await s.press("ESCAPE");
   expect(s.toastUp()).toBe(false);
   await s.type("still typing");
@@ -210,11 +211,11 @@ test("an attached agent still gets Esc; detached, Esc dismisses", async () => {
   expect(await s.until(() => s.frame().includes("agent-up"))).toBe(true);
   await s.press("TAB");
   expect(await s.until(() => s.frame().includes("[attached]"))).toBe(true);
-  expect(s.frame()).toContain("ctrl+] then esc dismiss");
+  expect(s.frame()).toContain("ctrl+\\ then esc dismiss");
   await s.press("ESCAPE");
   expect(await s.until(() => s.bytes().includes("033"))).toBe(true);
   expect(s.toastUp()).toBe(true);
-  await s.press("]", { ctrl: true });
+  await s.press("\\", { ctrl: true });
   expect(s.frame()).not.toContain("[attached]");
   expect(s.frame()).toContain("esc dismiss");
   await s.press("ESCAPE");

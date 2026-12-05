@@ -767,7 +767,7 @@ export function useActions(dialogs: Dialogs) {
     const config = desk.config();
     const { bound } = actionKeys(
       keyedActions(config),
-      buildKeymap(config.keys),
+      buildKeymap(config.keys).table,
     );
     return new Set(bound.map((a) => a.name));
   })();

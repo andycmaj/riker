@@ -42,13 +42,13 @@ export function childKind(item: RailItem | null | undefined): ChildKind | null {
 export const CHILD_ACTIONS: Record<ChildKind, ChildAction[]> = {
   pr: [
     {
-      key: "shift+p",
+      key: "o,p",
       cmd: Commands.PR_DASH,
       word: "ghdash",
       desc: "this PR in ghdash, on the Canvas (again closes)",
     },
     {
-      key: "o",
+      key: "o,o",
       cmd: Commands.OPEN_URL,
       word: "open",
       desc: "open this PR in the browser",
@@ -56,13 +56,13 @@ export const CHILD_ACTIONS: Record<ChildKind, ChildAction[]> = {
   ],
   review: [
     {
-      key: "shift+p",
+      key: "o,p",
       cmd: Commands.PR_DASH,
       word: "ghdash",
       desc: "the review's PR in ghdash, on the Canvas (again closes)",
     },
     {
-      key: "o",
+      key: "o,o",
       cmd: Commands.OPEN_URL,
       word: "open",
       desc: "open this review in the browser",
@@ -70,7 +70,7 @@ export const CHILD_ACTIONS: Record<ChildKind, ChildAction[]> = {
   ],
   thread: [
     {
-      key: "o",
+      key: "o,o",
       cmd: Commands.OPEN_URL,
       word: "open",
       desc: "open this Slack thread in the browser",
@@ -79,7 +79,7 @@ export const CHILD_ACTIONS: Record<ChildKind, ChildAction[]> = {
   more: [
     {
       key: "space",
-      cmd: Commands.EXPAND,
+      cmd: Commands.FOLD,
       word: "show all",
       desc: "show the task's other nested PRs and threads, or hide them again",
     },

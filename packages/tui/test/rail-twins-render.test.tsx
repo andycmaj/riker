@@ -2,6 +2,7 @@
 // rows are the one task. w pins a row as a Win and unpins it.
 
 import { afterEach, expect, test } from "bun:test";
+import { pressKeys } from "./support/keys";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -67,7 +68,7 @@ async function boot() {
       if (k === "enter") {
         setup.mockInput.pressEnter();
       } else {
-        setup.mockInput.pressKey(k);
+        pressKeys(setup.mockInput, k);
       }
       await settle();
     }
@@ -148,7 +149,7 @@ test("a task that is a Win or not: rows in its project and under Wins", async ()
 test("both rows are one task: selecting either marks the other; Next takes each task once", async () => {
   const { press, rail, rowsOf, frame } = await boot();
   // g: top (Home). Wins holds the demo's two, then "Zq win", "Zq both".
-  await press("g", "j", "j", "j", "j", "enter");
+  await press("g,g", "j", "j", "j", "j", "enter");
   expect(rowsOf("Zq both").map((r) => r.gutter)).toEqual(["▸", "▹"]);
   // The Canvas shows it.
   expect(
@@ -158,7 +159,7 @@ test("both rows are one task: selecting either marks the other; Next takes each 
   ).toBe(true);
 
   // b and n walk between Wins; the same task's other rows only show ▹.
-  await press("b");
+  await press("N");
   expect(rowsOf("Zq win").map((r) => r.gutter)).toEqual(["▸", "▹"]);
   expect(rowsOf("Zq both").map((r) => r.gutter)).toEqual([" ", " "]);
   await press("n");
@@ -187,7 +188,7 @@ test("both rows are one task: selecting either marks the other; Next takes each 
 
 test("the selection stays on the task as its row under Wins goes", async () => {
   const { press, settle, rowsOf, ids, day } = await boot();
-  await press("g", "j", "j", "j", "j", "enter");
+  await press("g,g", "j", "j", "j", "j", "enter");
   expect(rowsOf("Zq both").map((r) => [r.section, r.gutter])).toEqual([
     ["Wins", "▸"],
     ["Tasks", "▹"],
@@ -213,16 +214,16 @@ test("w pins the row as today's Win, w again unpins it, and a full day says so",
     }
     throw new Error(`never reached ${title}`);
   };
-  await press("g");
+  await press("g,g");
   await walkTo("Zq neither");
 
-  await press("w");
+  await press("t,w");
   expect(store.winsOn(day)).toContain(ids.neither);
   expect(rowsOf("Zq neither").map((r) => r.section)).toEqual(["Wins", "Tasks"]);
   // The toast says it (wrapped, so only its first words).
   expect(frame()).toContain("is a Win today");
 
-  await press("w");
+  await press("t,w");
   expect(store.winsOn(day)).not.toContain(ids.neither);
   expect(rowsOf("Zq neither").map((r) => r.section)).toEqual(["Tasks"]);
 
@@ -235,9 +236,9 @@ test("w pins the row as today's Win, w again unpins it, and a full day says so",
     }).id;
     store.addWin(day, spare);
   }
-  await press("g");
+  await press("g,g");
   await walkTo("Zq other");
-  await press("w");
+  await press("t,w");
   expect(store.winsOn(day)).not.toContain(ids.other);
   expect(store.winsOn(day)).toHaveLength(5);
   expect(frame()).toContain("Today has 5 Wins");

@@ -47,6 +47,7 @@ import {
   projectChip,
   toneColor,
   useLaneMeta,
+  useKeyFor,
 } from "./ui";
 import { ConnectorLine } from "./connector-line";
 import {
@@ -207,17 +208,13 @@ export function Rail(props: { actions: TaskActions }) {
           setActivePane("canvas");
         }
       },
-      // space is fold on a project's row and expand on a +N row; each
-      // declines the other's.
+      // space folds a project's row and opens a +N row.
       [Commands.FOLD]: () => {
         const item = riker.cursorItem();
-        if (item?.type !== "project") {
-          return false;
+        if (item?.type === "project") {
+          return riker.toggleFold(item.project.id);
         }
-        riker.toggleFold(item.project.id);
-      },
-      [Commands.EXPAND]: () => {
-        const more = moreRowTask(riker.cursorItem());
+        const more = moreRowTask(item);
         if (more === null) {
           return false;
         }
@@ -344,23 +341,29 @@ export function Rail(props: { actions: TaskActions }) {
 }
 
 // The status filter bar: a pill per status with its count, lit while it
-// filters. Digits 1-9 toggle the pills in this order; f steps through them.
+// filters. f then a digit toggles a pill, in this order; f,f steps through.
 // Nine pills fit the rail only as mark+count with one space between. It is
 // the rail's only header: the pills already count the work. A pill says
-// little, so a line under them says in words what the lit ones show, and
-// the footer's word for showing everything again. The started filter (F)
-// has no pill: it narrows what every pill counts, and the line says it.
+// little, so a line under them says the key that shows everything again,
+// then in words what the lit ones show. The started filter has no
+// pill: it narrows what every pill counts, and the line says it.
 function FilterBar(props: { onToggle: (filter: RailFilter) => void }) {
   const riker = useRiker();
   const theme = useTheme();
+  const key = useKeyFor();
   const anyOn = () => riker.railFilter().size > 0;
   const shown = () =>
     [
-      riker.startedOnly() ? "started only (F)" : null,
+      riker.startedOnly()
+        ? `started only (${key(Commands.FILTER_STARTED)})`
+        : null,
+      // The way back first: the words can run past the rail's width.
       anyOn()
-        ? `${RAIL_FILTERS.filter((f) => riker.railFilter().has(f.filter))
+        ? `${key(Commands.FILTER_CLEAR)} all · ${RAIL_FILTERS.filter((f) =>
+            riker.railFilter().has(f.filter),
+          )
             .map((f) => f.word)
-            .join(" + ")} · 0 all`
+            .join(" + ")}`
         : null,
     ]
       .filter(Boolean)
@@ -433,6 +436,7 @@ function gapAfter(items: RailItem[], at: number): boolean {
 // followed thread (each marked with its source), Home, a project.
 function RailRow(props: RowProps) {
   const riker = useRiker();
+  const key = useKeyFor();
   const theme = () => props.theme;
   const standing = useTaskStanding();
 
@@ -540,7 +544,9 @@ function RailRow(props: RowProps) {
             markColor: theme().primary,
             title: "Home",
             titleColor: theme().text,
-            sub: working ? "the Assistant is working" : "ask the Assistant · a",
+            sub: working
+              ? "the Assistant is working"
+              : `ask the Assistant · ${key(Commands.GO_HOME)}`,
           };
         }
         const { view, age, word, busy } = standing(item, theme());

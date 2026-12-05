@@ -37,7 +37,7 @@ export function errorHint(
   waiting: number,
   attached: boolean,
 ): string {
-  const parts = [attached ? "ctrl+] then esc dismiss" : "esc dismiss"];
+  const parts = [attached ? "ctrl+\\ then esc dismiss" : "esc dismiss"];
   if (error.times > 1) {
     parts.unshift(`×${error.times}`);
   }

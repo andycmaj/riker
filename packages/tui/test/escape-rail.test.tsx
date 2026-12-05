@@ -1,8 +1,7 @@
-// jk or kj typed fast in the chat box or on an attached agent
-// goes back to the rail. The box keeps a lone j or k as typed and takes the
-// chord's letter back out; the agent never sees a chord, and gets a lone
-// letter once it times out. ctrl+] leaves the box for the rail, as it
-// detaches from an agent. Pressed through the real App.
+// k,j typed fast in the chat box or on an attached agent goes back to the
+// rail (an escape sequence). The box keeps a lone k as typed and takes it
+// back out when j follows; the agent never sees the sequence, and gets a
+// lone k once the window passes. Pressed through the real App.
 
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -87,8 +86,9 @@ async function boot(keys?: KeysConfig, split?: { focused: boolean }) {
     }
   };
   const onRail = () => /f filter · /.test(frame());
+  // From the rail: / is go to anything.
   const goTo = async (words: string) => {
-    await press("\\", { ctrl: true });
+    await press("/");
     await type(words);
     await press("RETURN");
   };
@@ -96,7 +96,7 @@ async function boot(keys?: KeysConfig, split?: { focused: boolean }) {
   // types a word of its own.
   const intoBox = async (word: string) => {
     await goTo("Badge printer");
-    await press("i");
+    await type("ai");
     await type(word);
     expect(frame()).toContain(word);
     expect(onRail()).toBe(false);
@@ -111,7 +111,7 @@ async function boot(keys?: KeysConfig, split?: { focused: boolean }) {
   // Canvas holds it attached until it exits.
   const intoEditor = async () => {
     await goTo("Badge printer");
-    await press("i");
+    await type("ai");
     const was = process.env.VISUAL;
     process.env.VISUAL = `${agent(log)
       .map((a) => `'${a.replace(/'/g, "'\\''")}'`)
@@ -141,120 +141,99 @@ async function boot(keys?: KeysConfig, split?: { focused: boolean }) {
   };
 }
 
-for (const chord of ["jk", "kj"]) {
-  test(`${chord} in the chat box goes to the rail and types nothing`, async () => {
-    const s = await boot();
-    await s.intoBox("plumtree");
-    await s.type(chord);
-    expect(s.onRail()).toBe(true);
-    expect(s.frame()).toContain("plumtree");
-    expect(s.frame()).not.toContain(`plumtree${chord[0]}`);
-  });
-}
+test("k,j in the chat box goes to the rail and types nothing", async () => {
+  const s = await boot();
+  await s.intoBox("plumtree");
+  await s.type("kj");
+  expect(s.onRail()).toBe(true);
+  expect(s.frame()).toContain("plumtree");
+  expect(s.frame()).not.toContain("plumtreek");
+});
 
-test("a lone j in the chat box is typed and you stay in the box", async () => {
+test("a lone k in the chat box is typed and you stay in the box", async () => {
   const s = await boot();
   await s.intoBox("peartree");
-  await s.type("j");
-  expect(s.frame()).toContain("peartreej");
-  await Bun.sleep(250);
   await s.type("k");
-  expect(s.onRail()).toBe(false);
-  expect(s.frame()).toContain("peartreejk");
-});
-
-test("ctrl+] in the chat box goes to the rail, draft kept", async () => {
-  const s = await boot();
-  await s.intoBox("figtree");
-  await s.press("]", { ctrl: true });
-  expect(s.onRail()).toBe(true);
-  expect(s.frame()).toContain("figtree");
-  expect(s.frame()).not.toContain("figtree]");
-});
-
-test("jk in a dialog over the chat box (go to) is typed there", async () => {
-  const s = await boot();
-  await s.intoBox("limetree");
-  await s.press("\\", { ctrl: true });
-  await s.type("jk");
-  expect(s.frame()).toContain("jk");
-  expect(s.frame()).toContain("Go to");
-  await s.press("ESCAPE");
-  expect(s.frame()).toContain("limetree");
-  expect(s.frame()).not.toContain("limetreej");
-});
-
-test("chord off in config: jk is just typed", async () => {
-  const s = await boot({ railChord: [] });
-  await s.intoBox("datetree");
-  await s.type("jk");
-  expect(s.onRail()).toBe(false);
-  expect(s.frame()).toContain("datetreejk");
-});
-
-for (const chord of ["jk", "kj"]) {
-  test(`${chord} on an attached agent detaches to the rail; the agent sees nothing`, async () => {
-    const s = await boot();
-    await s.attach();
-    await s.type(chord);
-    expect(s.frame()).not.toContain("[attached]");
-    expect(s.onRail()).toBe(true);
-    await Bun.sleep(300);
-    expect(s.bytes()).toEqual([]);
-  });
-}
-
-test("a lone j on an attached agent reaches it after the chord times out", async () => {
-  const s = await boot();
-  await s.attach();
+  expect(s.frame()).toContain("peartreek");
+  await Bun.sleep(250);
   await s.type("j");
-  expect(await s.until(() => s.bytes().includes("j"))).toBe(true);
-  expect(s.frame()).toContain("[attached]");
+  expect(s.onRail()).toBe(false);
+  expect(s.frame()).toContain("peartreekj");
 });
 
-test("j then another letter reaches the agent in order, at once", async () => {
+test("k,j in a dialog (go to) is typed there", async () => {
+  const s = await boot();
+  await s.press("/");
+  await s.type("kj");
+  expect(s.frame()).toContain("kj");
+  expect(s.frame()).toContain("Go to");
+});
+
+test("k,j unbound in config: it is just typed", async () => {
+  const s = await boot({ bind: { "escape.rail": null } });
+  await s.intoBox("datetree");
+  await s.type("kj");
+  expect(s.onRail()).toBe(false);
+  expect(s.frame()).toContain("datetreekj");
+});
+
+test("k,j on an attached agent detaches to the rail; the agent sees nothing", async () => {
   const s = await boot();
   await s.attach();
-  await s.type("jx");
-  expect(await s.until(() => s.bytes().length === 2)).toBe(true);
-  expect(s.bytes()).toEqual(["j", "x"]);
+  await s.type("kj");
+  expect(s.frame()).not.toContain("[attached]");
+  expect(s.onRail()).toBe(true);
+  await Bun.sleep(300);
+  expect(s.bytes()).toEqual([]);
+});
+
+test("a lone k on an attached agent reaches it after the window", async () => {
+  const s = await boot();
+  await s.attach();
+  await s.type("k");
+  expect(await s.until(() => s.bytes().includes("k"))).toBe(true);
   expect(s.frame()).toContain("[attached]");
 });
 
-for (const chord of ["jk", "kj"]) {
-  test(`${chord} in $EDITOR on the Canvas reaches the editor at once`, async () => {
-    const s = await boot();
-    await s.intoEditor();
-    await s.type(chord);
-    expect(await s.until(() => s.bytes().length === 2)).toBe(true);
-    expect(s.bytes()).toEqual(chord.split(""));
-    expect(s.onRail()).toBe(false);
-    expect(s.frame()).toContain("Editing ");
-  });
-}
+test("k then another letter reaches the agent in order, at once", async () => {
+  const s = await boot();
+  await s.attach();
+  await s.type("kx");
+  expect(await s.until(() => s.bytes().length === 2)).toBe(true);
+  expect(s.bytes()).toEqual(["k", "x"]);
+  expect(s.frame()).toContain("[attached]");
+});
+
+test("k,j in $EDITOR on the Canvas reaches the editor at once", async () => {
+  const s = await boot();
+  await s.intoEditor();
+  await s.type("kj");
+  expect(await s.until(() => s.bytes().length === 2)).toBe(true);
+  expect(s.bytes()).toEqual(["k", "j"]);
+  expect(s.onRail()).toBe(false);
+  expect(s.frame()).toContain("Editing ");
+});
 
 // A diff viewer split off the agent's window (annodiff in nvim) has the
 // keys: its kj is its own.
-for (const chord of ["jk", "kj"]) {
-  test(`${chord} on an attached agent whose split has focus reaches the split at once`, async () => {
-    const split = { focused: true };
-    const s = await boot(undefined, split);
-    await s.attach();
-    await Bun.sleep(50);
-    await s.type(chord);
-    expect(await s.until(() => s.bytes().length === 2)).toBe(true);
-    expect(s.bytes()).toEqual(chord.split(""));
-    expect(s.frame()).toContain("[attached]");
-  });
-}
+test("k,j on an attached agent whose split has focus reaches the split at once", async () => {
+  const split = { focused: true };
+  const s = await boot(undefined, split);
+  await s.attach();
+  await Bun.sleep(50);
+  await s.type("kj");
+  expect(await s.until(() => s.bytes().length === 2)).toBe(true);
+  expect(s.bytes()).toEqual(["k", "j"]);
+  expect(s.frame()).toContain("[attached]");
+});
 
-test("once the split goes, jk detaches from the agent again", async () => {
+test("once the split goes, k,j detaches from the agent again", async () => {
   const split = { focused: true };
   const s = await boot(undefined, split);
   await s.attach();
   split.focused = false;
   await Bun.sleep(600);
-  await s.type("jk");
+  await s.type("kj");
   expect(s.onRail()).toBe(true);
   await Bun.sleep(300);
   expect(s.bytes()).toEqual([]);

@@ -2,6 +2,7 @@
 // which would leave nothing focused and every key dead.
 
 import { afterEach, expect, test } from "bun:test";
+import { pressKeys } from "./support/keys";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,11 +34,11 @@ async function boot() {
   };
   await settle();
   const press = async (key: string, mods?: { ctrl?: boolean }) => {
-    setup.mockInput.pressKey(key, mods);
+    pressKeys(setup.mockInput, key, mods);
     await settle();
   };
   const goTo = async (words: string) => {
-    await press("\\", { ctrl: true });
+    await press("/");
     for (const c of words) {
       setup.mockInput.pressKey(c);
     }
@@ -65,25 +66,3 @@ test("go to from the Canvas with the rail hidden keeps a pane focused", async ()
   expect(frame()).not.toBe(before);
   expect(renderer.currentFocusedRenderable).not.toBeNull();
 });
-
-// A project has no chat box, so a jump to one from the box unmounts it.
-// opentui-app moves focus to the Canvas and leaves the rail as it was.
-for (const hidden of [false, true]) {
-  const rail = hidden ? "hidden" : "shown";
-  test(`go to a project from the chat box keeps a pane focused (rail ${rail})`, async () => {
-    const { press, goTo, renderer, frame } = await boot();
-    if (hidden) {
-      await press("e", { ctrl: true });
-    }
-    await press("tab");
-    await press("tab");
-    await goTo("ledger fixes");
-    expect(frame()).toContain("Project · ledger fixes");
-    expect(renderer.currentFocusedRenderable).not.toBeNull();
-    expect(railShown(frame())).toBe(!hidden);
-    // The keys still work: ctrl+e toggles the rail.
-    await press("e", { ctrl: true });
-    expect(railShown(frame())).toBe(hidden);
-    expect(renderer.currentFocusedRenderable).not.toBeNull();
-  });
-}

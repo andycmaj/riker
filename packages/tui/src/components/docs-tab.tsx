@@ -6,6 +6,7 @@
 
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { truncate, useTheme } from "@andycmaj/opentui-app";
+import { useKeyFor } from "./ui";
 import { Commands } from "../commands";
 import { useRiker } from "../context/riker";
 import {
@@ -339,6 +340,7 @@ function DocsView(props: {
   ownerWords: (o: DocOwner) => string;
   width: number;
 }) {
+  const key = useKeyFor();
   const theme = useTheme();
   const riker = useRiker();
 
@@ -384,7 +386,7 @@ function DocsView(props: {
             count: props.counts.get(k) ?? 0,
             on: k === props.kind,
           }))}
-          hint="f kind · p project · P group"
+          hint={`${key(Commands.DOCUMENTS_KIND)} kind · ${key(Commands.DOCUMENTS_PROJECT)} project · ${key(Commands.DOCUMENTS_GROUP)} group`}
           query={props.query}
           onPill={props.onPill}
         >

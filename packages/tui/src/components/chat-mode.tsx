@@ -4,12 +4,12 @@
 import { ChildKind, childKind } from "../rail-child";
 import { createEffect, createMemo, Show } from "solid-js";
 import { useTerminalDimensions } from "@opentui/solid";
-import { useFocus, useTheme } from "@andycmaj/opentui-app";
+import { useFocus, useTheme, WhichKey } from "@andycmaj/opentui-app";
 import { useRiker } from "../context/riker";
 import { useTerminals } from "../context/terminals";
 import { isClosed, taskRef } from "@riker/core/rows";
 import { AgentState, Kind } from "@riker/core/types";
-import { CHAT_HELP_OPTIONS, type HelpCtx } from "../keymap";
+import type { HelpCtx } from "../keymap";
 import { Canvas, showsTabs } from "./canvas";
 import { talksInCards } from "./qa-cards";
 import { RikerFooter } from "./footer";
@@ -268,14 +268,11 @@ export function ChatMode() {
         </Show>
         <box flexDirection="column" flexGrow={1}>
           <Canvas actions={canvasActions} onSay={onSay} onCompose={onCompose} />
-          <RikerFooter
-            ctx={ctx}
-            left={sidebarVisible() ? RAIL_WIDTH + 2 : 0}
-            options={CHAT_HELP_OPTIONS}
-          />
+          <RikerFooter ctx={ctx} left={sidebarVisible() ? RAIL_WIDTH + 2 : 0} />
           <box height={1} flexShrink={0} />
         </box>
       </box>
+      <WhichKey ctx={ctx} bottom={3} />
       <shell.Modals ctx={ctx} subject={subject} />
       <Show when={dims().width < 80}>
         <text fg={theme.warning}>widen the terminal for the full rail</text>

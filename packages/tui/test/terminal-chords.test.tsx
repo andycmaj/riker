@@ -1,7 +1,8 @@
-// ctrl+t while attached detaches and jumps your tmux client to the agent's
-// window; a terminal with no window of its own (ghdash) gets the key as
-// typed. ctrl+e toggles the rail the same way and leaves you attached.
-// Pressed through the real keymap.
+// The chords an attached terminal keeps from what runs in it: ctrl+\
+// detaches, and on an agent ctrl+e toggles the rail and leaves you attached
+// (a terminal with no agent, ghdash, gets ctrl+e as typed). Every other
+// ctrl key goes to the agent; the editor gets none. Pressed through the
+// real keymap.
 
 import { afterEach, expect, test } from "bun:test";
 import { onMount, Show } from "solid-js";
@@ -23,7 +24,7 @@ let destroy: (() => void) | undefined;
 afterEach(() => destroy?.());
 
 // Non-canonical, so ctrl+t arrives as its byte (not the tty's status key),
-// and od prints it: 024 is ctrl+t in octal, 005 ctrl+e.
+// and od prints it: 024 is ctrl+t in octal, 005 ctrl+e, 034 ctrl+\.
 const SHOW_ONE_KEY = [
   "sh",
   "-c",
@@ -31,7 +32,7 @@ const SHOW_ONE_KEY = [
 ];
 
 async function mount(
-  withJump: boolean,
+  agent: boolean,
   kitty = false,
   kind: "agent" | "editor" | "ghdash" = "agent",
 ) {
@@ -72,7 +73,7 @@ async function mount(
                           calls.push("detach");
                           focus?.setActivePane("rail");
                         }}
-                        onJump={withJump ? () => calls.push("jump") : undefined}
+                        agent={agent}
                       />
                     </Pane>
                   </box>
@@ -100,21 +101,13 @@ async function mount(
   return { setup, calls, frameWith, focus: () => focus };
 }
 
-test("ctrl+t on an agent detaches, then jumps, and the agent never sees it", async () => {
+test("ctrl+\\ on an agent detaches, and the agent never sees it", async () => {
   const { setup, calls, frameWith, focus } = await mount(true);
-  setup.mockInput.pressKey("t", { ctrl: true });
+  setup.mockInput.pressKey("\\", { ctrl: true });
   await setup.renderOnce();
-  expect(calls).toEqual(["detach", "jump"]);
+  expect(calls).toEqual(["detach"]);
   expect(focus()?.isPaneFocused("rail")).toBe(true);
-  expect(await frameWith("024")).not.toContain("024");
-});
-
-test("ctrl+t in a terminal with no window of its own goes to it as typed", async () => {
-  const { setup, calls, frameWith, focus } = await mount(false);
-  setup.mockInput.pressKey("t", { ctrl: true });
-  expect(await frameWith("024")).toContain("024");
-  expect(calls).toEqual([]);
-  expect(focus()?.isPaneFocused("canvas")).toBe(true);
+  expect(await frameWith("034")).not.toContain("034");
 });
 
 test("ctrl+e on an agent hides and shows the rail, stays attached, and the agent never sees it", async () => {
@@ -135,7 +128,7 @@ test("ctrl+e on an agent hides and shows the rail, stays attached, and the agent
   expect(await frameWith("005")).not.toContain("005");
 });
 
-test("ctrl+e in a terminal with no window of its own goes to it as typed", async () => {
+test("ctrl+e in a terminal with no agent goes to it as typed", async () => {
   const { setup, calls, frameWith, focus } = await mount(false);
   setup.mockInput.pressKey("e", { ctrl: true });
   expect(await frameWith("005")).toContain("005");
@@ -144,26 +137,15 @@ test("ctrl+e in a terminal with no window of its own goes to it as typed", async
   expect(focus()?.isPaneFocused("canvas")).toBe(true);
 });
 
-// ctrl+[ (sent apart from Esc by a kitty-protocol terminal), ctrl+o and
-// ctrl+a detach an agent and decline, so the shell's layer goes back or Home
-// (go-back-anywhere.test.tsx); a terminal with no agent (ghdash) gets them
-// as typed. The editor gets none of them (below).
+// Keys an agent once lost to Riker's chords: claude's todo list, transcript
+// and start of line are its own again.
 for (const [name, key, octal] of [
-  ["ctrl+[", "[", "033"],
+  ["ctrl+t", "t", "024"],
   ["ctrl+o", "o", "017"],
   ["ctrl+a", "a", "001"],
 ] as const) {
-  test(`${name} on an agent detaches, and the agent never sees it`, async () => {
-    const { setup, calls, frameWith, focus } = await mount(true, true);
-    setup.mockInput.pressKey(key, { ctrl: true });
-    await setup.renderOnce();
-    expect(calls).toEqual(["detach"]);
-    expect(focus()?.isPaneFocused("rail")).toBe(true);
-    expect(await frameWith(octal)).not.toContain(octal);
-  });
-
-  test(`${name} in a terminal with no window of its own goes to it as typed`, async () => {
-    const { setup, calls, frameWith, focus } = await mount(false, true);
+  test(`${name} on an agent reaches it, and you stay attached`, async () => {
+    const { setup, calls, frameWith, focus } = await mount(true);
     setup.mockInput.pressKey(key, { ctrl: true });
     expect(await frameWith(octal)).toContain(octal);
     expect(calls).toEqual([]);
@@ -172,21 +154,17 @@ for (const [name, key, octal] of [
 }
 
 // Attached to the editor no ctrl key reaches it, the reserved ones included:
-// only ctrl+] does anything, and it detaches. Other keys still go in, and a
-// terminal with no agent that is not the editor (ghdash) still gets them.
-// A legacy terminal sends ctrl+[ as Esc itself, which the editor must get,
-// so ctrl+[ is only checked under the kitty protocol.
+// only ctrl+\ does anything, and it detaches. Other keys still go in.
 for (const [name, key, octal] of [
   ["ctrl+t", "t", "024"],
   ["ctrl+e", "e", "005"],
-  ["ctrl+[", "[", "033"],
   ["ctrl+o", "o", "017"],
   ["ctrl+a", "a", "001"],
-  ["ctrl+\\", "\\", "034"],
+  ["ctrl+]", "]", "035"],
   ["ctrl+c", "c", "003"],
   ["ctrl+x", "x", "030"],
 ] as const) {
-  for (const kitty of key === "[" ? [true] : [false, true]) {
+  for (const kitty of [false, true]) {
     test(`${name} in the editor (kitty ${kitty}) does nothing and never reaches it`, async () => {
       const { setup, calls, frameWith, focus } = await mount(
         false,
@@ -207,9 +185,9 @@ for (const [name, key, octal] of [
   }
 }
 
-test("ctrl+] in the editor detaches", async () => {
+test("ctrl+\\ in the editor detaches", async () => {
   const { setup, calls, focus } = await mount(false, true, "editor");
-  setup.mockInput.pressKey("]", { ctrl: true });
+  setup.mockInput.pressKey("\\", { ctrl: true });
   await setup.renderOnce();
   expect(calls).toEqual(["detach"]);
   expect(focus()?.isPaneFocused("rail")).toBe(true);

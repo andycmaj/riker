@@ -78,7 +78,7 @@
       "name": "@riker/tui",
       "version": "0.0.1",
       "dependencies": {
-        "@andycmaj/opentui-app": "^0.5.10",
+        "@andycmaj/opentui-app": "^0.6.0",
         "@opentui/core": "0.5.12",
         "@opentui/solid": "0.5.12",
         "@riker/code-review-plannotator": "workspace:*",
@@ -96,7 +96,7 @@
   "packages": {
     "@ampproject/remapping": ["@ampproject/remapping@2.3.0", "", { "dependencies": { "@jridgewell/gen-mapping": "^0.3.5", "@jridgewell/trace-mapping": "^0.3.24" } }, "sha512-30iZtAPgz+LTIYoeivqYo853f02jBYSd5uGnGpkFV0M3xOt9aN73erkgYAmZU43x4VfqcnLxW9Kpg3R5LC4YYw=="],
 
-    "@andycmaj/opentui-app": ["@andycmaj/opentui-app@0.5.10", "", { "dependencies": { "@ansi-tools/parser": "^1.1.0", "@opentui/keymap": "0.5.12", "marked": "^17.0.1" }, "peerDependencies": { "@opentui/core": "0.5.12", "@opentui/solid": "0.5.12", "solid-js": "1.9.12" } }, "sha512-P0JBIYoIHBt1D59iuQg1OIqC6XS8/s2vAdmE+V03tbBfID60DTpRPen8UQarwPvYOPg9NyOcQGlc2ScaScxwWg=="],
+    "@andycmaj/opentui-app": ["@andycmaj/opentui-app@0.6.0", "", { "dependencies": { "@ansi-tools/parser": "^1.1.0", "@opentui/keymap": "0.5.12", "marked": "^17.0.1" }, "peerDependencies": { "@opentui/core": "0.5.12", "@opentui/solid": "0.5.12", "solid-js": "1.9.12" } }, "sha512-4lny0WTxTABsvkyO3pjm9KfiKajq0hsDeQnhgPXIdKJrcONCnjlcPsXJa8wrjvRBLeMF1eMr6kdnGPZ4WgYRtg=="],
 
     "@ansi-tools/parser": ["@ansi-tools/parser@1.1.0", "", {}, "sha512-jPLW4AF9KkhinubLrc5yQt8aE3cbXQ7qzVCffmrCEDCe0XnRmW7/QmljKItg9G6j7/LeJ++xT5bQFgZLny7HnQ=="],
 

@@ -32,7 +32,7 @@ async function openGoTo(words: string) {
     await setup.renderOnce();
   };
   await settle();
-  setup.mockInput.pressKey("\\", { ctrl: true });
+  setup.mockInput.pressKey("/");
   await settle();
   for (const c of words) {
     setup.mockInput.pressKey(c);

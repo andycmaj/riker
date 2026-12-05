@@ -3,6 +3,7 @@
 // indentation kept, and a long line wrapped at the pane's width.
 
 import { afterEach, expect, test } from "bun:test";
+import { pressKeys } from "./support/keys";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -52,10 +53,10 @@ test("the Canvas shows a brief's paragraphs, labels and indentation", async () =
   await settle();
   const frame = () => setup.captureCharFrame();
   const press = async (key: string, mods?: { ctrl?: boolean }) => {
-    setup.mockInput.pressKey(key, mods);
+    pressKeys(setup.mockInput, key, mods);
     await settle();
   };
-  await press("\\", { ctrl: true });
+  await press("/");
   for (const c of "Readable brief render") {
     setup.mockInput.pressKey(c);
   }

@@ -21,7 +21,8 @@ import { noteRef } from "@riker/core/task-notes";
 import { isClosed, taskRef } from "@riker/core/rows";
 import { Kind, TurnRole, type TaskRow, type TurnRow } from "@riker/core/types";
 import { ChatTurn } from "./chat-turn";
-import { dayClock, KeyHints, onPress } from "./ui";
+import { Commands } from "../commands";
+import { dayClock, KeyHints, onPress, useKeyFor } from "./ui";
 
 export const TaskTab = {
   brief: "brief",
@@ -30,11 +31,15 @@ export const TaskTab = {
 } as const;
 export type TaskTab = (typeof TaskTab)[keyof typeof TaskTab];
 
-// In key order: 1, 2, 3.
-export const TASK_TABS: readonly { tab: TaskTab; label: string }[] = [
-  { tab: TaskTab.brief, label: "Brief" },
-  { tab: TaskTab.notes, label: "Notes" },
-  { tab: TaskTab.updates, label: "Updates" },
+// In key order: g,b g,n g,u.
+export const TASK_TABS: readonly {
+  tab: TaskTab;
+  label: string;
+  cmd: string;
+}[] = [
+  { tab: TaskTab.brief, label: "Brief", cmd: Commands.CANVAS_TAB_1 },
+  { tab: TaskTab.notes, label: "Notes", cmd: Commands.CANVAS_TAB_2 },
+  { tab: TaskTab.updates, label: "Updates", cmd: Commands.CANVAS_TAB_3 },
 ];
 
 // Work, not a conversation: the tasks whose Canvas is tabbed.
@@ -107,35 +112,40 @@ export function TaskTabs(props: {
     ),
   );
 
+  const key = useKeyFor();
   const hint = createMemo((): [string, string][] => {
     const t = props.task;
     const coding = t.kind === Kind.coding;
     if (isClosed(t)) {
       return coding
-        ? [["d", "reopen"]]
+        ? [[key(Commands.REOPEN), "reopen"]]
         : [
-            ["d", "reopen"],
-            ["i", "type: reopens it too"],
+            [key(Commands.REOPEN), "reopen"],
+            [key(Commands.TYPE), "type: reopens it too"],
           ];
     }
     const edit: [string, string][] = editable()
-      ? [["e", "edit the brief"]]
+      ? [[key(Commands.EDIT_BRIEF), "edit the brief"]]
       : [];
     if (coding) {
-      return [["s", "start the coding agent"], ...edit, ["d", "mark done"]];
+      return [
+        [key(Commands.START), "start the coding agent"],
+        ...edit,
+        [key(Commands.DONE), "mark done"],
+      ];
     }
     if (t.kind === Kind.task) {
       return [
-        ["s", "hand it to an agent"],
+        [key(Commands.START), "hand it to an agent"],
         ...edit,
-        ["d", "mark done"],
-        ["r", "later"],
+        [key(Commands.DONE), "mark done"],
+        [key(Commands.REMIND), "later"],
       ];
     }
     return [
-      ["i", "type to the agent"],
-      ["s", "run it again"],
-      ["d", "mark done"],
+      [key(Commands.TYPE), "type to the agent"],
+      [key(Commands.START), "run it again"],
+      [key(Commands.DONE), "mark done"],
     ];
   });
 
@@ -149,7 +159,7 @@ export function TaskTabs(props: {
         flexShrink={0}
       >
         <For each={TASK_TABS}>
-          {(t, i) => {
+          {(t) => {
             const on = () => tab() === t.tab;
             const count = () => counts(t.tab);
             return (
@@ -159,7 +169,7 @@ export function TaskTabs(props: {
                 }
                 bg={on() ? theme.primary : undefined}
                 onMouseDown={onPress(() => pickTab(props.task.id, t.tab))}
-              >{` ${i() + 1} ${t.label}${count() ? ` ${count()}` : ""} `}</text>
+              >{` ${key(t.cmd)} ${t.label}${count() ? ` ${count()}` : ""} `}</text>
             );
           }}
         </For>

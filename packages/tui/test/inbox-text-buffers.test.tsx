@@ -5,6 +5,7 @@
 // rows whose look changed, and the list draws a bounded window of rows.
 
 import { afterEach, expect, test } from "bun:test";
+import { pressKeys } from "./support/keys";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -89,11 +90,11 @@ async function boot() {
   await until((f) => f.includes("Agent board") || f.includes("Home"));
   const press = async (...keys: string[]) => {
     for (const k of keys) {
-      setup.mockInput.pressKey(k);
+      pressKeys(setup.mockInput, k);
       await settle();
     }
   };
-  await press("v", "4");
+  await press("g,i");
   // Only this test's rows, newest first, whatever else the Inbox holds. The
   // Inbox keeps its search across tests: / with one shown clears it.
   if (setup.captureCharFrame().includes('/ "')) {
@@ -108,7 +109,7 @@ async function boot() {
   // Keys as fast as a held key sends them, one draw after.
   const burst = async (key: string, n: number) => {
     for (let i = 0; i < n; i++) {
-      setup.mockInput.pressKey(key);
+      pressKeys(setup.mockInput, key);
     }
     await settle(100);
   };

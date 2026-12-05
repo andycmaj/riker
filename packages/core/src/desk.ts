@@ -42,6 +42,7 @@ import * as repos from "./repos";
 import type { PathNeed } from "./repos";
 import { briefEditable } from "./read-model";
 import * as store from "./store";
+import { firstTime, type Notice } from "./notices";
 import { adoptStray, findStrays, type Stray } from "./strays";
 import {
   guideReview,
@@ -219,6 +220,12 @@ export class Desk {
   // below) applies without a restart.
   config(): RikerConfig {
     return this.options.config.get();
+  }
+
+  // True the first time it is asked for a notice in this home, false after
+  // (core/notices.ts).
+  firstTime(notice: Notice): boolean {
+    return firstTime(notice);
   }
 
   // ── config ────────────────────────────────────────────────────────────

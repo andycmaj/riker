@@ -2,6 +2,7 @@
 // work, and d on it reopens it without starting its agent.
 
 import { afterEach, expect, test } from "bun:test";
+import { pressKeys } from "./support/keys";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -35,11 +36,11 @@ async function boot() {
   };
   await settle();
   const press = async (key: string, mods?: { ctrl?: boolean }) => {
-    setup.mockInput.pressKey(key, mods);
+    pressKeys(setup.mockInput, key, mods);
     await settle();
   };
   const open = async (words: string, toggles = 0) => {
-    await press("\\", { ctrl: true });
+    await press("/");
     for (let i = 0; i < toggles; i++) {
       setup.mockInput.pressTab();
       await settle();
@@ -78,14 +79,14 @@ test("x drops a task; go to finds it; d reopens it", async () => {
     .listTasks()
     .find((t) => t.title.startsWith("Badge printer"))!;
   await goTo("badge printer");
-  await press("x");
+  await press("x,i");
   expect(store.getTask(badge.id)!.status).toBe(TaskStatus.dropped);
   expect(frame()).toContain(`Ignored ${store.taskRef(badge.id)}`);
 
   await goTo("badge printer", 1);
   expect(frame()).toContain("dropped by you");
-  expect(footer(frame())).toContain("d reopen");
-  await press("d");
+  expect(footer(frame())).toContain("t task");
+  await press("t,o");
   expect(store.getTask(badge.id)!.status).toBe(TaskStatus.open);
   expect(frame()).toContain("open again");
 });

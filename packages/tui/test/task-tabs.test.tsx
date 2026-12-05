@@ -4,6 +4,7 @@
 // task's fields only.
 
 import { afterEach, expect, test } from "bun:test";
+import { pressKeys } from "./support/keys";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -42,7 +43,7 @@ async function boot() {
     key: string,
     mods?: { ctrl?: boolean; shift?: boolean },
   ) => {
-    setup.mockInput.pressKey(key, mods);
+    pressKeys(setup.mockInput, key, mods);
     await settle();
   };
   const frameWith = async (want: string, ms = 3000) => {
@@ -54,7 +55,7 @@ async function boot() {
   };
   // Found from go to, then enter on its rail row: the Canvas has the keys.
   const open = async (words: string) => {
-    await press("\\", { ctrl: true });
+    await press("/");
     for (const c of words) {
       setup.mockInput.pressKey(c);
     }
@@ -103,18 +104,18 @@ test("a coding task's Canvas is its status over Brief, Notes and Updates", async
   const brief = await frameWith("brief-body-0331");
   keep("brief");
   // Nothing has happened yet, so it opens on the Brief.
-  expect(brief).toContain(" 1 Brief ");
-  expect(brief).toContain(" 2 Notes 2 ");
-  expect(brief).toContain(" 3 Updates");
+  expect(brief).toContain(" gb Brief ");
+  expect(brief).toContain(" gn Notes 2 ");
+  expect(brief).toContain(" gu Updates");
   expect(brief).toContain("waiting to start: held for you");
   expect(brief).not.toContain("left-for-it-0331");
   // No story line, links line or chat box over a coding task.
   expect(brief).not.toContain("story ·");
   expect(brief).not.toContain("Link 0331");
   expect(brief).not.toContain("Tell the");
-  expect(brief).toContain("1-3 tabs");
+  expect(brief).toContain("g go to");
 
-  await press("2");
+  await press("g,n");
   const notes = await frameWith("posted-by-it-0331");
   keep("notes");
   expect(notes).toContain("left-for-it-0331");
@@ -122,7 +123,7 @@ test("a coding task's Canvas is its status over Brief, Notes and Updates", async
   expect(notes).not.toContain("brief-body-0331");
   expect(notes).toContain("waiting to start: held for you");
 
-  await press("3");
+  await press("g,u");
   const updates = frame();
   keep("updates");
   expect(updates).not.toContain("posted-by-it-0331");
@@ -130,7 +131,7 @@ test("a coding task's Canvas is its status over Brief, Notes and Updates", async
   expect(updates).toContain("waiting to start: held for you");
 
   // The pick is kept per task: back on it after another, still Updates.
-  await press("1");
+  await press("g,b");
   expect(await frameWith("brief-body-0331")).toContain("brief-body-0331");
 });
 
@@ -163,7 +164,7 @@ test("I lists the task's fields: no links, no story", async () => {
   );
   engine.desk.editStory(task.id, "## Next steps\n- story-next-0331");
   await open("Info 0331");
-  await press("I");
+  await press("t,i");
   const shown = await frameWith("waiting on", 500);
   keep("info");
   expect(frame()).toContain(`${store.taskRef(task.id)} · Info 0331`);

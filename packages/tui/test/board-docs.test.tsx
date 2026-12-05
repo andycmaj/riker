@@ -3,6 +3,7 @@
 // on the demo day.
 
 import { afterEach, expect, test } from "bun:test";
+import { pressKeys } from "./support/keys";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -53,9 +54,9 @@ async function boot() {
       if (k === "return") {
         setup.mockInput.pressEnter();
       } else if (k.startsWith("shift+")) {
-        setup.mockInput.pressKey(k.slice(6).toUpperCase(), { shift: true });
+        pressKeys(setup.mockInput, k.slice(6).toUpperCase(), { shift: true });
       } else {
-        setup.mockInput.pressKey(k);
+        pressKeys(setup.mockInput, k);
       }
       await settle();
     }
@@ -76,12 +77,17 @@ async function boot() {
     await type(words);
   };
   const frame = () => setup.captureCharFrame();
-  // The view is kept across tests: v only when on Chat.
+  // A Board tab's g sequence opens the Board too.
+  const TAB: Record<string, string> = {
+    "1": "g,w",
+    "2": "g,o",
+    "3": "g,k",
+    "4": "g,i",
+    "5": "g,$",
+    "6": "g,d",
+  };
   const board = async (tab: string) => {
-    if (!frame().includes("Agent board")) {
-      await press("v");
-    }
-    await press(tab);
+    await press(TAB[tab] ?? tab);
   };
   return { press, type, find, frame, settle, board };
 }
@@ -114,23 +120,23 @@ test("z on yesterday's open Win pins it for today; with five today it says so", 
   store.addWin(yday, carry.id);
   await board("1");
   // The tab's hint names it; the footer does too, on the row.
-  expect(frame()).toContain("h earlier · z win today");
+  expect(frame()).toContain("h earlier · wc win today");
 
   // Walk down to the first row z applies to: the footer names it there.
   const walkToCarry = async () => {
-    await press("g");
+    await press("g,g");
     for (let i = 0; i < 40 && !frame().includes("win today ·"); i++) {
       await press("j");
     }
   };
   await walkToCarry();
-  await press("z");
+  await press("w,c");
   expect(store.winsOn(today)).toContain(carry.id);
   // The toast wraps: "RIKER-0007 is a Win today (3/5)".
   expect(frame()).toContain(`${store.taskRef(carry.id)} is a Win today (`);
   // Yesterday's Win is not touched, and z is no longer offered on it.
   expect(store.winsOn(yday)).toContain(carry.id);
-  expect(frame()).not.toContain("z win today");
+  expect(frame()).not.toContain("wc win today");
 
   // Today full: z says so and pins nothing.
   for (const t of open.slice(2, 2 + (5 - store.winsOn(today).length))) {
@@ -138,7 +144,7 @@ test("z on yesterday's open Win pins it for today; with five today it says so", 
   }
   store.addWin(yday, refused.id);
   await walkToCarry();
-  await press("z");
+  await press("w,c");
   expect(frame()).toContain("Today has 5 Wins");
   expect(store.winsOn(today)).not.toContain(refused.id);
   expect(store.winsOn(today)).toHaveLength(5);
@@ -147,7 +153,7 @@ test("z on yesterday's open Win pins it for today; with five today it says so", 
 test("Docs lists the demo's PRs, issues and project doc, one row per address", async () => {
   const { board, find, frame } = await boot();
   await board("6");
-  expect(frame()).toContain("6 Docs");
+  expect(frame()).toContain("gd Docs");
   expect(frame()).toContain("month-end close runbook");
   expect(frame()).toContain("northwind/ledger#219");
   // The demo's PR #88 is a task's URL, its thread and the PR it reviews:
@@ -189,7 +195,7 @@ test("Enter shows the address and owners; L attaches it elsewhere; x takes it of
     `${store.taskRef(task.id)} Read the spec · link · by you`,
   );
 
-  await press("shift+l");
+  await press("D,a");
   await type(store.taskRef(other.id));
   expect(store.linksForTask(other.id).map((l) => [l.url, l.title])).toEqual([
     ["https://docs.example.test/zebra-spec", "zebra spec"],
@@ -197,7 +203,7 @@ test("Enter shows the address and owners; L attaches it elsewhere; x takes it of
   // One row, two owners.
   expect(frame()).toContain(`${store.taskRef(other.id)} +1`);
 
-  await press("x");
+  await press("D,x");
   // Two owners can lose it: pick one, then say yes.
   expect(frame()).toContain("Take it off");
   await press("return");
@@ -211,16 +217,16 @@ test("f cycles kinds; a PR its branch opened has nothing to take off", async () 
   const { press, board, find, frame } = await boot();
   await board("6");
   await find("ledger#219");
-  await press("f");
+  await press("D,k");
   expect(frame()).toMatch(/ PR \d+ /);
   expect(frame()).toContain("northwind/ledger#219");
   // x is not offered on it (nothing attached it by hand).
   expect(frame()).not.toContain("x remove");
-  await press("f");
+  await press("D,k");
   expect(frame()).toContain(" issue 0 ");
   expect(frame()).toContain("Nothing matches");
   for (let i = 0; i < 5; i++) {
-    await press("f");
+    await press("D,k");
   }
   expect(frame()).toContain("northwind/ledger#219");
 });

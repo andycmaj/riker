@@ -1,6 +1,6 @@
 # Keyboard: a which-key leader
 
-Status: agreed with the owner; building (opentui-app first, then Riker).
+Status: built. opentui-app branch keyboard-sequences-which-key, Riker branch keyboard-upgrade-which-key-style-leader.
 
 ## What Riker binds today
 
@@ -125,184 +125,26 @@ leader).
 
 ## Default keymap
 
-Columns: key, command, what it does. `j`/`k`/`h`/`l`/`g`/`G`/`n`/`N` are
-movement, so no group uses them as a prefix.
+The table is `packages/tui/src/keymap.ts`; docs/keyboard.html is generated
+from it (`bun run docs:keys`) and lists every binding with its command id,
+the footer in each place, each group's keys, and the old keys beside the
+new. In short:
 
-### Single keys: movement and the generic list moves
-
-| Key | Command | Does |
-| --- | --- | --- |
-| j / down, k / up | nav.down, nav.up | move in the focused list |
-| g,g / G | nav.top, nav.bottom | top, bottom |
-| pgup / pgdn | scroll.pageup, scroll.pagedown | page |
-| h / left, l / right | nav.left, nav.right | Board columns; Wins day earlier / later |
-| n / N | walk.next, walk.prev | walk the rail: next / previous row in rail order |
-| [ / ] | history.back, history.forward | back / forward (closes a dialog first) |
-| return | select | the row's primary: select, expand, open, ok |
-| space | toggle | fold a project, a Q/A card, a +N row; page in a reader |
-| escape | cancel | dismiss toast, close dialog, leave the box, Canvas to rail |
-| tab | focus.next | next pane |
-| / | search | search here: the rail goes to anything; Inbox, Docs their list |
-| : | palette.open | command palette |
-| ? | help.open | keyboard help |
-
-### Chords
-
-| Key | Command | Does |
-| --- | --- | --- |
-| ctrl+\ | terminal.detach | detach from the attached terminal |
-| ctrl+e | sidebar.toggle | show / hide the rail (attached too) |
-| ctrl+z | undo | undo the last move |
-| ctrl+g | input.editor | (box) write it in $EDITOR |
-| alt+j / alt+k | card.down, card.up | (box) next / previous Q/A card |
-| ctrl+c | app.quit | quit |
-
-### Escape sequences (box and attached agent too)
-
-| Key | Command | Does |
-| --- | --- | --- |
-| k,j | escape.rail | leave the box or the agent for the rail |
-
-### g: go to
-
-| Key | Command | Does |
-| --- | --- | --- |
-| g,r | goto.rail | the rail |
-| g,c | goto.canvas | the Canvas |
-| g,h | goto.home | Home, the Assistant |
-| g,b / g,n / g,u | goto.brief / notes / updates | the Canvas's tabs |
-| g,w / g,o / g,k / g,i / g,$ / g,d | goto.wins / columns / knowledge / inbox / cost / docs | the Board's tabs |
-| g,v | view.toggle | Chat / Board |
-| g,t | goto.task | the task this Inbox, Wins or Docs row belongs to |
-| g,a | agent.jump | your tmux client to the agent's or project's window |
-
-### t: task
-
-| Key | Command | Does |
-| --- | --- | --- |
-| t,n | task.new | new task |
-| t,d | task.done | mark done |
-| t,o | task.reopen | reopen |
-| t,r | task.remind | remind me later |
-| t,w | task.win | pin as one of today's Wins / unpin |
-| t,p | task.priority | cycle priority |
-| t,k | task.kind | change kind |
-| t,m | task.move | move to a project |
-| t,W | task.waitOn | hand to a person |
-| t,e | task.editBrief | edit the brief (before it starts) |
-| t,i | task.info | everything Riker knows about the row |
-| t,s | task.story | story on / off |
-
-### x: clear off the rail
-
-| Key | Command | Does |
-| --- | --- | --- |
-| x,i | task.ignore | ignore: not work, dropped |
-| x,a | project.archive | archive the project |
-
-### a: agent
-
-| Key | Command | Does |
-| --- | --- | --- |
-| a,s | agent.start | start / continue |
-| a,S | agent.stop | stop and save |
-| a,u | agent.nudge | nudge to read new reviews / CI |
-| a,i | agent.type | type to the agent (chat tasks) |
-| a,a | actions.pick | the task actions picker |
-| a,{x} | actions.{name} | a task action's own key (`actions.<name>.key`) |
-
-### d: draft
-
-| Key | Command | Does |
-| --- | --- | --- |
-| d,y | draft.send | send (asks first) |
-| d,e | draft.edit | edit in $EDITOR |
-| d,r | draft.redraft | ask for a different draft |
-
-### o: open
-
-| Key | Command | Does |
-| --- | --- | --- |
-| o,o | open.link | the link, or pick one |
-| o,f | open.file | a file the agent made, in $EDITOR |
-| o,p | open.pr | the PR in ghdash on the Canvas |
-| o,s | open.story | read the task's story |
-| o,j | open.journal | read the project's journal |
-
-### p: project
-
-| Key | Command | Does |
-| --- | --- | --- |
-| p,e | project.edit | edit brief, goals, repos, docs |
-| p,i | project.talk | talk to the manager |
-| p,j | project.journal | journal on / off |
-| p,A | project.adopt | adopt a tmux session or stray claude |
-
-### y: a System task's proposal
-
-| Key | Command | Does |
-| --- | --- | --- |
-| y,y | system.accept | accept |
-| y,n | system.reject | reject |
-| y,d | system.diff | read the diff in revdiff |
-
-### f: rail filter
-
-| Key | Command | Does |
-| --- | --- | --- |
-| f,1 ... f,9 | filter.1 ... filter.9 | toggle that pill |
-| f,0 | filter.clear | every status |
-| f,f | filter.cycle | the next status with tasks |
-| f,s | filter.started | only started tasks |
-
-### i: Inbox row
-
-| Key | Command | Does |
-| --- | --- | --- |
-| i,m | inbox.make | make it a task (an idea: approve) |
-| i,x | inbox.read | dismiss (read) |
-| i,d | inbox.dismissIdea | dismiss the Advisor idea |
-| i,X | inbox.ignore | ignore: drop the task it made |
-| i,n | inbox.noise | noise filter from it |
-| i,u | inbox.retriage | re-run triage |
-| i,b | inbox.body | whole message / capped |
-| i,f | inbox.filter | next filter |
-| i,o | inbox.open | open the message's link |
-
-### w: Wins
-
-| Key | Command | Does |
-| --- | --- | --- |
-| w,t | wins.today | back to today |
-| w,c | wins.carry | pin an earlier day's open Win as today's |
-
-### D: Docs tab
-
-| Key | Command | Does |
-| --- | --- | --- |
-| D,o | docs.open | open it |
-| D,y | docs.copy | copy the address |
-| D,a | docs.attach | attach to another task |
-| D,x | docs.remove | take it off |
-| D,k | docs.kind | next kind |
-| D,p | docs.project | next project |
-| D,g | docs.group | group by project / one list |
-
-### r: Riker
-
-| Key | Command | Does |
-| --- | --- | --- |
-| r,p | poll.now | check GitHub and Slack now |
-| r,d | docs.brain | edit PERSONA / JOB / LEARNED |
-| r,c | status.open | connections and Advisor |
-| r,r | repos.open | repos and checkouts |
-| r,k | knowledge.write | write a knowledge entry |
-
-### Modals
-
-Each modal is its own scope: return ok, escape cancel, j/k move, and its
-own single letters (y copy, e edit in the reader, a/r in status). Same
-rule: unique in its scope, configurable by id.
+- Single keys: `j/k` (and arrows), `G`, `h/l` on the Board, `n/N` walk the
+  rail, `[`/`]` history, Enter, space, Esc, Tab, `/` search (go to
+  anything; the Inbox and Docs search their list), `:` palette, `?` help.
+- Chords: `ctrl+\` detach, `ctrl+e` rail, `ctrl+z` undo, `ctrl+c` quit;
+  in the box `ctrl+g` ($EDITOR) and `alt+j/k` (cards).
+- Typed fast: `k,j` from the box or an attached agent to the rail.
+- Groups: `g` go to (`g,g` top, `g,r` rail, `g,c` Canvas, `g,h` Home,
+  `g,v` view, `g,b/n/u` Canvas tabs, `g,w/o/k/i/$/d` Board tabs, `g,t` a
+  row's task, `g,a` tmux), `t` task, `x` clear (`x,i` ignore, `x,a`
+  archive), `a` agent, `d` draft, `o` open, `p` project, `y` a System
+  task's proposal, `f` rail filter, `i` Inbox, `w` Wins, `D` Docs tab, `r`
+  Riker.
+- Modals keep their own single keys (Enter, Esc, `j/k`, `y` copy, ...).
+- Enter, `/`, `h/l` and `g,t` on the Board are one command each; the
+  handler asks the tab which list it means.
 
 ## Footer and help
 
@@ -325,8 +167,9 @@ rule: unique in its scope, configurable by id.
 
 ## Settled in review
 
-- `q` quits today with no confirm; the draft keeps only `ctrl+c`.
-- `escape.rail` (`k,j`) and `goto.rail` (`g,r`) are two commands: one
-  leaves text, one moves focus from a pane.
-- Go-to-anything has no key of its own: `/` on the rail is it; attached,
-  `ctrl+\` then `/`.
+- `q` no longer quits: `ctrl+c` does.
+- `escape.rail` (`k,j`, leaving text) and `goto.rail` (`g,r`, from a pane)
+  are two commands.
+- Go-to-anything is `/`; attached, `ctrl+\` then `/`.
+- A new home never sees the "keys changed" toast: the onboarding offer,
+  the fixture day and the sim mark it seen (`core/notices.ts`).

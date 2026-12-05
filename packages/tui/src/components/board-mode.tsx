@@ -21,6 +21,7 @@ import {
   usePane,
   useScope,
   useTheme,
+  WhichKey,
 } from "@andycmaj/opentui-app";
 import { useToast } from "../context/toast";
 import { Commands } from "../commands";
@@ -33,7 +34,9 @@ import {
   type KnowledgeRow,
   type TaskRow,
 } from "@riker/core/types";
-import { BOARD_HELP_OPTIONS, BoardTab, type HelpCtx } from "../keymap";
+import { BoardTab, type HelpCtx } from "../keymap";
+
+type Handler = () => unknown;
 import { RikerFooter } from "./footer";
 import { boardTab, setBoardTab } from "./board-tab";
 import { CostTab } from "./cost-tab";
@@ -43,23 +46,24 @@ import { useWinsTab } from "./wins-tab";
 import { actionsFor } from "@riker/core/task-actions";
 import { PromptModal } from "./modals";
 import { useShell } from "./shell";
-import { duration, onPress, toneColor } from "./ui";
+import { duration, onPress, toneColor, useKeyFor } from "./ui";
 
 const Tab = BoardTab;
 type Tab = BoardTab;
-const TABS: { key: Tab; label: string }[] = [
-  { key: "wins", label: "1 Wins" },
-  { key: "columns", label: "2 Columns" },
-  { key: "knowledge", label: "3 Knowledge" },
-  { key: "inbox", label: "4 Inbox" },
-  { key: "cost", label: "5 Cost" },
-  { key: "docs", label: "6 Docs" },
+const TABS: { key: Tab; label: string; cmd: string }[] = [
+  { key: "wins", label: "Wins", cmd: Commands.BOARD_TAB_1 },
+  { key: "columns", label: "Columns", cmd: Commands.BOARD_TAB_2 },
+  { key: "knowledge", label: "Knowledge", cmd: Commands.BOARD_TAB_3 },
+  { key: "inbox", label: "Inbox", cmd: Commands.BOARD_TAB_4 },
+  { key: "cost", label: "Cost", cmd: Commands.BOARD_TAB_5 },
+  { key: "docs", label: "Docs", cmd: Commands.BOARD_TAB_6 },
 ];
 
 const tab = boardTab;
 const setTab = setBoardTab;
 
 export function BoardMode() {
+  const key = useKeyFor();
   const riker = useRiker();
   const theme = useTheme();
   const { showToast } = useToast();
@@ -188,6 +192,19 @@ export function BoardMode() {
     setRow(0);
   };
 
+  // Runs the first handler that does not decline (a tab's handler declines
+  // off its tab).
+  const first =
+    (...handlers: (Handler | undefined)[]) =>
+    (): false | void => {
+      for (const handler of handlers) {
+        if (handler && handler() !== false) {
+          return;
+        }
+      }
+      return false;
+    };
+
   useScope(
     "board",
     {
@@ -206,31 +223,44 @@ export function BoardMode() {
                   ? docs.move(-Infinity)
                   : costScroll?.scrollTo(0),
       [Commands.NAV_BOTTOM]: () => vertical(999),
-      [Commands.BOARD_LEFT]: () => horizontal(-1),
-      [Commands.BOARD_RIGHT]: () => horizontal(1),
-      [Commands.BOARD_TAB_1]: () => setTab(Tab.wins),
-      [Commands.BOARD_TAB_2]: () => setTab(Tab.columns),
-      [Commands.BOARD_TAB_3]: () => setTab(Tab.knowledge),
-      [Commands.BOARD_TAB_4]: () => setTab(Tab.inbox),
-      [Commands.BOARD_TAB_5]: () => setTab(Tab.cost),
-      [Commands.BOARD_TAB_6]: () => setTab(Tab.docs),
+      // One key, the tab's meaning: the first handler that takes it.
+      [Commands.BOARD_LEFT]: first(
+        () => horizontal(-1),
+        wins.commands[Commands.WINS_PREV_DAY],
+      ),
+      [Commands.BOARD_RIGHT]: first(
+        () => horizontal(1),
+        wins.commands[Commands.WINS_NEXT_DAY],
+      ),
+      [Commands.SEARCH_OPEN]: first(
+        inbox.commands[Commands.INBOX_SEARCH],
+        docs.commands[Commands.DOCUMENTS_SEARCH],
+      ),
+      [Commands.GOTO_TASK]: first(
+        inbox.commands[Commands.INBOX_GO],
+        wins.commands[Commands.WINS_GO],
+        docs.commands[Commands.DOCUMENTS_GO],
+      ),
       ...inbox.commands,
       ...wins.commands,
       ...docs.commands,
       [Commands.PROJECT_ADOPT]: () => void shell.actions.adopt(),
-      [Commands.REPOS]: () => void shell.actions.showRepos(),
       [Commands.MOVE_TO_PROJECT]: onTask(shell.actions.moveToProject),
-      [Commands.OPEN]: () => {
-        // Enter on the Inbox and Wins opens the row in place (INBOX_EXPAND,
-        // WINS_EXPAND).
-        if (tab() === Tab.inbox || tab() === Tab.wins || tab() === Tab.docs) {
-          return false;
-        }
-        const t = target();
-        if (t) {
-          openInChat(t);
-        }
-      },
+      // Enter on the Inbox, Wins and Docs opens the row in place.
+      [Commands.OPEN]: first(
+        inbox.commands[Commands.INBOX_EXPAND],
+        wins.commands[Commands.WINS_EXPAND],
+        docs.commands[Commands.DOCUMENTS_EXPAND],
+        () => {
+          if (tab() === Tab.inbox || tab() === Tab.wins || tab() === Tab.docs) {
+            return false;
+          }
+          const t = target();
+          if (t) {
+            openInChat(t);
+          }
+        },
+      ),
       [Commands.BOARD_COMPOSE_KNOWLEDGE]: composeKnowledge,
       [Commands.START]: onTask(shell.actions.start),
       [Commands.STOP]: onTask(shell.actions.stop),
@@ -267,7 +297,7 @@ export function BoardMode() {
     if (doc) {
       return doc;
     }
-    const label = TABS.find((x) => x.key === tab())?.label.replace(/^\d+ /, "");
+    const label = TABS.find((x) => x.key === tab())?.label;
     return `Board: ${label ?? tab()}`;
   };
 
@@ -336,7 +366,7 @@ export function BoardMode() {
                   }
                   bg={tab() === t.key ? theme.primary : undefined}
                   onMouseDown={onPress(() => setTab(t.key))}
-                >{` ${t.label} `}</text>
+                >{` ${key(t.cmd)} ${t.label} `}</text>
               )}
             </For>
           </box>
@@ -378,9 +408,10 @@ export function BoardMode() {
             </Match>
           </Switch>
         </box>
-        <RikerFooter ctx={ctx} options={BOARD_HELP_OPTIONS} />
+        <RikerFooter ctx={ctx} />
         <box height={1} flexShrink={0} />
       </box>
+      <WhichKey ctx={ctx} bottom={3} />
       <shell.Modals ctx={ctx} subject={subject} />
     </box>
   );

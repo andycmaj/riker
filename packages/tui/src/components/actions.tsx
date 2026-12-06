@@ -1452,6 +1452,18 @@ export function useActions(dialogs: Dialogs) {
     get: () => RailItem | null,
     typeInto: () => void,
   ): TaskActions {
+    // The project a row is in: its own row, or a task filed under it. The
+    // project's keys reach it from either.
+    const projectOf = (): number | null => {
+      const item = get();
+      if (item?.type === "project") {
+        return item.project.id;
+      }
+      if (item?.type !== "task") {
+        return null;
+      }
+      return riker.task(item.task.id)?.project_id ?? null;
+    };
     // Home is a conversation, not work: only typing, start/stop and info
     // reach it. A System task has its own three keys (accept, reject,
     // review) and typing; everything else declines it.
@@ -1515,8 +1527,13 @@ export function useActions(dialogs: Dialogs) {
         typeInto();
       },
       [Commands.PROJECT_TALK]: () => {
-        if (get()?.type !== "project") {
+        const id = projectOf();
+        if (id === null) {
           return false;
+        }
+        // From a task: the box speaks for the selected row, so the project's.
+        if (get()?.type !== "project") {
+          riker.select(`p${id}`);
         }
         typeInto();
       },
@@ -1543,11 +1560,11 @@ export function useActions(dialogs: Dialogs) {
         archiveProject(item.project.id);
       },
       [Commands.PROJECT_EDIT]: () => {
-        const item = get();
-        if (item?.type !== "project") {
+        const id = projectOf();
+        if (id === null) {
           return false;
         }
-        return editor.editProject(item.project.id);
+        return editor.editProject(id);
       },
       [Commands.EDIT_FILE]: () => {
         const item = get();
@@ -1573,11 +1590,11 @@ export function useActions(dialogs: Dialogs) {
         flipStory(item.task);
       },
       [Commands.JOURNAL_SWITCH]: () => {
-        const item = get();
-        if (item?.type !== "project") {
+        const id = projectOf();
+        if (id === null) {
           return false;
         }
-        flipJournal(item.project.id);
+        flipJournal(id);
       },
       [Commands.STORY_READ]: () => {
         const item = get();
@@ -1591,11 +1608,11 @@ export function useActions(dialogs: Dialogs) {
         readStory(item.task);
       },
       [Commands.JOURNAL_READ]: () => {
-        const item = get();
-        if (item?.type !== "project") {
+        const id = projectOf();
+        if (id === null) {
           return false;
         }
-        readJournal(item.project.id);
+        readJournal(id);
       },
       [Commands.INFO]: () => {
         const item = get();

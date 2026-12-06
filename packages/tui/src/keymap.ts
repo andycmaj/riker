@@ -74,6 +74,9 @@ export interface HelpCtx {
   // The Canvas shows a conversation as Q/A cards (Home, a project's
   // manager): j/k and the box's alt+j/k move card to card.
   cards?: boolean;
+  // A project's row, or a task filed under a project: the project's keys
+  // reach it.
+  inProject?: boolean;
 }
 
 // In tab order (g,w g,o g,k g,i g,$ g,d): Wins first.
@@ -261,6 +264,7 @@ const isTask = (c: HelpCtx) => c.item === "task";
 // a System task (Riker asking about its docs): it has its own keys.
 const isWork = (c: HelpCtx) =>
   isTask(c) && c.kind !== "home" && c.kind !== "system";
+const inProject = (c: HelpCtx) => Boolean(c.inProject);
 const isSystem = (c: HelpCtx) => isTask(c) && c.kind === "system";
 const onColumns = (c: HelpCtx) => c.board === BoardTab.columns;
 const onInbox = (c: HelpCtx) => c.board === BoardTab.inbox;
@@ -463,29 +467,29 @@ const taskActions: BindingSpec<HelpCtx>[] = [
     cmd: Commands.JOURNAL_READ,
     help: "read journal",
     desc: "read the project's journal as markdown (e there opens the file in $EDITOR)",
-    relevant: (c) => c.item === "project",
+    relevant: inProject,
   },
-  // A project's row.
+  // A project's row, or a task in the project: these act on the project.
   {
     key: "p,e",
     cmd: Commands.PROJECT_EDIT,
     help: "edit",
     desc: "edit the project's brief, goals, repos and docs in $EDITOR",
-    relevant: (c) => c.item === "project",
+    relevant: inProject,
   },
   {
     key: "p,i",
     cmd: Commands.PROJECT_TALK,
     help: "talk",
     desc: "talk to the project's manager (made on your first line)",
-    relevant: (c) => c.item === "project",
+    relevant: inProject,
   },
   {
     key: "p,j",
     cmd: Commands.JOURNAL_SWITCH,
     help: "journal",
     desc: "journal on/off: the project's file of finished sessions and task events",
-    relevant: (c) => c.item === "project",
+    relevant: inProject,
   },
   {
     key: "x,a",

@@ -197,6 +197,7 @@ export function ChatMode() {
         started: false,
         pr: false,
         cards: Boolean(manager),
+        inProject: true,
       };
     }
     const t = item.task;
@@ -219,6 +220,7 @@ export function ChatMode() {
       child,
       closed: isClosed(t),
       cards: talksInCards(t),
+      inProject: t.project_id !== null,
       actions: actionsFor(riker.desk.config(), riker.task(t.id) ?? t).map(
         (a) => a.name,
       ),

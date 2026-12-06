@@ -151,6 +151,29 @@ test("o,j on a project reads its journal as markdown, markers left out", async (
   expect(frame()).not.toContain("journal-entry-0241");
 });
 
+test("a task's project keys act on its project: o,j reads, p,i talks", async () => {
+  const { frame, press, goTo, frameWith } = await boot();
+  const task = store
+    .listTasks()
+    .find((t) => t.title === "CSV import fails on a BOM")!;
+  const project = store.getProject(task.project_id!)!;
+  writeJournal(
+    project,
+    "2026-11-24 10:00  RIKER-0001  task-journal-0241  (agent)",
+    new Date().toISOString(),
+  );
+  await goTo("CSV import");
+  await press("o,j");
+  const shown = await frameWith("task-journal-0241");
+  expect(shown).toContain(`${project.name} journal`);
+  await press("ESCAPE");
+  expect(frame()).not.toContain(`Project · ${project.name}`);
+  await press("p,i");
+  expect(await frameWith(`Project · ${project.name}`)).toContain(
+    `Project · ${project.name}`,
+  );
+});
+
 test("e on the journal edits a copy; an entry Riker wrote meanwhile is kept", async () => {
   const { frame, press, goTo, frameWith } = await boot();
   const project = store.listProjects().find((p) => p.name === "ledger fixes")!;

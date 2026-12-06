@@ -158,14 +158,14 @@ const PLACES: {
     where:
       "Chat, the rail's cursor on a coding task with a live agent and a PR",
     scopes: ["rail", "app"],
-    ctx: coding,
+    ctx: { ...coding, inProject: true },
   },
   {
     id: "rail-project",
     title: "Rail · a project",
     where: "Chat, the rail's cursor on a project heading",
     scopes: ["rail", "app"],
-    ctx: { ...quiet, item: "project" },
+    ctx: { ...quiet, item: "project", inProject: true },
   },
   {
     id: "home",

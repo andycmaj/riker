@@ -22,7 +22,7 @@ import { BoardTab, type HelpCtx } from "../keymap";
 import { useActions, useDialogs, type Actions, type Dialogs } from "./actions";
 import { FocusHelp } from "./focus-help";
 import { INBOX_KEY, setBoardTab } from "./board-tab";
-import { hasTabs, pickTab, TaskTab } from "./task-tabs";
+import { goToTab, hasTabs, showAgent, TaskTab } from "./task-tabs";
 import { SearchModal, StatusModal } from "./modals";
 import { RailLegend } from "./rail";
 import { useFocusBindings } from "./footer";
@@ -95,7 +95,7 @@ export function useShell(opts: {
       showToast("No tabs here: select a work task first");
       return;
     }
-    pickTab(item.task.id, tab);
+    goToTab(item.task.id, tab);
     riker.setMode(ViewMode.chat);
     focus.setActivePane("canvas");
   };
@@ -154,7 +154,14 @@ export function useShell(opts: {
       [Commands.NEW_TASK]: unlessTyping(actions.newTask),
       [Commands.REPOS]: unlessTyping(() => void actions.showRepos()),
       [Commands.GOTO_RAIL]: unlessTyping(() => toPane("rail")),
-      [Commands.GOTO_CANVAS]: unlessTyping(() => toPane("canvas")),
+      [Commands.GOTO_CANVAS]: unlessTyping(() => {
+        // A live agent under the task's tabs comes back.
+        const item = riker.selected();
+        if (item?.type === "task") {
+          showAgent(item.task.id);
+        }
+        toPane("canvas");
+      }),
       [Commands.CANVAS_TAB_1]: unlessTyping(() => toTaskTab(TaskTab.brief)),
       [Commands.CANVAS_TAB_2]: unlessTyping(() => toTaskTab(TaskTab.notes)),
       [Commands.CANVAS_TAB_3]: unlessTyping(() => toTaskTab(TaskTab.updates)),

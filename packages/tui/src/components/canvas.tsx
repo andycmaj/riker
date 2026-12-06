@@ -1,7 +1,8 @@
 // The Canvas: the selected row. A task is its header (the status lines)
 // over its tabs, Brief, Notes and Updates (task-tabs.tsx), or, while a
 // coding agent's terminal is open, that terminal (or ghdash on its PR,
-// while the owner has that open), with the draft pinned above the box.
+// while the owner has that open), with the draft pinned above the box. A
+// tab the owner goes to (g,b g,n g,u) covers the agent until g,c.
 // Home, a project's manager and a System task are their chat. A coding
 // task has no box: its agent is talked to in its terminal.
 
@@ -64,7 +65,15 @@ import { inTmux } from "@riker/core/driver";
 import { overseerCandidates } from "@riker/core/manager";
 import { timerLine } from "@riker/core/timers";
 import { TerminalHost } from "./agent-terminal";
-import { closedLine, hasTabs, pickTab, TaskTab, TaskTabs } from "./task-tabs";
+import {
+  closedLine,
+  goToTab,
+  hasTabs,
+  pickTab,
+  tabsOverAgent,
+  TaskTab,
+  TaskTabs,
+} from "./task-tabs";
 import { ActionCard, ChatTurn } from "./chat-turn";
 import { createQaLog, QaCards, talksInCards, type QaLog } from "./qa-cards";
 import { actionTermId, unlessTyping, type TaskActions } from "./task-actions";
@@ -118,8 +127,16 @@ function overTerminal(
 // that lands there now (a task action's answer) is out of sight.
 export function chatHidden(terminals: Terminals, task: TaskRow): boolean {
   return Boolean(
-    overTerminal(terminals, task.id) ?? agentTerminal(terminals, task),
+    overTerminal(terminals, task.id) ?? shownAgent(terminals, task),
   );
+}
+
+// The agent's terminal unless the owner went to a tab over it.
+function shownAgent(
+  terminals: Terminals,
+  task: TaskRow,
+): TermState | undefined {
+  return tabsOverAgent(task.id) ? undefined : agentTerminal(terminals, task);
 }
 
 // Whether the task's Canvas shows its tabs: work with no terminal over it.
@@ -151,8 +168,12 @@ export function Canvas(props: {
   });
   const term = createMemo(() => {
     const t = task();
-    return t ? agentTerminal(terminals, t) : undefined;
+    return t ? shownAgent(terminals, t) : undefined;
   });
+  const agentUnder = () => {
+    const t = task();
+    return Boolean(t && !term() && agentTerminal(terminals, t));
+  };
   // A review row under the selected task (core/reviews.ts): the Canvas
   // shows that review in place of the task's own body.
   const shownReview = createMemo((): string | null => {
@@ -176,7 +197,7 @@ export function Canvas(props: {
     if (!t || !tabbed() || editor()) {
       return false;
     }
-    pickTab(t.id, tab);
+    goToTab(t.id, tab);
   };
 
   // The conversation on the Canvas, read as Q/A cards: Home, or the
@@ -326,6 +347,7 @@ export function Canvas(props: {
                         <TaskTabs
                           task={t()}
                           width={width()}
+                          agent={agentUnder()}
                           scrollRef={(r) => (scrollRef = r)}
                         />
                       </Show>

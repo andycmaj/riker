@@ -577,7 +577,7 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       key: "g,c",
       cmd: Commands.GOTO_CANVAS,
       help: "canvas",
-      desc: "go to the Canvas",
+      desc: "go to the Canvas (a task's live agent: attached)",
     },
     {
       key: "g,h",
@@ -596,19 +596,19 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       key: "g,b",
       cmd: Commands.CANVAS_TAB_1,
       help: "brief",
-      desc: "go to the task's brief",
+      desc: "go to the task's brief (over its agent while one runs)",
     },
     {
       key: "g,n",
       cmd: Commands.CANVAS_TAB_2,
       help: "notes",
-      desc: "go to the task's notes",
+      desc: "go to the task's notes (over its agent while one runs)",
     },
     {
       key: "g,u",
       cmd: Commands.CANVAS_TAB_3,
       help: "updates",
-      desc: "go to the task's updates",
+      desc: "go to the task's updates (over its agent while one runs)",
     },
     {
       key: "g,w",

@@ -16,13 +16,14 @@ import {
   navBindings,
   useTheme,
   type BindingSpec,
+  type HelpBinding,
   type HelpRow,
 } from "@andycmaj/opentui-app";
-import { SCOPE_LABELS, type HelpCtx } from "../keymap";
+import { KEY_GROUPS, SCOPE_LABELS, type HelpCtx } from "../keymap";
 import { useFocusBindings } from "./footer";
 
-// Rows that say the same thing are one row: the rail's filter digits are
-// "1-8", not eight lines.
+// Rows that say the same thing are one row: the rail's filter pills are
+// "f1-f9", not nine lines.
 function mergeByDesc(rows: HelpRow[]): HelpRow[] {
   const out: HelpRow[] = [];
   for (const row of rows) {
@@ -36,14 +37,26 @@ function mergeByDesc(rows: HelpRow[]): HelpRow[] {
   return out.map((r) => ({ ...r, keys: digitRange(r.keys) }));
 }
 
+// "f1/f2/f3" -> "f1-f3": keys that differ only in a last digit, in a run.
 function digitRange(keys: string): string {
   const parts = keys.split("/");
-  const digits = parts.map(Number);
+  const lead = parts[0]?.slice(0, -1) ?? "";
+  const digits = parts.map((p) => Number(p.slice(-1)));
   const run =
     parts.length > 2 &&
-    parts.every((p) => /^[0-9]$/.test(p)) &&
-    digits.every((d, i) => i === 0 || d === digits[i - 1] + 1);
+    parts.every((p) => p.length === lead.length + 1 && p.startsWith(lead)) &&
+    parts.every((p) => /[0-9]$/.test(p)) &&
+    digits.every((d, i) => i === 0 || d === (digits[i - 1] ?? 0) + 1);
   return run ? `${parts[0]}-${parts[parts.length - 1]}` : keys;
+}
+
+// A binding's section: its sequence's group ("g go to"), else its scope.
+function sectionOf(b: HelpBinding): string {
+  const first = b.strokes?.[0];
+  if (b.strokes && b.strokes.length > 1 && first && KEY_GROUPS[first]) {
+    return `${first} · ${KEY_GROUPS[first]}`;
+  }
+  return SCOPE_LABELS[b.scope ?? "app"] ?? b.scope ?? "app";
 }
 
 // The card's rows besides its scrollbox: padding and header. The list takes
@@ -69,16 +82,25 @@ export function FocusHelp(props: {
   const dims = useTerminalDimensions();
   let scrollRef: ScrollBoxRenderable | undefined;
 
+  // The sequence groups first, in KEY_GROUPS' order, then each scope's
+  // own keys, innermost first.
   const groups = createMemo(() => {
-    const byScope = new Map<string, ReturnType<typeof bindings>>();
+    const bySection = new Map<string, HelpBinding[]>();
     for (const b of bindings()) {
-      const scope = b.scope ?? "app";
-      byScope.set(scope, [...(byScope.get(scope) ?? []), b]);
+      const section = sectionOf(b);
+      bySection.set(section, [...(bySection.get(section) ?? []), b]);
     }
-    return [...byScope].map(([scope, list]) => ({
-      title: SCOPE_LABELS[scope] ?? scope,
-      rows: mergeByDesc(mergeByCommand(list)),
-    }));
+    const order = Object.entries(KEY_GROUPS).map(([k, v]) => `${k} · ${v}`);
+    const rank = (title: string) => {
+      const i = order.indexOf(title);
+      return i < 0 ? order.length : i;
+    };
+    return [...bySection]
+      .map(([title, list]) => ({
+        title,
+        rows: mergeByDesc(mergeByCommand(list)),
+      }))
+      .sort((a, b) => rank(a.title) - rank(b.title));
   });
 
   const page = () => scrollRef?.viewport?.height ?? 8;

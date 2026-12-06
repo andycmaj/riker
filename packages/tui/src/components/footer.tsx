@@ -1,26 +1,19 @@
 // Key hints for the focused pane: the bindings reachable from it that apply
 // to the item under it (`helpBindings`), plus the view switch on the right.
 
+import { createMemo, For, Show, type Accessor } from "solid-js";
+import { useTerminalDimensions } from "@opentui/solid";
 import {
-  createMemo,
-  createSignal,
-  For,
-  onCleanup,
-  Show,
-  type Accessor,
-} from "solid-js";
-import type { TerminalCapabilities } from "@opentui/core";
-import { useRenderer, useTerminalDimensions } from "@opentui/solid";
-import {
+  formatKey,
   getHelpItems,
+  usePendingSequence,
   useReachableBindings,
   useTheme,
   type HelpBinding,
   type HelpItem,
-  type HelpItemOptions,
 } from "@andycmaj/opentui-app";
 import { useRiker, ViewMode } from "../context/riker";
-import { helpBindings, type HelpCtx } from "../keymap";
+import { helpBindings, KEY_GROUPS, type HelpCtx } from "../keymap";
 import { ModeSegments } from "./ui";
 
 const VIEW_MODES = [
@@ -28,27 +21,12 @@ const VIEW_MODES = [
   { mode: ViewMode.board, label: "Board" },
 ] as const;
 // The view chip's columns: each segment is its label padded and framed (4
-// more). Its key is v view among the hints, not on the chip.
+// more). Its key is g,v among the hints, not on the chip.
 const VIEW_CHIP_WIDTH = VIEW_MODES.reduce((n, m) => n + m.label.length + 4, 0);
 
 // "escape" reads better as "esc" in a hint line.
 const KEY_WORDS: Record<string, string> = { escape: "esc" };
 export const keyLabel = (keys: string) => KEY_WORDS[keys] ?? keys;
-
-// Whether the terminal sends ctrl+[ apart from Esc: only one speaking the
-// kitty keyboard protocol to Riker does (tmux folds the two into Esc). The
-// answer to opentui's query comes after start.
-function useKittyKeys(): Accessor<boolean> {
-  const renderer = useRenderer();
-  const [kitty, setKitty] = createSignal(
-    renderer.capabilities?.kitty_keyboard ?? false,
-  );
-  const update = (caps: TerminalCapabilities | null) =>
-    setKitty(caps?.kitty_keyboard ?? false);
-  renderer.on("capabilities", update);
-  onCleanup(() => renderer.off("capabilities", update));
-  return kitty;
-}
 
 // The reachable bindings that apply here, recomputed on focus, keymap and
 // context changes. The footer and the ? help both read this.
@@ -56,14 +34,11 @@ export function useFocusBindings(
   ctx: Accessor<HelpCtx>,
 ): Accessor<HelpBinding[]> {
   const reachable = useReachableBindings();
-  const kittyKeys = useKittyKeys();
   return () =>
-    helpBindings(reachable(), { ...ctx(), kittyKeys: kittyKeys() }).map(
-      (b) => ({
-        ...b,
-        keys: keyLabel(b.keys),
-      }),
-    );
+    helpBindings(reachable(), ctx()).map((b) => ({
+      ...b,
+      keys: keyLabel(b.keys),
+    }));
 }
 
 // Drop hints from the end until the line fits, but keep "? help" last: it is
@@ -86,21 +61,24 @@ export function fitHints(items: HelpItem[], width: number): HelpItem[] {
   return help ? [...out, help] : out;
 }
 
-export function RikerFooter(props: {
-  ctx: Accessor<HelpCtx>;
-  left?: number;
-  options?: HelpItemOptions;
-}) {
+// A sequence's prefixes fold into one hint each ("g go to"); one typed so
+// far leads the line at once ("g… go to"), before the which-key popup.
+export function RikerFooter(props: { ctx: Accessor<HelpCtx>; left?: number }) {
   const theme = useTheme();
   const riker = useRiker();
   const dims = useTerminalDimensions();
   const bindings = useFocusBindings(() => props.ctx());
-  const visible = createMemo(() =>
-    fitHints(
-      getHelpItems(bindings(), props.options),
+  const pending = usePendingSequence();
+  const visible = createMemo(() => {
+    const typed = pending();
+    const items = getHelpItems(bindings(), { groups: KEY_GROUPS });
+    return fitHints(
+      typed
+        ? [{ keys: `${formatKey(typed)}…`, text: KEY_GROUPS[typed] ?? "" }]
+        : items,
       dims().width - (props.left ?? 0) - 4 - 2 - VIEW_CHIP_WIDTH,
-    ),
-  );
+    );
+  });
 
   return (
     <box

@@ -2,6 +2,7 @@
 // pressing the key would. Clicks land where the frame shows the words.
 
 import { afterEach, expect, test } from "bun:test";
+import { pressKeys } from "./support/keys";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -95,7 +96,7 @@ async function boot(
     await settle();
   };
   const press = async (key: string) => {
-    setup.mockInput.pressKey(key);
+    pressKeys(setup.mockInput, key);
     await settle();
   };
   const line = (words: string, from = 0, to = Infinity) =>
@@ -116,7 +117,7 @@ async function boot(
     }
   };
   const showAgent = async () => {
-    setup.mockInput.pressKey("\\", { ctrl: true });
+    setup.mockInput.pressKey("/");
     await settle();
     for (const c of "CSV import") {
       setup.mockInput.pressKey(c);
@@ -172,9 +173,9 @@ test("a click on a filter pill toggles it", async () => {
   const s = await boot();
   const pills = s.line("◈ 2");
   await s.click("◈ 2", 0, RAIL);
-  expect(s.frame()).toContain("· 0 all");
+  expect(s.frame()).toContain("f0 all ·");
   await s.click("◈ 2", 0, RAIL);
-  expect(s.frame()).not.toContain("· 0 all");
+  expect(s.frame()).not.toContain("f0 all ·");
   expect(s.line("◈ 2")).toBe(pills);
 });
 
@@ -194,21 +195,18 @@ test("the footer's view chip: a click on Board or Chat goes there", async () => 
 
 test("a click on a Board tab switches to it", async () => {
   const s = await boot();
-  await s.press("v");
+  await s.press("g,v");
   expect(s.frame()).toContain("Agent board");
-  await s.click("5 Cost");
+  await s.click("g$ Cost");
   expect(boardTab()).toBe(BoardTab.cost);
-  await s.click("4 Inbox");
+  await s.click("gi Inbox");
   expect(boardTab()).toBe(BoardTab.inbox);
 });
-
-const ctrl = { ctrl: true };
 
 // The Inbox's filter, cursor and search are the module's, kept from other
 // tests: its first pill puts the first two back, / clears a search.
 async function freshInbox(s: Awaited<ReturnType<typeof boot>>) {
-  await s.press("v");
-  await s.press("4");
+  await s.press("g,i");
   await s.click("actionable");
   if (s.frame().includes('/ "')) {
     await s.press("/");
@@ -245,8 +243,7 @@ test("Inbox: a click on a filter pill filters by it", async () => {
 
 test("Columns: a click on a card puts the cursor on it", async () => {
   const s = await boot();
-  await s.press("v");
-  await s.press("2");
+  await s.press("g,o");
   expect(s.frame()).toContain("agent idle (2)");
   await s.click("Retry webhook");
   expect(s.frame()).toContain("agent idle (2/2)");
@@ -254,8 +251,7 @@ test("Columns: a click on a card puts the cursor on it", async () => {
 
 test("Knowledge: a click on an entry shows it", async () => {
   const s = await boot();
-  await s.press("v");
-  await s.press("3");
+  await s.press("g,k");
   const title = () => s.frame().split("\n")[3];
   expect(title()).toContain("Bank CSVs carry a UTF-8 BOM");
   await s.click("Inter-company transfers");
@@ -265,7 +261,7 @@ test("Knowledge: a click on an entry shows it", async () => {
 
 test("Go to: a click on a row opens it", async () => {
   const s = await boot();
-  s.setup.mockInput.pressKey("\\", ctrl);
+  s.setup.mockInput.pressKey("/");
   await s.settle();
   expect(s.frame()).toContain("Go to");
   await s.click("RIKER-0008 Rotate staging certs");
@@ -406,12 +402,12 @@ test("text selected on a lit band stays readable", async () => {
 
 test("a click on a tab, a pill or a row selects no text", async () => {
   const s = await boot();
-  await s.press("v");
+  await s.press("g,v");
   const none = () => !s.setup.renderer.hasSelection;
-  await s.setup.mockMouse.pressDown(...xy(s, "6 Docs"));
+  await s.setup.mockMouse.pressDown(...xy(s, "gd Docs"));
   await s.settle();
   expect(none()).toBe(true);
-  await s.setup.mockMouse.release(...xy(s, "6 Docs"));
+  await s.setup.mockMouse.release(...xy(s, "gd Docs"));
   await s.settle();
   expect(none()).toBe(true);
   await s.click("file");

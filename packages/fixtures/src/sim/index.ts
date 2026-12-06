@@ -17,6 +17,7 @@ import {
   type BrainResult,
 } from "@riker/core/brain";
 import { DEFAULT_CONFIG, fixedConfig } from "@riker/core/config";
+import { markNoticesSeen } from "@riker/core/notices";
 import { openDb, useDb } from "@riker/core/db";
 import { ensureDocs } from "@riker/core/docs";
 import { Engine } from "@riker/core/engine";
@@ -163,6 +164,7 @@ export function installSim(opts: SimOptions): {
   process.env.RIKER_HOME = demoHome(process.env, "riker-sim-");
   useDb(openDb());
   ensureDocs();
+  markNoticesSeen();
   const file = statePath(paths.home());
   // The onboarding interview is not what the sim is for.
   store.kvSet("onboard.offered", new Date().toISOString());

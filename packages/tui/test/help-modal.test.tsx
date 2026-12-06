@@ -57,7 +57,7 @@ test("the help is at least 80% of the terminal's width", async () => {
 test("the rail's colors come before the keys", async () => {
   const lines = (await openHelp(160)).split("\n");
   const legend = lines.findIndex((l) => l.includes("The rail's colors"));
-  const keys = lines.findIndex((l) => l.includes("j/down"));
+  const keys = lines.findIndex((l) => l.includes("g · go to"));
   expect(legend).toBeGreaterThan(-1);
   expect(keys).toBeGreaterThan(legend);
 });

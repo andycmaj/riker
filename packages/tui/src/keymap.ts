@@ -5,17 +5,20 @@
 // (`helpBindings`), so neither lists a key that would do nothing here.
 
 import {
-  baseAppBindings,
+  applyKeyOverrides,
   dropShadowed,
-  navBindings,
   type BindingSpec,
   type HelpBinding,
+  type KeyGroups,
   type KeymapTable,
+  type KeyOverrides,
+  type KeyTiming,
+  type RefusedOverride,
 } from "@andycmaj/opentui-app";
 import { Commands } from "./commands";
-import type { NavKeys } from "@riker/core/config";
+import type { KeysConfig, LegacyKeysConfig } from "@riker/core/config";
 import { RAIL_FILTERS } from "@riker/core/rail";
-import { CHILD_ACTIONS, type ChildKind } from "./rail-child";
+import { CHILD_ACTIONS, ChildKind } from "./rail-child";
 
 // What the footer needs to know to show only the moves that apply.
 export interface HelpCtx {
@@ -68,15 +71,15 @@ export interface HelpCtx {
   docOwned?: boolean;
   // A Docs row someone attached, so it can be taken off.
   docRemovable?: boolean;
-  // The terminal sends ctrl+[ apart from Esc (the kitty keyboard protocol;
-  // never inside tmux). Without it ctrl+[ is Esc, so back is not offered.
-  kittyKeys?: boolean;
   // The Canvas shows a conversation as Q/A cards (Home, a project's
   // manager): j/k and the box's alt+j/k move card to card.
   cards?: boolean;
+  // A project's row, or a task filed under a project: the project's keys
+  // reach it.
+  inProject?: boolean;
 }
 
-// In tab order (keys 1-6): Wins first.
+// In tab order (g,w g,o g,k g,i g,$ g,d): Wins first.
 export const BoardTab = {
   wins: "wins",
   columns: "columns",
@@ -138,13 +141,11 @@ function altKeys(): Map<string, string> {
 }
 
 // Keys whose handlers still act while the chat box has focus (shell.tsx
-// wraps the rest in unlessTyping).
+// wraps the rest in unlessTyping; a key that types never dispatches there).
 const WORK_WHILE_TYPING = new Set<string>([
   Commands.FOCUS_NEXT,
-  Commands.GO_BACK,
-  Commands.GO_HOME,
   Commands.SIDEBAR_TOGGLE,
-  Commands.POLL_NOW,
+  Commands.APP_QUIT,
 ]);
 
 // Hide a binding from the footer and help while typing: its handler declines
@@ -165,12 +166,40 @@ function quietWhileTyping(
 export const CHAT_PANES = ["rail", "canvas", "input"];
 export const BOARD_PANES = ["board"];
 
-const listNav = navBindings().filter(
-  (b) => b.cmd !== Commands.SCROLL_PAGEUP && b.cmd !== Commands.SCROLL_PAGEDOWN,
-);
+// Sequence prefixes: the footer shows each as one hint, the which-key popup
+// marks it as a group. No prefix is a movement key (j k h l n N G), and g's
+// own g is the top of a list.
+export const KEY_GROUPS: KeyGroups = {
+  g: "go to",
+  t: "task",
+  x: "clear",
+  a: "agent",
+  d: "draft",
+  o: "open",
+  p: "project",
+  y: "proposal",
+  f: "filter",
+  i: "inbox",
+  w: "wins",
+  D: "docs",
+  r: "riker",
+};
 
-// The rail's filter bar: a digit toggles its pill, as tilt-tui's resource
-// filter does. Digits mean nothing else on the rail.
+// Movement in a list: vim's, with g,g for the top since g starts sequences.
+const listNav = (): BindingSpec<HelpCtx>[] => [
+  { key: "j", cmd: Commands.NAV_DOWN, desc: "down" },
+  { key: "down", cmd: Commands.NAV_DOWN, desc: "down" },
+  { key: "k", cmd: Commands.NAV_UP, desc: "up" },
+  { key: "up", cmd: Commands.NAV_UP, desc: "up" },
+  { key: "g,g", cmd: Commands.NAV_TOP, desc: "top" },
+  { key: "G", cmd: Commands.NAV_BOTTOM, desc: "bottom" },
+];
+const pageNav = (): BindingSpec<HelpCtx>[] => [
+  { key: "pageup", cmd: Commands.SCROLL_PAGEUP, desc: "page up" },
+  { key: "pagedown", cmd: Commands.SCROLL_PAGEDOWN, desc: "page down" },
+];
+
+// The rail's filter bar: f then the pill's digit, as the bar numbers them.
 export const FILTER_COMMANDS = [
   Commands.FILTER_1,
   Commands.FILTER_2,
@@ -185,29 +214,29 @@ export const FILTER_COMMANDS = [
 
 const railFilters: BindingSpec<HelpCtx>[] = [
   {
-    key: "f",
+    key: "f,f",
     cmd: Commands.FILTER_CYCLE,
-    desc: "filter by status: the next one with tasks",
     help: "filter",
+    desc: "filter by status: the next one with tasks",
   },
   {
-    key: "0",
+    key: "f,0",
     cmd: Commands.FILTER_CLEAR,
-    desc: "filter: show every status",
     help: "all",
+    desc: "filter: show every status",
     relevant: (c) => Boolean(c.filtered),
   },
   // Not a pill: it narrows every status to tasks whose agent has ever run.
   {
-    key: "shift+f",
+    key: "f,s",
     cmd: Commands.FILTER_STARTED,
-    desc: "filter: only started tasks (hide never-started ones), on / off",
     help: "started",
+    desc: "filter: only started tasks (hide never-started ones), on / off",
   },
-  // One desc for all, so the ? help shows them as one "1-8" row; the rail's
-  // filter bar names each pill beside its digit.
+  // One desc for all, so the ? help shows them as one "f1-f9" row; the
+  // rail's filter bar names each pill beside its digit.
   ...RAIL_FILTERS.map((_, i) => ({
-    key: `${i + 1}`,
+    key: `f,${i + 1}`,
     cmd: FILTER_COMMANDS[i],
     desc: "filter: toggle that status pill (the bar above the rail)",
   })),
@@ -235,6 +264,7 @@ const isTask = (c: HelpCtx) => c.item === "task";
 // a System task (Riker asking about its docs): it has its own keys.
 const isWork = (c: HelpCtx) =>
   isTask(c) && c.kind !== "home" && c.kind !== "system";
+const inProject = (c: HelpCtx) => Boolean(c.inProject);
 const isSystem = (c: HelpCtx) => isTask(c) && c.kind === "system";
 const onColumns = (c: HelpCtx) => c.board === BoardTab.columns;
 const onInbox = (c: HelpCtx) => c.board === BoardTab.inbox;
@@ -245,377 +275,413 @@ const onDoc = (c: HelpCtx) => onDocs(c) && c.item === "doc";
 const inboxMessage = (c: HelpCtx) =>
   onInbox(c) && (c.item === "message" || c.item === "fyi");
 
-// The actions on a row, the same from the rail and from the Canvas.
-const taskActions: BindingSpec<HelpCtx>[] = [
+// A row's agent: start, stop, nudge, type, actions. Shared by the rail, the
+// Canvas and the Board's cards.
+const agentKeys = (
+  startRelevant: (c: HelpCtx) => boolean,
+): BindingSpec<HelpCtx>[] => [
   {
-    key: "y",
-    cmd: Commands.SEND,
-    desc: "send the draft (asks first)",
-    help: "send",
-    relevant: (c) => c.hasDraft,
-  },
-  {
-    key: "e",
-    cmd: Commands.EDIT_DRAFT,
-    desc: "edit the draft in $EDITOR",
-    help: "edit",
-    relevant: (c) => c.hasDraft,
-  },
-  // Shares e with the draft; a task with a draft has started, so they never
-  // both apply.
-  {
-    key: "e",
-    cmd: Commands.EDIT_BRIEF,
-    desc: "edit the brief in $EDITOR (before it starts)",
-    help: "brief",
-    relevant: (c) => isWork(c) && !c.started && !c.hasDraft,
-  },
-  {
-    key: "shift+e",
-    cmd: Commands.REDRAFT,
-    desc: "ask for a different draft",
-    relevant: (c) => c.hasDraft,
-  },
-  {
-    key: "s",
+    key: "a,s",
     cmd: Commands.START,
     desc: "start / continue the agent",
     help: "start",
-    relevant: (c) => isWork(c) && !c.live,
+    relevant: startRelevant,
   },
   {
-    key: "shift+s",
+    key: "a,S",
     cmd: Commands.STOP,
     desc: "stop the agent and save",
     help: "stop",
     relevant: (c) => c.live,
   },
   {
-    key: "shift+t",
+    key: "a,u",
+    cmd: Commands.NUDGE,
+    help: "nudge",
+    desc: "nudge the agent to read new reviews / CI",
+    relevant: (c) => c.coding,
+  },
+  {
+    key: "a,a",
+    cmd: Commands.ACTIONS,
+    help: "actions",
+    desc: "actions: summarize the work, ... (pick one)",
+    relevant: isWork,
+  },
+  {
+    key: "g,a",
     cmd: Commands.JUMP,
-    desc: "jump your tmux client to the agent's window",
-    help: "jump",
+    help: "tmux",
+    desc: "jump your tmux client to the agent's or project's window",
     relevant: (c) => c.coding || c.item === "project",
   },
+];
+
+// The actions on a row, the same from the rail and from the Canvas.
+const taskActions: BindingSpec<HelpCtx>[] = [
+  ...agentKeys((c) => isWork(c) && !c.live),
   {
-    key: "shift+m",
-    cmd: Commands.MOVE_TO_PROJECT,
-    desc: "move it to a project",
-    relevant: (c) => c.coding,
+    key: "a,i",
+    cmd: Commands.TYPE,
+    help: "type",
+    desc: "type to the agent",
+    relevant: (c) => isTask(c) && !c.coding,
+  },
+  // Its draft.
+  {
+    key: "d,y",
+    cmd: Commands.SEND,
+    desc: "send the draft (asks first)",
+    help: "send",
+    relevant: (c) => c.hasDraft,
   },
   {
-    key: "u",
-    cmd: Commands.NUDGE,
-    desc: "nudge the agent to read new reviews / CI",
-    help: "nudge",
-    relevant: (c) => c.coding,
+    key: "d,e",
+    cmd: Commands.EDIT_DRAFT,
+    help: "edit",
+    desc: "edit the draft in $EDITOR",
+    relevant: (c) => c.hasDraft,
   },
-  // d means done on an open row and reopen on a closed one.
   {
-    key: "d",
+    key: "d,r",
+    cmd: Commands.REDRAFT,
+    help: "redraft",
+    desc: "ask for a different draft",
+    relevant: (c) => c.hasDraft,
+  },
+  // The task itself.
+  {
+    key: "t,d",
     cmd: Commands.DONE,
-    desc: "mark done",
     help: "done",
+    desc: "mark done",
     relevant: (c) => isWork(c) && !c.closed,
   },
   {
-    key: "d",
+    key: "t,o",
     cmd: Commands.REOPEN,
-    desc: "reopen (done or dropped; its agent does not start)",
     help: "reopen",
+    desc: "reopen (done or dropped; its agent does not start)",
     relevant: (c) => isWork(c) && Boolean(c.closed),
   },
   {
-    key: "r",
+    key: "t,r",
     cmd: Commands.REMIND,
-    desc: "remind me later",
     help: "later",
+    desc: "remind me later",
     relevant: isWork,
   },
   {
-    key: "w",
+    key: "t,w",
     cmd: Commands.WIN,
-    desc: "pin as one of today's Wins / unpin",
     help: "win",
-    relevant: isWork,
-  },
-  // x clears the row off the rail, and what that means depends on the row:
-  // one command per meaning, so the footer and help name the one that applies.
-  {
-    key: "x",
-    cmd: Commands.IGNORE,
-    desc: "ignore: not work, dropped (ctrl+z or d undoes)",
-    help: "ignore",
-    relevant: isWork,
-  },
-  // J flips a row's session write-up: a task's story, a project's journal.
-  {
-    key: "shift+j",
-    cmd: Commands.STORY_SWITCH,
-    desc: "story on/off: the task's state of play, kept from each finished session",
-    help: "story",
+    desc: "pin as one of today's Wins / unpin",
     relevant: isWork,
   },
   {
-    key: "shift+j",
-    cmd: Commands.JOURNAL_SWITCH,
-    desc: "journal on/off: the project's file of finished sessions and task events",
-    help: "journal",
-    relevant: (c) => c.item === "project",
-  },
-  // V reads it, rendered as markdown; e in the reader opens $EDITOR.
-  {
-    key: "shift+v",
-    cmd: Commands.STORY_READ,
-    desc: "read the task's story as markdown (e there rewrites it in $EDITOR)",
-    help: "read story",
-    relevant: isWork,
-  },
-  {
-    key: "shift+v",
-    cmd: Commands.JOURNAL_READ,
-    desc: "read the project's journal as markdown (e there opens the file in $EDITOR)",
-    help: "read journal",
-    relevant: (c) => c.item === "project",
-  },
-  {
-    key: "x",
-    cmd: Commands.PROJECT_ARCHIVE,
-    desc: "archive the project",
-    help: "archive",
-    relevant: (c) => c.item === "project",
-  },
-  // A System task's keys share y, e and x with the draft's and the work's;
-  // a System task never has a draft and is never work.
-  {
-    key: "y",
-    cmd: Commands.DOC_ACCEPT,
-    desc: "System: accept (take the shipped doc, write the drafts, or start the interview)",
-    help: "accept",
-    relevant: (c) => isSystem(c) && !c.hasDraft,
-  },
-  {
-    key: "x",
-    cmd: Commands.DOC_REJECT,
-    desc: "System: reject (keep your doc, or skip)",
-    help: "reject",
-    relevant: isSystem,
-  },
-  {
-    key: "e",
-    cmd: Commands.DOC_REVIEW,
-    desc: "System: read the diff in revdiff (notes you leave redraft it)",
-    help: "diff",
-    relevant: (c) => isSystem(c) && !c.hasDraft,
-  },
-  // Shares e with the task's brief and draft; each declines the other's rows.
-  {
-    key: "e",
-    cmd: Commands.PROJECT_EDIT,
-    desc: "edit the project's brief, goals, repos and docs in $EDITOR",
-    help: "brief",
-    relevant: (c) => c.item === "project",
-  },
-  {
-    key: "p",
+    key: "t,p",
     cmd: Commands.PRIORITY,
+    help: "priority",
     desc: "cycle priority",
     relevant: isWork,
   },
   {
-    key: "t",
+    key: "t,k",
     cmd: Commands.KIND,
+    help: "kind",
     desc: "change what kind of work it is",
     relevant: isWork,
   },
   {
-    key: "shift+w",
+    key: "t,m",
+    cmd: Commands.MOVE_TO_PROJECT,
+    help: "move",
+    desc: "move it to a project",
+    relevant: (c) => c.coding,
+  },
+  {
+    key: "t,W",
     cmd: Commands.WAIT_ON,
+    help: "wait on",
     desc: "hand it to a person (waiting on them)",
     relevant: isWork,
   },
   {
-    key: "o",
+    key: "t,e",
+    cmd: Commands.EDIT_BRIEF,
+    help: "brief",
+    desc: "edit the brief in $EDITOR (before it starts)",
+    relevant: (c) => isWork(c) && !c.started,
+  },
+  {
+    key: "t,i",
+    cmd: Commands.INFO,
+    help: "info",
+    desc: "everything Riker knows about it",
+    relevant: (c) => c.item !== null,
+  },
+  {
+    key: "t,s",
+    cmd: Commands.STORY_SWITCH,
+    help: "story",
+    desc: "story on/off: the task's state of play, kept from each finished session",
+    relevant: isWork,
+  },
+  {
+    key: "x,i",
+    cmd: Commands.IGNORE,
+    help: "ignore",
+    desc: "ignore: not work, dropped (ctrl+z or t,o undoes)",
+    relevant: isWork,
+  },
+  // What it links to.
+  {
+    key: "o,o",
     cmd: Commands.OPEN_URL,
+    help: "open",
     desc: "open the link, or pick: its PRs and threads, a URL on the task, a file the agent made",
   },
   {
-    key: "shift+o",
+    key: "o,f",
     cmd: Commands.EDIT_FILE,
+    help: "edit file",
     desc: "edit a file the agent made in $EDITOR",
     relevant: isTask,
   },
   {
-    key: "shift+p",
+    key: "o,p",
     cmd: Commands.PR_DASH,
-    desc: "the PR row's PR in ghdash, on the Canvas (several ask; again closes)",
     help: "PR",
+    desc: "the PR row's PR in ghdash, on the Canvas (several ask; again closes)",
     relevant: (c) => c.pr,
   },
   {
-    key: "shift+i",
-    cmd: Commands.INFO,
-    desc: "everything Riker knows about it",
-    help: "info",
-    relevant: (c) => c.item !== null,
-  },
-  // A coding task has no chat box: its agent is talked to in its terminal.
-  {
-    key: "i",
-    cmd: Commands.TYPE,
-    desc: "type to the agent",
-    help: "type",
-    relevant: (c) => isTask(c) && !c.coding,
+    key: "o,s",
+    cmd: Commands.STORY_READ,
+    help: "read story",
+    desc: "read the task's story as markdown (e there rewrites it in $EDITOR)",
+    relevant: isWork,
   },
   {
-    key: "i",
+    key: "o,j",
+    cmd: Commands.JOURNAL_READ,
+    help: "read journal",
+    desc: "read the project's journal as markdown (e there opens the file in $EDITOR)",
+    relevant: inProject,
+  },
+  // A project's row, or a task in the project: these act on the project.
+  {
+    key: "p,e",
+    cmd: Commands.PROJECT_EDIT,
+    help: "edit",
+    desc: "edit the project's brief, goals, repos and docs in $EDITOR",
+    relevant: inProject,
+  },
+  {
+    key: "p,i",
     cmd: Commands.PROJECT_TALK,
-    desc: "talk to the project's manager (made on your first line)",
     help: "talk",
+    desc: "talk to the project's manager (made on your first line)",
+    relevant: inProject,
+  },
+  {
+    key: "p,j",
+    cmd: Commands.JOURNAL_SWITCH,
+    help: "journal",
+    desc: "journal on/off: the project's file of finished sessions and task events",
+    relevant: inProject,
+  },
+  {
+    key: "x,a",
+    cmd: Commands.PROJECT_ARCHIVE,
+    help: "archive",
+    desc: "archive the project",
     relevant: (c) => c.item === "project",
   },
+  // A System task: Riker's proposal about its docs.
   {
-    key: ".",
-    cmd: Commands.ACTIONS,
-    desc: "actions: summarize the work, ... (pick one)",
-    help: "actions",
-    relevant: isWork,
+    key: "y,y",
+    cmd: Commands.DOC_ACCEPT,
+    desc: "System: accept (take the shipped doc, write the drafts, or start the interview)",
+    help: "accept",
+    relevant: isSystem,
+  },
+  {
+    key: "y,n",
+    cmd: Commands.DOC_REJECT,
+    help: "reject",
+    desc: "System: reject (keep your doc, or skip)",
+    relevant: isSystem,
+  },
+  {
+    key: "y,d",
+    cmd: Commands.DOC_REVIEW,
+    help: "diff",
+    desc: "System: read the diff in revdiff (notes you leave redraft it)",
+    relevant: isSystem,
   },
 ];
 
-// Back has two chords. ctrl+o (vim's jump back) gets through tmux and a
-// legacy terminal; ctrl+[ only where the terminal speaks the kitty protocol
-// to Riker (elsewhere it is the Esc byte).
-export const BACK_CHORD = "ctrl+o";
-export const KITTY_BACK_CHORD = "ctrl+[";
-export const HOME_CHORD = "ctrl+a";
-
-// The navigation keys and the config field that moves each.
-const NAV_DEFAULTS: Required<NavKeys> = {
-  goTo: "ctrl+\\",
-  back: "[",
-  forward: "]",
-};
-const NAV_COMMANDS: Record<keyof NavKeys, string> = {
-  goTo: Commands.GO_TO,
-  back: Commands.HISTORY_BACK,
-  forward: Commands.HISTORY_FORWARD,
-};
-
 const defaultKeymap: KeymapTable<HelpCtx> = {
   app: quietWhileTyping([
-    ...(baseAppBindings as BindingSpec<HelpCtx>[]),
     {
-      key: "v",
-      cmd: Commands.VIEW_TOGGLE,
-      desc: "switch Chat / Board",
-      help: "view",
+      key: ":",
+      cmd: Commands.PALETTE_OPEN,
+      desc: "command palette",
+      help: "commands",
     },
+    { key: "?", cmd: Commands.HELP_OPEN, desc: "keyboard help", help: "help" },
+    { key: "tab", cmd: Commands.FOCUS_NEXT, desc: "next pane" },
+    { key: "ctrl+c", cmd: Commands.APP_QUIT, desc: "quit" },
+    // Attached too (the terminal's scope lets it through): the agent loses
+    // ctrl+e (end of line in claude's prompt; End still works).
     {
-      key: "a",
-      cmd: Commands.ASK_OPEN,
-      desc: "Home: ask the Assistant anything",
-      help: "home",
-      relevant: (c) => c.kind !== "home",
+      key: "ctrl+e",
+      cmd: Commands.SIDEBAR_TOGGLE,
+      desc: "show / hide the rail",
     },
-    {
-      key: "n",
-      cmd: Commands.WALK_NEXT,
-      desc: "next (walk the rail)",
-      help: "next",
-    },
-    {
-      key: "b",
-      cmd: Commands.WALK_BACK,
-      desc: "previous (walk the rail backwards)",
-    },
-    {
-      key: "/",
-      cmd: Commands.SEARCH_OPEN,
-      desc: "search the rail: words, RIKER-23, #412, @someone",
-      help: "search",
-      // The Inbox's and Docs' / search their own lists.
-      relevant: (c) => c.board !== BoardTab.inbox && c.board !== BoardTab.docs,
-    },
-    // The go-to chord works while typing and while attached (see terminal):
-    // it is a control key, so it never reaches the box or the agent.
-    {
-      key: NAV_DEFAULTS.goTo,
-      cmd: Commands.GO_TO,
-      desc: "go to anything: search the rail from anywhere, recent rows first",
-      help: "go to",
-    },
-    {
-      key: NAV_DEFAULTS.back,
-      cmd: Commands.HISTORY_BACK,
-      desc: "back to where you were (history)",
-    },
-    {
-      key: NAV_DEFAULTS.forward,
-      cmd: Commands.HISTORY_FORWARD,
-      desc: "forward again (history)",
-    },
-    // Control chords, bound in a layer of their own that no pane or modal
-    // shadows (shell.tsx), and in the terminal's table so they get past an
-    // attached agent. ctrl+[ is the Esc byte in a legacy terminal and inside
-    // tmux, which folds it into Esc whatever extended-keys says: only a
-    // terminal speaking the kitty protocol to Riker sends it apart. There
-    // Esc keeps its own meaning (and still reaches the agent). ctrl+o works
-    // in both, so it is the one the footer names.
-    {
-      key: BACK_CHORD,
-      cmd: Commands.GO_BACK,
-      desc: "back from anywhere: closes the dialog, leaves the box or the agent, then goes back",
-      help: "back",
-    },
-    {
-      key: KITTY_BACK_CHORD,
-      cmd: Commands.GO_BACK,
-      desc: "back from anywhere: closes the dialog, leaves the box or the agent, then goes back",
-      relevant: (c) => c.kittyKeys !== false,
-    },
-    // The chat box loses ctrl+a (start of line); home still does it.
-    {
-      key: HOME_CHORD,
-      cmd: Commands.GO_HOME,
-      desc: "Home: the Assistant, from anywhere",
-      relevant: (c) => c.kind !== "home",
-    },
-    { key: "shift+n", cmd: Commands.NEW_TASK, desc: "new task" },
     // Raw mode turns off the terminal's suspend, so ctrl+z reaches Riker. An
-    // attached agent still gets it (not in the terminal scope), and the
-    // chat box keeps it (quietWhileTyping).
+    // attached agent still gets it (not in the terminal scope).
     {
       key: "ctrl+z",
       cmd: Commands.UNDO,
       desc: "undo the last move (yours or the Assistant's)",
-      help: "undo",
     },
     {
-      key: "ctrl+r",
+      key: "/",
+      cmd: Commands.SEARCH_OPEN,
+      desc: "search: go to anything, recent rows first (the Inbox and Docs search their list)",
+      help: "search",
+    },
+    { key: "n", cmd: Commands.WALK_NEXT, desc: "next (walk the rail)" },
+    { key: "N", cmd: Commands.WALK_PREV, desc: "previous (walk the rail)" },
+    // Back closes a dialog and leaves the box first, so it lands on the rail.
+    {
+      key: "[",
+      cmd: Commands.HISTORY_BACK,
+      desc: "back to where you were (history)",
+    },
+    {
+      key: "]",
+      cmd: Commands.HISTORY_FORWARD,
+      desc: "forward again (history)",
+    },
+    // g: go to.
+    {
+      key: "g,r",
+      cmd: Commands.GOTO_RAIL,
+      help: "rail",
+      desc: "go to the rail",
+    },
+    {
+      key: "g,c",
+      cmd: Commands.GOTO_CANVAS,
+      help: "canvas",
+      desc: "go to the Canvas (a task's live agent: attached)",
+    },
+    {
+      key: "g,h",
+      cmd: Commands.GO_HOME,
+      help: "home",
+      desc: "go Home: the Assistant",
+      relevant: (c) => c.kind !== "home",
+    },
+    {
+      key: "g,v",
+      cmd: Commands.VIEW_TOGGLE,
+      help: "view",
+      desc: "switch Chat / Board",
+    },
+    {
+      key: "g,b",
+      cmd: Commands.CANVAS_TAB_1,
+      help: "brief",
+      desc: "go to the task's brief (over its agent while one runs)",
+    },
+    {
+      key: "g,n",
+      cmd: Commands.CANVAS_TAB_2,
+      help: "notes",
+      desc: "go to the task's notes (over its agent while one runs)",
+    },
+    {
+      key: "g,u",
+      cmd: Commands.CANVAS_TAB_3,
+      help: "updates",
+      desc: "go to the task's updates (over its agent while one runs)",
+    },
+    {
+      key: "g,w",
+      cmd: Commands.BOARD_TAB_1,
+      help: "wins",
+      desc: "go to the Board: Wins",
+    },
+    {
+      key: "g,o",
+      cmd: Commands.BOARD_TAB_2,
+      help: "columns",
+      desc: "go to the Board: columns",
+    },
+    {
+      key: "g,k",
+      cmd: Commands.BOARD_TAB_3,
+      help: "knowledge",
+      desc: "go to the Board: knowledge",
+    },
+    {
+      key: "g,i",
+      cmd: Commands.BOARD_TAB_4,
+      help: "inbox",
+      desc: "go to the Board: Inbox",
+    },
+    {
+      key: "g,$",
+      cmd: Commands.BOARD_TAB_5,
+      help: "cost",
+      desc: "go to the Board: cost",
+    },
+    {
+      key: "g,d",
+      cmd: Commands.BOARD_TAB_6,
+      help: "docs",
+      desc: "go to the Board: Docs",
+    },
+    { key: "t,n", cmd: Commands.NEW_TASK, help: "new task", desc: "new task" },
+    // r: Riker itself.
+    {
+      key: "r,p",
       cmd: Commands.POLL_NOW,
+      help: "poll",
       desc: "check GitHub and Slack now",
     },
     {
-      key: "shift+d",
+      key: "r,d",
       cmd: Commands.DOCS_OPEN,
+      help: "brain docs",
       desc: "edit PERSONA / JOB / LEARNED ...",
     },
     {
-      key: "shift+c",
+      key: "r,c",
       cmd: Commands.STATUS_OPEN,
+      help: "connections",
       desc: "connections and Advisor status",
+    },
+    {
+      key: "r,r",
+      cmd: Commands.REPOS,
+      help: "repos",
+      desc: "repos: where each is checked out, and checkouts to add",
     },
   ]),
   rail: [
-    ...(listNav as BindingSpec<HelpCtx>[]),
+    ...listNav(),
     { key: "return", cmd: Commands.OPEN, desc: "select it" },
+    // A project folds; a +N row shows its task's other nested rows.
     {
       key: "space",
       cmd: Commands.FOLD,
-      desc: "fold / unfold the project's tasks",
-      help: "fold",
-      relevant: (c) => c.item === "project",
+      desc: "fold / unfold the project's tasks, or show a task's other nested rows",
+      relevant: (c) => c.item === "project" || c.child === ChildKind.more,
     },
     ...childBindings,
     ...railFilters,
@@ -624,39 +690,18 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
   // The chat box sits inside the Canvas, so all of these are reachable from
   // it, and all decline while it has focus.
   canvas: quietWhileTyping([
-    ...(navBindings() as BindingSpec<HelpCtx>[]),
+    ...listNav(),
+    ...pageNav(),
     {
       key: "space",
       cmd: Commands.CARD_TOGGLE,
       desc: "open / fold the Q/A card",
-      help: "fold",
       relevant: (c) => Boolean(c.cards),
     },
     {
       key: "escape",
       cmd: Commands.BACK_TO_RAIL,
       desc: "back to the rail",
-      help: "rail",
-    },
-    // The footer folds the three into "1-3 tabs" (CHAT_HELP_OPTIONS).
-    {
-      key: "1",
-      cmd: Commands.CANVAS_TAB_1,
-      desc: "tab: brief",
-      help: "tabs",
-      relevant: (c) => Boolean(c.canvasTabs),
-    },
-    {
-      key: "2",
-      cmd: Commands.CANVAS_TAB_2,
-      desc: "tab: notes",
-      relevant: (c) => Boolean(c.canvasTabs),
-    },
-    {
-      key: "3",
-      cmd: Commands.CANVAS_TAB_3,
-      desc: "tab: updates",
-      relevant: (c) => Boolean(c.canvasTabs),
     },
     ...taskActions,
   ]),
@@ -695,6 +740,7 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       desc: "open / fold the Q/A card (empty box)",
       help: "fold",
       relevant: (c) => Boolean(c.cards),
+      typing: true,
     },
     {
       key: "ctrl+g",
@@ -708,13 +754,12 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       desc: "leave the box",
       help: "leave",
     },
-    // As it detaches from an agent. jk or kj typed fast does the same
-    // (rail-chord.ts): two letters, so no binding here.
     {
-      key: "ctrl+]",
-      cmd: Commands.INPUT_TO_RAIL,
-      desc: "back to the rail (or type jk / kj fast)",
+      key: "k,j",
+      cmd: Commands.ESCAPE_RAIL,
+      desc: "back to the rail (typed fast)",
       help: "rail",
+      escape: true,
     },
   ],
   // While an error toast is up, over every pane and modal (its layer
@@ -729,60 +774,25 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
     },
   ],
   // Reserved while a terminal is attached: every other key goes to it,
-  // except in the editor, which gets no ctrl key at all (ctrl+] detaches;
-  // the others here do nothing there).
+  // except in the editor, which gets no ctrl key at all (ctrl+\ detaches;
+  // ctrl+e does nothing there).
   terminal: [
     {
-      key: "ctrl+]",
+      key: "ctrl+\\",
       cmd: Commands.TERMINAL_DETACH,
-      desc: "detach from the terminal (on an agent, or type jk / kj fast)",
+      desc: "detach from the terminal",
       help: "detach",
     },
+    // On an agent only (a split in its window, the editor and ghdash get
+    // every j and k at once).
     {
-      key: NAV_DEFAULTS.goTo,
-      cmd: Commands.GO_TO,
-      desc: "detach and go to anything",
-      help: "go to",
+      key: "k,j",
+      cmd: Commands.ESCAPE_RAIL,
+      desc: "detach, back to the rail (typed fast, on an agent)",
+      help: "rail",
+      escape: true,
     },
-    // Reserved, so the agent never gets ctrl+t (claude's todo list): it
-    // still has it in its own window, where this lands you. Detached, the
-    // same jump is shift+t. A terminal with no agent (ghdash) is sent the
-    // key as typed.
-    {
-      key: "ctrl+t",
-      cmd: Commands.TERMINAL_JUMP,
-      desc: "detach and jump your tmux client to the agent's window (prefix L comes back)",
-      help: "tmux",
-    },
-    // Reserved on an agent (a terminal with no agent, ghdash, is sent the
-    // key as typed): detach, then back or Home as anywhere else. The
-    // agent loses ctrl+o (claude's transcript toggle, by the owner's
-    // choice), ctrl+[ (Esc still reaches it) and ctrl+a (start of line
-    // in claude's prompt, and tmux's prefix where that is C-a). Each back
-    // chord has a command of its own here, so a terminal with no agent is
-    // sent the byte of the key pressed.
-    {
-      key: BACK_CHORD,
-      cmd: Commands.TERMINAL_BACK,
-      desc: "detach and go back",
-      help: "back",
-    },
-    {
-      key: KITTY_BACK_CHORD,
-      cmd: Commands.TERMINAL_KITTY_BACK,
-      desc: "detach and go back",
-      relevant: (c) => c.kittyKeys !== false,
-    },
-    {
-      key: HOME_CHORD,
-      cmd: Commands.GO_HOME,
-      desc: "detach and go to the Assistant",
-      help: "home",
-    },
-    // Reserved, so the rail toggles while attached as it does anywhere (by
-    // the owner's choice): the agent loses ctrl+e (end of line in
-    // claude's prompt; End still works). You stay attached either way. A
-    // terminal with no agent (ghdash) is sent the key as typed.
+    // A terminal with no agent (ghdash) is sent the key as typed.
     {
       key: "ctrl+e",
       cmd: Commands.SIDEBAR_TOGGLE,
@@ -791,361 +801,259 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
     },
   ],
   board: [
-    ...(listNav as BindingSpec<HelpCtx>[]),
+    ...listNav(),
+    ...pageNav(),
+    // Columns move between columns; Wins between days.
     {
       key: "h",
       cmd: Commands.BOARD_LEFT,
-      desc: "column left",
-      relevant: onColumns,
+      desc: "left: the column before; Wins: a day earlier",
+      relevant: (c) => onColumns(c) || onWins(c),
     },
     {
       key: "left",
       cmd: Commands.BOARD_LEFT,
-      desc: "column left",
-      relevant: onColumns,
+      desc: "left: the column before; Wins: a day earlier",
+      relevant: (c) => onColumns(c) || onWins(c),
     },
     {
       key: "l",
       cmd: Commands.BOARD_RIGHT,
-      desc: "column right",
-      relevant: onColumns,
+      desc: "right: the next column; Wins: a day later (never past today)",
+      relevant: (c) => onColumns(c) || (onWins(c) && !c.winsToday),
     },
     {
       key: "right",
       cmd: Commands.BOARD_RIGHT,
-      desc: "column right",
-      relevant: onColumns,
+      desc: "right: the next column; Wins: a day later (never past today)",
+      relevant: (c) => onColumns(c) || (onWins(c) && !c.winsToday),
     },
-    // The footer folds the six into "1-6 tabs" (BOARD_HELP_OPTIONS).
-    { key: "1", cmd: Commands.BOARD_TAB_1, desc: "tab: wins", help: "tabs" },
-    { key: "2", cmd: Commands.BOARD_TAB_2, desc: "tab: columns" },
-    { key: "3", cmd: Commands.BOARD_TAB_3, desc: "tab: knowledge" },
-    { key: "4", cmd: Commands.BOARD_TAB_4, desc: "tab: inbox" },
-    { key: "5", cmd: Commands.BOARD_TAB_5, desc: "tab: cost" },
-    { key: "6", cmd: Commands.BOARD_TAB_6, desc: "tab: docs" },
+    // Enter opens the card in Chat; on the Inbox, Wins and Docs it opens the
+    // row in place (how triage routed it, that day's events, the address).
     {
       key: "return",
       cmd: Commands.OPEN,
-      desc: "open the task in Chat, or jump to the project's session",
+      desc: "open: the task in Chat; an Inbox, Wins or Docs row in place",
       help: "open",
+      relevant: (c) => c.item !== null,
+    },
+    // The Inbox's and Docs' / search their own lists; elsewhere the rail.
+    {
+      key: "/",
+      cmd: Commands.SEARCH_OPEN,
+      desc: "search: the Inbox and Docs their list; elsewhere go to anything",
+      help: "search",
+    },
+    {
+      key: "g,t",
+      cmd: Commands.GOTO_TASK,
+      help: "go to task",
+      desc: "go to the task this row belongs to",
       relevant: (c) =>
-        c.item !== null && !onInbox(c) && !onWins(c) && !onDocs(c),
+        (onWins(c) && c.item !== null) ||
+        (onInbox(c) && Boolean(c.inboxTask)) ||
+        (onDoc(c) && Boolean(c.docOwned)),
+    },
+    ...agentKeys(
+      (c) => !c.live && (isWork(c) || (onInbox(c) && Boolean(c.inboxWork))),
+    ),
+    {
+      key: "t,d",
+      cmd: Commands.DONE,
+      help: "done",
+      desc: "mark done",
+      relevant: (c) => isWork(c) && !c.closed,
+    },
+    {
+      key: "t,o",
+      cmd: Commands.REOPEN,
+      help: "reopen",
+      desc: "reopen (done or dropped; its agent does not start)",
+      relevant: (c) => isWork(c) && Boolean(c.closed),
+    },
+    {
+      key: "t,m",
+      cmd: Commands.MOVE_TO_PROJECT,
+      help: "move",
+      desc: "move the task to a project",
+      relevant: (c) => isTask(c) || (onInbox(c) && Boolean(c.inboxWork)),
+    },
+    {
+      key: "o,p",
+      cmd: Commands.PR_DASH,
+      help: "PR",
+      desc: "its PR in ghdash (in Chat)",
+      relevant: (c) => c.pr && !onDocs(c),
+    },
+    // Strays are agents too: the agents' view adopts them.
+    {
+      key: "p,A",
+      cmd: Commands.PROJECT_ADOPT,
+      help: "adopt",
+      desc: "adopt a tmux session or a stray claude as a project",
+      relevant: onColumns,
+    },
+    {
+      key: "r,k",
+      cmd: Commands.BOARD_COMPOSE_KNOWLEDGE,
+      help: "write",
+      desc: "write a knowledge entry",
+      relevant: (c) => c.board === BoardTab.knowledge,
     },
     // Wins: a day's Wins and what else got done, the day before beside it.
     {
-      key: "return",
-      cmd: Commands.WINS_EXPAND,
-      desc: "Wins: show or hide what happened to it that day",
-      help: "details",
-      relevant: (c) => onWins(c) && c.item !== null,
-    },
-    {
-      key: "t",
-      cmd: Commands.WINS_GO,
-      desc: "Wins: go to the task",
-      help: "go to task",
-      relevant: (c) => onWins(c) && c.item !== null,
-    },
-    {
-      key: "z",
+      key: "w,c",
       cmd: Commands.WINS_CARRY,
-      desc: "Wins: pin an earlier day's open Win as one of today's again",
       help: "win today",
+      desc: "Wins: pin an earlier day's open Win as one of today's again",
       relevant: (c) => onWins(c) && Boolean(c.winCarry),
     },
     {
-      key: "h",
-      cmd: Commands.WINS_PREV_DAY,
-      desc: "Wins: a day earlier",
-      help: "earlier",
-      relevant: onWins,
-    },
-    {
-      key: "left",
-      cmd: Commands.WINS_PREV_DAY,
-      desc: "Wins: a day earlier",
-      relevant: onWins,
-    },
-    {
-      key: "l",
-      cmd: Commands.WINS_NEXT_DAY,
-      desc: "Wins: a day later (never past today)",
-      help: "later",
-      relevant: (c) => onWins(c) && !c.winsToday,
-    },
-    {
-      key: "right",
-      cmd: Commands.WINS_NEXT_DAY,
-      desc: "Wins: a day later (never past today)",
-      relevant: (c) => onWins(c) && !c.winsToday,
-    },
-    {
-      key: "0",
+      key: "w,t",
       cmd: Commands.WINS_TODAY,
-      desc: "Wins: back to today",
       help: "today",
+      desc: "Wins: back to today",
       relevant: (c) => onWins(c) && !c.winsToday,
     },
     // Docs: every link and doc Riker holds, one row per address.
     {
-      key: "return",
-      cmd: Commands.DOCUMENTS_EXPAND,
-      desc: "Docs: show or hide the address, who attached it and where",
-      help: "details",
-      relevant: onDoc,
-    },
-    {
-      key: "o",
+      key: "D,o",
       cmd: Commands.DOCUMENTS_OPEN_LINK,
-      desc: "Docs: open it (a web link in the browser, a file in $EDITOR)",
       help: "open",
+      desc: "Docs: open it (a web link in the browser, a file in $EDITOR)",
       relevant: onDoc,
     },
     {
-      key: "t",
-      cmd: Commands.DOCUMENTS_GO,
-      desc: "Docs: go to the task or project it belongs to",
-      help: "go to",
-      relevant: (c) => onDoc(c) && Boolean(c.docOwned),
-    },
-    {
-      key: "y",
+      key: "D,y",
       cmd: Commands.DOCUMENTS_COPY,
-      desc: "Docs: copy the address",
       help: "copy",
+      desc: "Docs: copy the address",
       relevant: onDoc,
     },
     {
-      key: "shift+l",
+      key: "D,a",
       cmd: Commands.DOCUMENTS_ATTACH,
-      desc: "Docs: attach it to another task",
       help: "attach",
+      desc: "Docs: attach it to another task",
       relevant: onDoc,
     },
     {
-      key: "x",
+      key: "D,x",
       cmd: Commands.DOCUMENTS_REMOVE,
-      desc: "Docs: take it off where it was attached (asks first; nothing outside Riker changes)",
       help: "remove",
+      desc: "Docs: take it off where it was attached (asks first; nothing outside Riker changes)",
       relevant: (c) => onDoc(c) && Boolean(c.docRemovable),
     },
     {
-      key: "f",
+      key: "D,k",
       cmd: Commands.DOCUMENTS_KIND,
-      desc: "Docs: next kind (PR, issue, doc, thread, file, other)",
       help: "kind",
+      desc: "Docs: next kind (PR, issue, doc, thread, file, other)",
       relevant: onDocs,
     },
     {
-      key: "p",
+      key: "D,p",
       cmd: Commands.DOCUMENTS_PROJECT,
-      desc: "Docs: next project",
       help: "project",
+      desc: "Docs: next project",
       relevant: onDocs,
     },
     {
-      key: "shift+p",
+      key: "D,g",
       cmd: Commands.DOCUMENTS_GROUP,
-      desc: "Docs: group by project, or one list",
       help: "group",
-      relevant: onDocs,
-    },
-    {
-      key: "/",
-      cmd: Commands.DOCUMENTS_SEARCH,
-      desc: "Docs: search title, address, kind, task and project",
-      help: "search",
+      desc: "Docs: group by project, or one list",
       relevant: onDocs,
     },
     // The Inbox: every message triage saw and every Advisor idea.
     {
-      key: "return",
-      cmd: Commands.INBOX_EXPAND,
-      desc: "Inbox: show or hide how triage routed it",
-      help: "chain",
-      relevant: (c) => onInbox(c) && c.item !== null,
-    },
-    {
-      key: "f",
-      cmd: Commands.INBOX_FILTER,
-      desc: "Inbox: next filter",
-      help: "filter",
-      relevant: onInbox,
-    },
-    {
-      key: "/",
-      cmd: Commands.INBOX_SEARCH,
-      desc: "Inbox: search subject, sender and source",
-      help: "search",
-      relevant: onInbox,
-    },
-    {
-      key: "t",
-      cmd: Commands.INBOX_GO,
-      desc: "Inbox: go to the task it made or joined (an open idea: the task it is about)",
-      help: "go to task",
-      relevant: (c) => onInbox(c) && Boolean(c.inboxTask),
-    },
-    {
-      key: "m",
+      key: "i,m",
       cmd: Commands.MAKE_TASK,
-      desc: "Inbox: make it a task (an idea: approve it)",
       help: "make task",
+      desc: "Inbox: make it a task (an idea: approve it)",
       relevant: (c) =>
         onInbox(c) &&
         ((c.item === "idea" && !c.handled) ||
           (inboxMessage(c) && !c.inboxTask)),
     },
     {
-      key: "x",
+      key: "i,d",
       cmd: Commands.DISMISS_IDEA,
-      desc: "Inbox: dismiss the Advisor idea",
       help: "dismiss",
+      desc: "Inbox: dismiss the Advisor idea",
       relevant: (c) => onInbox(c) && c.item === "idea" && !c.handled,
     },
-    // x on any message clears it off "actionable" and changes nothing else:
-    // the task it made or joined stays. Undoing that task is X, and only on
-    // the message that made it, never one that joined someone else's.
+    // i,x on any message clears it off "actionable" and changes nothing
+    // else: the task it made or joined stays. Undoing that task is x,i, and
+    // only on the message that made it, never one that joined another's.
     {
-      key: "x",
+      key: "i,x",
       cmd: Commands.INBOX_READ,
-      desc: "Inbox: dismiss it (marked read, it leaves actionable; its task stays)",
       help: "dismiss",
+      desc: "Inbox: dismiss it (marked read, it leaves actionable; its task stays)",
       relevant: (c) => inboxMessage(c) && !c.inboxRead,
     },
     {
-      key: "shift+x",
+      key: "x,i",
       cmd: Commands.IGNORE,
-      desc: "Inbox: ignore (drops the task it made; ctrl+z undoes)",
       help: "ignore",
+      desc: "Inbox: ignore (drops the task it made; ctrl+z undoes)",
       relevant: (c) =>
         onInbox(c) && c.item === "message" && Boolean(c.inboxMade),
     },
     {
-      key: "o",
+      key: "o,o",
       cmd: Commands.OPEN_URL,
-      desc: "Inbox: open the message's link",
-      help: "open link",
+      help: "open",
+      desc: "open the link (an Inbox message's)",
       relevant: inboxMessage,
     },
     {
-      key: "shift+f",
+      key: "i,f",
+      cmd: Commands.INBOX_FILTER,
+      help: "filter",
+      desc: "Inbox: next filter",
+      relevant: onInbox,
+    },
+    {
+      key: "i,n",
       cmd: Commands.INBOX_NOISE,
-      desc: "Inbox: create noise filter (triage files its like as FYI)",
       help: "noise filter",
+      desc: "Inbox: create noise filter (triage files its like as FYI)",
       relevant: (c) => inboxMessage(c) && !c.inboxTask,
     },
     {
-      key: "shift+u",
+      key: "i,u",
       cmd: Commands.INBOX_RETRIAGE,
-      desc: "Inbox: re-run triage on it",
       help: "re-triage",
+      desc: "Inbox: re-run triage on it",
       relevant: (c) => inboxMessage(c) && !c.inboxTask,
     },
     {
-      key: "shift+b",
+      key: "i,b",
       cmd: Commands.INBOX_BODY,
-      desc: "Inbox: show the whole message, or cap it again",
       help: "body",
+      desc: "Inbox: show the whole message, or cap it again",
       relevant: inboxMessage,
-    },
-    {
-      key: "c",
-      cmd: Commands.BOARD_COMPOSE_KNOWLEDGE,
-      desc: "write a knowledge entry",
-      help: "write",
-      relevant: (c) => c.board === BoardTab.knowledge,
-    },
-    // Strays are agents too: the agents' view adopts them.
-    {
-      key: "shift+a",
-      cmd: Commands.PROJECT_ADOPT,
-      desc: "adopt a tmux session or a stray claude as a project",
-      help: "adopt",
-      relevant: onColumns,
-    },
-    {
-      key: "s",
-      cmd: Commands.START,
-      desc: "start / continue the agent",
-      help: "start",
-      relevant: (c) =>
-        !c.live && (isWork(c) || (onInbox(c) && Boolean(c.inboxWork))),
-    },
-    {
-      key: "shift+s",
-      cmd: Commands.STOP,
-      desc: "stop the agent and save",
-      help: "stop",
-      relevant: (c) => c.live,
-    },
-    {
-      key: "shift+t",
-      cmd: Commands.JUMP,
-      desc: "jump your tmux client to the agent's or project's window",
-      help: "jump",
-      relevant: (c) => c.coding || c.item === "project",
-    },
-    {
-      key: "u",
-      cmd: Commands.NUDGE,
-      desc: "nudge the agent about new feedback",
-      relevant: (c) => c.coding,
-    },
-    {
-      key: "d",
-      cmd: Commands.DONE,
-      desc: "mark done",
-      help: "done",
-      relevant: (c) => isWork(c) && !c.closed,
-    },
-    {
-      key: "d",
-      cmd: Commands.REOPEN,
-      desc: "reopen (done or dropped; its agent does not start)",
-      help: "reopen",
-      relevant: (c) => isWork(c) && Boolean(c.closed),
-    },
-    {
-      key: ".",
-      cmd: Commands.ACTIONS,
-      desc: "actions: summarize the work, ... (pick one)",
-      help: "actions",
-      relevant: isWork,
-    },
-    {
-      key: "shift+m",
-      cmd: Commands.MOVE_TO_PROJECT,
-      desc: "move the task to a project",
-      relevant: (c) => isTask(c) || (onInbox(c) && Boolean(c.inboxWork)),
-    },
-    {
-      key: "shift+p",
-      cmd: Commands.PR_DASH,
-      desc: "its PR in ghdash (in Chat)",
-      help: "PR",
-      relevant: (c) => c.pr && !onDocs(c),
-    },
-    {
-      key: "shift+r",
-      cmd: Commands.REPOS,
-      desc: "repos: where each is checked out, and checkouts to add",
     },
   ],
 };
 
-// The binding table with config's navigation keys in place of the defaults,
-// in every scope that binds them (the go-to chord is in the terminal's too,
-// which lets it past an attached agent), and a key per task action that
-// asks for one (config.json `actions.<name>.key`), on the rail and Canvas.
+// The binding table with config's keys laid over the defaults (`keys.bind`,
+// an older config's names under it) and a key per task action that asks for
+// one (config.json `actions.<name>.key`), on the rail and Canvas. What could
+// not apply comes back in `refused`.
 export function buildKeymap(
-  keys: NavKeys = {},
+  keys: KeysConfig & LegacyKeysConfig = {},
   actions: ActionKey[] = [],
-): KeymapTable<HelpCtx> {
-  const nav = withNavKeys(keys);
-  const { bound } = actionKeys(actions, nav);
+): { table: KeymapTable<HelpCtx>; refused: RefusedOverride[] } {
+  const { table: laid, refused } = applyKeyOverrides(defaultKeymap, {
+    ...legacyBinds(keys),
+    ...keys.bind,
+  });
+  const { bound } = actionKeys(actions, laid);
   if (bound.length === 0) {
-    return nav;
+    return { table: laid, refused };
   }
   const specs: BindingSpec<HelpCtx>[] = bound.map((a) => ({
     key: a.key,
@@ -1158,35 +1066,65 @@ export function buildKeymap(
       isWork(c) && (c.actions?.includes(a.name) ?? true),
   }));
   return {
-    ...nav,
-    rail: [...(nav.rail ?? []), ...specs],
-    canvas: [...(nav.canvas ?? []), ...quietWhileTyping(specs)],
+    table: {
+      ...laid,
+      rail: [...(laid.rail ?? []), ...specs],
+      canvas: [...(laid.canvas ?? []), ...quietWhileTyping(specs)],
+    },
+    refused,
   };
 }
 
-function withNavKeys(keys: NavKeys): KeymapTable<HelpCtx> {
-  const byCmd = new Map<string, string>();
-  for (const [field, cmd] of Object.entries(NAV_COMMANDS) as [
-    keyof NavKeys,
-    string,
-  ][]) {
-    const key = keys[field];
-    if (key && key !== NAV_DEFAULTS[field]) {
-      byCmd.set(cmd, key);
-    }
+// An older config's key names as overrides: goTo was the search chord, back
+// and forward history, railChord the two-letter way to the rail.
+export function legacyBinds(keys: LegacyKeysConfig): KeyOverrides {
+  const out: KeyOverrides = {};
+  if (keys.goTo) {
+    out[Commands.SEARCH_OPEN] = keys.goTo;
   }
-  if (byCmd.size === 0) {
-    return defaultKeymap;
+  if (keys.back) {
+    out[Commands.HISTORY_BACK] = keys.back;
   }
-  return Object.fromEntries(
-    Object.entries(defaultKeymap).map(([scope, specs]) => [
-      scope,
-      specs.map((spec) => {
-        const key = byCmd.get(spec.cmd);
-        return key ? { ...spec, key } : spec;
-      }),
-    ]),
-  );
+  if (keys.forward) {
+    out[Commands.HISTORY_FORWARD] = keys.forward;
+  }
+  const chord = keys.railChord?.find((c) => c.length === 2);
+  if (keys.railChord && !chord) {
+    out[Commands.ESCAPE_RAIL] = null;
+  } else if (chord) {
+    out[Commands.ESCAPE_RAIL] = `${chord[0]},${chord[1]}`;
+  }
+  return out;
+}
+
+// The names of an older config's keys that are now read through `bind`.
+export function legacyKeyNames(keys: LegacyKeysConfig): string[] {
+  return (["goTo", "back", "forward", "railChord", "railChordMs"] as const)
+    .filter((k) => keys[k] !== undefined)
+    .map((k) => `keys.${k}`);
+}
+
+// How long sequences wait, config's over the defaults (an older config's
+// railChordMs is the escape window).
+export function keyTiming(
+  keys: KeysConfig & LegacyKeysConfig = {},
+): Partial<KeyTiming> {
+  const ms = (v: number | undefined) =>
+    typeof v === "number" && v > 0 ? v : undefined;
+  const out: Partial<KeyTiming> = {};
+  const escape = ms(keys.escapeMs) ?? ms(keys.railChordMs);
+  if (escape) {
+    out.escapeMs = escape;
+  }
+  const whichKey = ms(keys.whichKeyMs);
+  if (whichKey) {
+    out.whichKeyMs = whichKey;
+  }
+  const sequence = ms(keys.sequenceMs);
+  if (sequence) {
+    out.sequenceMs = sequence;
+  }
+  return out;
 }
 
 // A task action's own key: what config asks for, by the action's name.
@@ -1238,13 +1176,3 @@ export function actionKeys(
 }
 
 export const keymap = defaultKeymap;
-
-// Footer folding for the Board's tab digits.
-export const BOARD_HELP_OPTIONS = {
-  combinedKeys: { [Commands.BOARD_TAB_1]: "1-6" },
-};
-
-// And the Canvas's.
-export const CHAT_HELP_OPTIONS = {
-  combinedKeys: { [Commands.CANVAS_TAB_1]: "1-3" },
-};

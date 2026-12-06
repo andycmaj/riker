@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { pressKeys } from "./support/keys";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -56,14 +57,14 @@ test("a start in flight shows on the rail and the Canvas, and s again is refused
   await settle();
   expect(setup.captureCharFrame()).toContain(task.title);
 
-  setup.mockInput.pressKey("s");
+  pressKeys(setup.mockInput, "a,s");
   await settle();
   const during = setup.captureCharFrame();
   expect(during).toContain("starting agent…");
   expect(during).toContain("starting the agent…");
   expect(engine.desk.isStarting(ID)).toBe(true);
 
-  setup.mockInput.pressKey("s");
+  pressKeys(setup.mockInput, "a,s");
   await settle();
   // The toast wraps at its width: "RIKER-0006 is already" / "starting".
   expect(setup.captureCharFrame()).toContain(`${store.taskRef(ID)} is already`);
@@ -77,7 +78,7 @@ test("a start in flight shows on the rail and the Canvas, and s again is refused
   expect(after).toContain("no claude here");
   expect(engine.desk.isStarting(ID)).toBe(false);
 
-  setup.mockInput.pressKey("s");
+  pressKeys(setup.mockInput, "a,s");
   await settle();
   expect(starts).toBe(2);
   letGo();

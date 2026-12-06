@@ -3,6 +3,7 @@
 // text stays: only its colours fade toward the background.
 
 import { afterEach, expect, test } from "bun:test";
+import { pressKeys } from "./support/keys";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -52,7 +53,7 @@ async function boot() {
   await settle();
   const frame = () => setup.captureCharFrame();
   const press = async (key: string, mods?: { ctrl?: boolean }) => {
-    setup.mockInput.pressKey(key, mods);
+    pressKeys(setup.mockInput, key, mods);
     await settle();
   };
   const type = async (text: string) => {
@@ -88,7 +89,7 @@ async function boot() {
 
 test("a shown but detached agent is greyed out, and attaching clears it", async () => {
   const { press, type, frame, frameWith, contrast } = await boot();
-  await press("\\", { ctrl: true });
+  await press("/");
   await type("CSV import");
   await press("RETURN");
 
@@ -104,7 +105,7 @@ test("a shown but detached agent is greyed out, and attaching clears it", async 
   expect(veiled).toBeLessThan(plain * 0.75);
 
   // Detach greys it out again, the text still there to read.
-  await press("]", { ctrl: true });
+  await press("\\", { ctrl: true });
   expect(await frameWith("detached")).toContain("agent-up");
   expect(contrast("agent-up")).toBe(veiled);
   expect(frame()).not.toContain("[attached]");

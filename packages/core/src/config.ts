@@ -41,21 +41,26 @@ export interface EscalateRules {
   slack: ("dm" | "mention")[];
 }
 
-export interface NavKeys {
-  // Go to anything (search the rail) from anywhere, an agent's terminal too.
-  // Default ctrl+\ (written "ctrl+\\" in JSON), beside ctrl+] (detach).
-  goTo?: string;
-  // Back and forward through the places you have been. Default [ and ].
-  back?: string;
-  forward?: string;
+// Config's keys (docs/keyboard.html lists every command id and its default).
+// Applied at start.
+export interface KeysConfig {
+  // Command id to key, replacing its default; null unbinds it. A key is a
+  // chord ("ctrl+\\"), a single key ("F", ":") or a sequence ("g,r").
+  bind?: Record<string, string | null>;
+  // An escape sequence's second letter (k,j from the chat box or an agent).
+  escapeMs?: number;
+  // Before the which-key popup lists a sequence's next keys.
+  whichKeyMs?: number;
+  // Before a key that runs a command and starts a sequence runs its command.
+  sequenceMs?: number;
 }
 
-// Config's keys: the navigation keys, and the chord back to the rail.
-export interface KeysConfig extends NavKeys {
-  // Two letters typed within railChordMs of each other in the chat box or an
-  // attached agent (not a split in its window) go back to the rail, like
-  // vim's jk. Default ["jk", "kj"] and 180ms; [] turns it off. Read each
-  // time, so an edit needs no restart.
+// Keys an older config spelled outside `bind`, read once at start and laid
+// under it (tui/src/keymap.ts `legacyBinds`).
+export interface LegacyKeysConfig {
+  goTo?: string;
+  back?: string;
+  forward?: string;
   railChord?: string[];
   railChordMs?: number;
 }
@@ -146,9 +151,9 @@ export interface RikerConfig {
   // false leaves the mouse to the terminal (a plain drag selects there
   // again): no clicks, wheel or drag-to-copy in Riker. Read at start.
   mouse?: boolean;
-  // The TUI's navigation keys, in opentui's spelling ("alt+g", "shift+h").
-  // Read at start: a change needs a restart (but the rail chord).
-  keys?: KeysConfig;
+  // The TUI's keys: overrides by command id, and how long sequences wait.
+  // Read at start: a change needs a restart.
+  keys?: KeysConfig & LegacyKeysConfig;
   // Where a coding task with no mapped checkout works.
   scratchRepo?: string;
   // Folders searched for checkouts to offer (repos.ts); default ~/workspace,

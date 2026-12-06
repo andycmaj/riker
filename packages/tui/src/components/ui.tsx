@@ -7,6 +7,8 @@ import {
   useTheme,
   type Theme,
   type ThemeColor,
+  formatKey,
+  useKeymapTable,
 } from "@andycmaj/opentui-app";
 import { useRiker } from "../context/riker";
 import { nerdFont } from "@riker/core/glyphs";
@@ -103,6 +105,21 @@ export function duration(
 }
 
 // "y send · e edit": the moves a card offers, written where they apply.
+// A command's key as the keymap binds it now (config's overrides in), for a
+// view's own hints: "" when it has none.
+export function useKeyFor(): (cmd: string) => string {
+  const table = useKeymapTable();
+  return (cmd) => {
+    for (const specs of Object.values(table)) {
+      const spec = specs.find((b) => b.cmd === cmd);
+      if (spec) {
+        return formatKey(spec.key);
+      }
+    }
+    return "";
+  };
+}
+
 export function KeyHints(props: { hints: [string, string][] }) {
   const theme = useTheme();
   return (

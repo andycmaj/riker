@@ -3,6 +3,7 @@
 // saves as the owner's new version.
 
 import { afterEach, expect, test } from "bun:test";
+import { pressKeys } from "./support/keys";
 import {
   chmodSync,
   mkdtempSync,
@@ -55,17 +56,17 @@ async function boot() {
     key: string,
     mods?: { ctrl?: boolean; shift?: boolean },
   ) => {
-    setup.mockInput.pressKey(key, mods);
+    pressKeys(setup.mockInput, key, mods);
     await settle();
   };
   const goTo = async (words: string) => {
-    await press("\\", { ctrl: true });
+    await press("/");
     for (const c of words) {
       setup.mockInput.pressKey(c);
     }
     setup.mockInput.pressEnter();
     await settle();
-    // Off the chat box: V is a key, not a letter typed.
+    // Off the chat box: keys are keys, not letters typed.
     await press("ESCAPE");
   };
   const frameWith = async (want: string, ms = 3000) => {
@@ -88,7 +89,7 @@ test("V reads a task's story as markdown, and e rewrites it in $EDITOR", async (
     "## Pinned by the owner\n- story-pin-0241\n## Next steps\n- story-next-0241\n- second step",
   );
   await goTo("CSV import");
-  await press("V");
+  await press("o,s");
   const shown = await frameWith("story-next-0241");
   if (process.env.READER_FRAMES) {
     writeFileSync(process.env.READER_FRAMES, `${shown}\n`);
@@ -124,7 +125,7 @@ test("V reads a task's story as markdown, and e rewrites it in $EDITOR", async (
   expect(frame()).not.toContain("c copy · e edit · esc");
 });
 
-test("V on a project reads its journal as markdown, markers left out", async () => {
+test("o,j on a project reads its journal as markdown, markers left out", async () => {
   const { frame, press, goTo, frameWith } = await boot();
   const project = store.listProjects().find((p) => p.name === "ledger fixes")!;
   writeJournal(
@@ -134,7 +135,7 @@ test("V on a project reads its journal as markdown, markers left out", async () 
   );
   await goTo("ledger fixes");
   expect(frame()).toContain("Project · ledger fixes");
-  await press("V");
+  await press("o,j");
   const shown = await frameWith("journal-entry-0241");
   if (process.env.READER_FRAMES) {
     writeFileSync(`${process.env.READER_FRAMES}.journal`, `${shown}\n`);
@@ -148,6 +149,29 @@ test("V on a project reads its journal as markdown, markers left out", async () 
   expect(shown).not.toContain("### ");
   await press("ESCAPE");
   expect(frame()).not.toContain("journal-entry-0241");
+});
+
+test("a task's project keys act on its project: o,j reads, p,i talks", async () => {
+  const { frame, press, goTo, frameWith } = await boot();
+  const task = store
+    .listTasks()
+    .find((t) => t.title === "CSV import fails on a BOM")!;
+  const project = store.getProject(task.project_id!)!;
+  writeJournal(
+    project,
+    "2026-11-24 10:00  RIKER-0001  task-journal-0241  (agent)",
+    new Date().toISOString(),
+  );
+  await goTo("CSV import");
+  await press("o,j");
+  const shown = await frameWith("task-journal-0241");
+  expect(shown).toContain(`${project.name} journal`);
+  await press("ESCAPE");
+  expect(frame()).not.toContain(`Project · ${project.name}`);
+  await press("p,i");
+  expect(await frameWith(`Project · ${project.name}`)).toContain(
+    `Project · ${project.name}`,
+  );
 });
 
 test("e on the journal edits a copy; an entry Riker wrote meanwhile is kept", async () => {
@@ -169,7 +193,7 @@ test("e on the journal edits a copy; an entry Riker wrote meanwhile is kept", as
   delete process.env.VISUAL;
   process.env.EDITOR = script;
   await goTo("ledger fixes");
-  await press("V");
+  await press("o,j");
   await frameWith("ledger fixes journal");
   await press("e");
   const end = Date.now() + 5000;
@@ -214,7 +238,7 @@ test("the story reader lists every link by what ties it, and a number opens one"
   chmodSync(opener, 0o755);
   engine.desk.config().opener = [opener];
   await goTo("CSV import");
-  await press("V");
+  await press("o,s");
   const shown = await frameWith("Runbook 0241");
   if (process.env.READER_FRAMES) {
     writeFileSync(`${process.env.READER_FRAMES}.links`, `${shown}\n`);
@@ -258,6 +282,6 @@ test("the story reader lists every link by what ties it, and a number opens one"
 test("V with no story yet says when one comes", async () => {
   const { press, goTo, frameWith } = await boot();
   await goTo("CSV import");
-  await press("V");
+  await press("o,s");
   expect(await frameWith("No story")).toContain("e starts one in $EDITOR");
 });

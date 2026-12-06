@@ -1,6 +1,7 @@
 // A project folded on the rail stays folded across a restart.
 
 import { afterEach, expect, test } from "bun:test";
+import { pressKeys } from "./support/keys";
 import { rmSync } from "node:fs";
 import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
@@ -42,11 +43,11 @@ async function mount(engine: Engine) {
   };
   await settle();
   const press = async (key: string, mods?: { ctrl?: boolean }) => {
-    setup.mockInput.pressKey(key, mods);
+    pressKeys(setup.mockInput, key, mods);
     await settle();
   };
   const goTo = async (words: string) => {
-    await press("\\", { ctrl: true });
+    await press("/");
     for (const c of words) {
       setup.mockInput.pressKey(c);
     }

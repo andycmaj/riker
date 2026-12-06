@@ -3,6 +3,7 @@ import {
   filterRelevant,
   getHelpItems,
   getScopeBindings,
+  keyStrokes,
 } from "@andycmaj/opentui-app";
 import { Commands } from "../src/commands";
 import { ChildKind } from "../src/rail-child";
@@ -13,593 +14,13 @@ import {
   actionKeys,
   buildKeymap,
   helpBindings,
+  KEY_GROUPS,
+  keyTiming,
   keymap,
+  legacyBinds,
+  legacyKeyNames,
   type HelpCtx,
 } from "../src/keymap";
-
-const ITEMS: HelpCtx["item"][] = [
-  "task",
-  "message",
-  "fyi",
-  "idea",
-  "project",
-  null,
-];
-const KINDS = ["home", "system", "coding", "task", "chat", null];
-const FLAGS = ["hasDraft", "live", "coding", "started", "pr"] as const;
-
-// The contexts a pane can be in. Only the Board sets its tab (board-mode),
-// and only the Inbox tab sets the inbox flags (inbox-tab): crossing them
-// everywhere made ~220k contexts no pane has, and the test outran its
-// timeout under load.
-function* contexts(scope: string): Generator<HelpCtx> {
-  const boards = scope === "board" ? Object.values(BoardTab) : [undefined];
-  for (const item of ITEMS) {
-    for (const kind of item === "task" ? KINDS : [null]) {
-      // Only a task carries drafts, agents and the rest (see chat-mode's ctx).
-      for (
-        let bits = 0;
-        bits < (item === "task" ? 1 << FLAGS.length : 1);
-        bits++
-      ) {
-        for (const board of boards) {
-          for (
-            let inbox = 0;
-            inbox < (board === BoardTab.inbox ? 32 : 1);
-            inbox++
-          ) {
-            const ctx: HelpCtx = {
-              item,
-              kind,
-              hasDraft: false,
-              live: false,
-              coding: false,
-              started: false,
-              pr: false,
-              board,
-              inboxTask: (inbox & 1) !== 0,
-              handled: (inbox & 2) !== 0,
-              inboxWork: (inbox & 4) !== 0,
-              inboxRead: (inbox & 8) !== 0,
-              inboxMade: (inbox & 16) !== 0,
-            };
-            FLAGS.forEach((flag, i) => {
-              ctx[flag] = (bits & (1 << i)) !== 0;
-            });
-            // The rail's cursor may sit on a task's nested row.
-            for (const child of item === "task" && scope === "rail"
-              ? [null, ...Object.values(ChildKind)]
-              : [null]) {
-              yield { ...ctx, child };
-            }
-          }
-        }
-      }
-    }
-  }
-}
-
-// What a pane's footer would show for this item: its own keys, then the app's.
-function footer(scope: string, ctx: HelpCtx): Map<string, string> {
-  const bindings = [
-    ...getScopeBindings(keymap, scope),
-    ...getScopeBindings(keymap, "app"),
-  ];
-  // Already filtered: drop the predicate getHelpItems has no ctx for.
-  const relevant = filterRelevant(bindings, ctx).map((b) => ({
-    ...b,
-    relevant: undefined,
-  }));
-  const items = getHelpItems(relevant);
-  return new Map(items.map((item) => [item.keys, item.text]));
-}
-
-// A key that means two things at once is a key whose footer lies about one.
-test("in each pane, a key means one thing for any item", () => {
-  const clashes = new Set<string>();
-  for (const scope of ["rail", "canvas", "board"]) {
-    for (const ctx of contexts(scope)) {
-      const bindings = filterRelevant(
-        [
-          ...getScopeBindings(keymap, scope),
-          ...getScopeBindings(keymap, "app"),
-        ],
-        ctx,
-      );
-      const byKey = new Map<string, Set<string>>();
-      for (const b of bindings) {
-        byKey.set(b.keys, (byKey.get(b.keys) ?? new Set()).add(b.cmd));
-      }
-      for (const [key, cmds] of byKey) {
-        if (cmds.size > 1) {
-          clashes.add(
-            `${scope} ${ctx.item}/${ctx.kind}: ${key} = ${[...cmds].join(", ")}`,
-          );
-        }
-      }
-    }
-  }
-  expect([...clashes]).toEqual([]);
-});
-
-// The Canvas's own hint words say the same thing as the footer.
-test("the footer names what x and m do to the selected row", () => {
-  const base: HelpCtx = {
-    item: null,
-    kind: null,
-    hasDraft: false,
-    live: false,
-    coding: false,
-    started: false,
-    pr: false,
-  };
-  const words = (item: HelpCtx["item"], kind: string | null = null) => {
-    const f = footer("rail", { ...base, item, kind });
-    return { x: f.get("x"), m: f.get("m") };
-  };
-  expect(words("task", "task")).toEqual({ x: "ignore", m: undefined });
-  expect(words("project")).toEqual({ x: "archive", m: undefined });
-  expect(words("task", "home").x).toBeUndefined();
-});
-
-test("d marks an open task done and reopens a done or dropped one", () => {
-  const ctx: HelpCtx = {
-    item: "task",
-    kind: "task",
-    hasDraft: false,
-    live: false,
-    coding: false,
-    started: false,
-    pr: false,
-  };
-  expect(footer("rail", ctx).get("d")).toBe("done");
-  expect(footer("rail", { ...ctx, closed: true }).get("d")).toBe("reopen");
-});
-
-test("the footer offers ghdash only on a task with a PR", () => {
-  const ctx: HelpCtx = {
-    item: "task",
-    kind: "coding",
-    hasDraft: false,
-    live: false,
-    coding: true,
-    started: true,
-    pr: false,
-  };
-  expect(footer("rail", ctx).get("P")).toBeUndefined();
-  expect(footer("rail", { ...ctx, pr: true }).get("P")).toBe("PR");
-});
-
-test("a nested row's footer names its own keys, by what it is", () => {
-  const ctx: HelpCtx = {
-    item: "task",
-    kind: "coding",
-    hasDraft: false,
-    live: false,
-    coding: true,
-    started: true,
-    pr: true,
-  };
-  const keys = (child: ChildKind) => {
-    const f = footer("rail", { ...ctx, child, pr: child === ChildKind.pr });
-    return { P: f.get("P"), o: f.get("o"), space: f.get("space") };
-  };
-  expect(keys(ChildKind.pr)).toEqual({
-    P: "ghdash",
-    o: "open",
-    space: undefined,
-  });
-  expect(keys(ChildKind.thread)).toEqual({
-    P: undefined,
-    o: "open",
-    space: undefined,
-  });
-  expect(keys(ChildKind.more).space).toBe("show all");
-  expect(keys(ChildKind.more).P).toBeUndefined();
-  // The task's own row keeps the task's words.
-  expect(footer("rail", ctx).get("P")).toBe("PR");
-});
-
-test("each rail filter pill has its digit", () => {
-  const digits = getScopeBindings(keymap, "rail").filter((b) =>
-    /^[1-9]$/.test(b.keys),
-  );
-  expect(digits.length).toBe(RAIL_FILTERS.length);
-  expect(new Set(digits.map((b) => b.cmd)).size).toBe(RAIL_FILTERS.length);
-});
-
-const keyFor = (table: typeof keymap, scope: string, cmd: string) =>
-  (table[scope] ?? []).filter((b) => b.cmd === cmd).map((b) => b.key);
-
-// The go-to chord must be in the terminal's own table: that is what lets it
-// past an attached agent (useKeyPassthrough lets a scope's keys through).
-test("the go-to chord works anywhere, an attached terminal too", () => {
-  expect(keyFor(keymap, "app", Commands.GO_TO)).toEqual(["ctrl+\\"]);
-  expect(keyFor(keymap, "terminal", Commands.GO_TO)).toEqual(["ctrl+\\"]);
-});
-
-test("config moves the navigation keys in every scope that binds them", () => {
-  const table = buildKeymap({ goTo: "ctrl+o", back: "alt+left" });
-  expect(keyFor(table, "app", Commands.GO_TO)).toEqual(["ctrl+o"]);
-  expect(keyFor(table, "terminal", Commands.GO_TO)).toEqual(["ctrl+o"]);
-  expect(keyFor(table, "app", Commands.HISTORY_BACK)).toEqual(["alt+left"]);
-  expect(keyFor(table, "app", Commands.HISTORY_FORWARD)).toEqual(["]"]);
-  expect(buildKeymap({})).toBe(keymap);
-});
-
-const quiet: HelpCtx = {
-  item: "task",
-  kind: "coding",
-  hasDraft: false,
-  live: true,
-  coding: true,
-  started: true,
-  pr: true,
-};
-
-// What the footer and ? help list from a pane: its layers innermost first,
-// as the keymap reports them.
-function shown(scopes: string[], ctx: HelpCtx): Map<string, string> {
-  const reachable = scopes.flatMap((scope) => getScopeBindings(keymap, scope));
-  return new Map(helpBindings(reachable, ctx).map((b) => [b.keys, b.cmd]));
-}
-
-test("attached to a terminal, only its own keys are listed", () => {
-  const keys = shown(["terminal", "canvas", "app"], {
-    ...quiet,
-    attached: true,
-  });
-  // Detach, the go-to chord, back, Home, the tmux jump and the rail: the
-  // keys an attached terminal lets past.
-  expect([...keys.values()].sort()).toEqual(
-    [
-      Commands.GO_TO,
-      Commands.TERMINAL_BACK,
-      Commands.TERMINAL_KITTY_BACK,
-      Commands.GO_HOME,
-      Commands.TERMINAL_DETACH,
-      Commands.TERMINAL_JUMP,
-      Commands.SIDEBAR_TOGGLE,
-    ].sort(),
-  );
-  expect(keys.get("^t")).toBe(Commands.TERMINAL_JUMP);
-  expect(keys.get("^e")).toBe(Commands.SIDEBAR_TOGGLE);
-  expect(keys.get("^o")).toBe(Commands.TERMINAL_BACK);
-  expect(keys.get("^[")).toBe(Commands.TERMINAL_KITTY_BACK);
-  expect(keys.get("^a")).toBe(Commands.GO_HOME);
-});
-
-// ctrl+[ goes back and ctrl+a goes Home from anywhere. Each is in the app
-// table (the shell's layer under every other) and the terminal's (what lets
-// it past an attached agent), and means nothing else anywhere: not ctrl+j/k,
-// nor Esc.
-test("ctrl+[ is back and ctrl+a is Home, anywhere, an attached terminal too", () => {
-  const uses = (key: string) =>
-    Object.entries(keymap)
-      .flatMap(([scope, bindings]) =>
-        (bindings ?? [])
-          .filter((b) => b.key === key)
-          .map((b) => `${scope}:${b.cmd}`),
-      )
-      .sort();
-  expect(uses("ctrl+[")).toEqual([
-    `app:${Commands.GO_BACK}`,
-    `terminal:${Commands.TERMINAL_KITTY_BACK}`,
-  ]);
-  expect(uses("ctrl+o")).toEqual([
-    `app:${Commands.GO_BACK}`,
-    `terminal:${Commands.TERMINAL_BACK}`,
-  ]);
-  expect(uses("ctrl+a")).toEqual([
-    `app:${Commands.GO_HOME}`,
-    `terminal:${Commands.GO_HOME}`,
-  ]);
-  for (const key of ["ctrl+j", "ctrl+k", "escape"]) {
-    for (const use of uses(key)) {
-      expect([Commands.GO_BACK, Commands.GO_HOME]).not.toContain(
-        use.split(":")[1],
-      );
-    }
-  }
-});
-
-// No default binding uses a chord that cannot reach Riker in a
-// legacy terminal or tmux: ctrl+j/m/i/h are the newline, Enter, Tab and
-// Backspace bytes, ctrl+b is tmux's prefix, and vim-tmux-navigator (a common
-// tmux plugin) takes ctrl+h/j/k/l. ctrl+[ is allowed only beside ctrl+o and
-// only where the kitty protocol tells it from Esc.
-test("no binding needs a chord tmux or the terminal keeps", () => {
-  const kept = [
-    "ctrl+j",
-    "ctrl+m",
-    "ctrl+i",
-    "ctrl+h",
-    "ctrl+b",
-    "ctrl+k",
-    "ctrl+l",
-    "linefeed",
-  ];
-  for (const [scope, bindings] of Object.entries(keymap)) {
-    for (const b of bindings ?? []) {
-      expect(`${scope}:${b.key}:${kept.includes(b.key)}`).toBe(
-        `${scope}:${b.key}:false`,
-      );
-    }
-  }
-});
-
-test("typing in the chat box, ctrl+[ and ctrl+a still show and work", () => {
-  const keys = shown(["input", "canvas", "app"], { ...quiet, typing: true });
-  expect(keys.get("^[")).toBe(Commands.GO_BACK);
-  expect(keys.get("^o")).toBe(Commands.GO_BACK);
-  expect(keys.get("^a")).toBe(Commands.GO_HOME);
-  // Where ctrl+[ arrives as Esc (no kitty protocol, or inside tmux), back
-  // is not offered: the key would do what Esc does.
-  const legacy = shown(["input", "canvas", "app"], {
-    ...quiet,
-    typing: true,
-    kittyKeys: false,
-  });
-  expect(legacy.has("^[")).toBe(false);
-  expect(legacy.get("^o")).toBe(Commands.GO_BACK);
-  expect(legacy.get("^a")).toBe(Commands.GO_HOME);
-  const attached = shown(["terminal"], {
-    ...quiet,
-    attached: true,
-    kittyKeys: false,
-  });
-  expect(attached.has("^[")).toBe(false);
-  expect(attached.get("^o")).toBe(Commands.TERMINAL_BACK);
-  // On Home, ctrl+a has nowhere to go.
-  const onHome = shown(["input", "canvas", "app"], {
-    ...quiet,
-    kind: "home",
-    typing: true,
-  });
-  expect(onHome.has("^a")).toBe(false);
-});
-
-// Reserved like ctrl+] (the passthrough lets the terminal scope's keys by),
-// and bound nowhere else, so it means one thing.
-test("ctrl+t is the attached terminal's tmux jump, and only that", () => {
-  expect(keyFor(keymap, "terminal", Commands.TERMINAL_JUMP)).toEqual([
-    "ctrl+t",
-  ]);
-  const others = Object.entries(keymap).flatMap(([scope, bindings]) =>
-    (bindings ?? [])
-      .filter((b) => b.key === "ctrl+t")
-      .map((b) => `${scope}:${b.cmd}`),
-  );
-  expect(others).toEqual([`terminal:${Commands.TERMINAL_JUMP}`]);
-});
-
-// ctrl+e toggles the rail attached or not, so it means the same
-// thing in both tables.
-test("ctrl+e is the rail toggle anywhere, an attached terminal too", () => {
-  const uses = Object.entries(keymap).flatMap(([scope, bindings]) =>
-    (bindings ?? [])
-      .filter((b) => b.key === "ctrl+e")
-      .map((b) => `${scope}:${b.cmd}`),
-  );
-  expect(uses.sort()).toEqual(
-    [
-      `app:${Commands.SIDEBAR_TOGGLE}`,
-      `terminal:${Commands.SIDEBAR_TOGGLE}`,
-    ].sort(),
-  );
-});
-
-test("typing in the chat box lists the box's keys, not the Canvas's", () => {
-  const keys = shown(["input", "canvas", "app"], { ...quiet, typing: true });
-  expect(keys.get("escape")).toBe(Commands.INPUT_LEAVE);
-  for (const k of ["j", "s", "d", "?", "q", "v"]) {
-    expect(keys.has(k)).toBe(false);
-  }
-  // These still act while typing.
-  expect(keys.has("Tab")).toBe(true);
-  expect(keys.has("^r")).toBe(true);
-});
-
-test("a key's relevant binding wins over one that declines this row", () => {
-  const work: HelpCtx = { ...quiet, item: "task", kind: "task", coding: false };
-  expect(shown(["rail", "app"], work).get("x")).toBe(Commands.IGNORE);
-  const project: HelpCtx = { ...work, item: "project", kind: null };
-  expect(shown(["rail", "app"], project).get("x")).toBe(
-    Commands.PROJECT_ARCHIVE,
-  );
-});
-
-test("the Board lists each tab's own keys", () => {
-  const board = (tab: HelpCtx["board"], item: HelpCtx["item"] = null) =>
-    shown(["board", "app"], {
-      ...quiet,
-      item,
-      kind: null,
-      coding: false,
-      live: false,
-      pr: false,
-      board: tab,
-    });
-  expect(board(BoardTab.knowledge).get("c")).toBe(
-    Commands.BOARD_COMPOSE_KNOWLEDGE,
-  );
-  expect(board(BoardTab.columns).has("c")).toBe(false);
-  expect(board(BoardTab.cost).has("x")).toBe(false);
-  expect(board(BoardTab.knowledge).has("h")).toBe(false);
-  expect(board(BoardTab.columns).has("h")).toBe(true);
-  expect(board(BoardTab.columns).get("A")).toBe(Commands.PROJECT_ADOPT);
-  expect(board(BoardTab.wins).has("A")).toBe(false);
-  expect(board(BoardTab.columns, null).has("Enter")).toBe(false);
-  // Wins is the first tab.
-  expect(Object.values(BoardTab)[0]).toBe(BoardTab.wins);
-});
-
-test("Home's row does not offer the key that goes Home", () => {
-  const home: HelpCtx = { ...quiet, kind: "home", coding: false, live: false };
-  expect(shown(["rail", "app"], home).has("a")).toBe(false);
-  expect(shown(["rail", "app"], { ...home, kind: "task" }).get("a")).toBe(
-    Commands.ASK_OPEN,
-  );
-});
-
-test("the Inbox's keys say what they do to each row", () => {
-  const inbox = (item: HelpCtx["item"], extra: Partial<HelpCtx> = {}) =>
-    footer("board", {
-      ...base(),
-      item,
-      board: BoardTab.inbox,
-      ...extra,
-    });
-  const idea = inbox("idea");
-  expect([idea.get("x"), idea.get("m"), idea.get("Enter")]).toEqual([
-    "dismiss",
-    "make task",
-    "chain",
-  ]);
-  expect(inbox("idea", { handled: true }).has("x")).toBe(false);
-  const fyi = inbox("fyi");
-  expect([fyi.get("x"), fyi.get("m"), fyi.get("F"), fyi.get("U")]).toEqual([
-    "dismiss",
-    "make task",
-    "noise filter",
-    "re-triage",
-  ]);
-  // x dismisses every message, and drops no task; X undoes the
-  // task a message made, never one it only joined.
-  const made = inbox("message", {
-    inboxTask: true,
-    inboxWork: true,
-    inboxMade: true,
-  });
-  expect([
-    made.get("x"),
-    made.get("X"),
-    made.get("t"),
-    made.get("s"),
-    made.get("m"),
-    made.get("U"),
-  ]).toEqual([
-    "dismiss",
-    "ignore",
-    "go to task",
-    "start",
-    undefined,
-    undefined,
-  ]);
-  const joined = inbox("message", { inboxTask: true, inboxWork: true });
-  expect([joined.get("x"), joined.get("X"), joined.get("t")]).toEqual([
-    "dismiss",
-    undefined,
-    "go to task",
-  ]);
-  const unplaced = inbox("message");
-  expect([unplaced.get("x"), unplaced.get("m")]).toEqual([
-    "dismiss",
-    "make task",
-  ]);
-  expect(inbox("message", { inboxRead: true }).has("x")).toBe(false);
-  expect(inbox("fyi", { inboxRead: true }).has("x")).toBe(false);
-  // An approved idea's task starts and moves; an open idea's only goes to.
-  const approved = inbox("idea", {
-    handled: true,
-    inboxTask: true,
-    inboxWork: true,
-  });
-  expect([approved.get("t"), approved.get("s"), approved.get("x")]).toEqual([
-    "go to task",
-    "start",
-    undefined,
-  ]);
-  const about = inbox("idea", { inboxTask: true });
-  expect([about.get("t"), about.get("s")]).toEqual(["go to task", undefined]);
-  expect(inbox(null).get("/")).toBe("search");
-  expect(inbox(null).get("f")).toBe("filter");
-  // Off the Inbox, / is the rail search and Enter opens.
-  expect(
-    footer("board", {
-      ...base(),
-      item: "task",
-      kind: "task",
-      board: BoardTab.columns,
-    }).get("Enter"),
-  ).toBe("open");
-});
-
-test("the Wins tab's keys: Enter opens the row, t goes, h and l walk days", () => {
-  const wins = (item: HelpCtx["item"], extra: Partial<HelpCtx> = {}) =>
-    footer("board", {
-      ...base(),
-      item,
-      kind: item ? "task" : null,
-      board: BoardTab.wins,
-      ...extra,
-    });
-  const today = wins("task", { winsToday: true });
-  expect([today.get("Enter"), today.get("t"), today.get("h")]).toEqual([
-    "details",
-    "go to task",
-    "earlier",
-  ]);
-  expect([today.has("l"), today.has("0")]).toEqual([false, false]);
-  const past = wins("task", { winsToday: false });
-  expect([past.get("l"), past.get("0")]).toEqual(["later", "today"]);
-  expect(wins(null).has("Enter")).toBe(false);
-  expect(wins(null).get("h")).toBe("earlier");
-  // Off Wins, h is the column move and t is nothing on the Board.
-  const columns = footer("board", {
-    ...base(),
-    item: "task",
-    kind: "task",
-    board: BoardTab.columns,
-  });
-  expect(columns.get("Enter")).toBe("open");
-  expect(columns.has("t")).toBe(false);
-});
-
-test("the Docs tab's keys: Enter opens the row, o opens the link, x only on attached links", () => {
-  const docs = (item: HelpCtx["item"], extra: Partial<HelpCtx> = {}) =>
-    footer("board", { ...base(), item, board: BoardTab.docs, ...extra });
-  const attached = docs("doc", { docOwned: true, docRemovable: true });
-  expect(
-    ["Enter", "o", "t", "y", "L", "x", "f", "p", "P", "/"].map((k) =>
-      attached.get(k),
-    ),
-  ).toEqual([
-    "details",
-    "open",
-    "go to",
-    "copy",
-    "attach",
-    "remove",
-    "kind",
-    "project",
-    "group",
-    "search",
-  ]);
-  // A PR its branch opened, or a brain doc: nothing to take off, nowhere to go.
-  const seen = docs("doc", { docOwned: false, docRemovable: false });
-  expect([seen.has("x"), seen.has("t"), seen.get("o")]).toEqual([
-    false,
-    false,
-    "open",
-  ]);
-  // An empty list still filters and searches.
-  const empty = docs(null);
-  expect([empty.has("Enter"), empty.get("f"), empty.get("/")]).toEqual([
-    false,
-    "kind",
-    "search",
-  ]);
-  // Docs is tab 6, after Cost.
-  expect(Object.values(BoardTab)).toEqual([
-    "wins",
-    "columns",
-    "knowledge",
-    "inbox",
-    "cost",
-    "docs",
-  ]);
-});
 
 function base(): HelpCtx {
   return {
@@ -613,50 +34,430 @@ function base(): HelpCtx {
   };
 }
 
-test("an action with a key gets it on the rail and the Canvas, never over a move", () => {
-  const table = buildKeymap({}, [
-    { name: "summarize", key: "shift+u", title: "Summarize" },
-    { name: "clash", key: "d", title: "Takes done's key" },
-    { name: "twice", key: "shift+u", title: "Takes summarize's key" },
+const quiet: HelpCtx = {
+  item: "task",
+  kind: "coding",
+  hasDraft: false,
+  live: true,
+  coding: true,
+  started: true,
+  pr: true,
+};
+
+// What the footer and ? help list from a pane: its layers innermost first,
+// as the keymap reports them. Keys as spelled ("g,r"), to their command.
+function shown(
+  scopes: string[],
+  ctx: HelpCtx,
+  table = keymap,
+): Map<string, string> {
+  const reachable = scopes.flatMap((scope) =>
+    (table[scope] ?? []).map((spec) => ({
+      cmd: spec.cmd,
+      keys: spec.key,
+      desc: spec.desc,
+      scope,
+      ...(spec.relevant ? { relevant: spec.relevant.bind(spec) } : {}),
+    })),
+  );
+  return new Map(helpBindings(reachable, ctx).map((b) => [b.keys, b.cmd]));
+}
+
+// The footer at rest: groups folded as Riker's footer folds them.
+function footer(scopes: string[], ctx: HelpCtx): Map<string, string> {
+  const bindings = scopes.flatMap((scope) => getScopeBindings(keymap, scope));
+  const items = getHelpItems(
+    filterRelevant(bindings, ctx).map((b) => ({ ...b, relevant: undefined })),
+    { groups: KEY_GROUPS },
+  );
+  return new Map(items.map((item) => [item.keys, item.text]));
+}
+
+const MOVEMENT = new Set<string>([
+  Commands.NAV_DOWN,
+  Commands.NAV_UP,
+  Commands.BOARD_LEFT,
+  Commands.BOARD_RIGHT,
+]);
+
+// Every command has one key, the same in every scope that binds it; the
+// arrows beside j/k/h/l are the only second keys.
+test("each command has one key, wherever it is bound", () => {
+  const keys = new Map<string, Set<string>>();
+  for (const specs of Object.values(keymap)) {
+    for (const spec of specs) {
+      keys.set(spec.cmd, (keys.get(spec.cmd) ?? new Set()).add(spec.key));
+    }
+  }
+  const several = [...keys]
+    .filter(([cmd, set]) => set.size > 1 && !MOVEMENT.has(cmd))
+    .map(([cmd, set]) => `${cmd}: ${[...set].join(", ")}`);
+  expect(several).toEqual([]);
+});
+
+// A pane's keys and the app's above it: no key runs two commands there.
+// The chat box is left out: its own keys (tab, up, down) take the key from
+// the panes under it only while it has focus, which no other pane does.
+test("in each pane, no key is bound to two commands", () => {
+  const clashes: string[] = [];
+  for (const scope of ["rail", "canvas", "board", "terminal"]) {
+    const byKey = new Map<string, Set<string>>();
+    for (const s of [scope, "app"]) {
+      for (const spec of keymap[s] ?? []) {
+        byKey.set(spec.key, (byKey.get(spec.key) ?? new Set()).add(spec.cmd));
+      }
+    }
+    for (const [key, cmds] of byKey) {
+      if (cmds.size > 1) {
+        clashes.push(`${scope} ${key}: ${[...cmds].join(", ")}`);
+      }
+    }
+  }
+  expect(clashes).toEqual([]);
+});
+
+// A key that runs a command and starts a sequence would wait every time.
+test("no key is both a command and the start of a sequence", () => {
+  const both: string[] = [];
+  for (const scope of ["rail", "canvas", "board", "input"]) {
+    const specs = [...(keymap[scope] ?? []), ...(keymap.app ?? [])];
+    const prefixes = new Set(
+      specs
+        .filter((s) => keyStrokes(s.key).length > 1)
+        .map((s) => keyStrokes(s.key)[0]),
+    );
+    for (const s of specs) {
+      if (keyStrokes(s.key).length === 1 && prefixes.has(s.key)) {
+        both.push(`${scope} ${s.key}: ${s.cmd}`);
+      }
+    }
+  }
+  expect(both).toEqual([]);
+});
+
+test("every sequence starts with a labeled group, never a movement key", () => {
+  for (const specs of Object.values(keymap)) {
+    for (const spec of specs) {
+      const strokes = keyStrokes(spec.key);
+      if (strokes.length > 1 && !spec.escape) {
+        expect(
+          `${spec.key} ${KEY_GROUPS[strokes[0] ?? ""] ?? "unlabeled"}`,
+        ).not.toEndWith("unlabeled");
+      }
+    }
+  }
+  for (const prefix of Object.keys(KEY_GROUPS)) {
+    expect(["j", "k", "h", "l", "n", "N", "G"]).not.toContain(prefix);
+  }
+});
+
+// ctrl+j/m/i/h are the newline, Enter, Tab and Backspace bytes, ctrl+b is
+// tmux's prefix, and vim-tmux-navigator (a common tmux plugin) takes
+// ctrl+h/j/k/l: none of them reaches Riker inside tmux.
+test("no binding needs a chord tmux or the terminal keeps", () => {
+  const kept = [
+    "ctrl+j",
+    "ctrl+m",
+    "ctrl+i",
+    "ctrl+h",
+    "ctrl+b",
+    "ctrl+k",
+    "ctrl+l",
+    "ctrl+[",
+    "linefeed",
+  ];
+  for (const [scope, bindings] of Object.entries(keymap)) {
+    for (const b of bindings ?? []) {
+      expect(`${scope}:${b.key}:${kept.includes(b.key)}`).toBe(
+        `${scope}:${b.key}:false`,
+      );
+    }
+  }
+});
+
+test("attached to a terminal, only its own keys are listed", () => {
+  const keys = shown(["terminal", "canvas", "app"], {
+    ...quiet,
+    attached: true,
+  });
+  expect(Object.fromEntries(keys)).toEqual({
+    "ctrl+\\": Commands.TERMINAL_DETACH,
+    "k,j": Commands.ESCAPE_RAIL,
+    "ctrl+e": Commands.SIDEBAR_TOGGLE,
+  });
+});
+
+test("ctrl+\\ detaches, and is bound nowhere else", () => {
+  const uses = Object.entries(keymap).flatMap(([scope, bindings]) =>
+    bindings.filter((b) => b.key === "ctrl+\\").map((b) => `${scope}:${b.cmd}`),
+  );
+  expect(uses).toEqual([`terminal:${Commands.TERMINAL_DETACH}`]);
+});
+
+test("k,j back to the rail is typed fast from the box and an agent only", () => {
+  const uses = Object.entries(keymap).flatMap(([scope, bindings]) =>
+    bindings.filter((b) => b.escape).map((b) => `${scope}:${b.key}:${b.cmd}`),
+  );
+  expect(uses.sort()).toEqual([
+    `input:k,j:${Commands.ESCAPE_RAIL}`,
+    `terminal:k,j:${Commands.ESCAPE_RAIL}`,
   ]);
+});
+
+test("typing in the chat box lists the box's keys, not the Canvas's", () => {
+  const keys = shown(["input", "canvas", "app"], { ...quiet, typing: true });
+  expect(keys.get("escape")).toBe(Commands.INPUT_LEAVE);
+  expect(keys.get("k,j")).toBe(Commands.ESCAPE_RAIL);
+  for (const k of ["j", "t,d", "a,s", "?", ":", "g,r", "ctrl+z"]) {
+    expect(keys.has(k)).toBe(false);
+  }
+  // These still act while typing.
+  expect(keys.has("tab")).toBe(true);
+  expect(keys.has("ctrl+e")).toBe(true);
+  expect(keys.has("ctrl+c")).toBe(true);
+});
+
+test("the footer folds each group into its prefix", () => {
+  const work: HelpCtx = { ...base(), item: "task", kind: "task" };
+  const f = footer(["rail", "app"], work);
+  for (const [prefix, label] of [
+    ["g", "go to"],
+    ["t", "task"],
+    ["o", "open"],
+    ["f", "filter"],
+  ]) {
+    expect(f.get(prefix ?? "")).toBe(label);
+  }
+  // A group with one move for this row names the move instead.
+  const project = footer(["rail", "app"], { ...base(), item: "project" });
+  expect(project.get("xa")).toBe("archive");
+  expect(project.has("x")).toBe(false);
+});
+
+test("a row's keys follow what it is", () => {
+  const rail = (ctx: HelpCtx) => shown(["rail", "app"], ctx);
+  const task: HelpCtx = { ...base(), item: "task", kind: "task" };
+  expect(rail(task).get("t,d")).toBe(Commands.DONE);
+  expect(rail(task).has("t,o")).toBe(false);
+  expect(rail({ ...task, closed: true }).get("t,o")).toBe(Commands.REOPEN);
+  expect(rail(task).get("x,i")).toBe(Commands.IGNORE);
+  expect(rail(task).has("o,p")).toBe(false);
+  expect(rail({ ...task, pr: true }).get("o,p")).toBe(Commands.PR_DASH);
+  expect(rail({ ...task, hasDraft: true }).get("d,y")).toBe(Commands.SEND);
+  const project: HelpCtx = { ...base(), item: "project" };
+  expect(rail(project).get("x,a")).toBe(Commands.PROJECT_ARCHIVE);
+  expect(rail(project).has("x,i")).toBe(false);
+  expect(rail(project).get("space")).toBe(Commands.FOLD);
+  // Home is not work, and its row has nowhere Home to go.
+  const home: HelpCtx = { ...task, kind: "home" };
+  expect(rail(home).has("t,d")).toBe(false);
+  expect(rail(home).has("g,h")).toBe(false);
+  expect(rail(task).get("g,h")).toBe(Commands.GO_HOME);
+  const system: HelpCtx = { ...task, kind: "system" };
+  expect(rail(system).get("y,y")).toBe(Commands.DOC_ACCEPT);
+  expect(rail(task).has("y,y")).toBe(false);
+});
+
+test("a nested row's own keys come first, by what it is", () => {
+  const ctx: HelpCtx = { ...quiet, live: false };
+  const keys = (child: ChildKind) =>
+    shown(["rail", "app"], { ...ctx, child, pr: child === ChildKind.pr });
+  expect(keys(ChildKind.pr).get("o,p")).toBe(Commands.PR_DASH);
+  expect(keys(ChildKind.thread).get("o,o")).toBe(Commands.OPEN_URL);
+  expect(keys(ChildKind.more).get("space")).toBe(Commands.FOLD);
+  expect(keys(ChildKind.thread).has("space")).toBe(false);
+});
+
+test("each rail filter pill is f and its digit", () => {
+  const pills = getScopeBindings(keymap, "rail").filter((b) =>
+    /^f,[1-9]$/.test(b.strokes?.join(",") ?? ""),
+  );
+  expect(pills.length).toBe(RAIL_FILTERS.length);
+  expect(new Set(pills.map((b) => b.cmd)).size).toBe(RAIL_FILTERS.length);
+});
+
+test("the Board lists each tab's own keys", () => {
+  const board = (tab: HelpCtx["board"], extra: Partial<HelpCtx> = {}) =>
+    shown(["board", "app"], { ...base(), board: tab, ...extra });
+  expect(board(BoardTab.knowledge).get("r,k")).toBe(
+    Commands.BOARD_COMPOSE_KNOWLEDGE,
+  );
+  expect(board(BoardTab.columns).has("r,k")).toBe(false);
+  expect(board(BoardTab.columns).get("h")).toBe(Commands.BOARD_LEFT);
+  expect(board(BoardTab.wins).get("h")).toBe(Commands.BOARD_LEFT);
+  expect(board(BoardTab.knowledge).has("h")).toBe(false);
+  expect(board(BoardTab.columns).get("p,A")).toBe(Commands.PROJECT_ADOPT);
+  expect(board(BoardTab.wins).has("p,A")).toBe(false);
+  expect(board(BoardTab.columns).has("return")).toBe(false);
+  expect(board(BoardTab.wins, { item: "task" }).get("return")).toBe(
+    Commands.OPEN,
+  );
+  // Wins: today has no later day.
+  expect(board(BoardTab.wins, { winsToday: true }).has("l")).toBe(false);
+  expect(board(BoardTab.wins, { winsToday: false }).get("w,t")).toBe(
+    Commands.WINS_TODAY,
+  );
+  // Wins is the first tab.
+  expect(Object.values(BoardTab)[0]).toBe(BoardTab.wins);
+});
+
+test("the Inbox's keys follow each row", () => {
+  const inbox = (item: HelpCtx["item"], extra: Partial<HelpCtx> = {}) =>
+    shown(["board", "app"], {
+      ...base(),
+      item,
+      board: BoardTab.inbox,
+      ...extra,
+    });
+  const idea = inbox("idea");
+  expect([idea.get("i,d"), idea.get("i,m")]).toEqual([
+    Commands.DISMISS_IDEA,
+    Commands.MAKE_TASK,
+  ]);
+  expect(inbox("idea", { handled: true }).has("i,d")).toBe(false);
+  const fyi = inbox("fyi");
+  expect([fyi.get("i,x"), fyi.get("i,n"), fyi.get("i,u")]).toEqual([
+    Commands.INBOX_READ,
+    Commands.INBOX_NOISE,
+    Commands.INBOX_RETRIAGE,
+  ]);
+  // i,x dismisses every message and drops no task; x,i drops the task a
+  // message made, never one it only joined.
+  const made = inbox("message", {
+    inboxTask: true,
+    inboxWork: true,
+    inboxMade: true,
+  });
+  expect([made.get("x,i"), made.get("g,t"), made.get("a,s")]).toEqual([
+    Commands.IGNORE,
+    Commands.GOTO_TASK,
+    Commands.START,
+  ]);
+  expect(made.has("i,m")).toBe(false);
+  const joined = inbox("message", { inboxTask: true, inboxWork: true });
+  expect(joined.has("x,i")).toBe(false);
+  expect(inbox("message", { inboxRead: true }).has("i,x")).toBe(false);
+  expect(inbox(null).get("/")).toBe(Commands.SEARCH_OPEN);
+  expect(inbox(null).get("i,f")).toBe(Commands.INBOX_FILTER);
+});
+
+test("the Docs tab's keys: attached links can come off, owned ones go to", () => {
+  const docs = (extra: Partial<HelpCtx>) =>
+    shown(["board", "app"], {
+      ...base(),
+      item: "doc",
+      board: BoardTab.docs,
+      ...extra,
+    });
+  const attached = docs({ docOwned: true, docRemovable: true });
+  expect(
+    ["D,o", "D,y", "D,a", "D,x", "g,t", "return"].map((k) => attached.get(k)),
+  ).toEqual([
+    Commands.DOCUMENTS_OPEN_LINK,
+    Commands.DOCUMENTS_COPY,
+    Commands.DOCUMENTS_ATTACH,
+    Commands.DOCUMENTS_REMOVE,
+    Commands.GOTO_TASK,
+    Commands.OPEN,
+  ]);
+  const seen = docs({ docOwned: false, docRemovable: false });
+  expect([seen.has("D,x"), seen.has("g,t")]).toEqual([false, false]);
+});
+
+test("config's keys.bind moves a command's key, and says what it refused", () => {
+  const { table, refused } = buildKeymap({
+    bind: {
+      [Commands.GOTO_RAIL]: "g,g",
+      [Commands.NAV_TOP]: "g,t",
+      [Commands.FILTER_STARTED]: "F",
+      [Commands.WIN]: null,
+      [Commands.DONE]: "j",
+      "no.such": "z",
+    },
+  });
+  const keyOf = (scope: string, cmd: string) =>
+    (table[scope] ?? []).filter((b) => b.cmd === cmd).map((b) => b.key);
+  expect(keyOf("app", Commands.GOTO_RAIL)).toEqual(["g,g"]);
+  expect(keyOf("rail", Commands.FILTER_STARTED)).toEqual(["F"]);
+  expect(keyOf("rail", Commands.WIN)).toEqual([]);
+  // j is the rail's down and g,t the Board's go to task: both keep theirs.
+  expect(keyOf("rail", Commands.DONE)).toEqual(["t,d"]);
+  expect(keyOf("board", Commands.NAV_TOP)).toEqual(["g,g"]);
+  expect(refused.map((r) => r.cmd).sort()).toEqual(
+    [Commands.DONE, Commands.NAV_TOP, "no.such"].sort(),
+  );
+  expect(buildKeymap({}).table).toEqual(keymap);
+});
+
+test("an older config's key names are read as keys.bind", () => {
+  expect(
+    legacyBinds({ goTo: "ctrl+g", back: "alt+left", railChord: ["jk"] }),
+  ).toEqual({
+    [Commands.SEARCH_OPEN]: "ctrl+g",
+    [Commands.HISTORY_BACK]: "alt+left",
+    [Commands.ESCAPE_RAIL]: "j,k",
+  });
+  expect(legacyBinds({ railChord: [] })).toEqual({
+    [Commands.ESCAPE_RAIL]: null,
+  });
+  expect(legacyKeyNames({ railChordMs: 200, back: "[" })).toEqual([
+    "keys.back",
+    "keys.railChordMs",
+  ]);
+  // keys.bind wins over an older name.
+  const { table } = buildKeymap({
+    back: "alt+left",
+    bind: { [Commands.HISTORY_BACK]: "B" },
+  });
+  expect(table.app?.find((b) => b.cmd === Commands.HISTORY_BACK)?.key).toBe(
+    "B",
+  );
+  expect(keyTiming({ railChordMs: 200, whichKeyMs: 500 })).toEqual({
+    escapeMs: 200,
+    whichKeyMs: 500,
+  });
+});
+
+test("an action with a key gets it on the rail and the Canvas, never over a move", () => {
+  const { table } = buildKeymap({}, [
+    { name: "summarize", key: "a,z", title: "Summarize" },
+    { name: "clash", key: "t,d", title: "Takes done's key" },
+    { name: "twice", key: "a,z", title: "Takes summarize's key" },
+  ]);
+  const keyFor = (scope: string, cmd: string) =>
+    (table[scope] ?? []).filter((b) => b.cmd === cmd).map((b) => b.key);
   const cmd = actionCommand("summarize");
-  expect(keyFor(table, "rail", cmd)).toEqual(["shift+u"]);
-  expect(keyFor(table, "canvas", cmd)).toEqual(["shift+u"]);
-  expect(keyFor(table, "rail", actionCommand("clash"))).toEqual([]);
-  expect(keyFor(table, "rail", actionCommand("twice"))).toEqual([]);
+  expect(keyFor("rail", cmd)).toEqual(["a,z"]);
+  expect(keyFor("canvas", cmd)).toEqual(["a,z"]);
+  expect(keyFor("rail", actionCommand("clash"))).toEqual([]);
+  expect(keyFor("rail", actionCommand("twice"))).toEqual([]);
 
   const { refused } = actionKeys([
-    { name: "summarize", key: "shift+u", title: "Summarize" },
-    { name: "clash", key: "d", title: "x" },
+    { name: "summarize", key: "a,z", title: "Summarize" },
+    { name: "clash", key: "t,d", title: "x" },
   ]);
   expect(refused.map((r) => r.name)).toEqual(["clash"]);
-  expect(refused[0]!.why).toContain("d is taken");
+  expect(refused[0]!.why).toContain("t,d is taken");
 });
 
 test("an action's own key is listed only on the rows it is offered on", () => {
-  const table = buildKeymap({}, [
-    { name: "guide", key: "shift+z", title: "Guided review" },
+  const { table } = buildKeymap({}, [
+    { name: "guide", key: "a,g", title: "Guided review" },
   ]);
-  const listed = (ctx: HelpCtx) =>
-    new Map(
-      helpBindings(getScopeBindings(table, "rail"), ctx).map((b) => [
-        b.keys,
-        b.cmd,
-      ]),
-    );
+  const listed = (ctx: HelpCtx) => shown(["rail"], ctx, table);
   const review: HelpCtx = {
     ...base(),
     item: "task",
     kind: "coding",
     coding: true,
   };
-  expect(listed({ ...review, actions: ["guide", "summarize"] }).get("Z")).toBe(
-    actionCommand("guide"),
-  );
-  expect(listed({ ...review, actions: ["summarize"] }).has("Z")).toBe(false);
+  expect(
+    listed({ ...review, actions: ["guide", "summarize"] }).get("a,g"),
+  ).toBe(actionCommand("guide"));
+  expect(listed({ ...review, actions: ["summarize"] }).has("a,g")).toBe(false);
   // A view that does not say which actions apply lists it on every work row.
-  expect(listed(review).get("Z")).toBe(actionCommand("guide"));
-  expect(listed({ ...review, kind: "home", actions: ["guide"] }).has("Z")).toBe(
-    false,
-  );
+  expect(listed(review).get("a,g")).toBe(actionCommand("guide"));
+  expect(
+    listed({ ...review, kind: "home", actions: ["guide"] }).has("a,g"),
+  ).toBe(false);
 });

@@ -65,7 +65,7 @@ test("a PR row offers ghdash and open; a thread open; a +N row show all", () => 
   const cmds = (item: RailItem) => childActions(item).map((a) => a.cmd);
   expect(cmds(pr)).toEqual([Commands.PR_DASH, Commands.OPEN_URL]);
   expect(cmds(thread)).toEqual([Commands.OPEN_URL]);
-  expect(cmds(more)).toEqual([Commands.EXPAND]);
+  expect(cmds(more)).toEqual([Commands.FOLD]);
 });
 
 test("no kind binds one key twice", () => {

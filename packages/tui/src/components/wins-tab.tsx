@@ -28,7 +28,7 @@ import {
   selColor,
   type ListEntry,
 } from "./expand-list";
-import { clock, toneColor, useLaneMeta } from "./ui";
+import { clock, toneColor, useLaneMeta, useKeyFor } from "./ui";
 
 type Handler = () => false | void;
 
@@ -212,6 +212,7 @@ function WinsView(props: {
   width: number;
   canCarry: boolean;
 }) {
+  const key = useKeyFor();
   const theme = useTheme();
   const lane = useLaneMeta();
 
@@ -319,9 +320,11 @@ function WinsView(props: {
       <box flexDirection="row" gap={2} flexShrink={0} paddingBottom={1}>
         <text fg={theme.textMuted}>
           {[
-            "h earlier",
-            props.days[0]?.isToday ? null : "l later · 0 today",
-            props.canCarry ? "z win today" : null,
+            `${key(Commands.BOARD_LEFT)} earlier`,
+            props.days[0]?.isToday
+              ? null
+              : `${key(Commands.BOARD_RIGHT)} later · ${key(Commands.WINS_TODAY)} today`,
+            props.canCarry ? `${key(Commands.WINS_CARRY)} win today` : null,
           ]
             .filter(Boolean)
             .join(" · ")}

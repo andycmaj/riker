@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { pressKeys } from "./support/keys";
 import {
   chmodSync,
   existsSync,
@@ -63,7 +64,7 @@ async function demoAt(row: number) {
     if (key === "enter") {
       setup.mockInput.pressEnter();
     } else {
-      setup.mockInput.pressKey(key, shift ? { shift: true } : undefined);
+      pressKeys(setup.mockInput, key, shift ? { shift: true } : undefined);
     }
     await settle();
   };
@@ -82,14 +83,14 @@ async function demoAt(row: number) {
 
 test("P on a task with one PR opens it", async () => {
   const { frame, press, dash } = await demoAt(PYDANTIC_TASK);
-  await press("P", true);
+  await press("o,p");
   expect(frame()).not.toContain("PRs · RIKER-");
   expect(await dash()).toBe("https://github.com/northwind/ledger/pull/215");
 });
 
 test("P on a task with several PRs asks which, and opens the pick", async () => {
   const { frame, press, dash } = await demoAt(CSV_TASK);
-  await press("P", true);
+  await press("o,p");
   const picker = frame();
   expect(picker).toContain("PRs · RIKER-0006");
   expect(picker).toContain("northwind/ledger#219");
@@ -105,7 +106,7 @@ test("P on one of a task's PR rows opens that PR", async () => {
     [CSV_SECOND_PR, "https://github.com/northwind/schemas/pull/57"],
   ] as const) {
     const { frame, press, dash } = await demoAt(row);
-    await press("P", true);
+    await press("o,p");
     expect(frame()).not.toContain("PRs · RIKER-");
     expect(await dash()).toBe(url);
     destroy?.();

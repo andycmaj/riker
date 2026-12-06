@@ -22,6 +22,7 @@ import { BoardTab, type HelpCtx } from "../keymap";
 import { useActions, useDialogs, type Actions, type Dialogs } from "./actions";
 import { FocusHelp } from "./focus-help";
 import { INBOX_KEY, setBoardTab } from "./board-tab";
+import { goToTab, hasTabs, showAgent, TaskTab } from "./task-tabs";
 import { SearchModal, StatusModal } from "./modals";
 import { RailLegend } from "./rail";
 import { useFocusBindings } from "./footer";
@@ -75,6 +76,29 @@ export function useShell(opts: {
     riker.setMode(
       riker.mode() === ViewMode.chat ? ViewMode.board : ViewMode.chat,
     );
+  // A pane of Chat's; from the Board, Chat opens on its rail.
+  const toPane = (pane: "rail" | "canvas") => {
+    if (riker.mode() !== ViewMode.chat) {
+      riker.setMode(ViewMode.chat);
+      return;
+    }
+    focus.setActivePane(pane);
+  };
+  const toBoard = (tab: BoardTab) => {
+    setBoardTab(tab);
+    riker.setMode(ViewMode.board);
+  };
+  // The selected task's Canvas tab; a row with no tabs says so.
+  const toTaskTab = (tab: TaskTab) => {
+    const item = riker.selected();
+    if (item?.type !== "task" || !hasTabs(item.task)) {
+      showToast("No tabs here: select a work task first");
+      return;
+    }
+    goToTab(item.task.id, tab);
+    riker.setMode(ViewMode.chat);
+    focus.setActivePane("canvas");
+  };
   const pollNow = () => {
     showToast("Checking GitHub and Slack...");
     void riker.engine.pollNow();
@@ -127,8 +151,26 @@ export function useShell(opts: {
       [Commands.SIDEBAR_TOGGLE]: toggleSidebar,
       [Commands.FOCUS_NEXT]: focus.cyclePane,
       [Commands.VIEW_TOGGLE]: unlessTyping(toggleView),
-      [Commands.ASK_OPEN]: unlessTyping(riker.goHome),
       [Commands.NEW_TASK]: unlessTyping(actions.newTask),
+      [Commands.REPOS]: unlessTyping(() => void actions.showRepos()),
+      [Commands.GOTO_RAIL]: unlessTyping(() => toPane("rail")),
+      [Commands.GOTO_CANVAS]: unlessTyping(() => {
+        // A live agent under the task's tabs comes back.
+        const item = riker.selected();
+        if (item?.type === "task") {
+          showAgent(item.task.id);
+        }
+        toPane("canvas");
+      }),
+      [Commands.CANVAS_TAB_1]: unlessTyping(() => toTaskTab(TaskTab.brief)),
+      [Commands.CANVAS_TAB_2]: unlessTyping(() => toTaskTab(TaskTab.notes)),
+      [Commands.CANVAS_TAB_3]: unlessTyping(() => toTaskTab(TaskTab.updates)),
+      [Commands.BOARD_TAB_1]: unlessTyping(() => toBoard(BoardTab.wins)),
+      [Commands.BOARD_TAB_2]: unlessTyping(() => toBoard(BoardTab.columns)),
+      [Commands.BOARD_TAB_3]: unlessTyping(() => toBoard(BoardTab.knowledge)),
+      [Commands.BOARD_TAB_4]: unlessTyping(() => toBoard(BoardTab.inbox)),
+      [Commands.BOARD_TAB_5]: unlessTyping(() => toBoard(BoardTab.cost)),
+      [Commands.BOARD_TAB_6]: unlessTyping(() => toBoard(BoardTab.docs)),
       [Commands.POLL_NOW]: pollNow,
       [Commands.DOCS_OPEN]: unlessTyping(actions.docs),
       [Commands.STATUS_OPEN]: unlessTyping(() => openModal("status")),
@@ -136,23 +178,17 @@ export function useShell(opts: {
         riker.setMode(ViewMode.chat);
         actions.walk(1);
       }),
-      [Commands.WALK_BACK]: unlessTyping(() => actions.walk(-1)),
+      [Commands.WALK_PREV]: unlessTyping(() => actions.walk(-1)),
       [Commands.SEARCH_OPEN]: unlessTyping(() => openModal("search")),
-      // A control chord: from the chat box too.
-      [Commands.GO_TO]: () => openModal("search"),
-      [Commands.HISTORY_BACK]: unlessTyping(() => history(-1)),
       [Commands.HISTORY_FORWARD]: unlessTyping(() => history(1)),
       [Commands.UNDO]: unlessTyping(undo),
     },
     { target: () => layout },
   );
 
-  // Back (ctrl+o, ctrl+[) and Home (ctrl+a) mean the same everywhere: a
-  // layer with no target, so a modal (outside the layout), the chat box and
-  // the rail all reach it. It sits below every other layer: an attached
-  // agent's own (agent-terminal.tsx) detaches first and declines to it, and
-  // a terminal with no agent keeps the key. Back leaves the dialog, the box
-  // or the agent first, so it lands on the rail.
+  // Back and Home mean the same from a dialog with no text box (outside the
+  // layout) as from a pane: a layer with no target, below every other. Back
+  // leaves the dialog or the Canvas first, so it lands on the rail.
   const leaveAll = () => {
     if (focus.isModalOpen()) {
       closeModal();
@@ -164,10 +200,10 @@ export function useShell(opts: {
   useScope(
     "app",
     {
-      [Commands.GO_BACK]: () => {
+      [Commands.HISTORY_BACK]: unlessTyping(() => {
         leaveAll();
         history(-1);
-      },
+      }),
       // Out of the box first: Home focuses its own box afresh, and a box
       // that keeps focus across the switch loses its field's.
       [Commands.GO_HOME]: () => {

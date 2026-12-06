@@ -38,11 +38,11 @@ move, start or close things.
 checks and reviews, and the reply Riker drafted, over three tabs (`1`-`3`):
 its brief, its notes (what its agent posted on the handoff board, and what
 other agents left for it) and its updates (what came in and what the agent
-did). `V` reads its story and every link it holds; `I` lists its fields.
+did). `o s` reads its story and every link it holds; `t i` lists its fields.
 
 ![The send confirmation dialog, showing the exact comment that will be posted to the GitHub issue](docs/screenshots/send.png)
 
-**Nothing goes out until you approve it.** `y` shows the exact words and where
+**Nothing goes out until you approve it.** `d y` shows the exact words and where
 they go; `n` or `esc` cancels.
 
 ![A pull request review task: the brief for a guided Plannotator review and the review request it came from](docs/screenshots/review.png)
@@ -57,7 +57,7 @@ goals and its own tmux session for the agents.
 
 ![The Board's Columns tab: tasks sorted into agent working, waiting on you, agent idle, not running and ready for review](docs/screenshots/board-columns.png)
 
-**The Board.** `v` switches to the Board; Columns sorts every task by what its
+**The Board.** `g v` switches to the Board; Columns sorts every task by what its
 agent is doing.
 
 ![The Board's Inbox tab: every GitHub and Slack message triage saw and every Advisor idea, with what each became](docs/screenshots/board-inbox.png)
@@ -131,14 +131,14 @@ State lives in `~/.riker` (`RIKER_HOME` overrides): `riker.db` (SQLite), `config
   (offered once as a System task; ask the Assistant to onboard you any time).
 - **Shipped** (`TRIAGE.md`, `ASSISTANT.md`, `CODING.md`): updated with Riker
   while you leave them alone. Once you edit one, Riker never writes it again; a
-  new shipped version becomes a System task (`e` diff in revdiff, `y` take it,
-  `x` keep yours).
+  new shipped version becomes a System task (`y d` diff in revdiff, `y y` take it,
+  `y n` keep yours).
 - **`LEARNED.md`** writes itself (see below). Lessons that leave it go to
   `LEARNED.archive.md`, which no prompt reads.
 
 Nothing is merged and there is no history: before Riker writes over a doc, the
 old file is copied to `docs/.trash/` (kept 30 days). Each doc has a character
-budget (`shift+d` shows sizes; `docBudgets` in config overrides). Over it,
+budget (`r d` shows sizes; `docBudgets` in config overrides). Over it,
 the Advisor proposes a shorter one; past twice it, prompts cut it with a note.
 `docs/examples/` holds filled-in ones to copy from.
 
@@ -253,7 +253,7 @@ that is the notification reasons listed (by default: assigned to you, a
 mention of you, a review requested of you). A review requested only of a
 team, or an `@org/team` tag, counts only for a team you watch.
 On Slack it is a DM to you or a message that mentions you. Anything else the model calls work is
-held in the Inbox as "needs you", and `m` there makes the task its verdict
+held in the Inbox as "needs you", and `i m` there makes the task its verdict
 describes.
 
 Riker keeps who it sees: each GitHub login, team and Slack user a message or
@@ -261,8 +261,8 @@ a PR names is an account, and one person can have several. Your own are you
 from the start (your gh login and Slack user). A Slack and a GitHub account
 with the same email are linked by themselves: that needs the Slack token's
 `users:read.email` scope, and without it nothing is read for it. The same name
-on both only asks you, on a System task ("Same person? ...": `y` links them,
-`x` keeps them apart for good). No model and no agent links anyone. `@jane`
+on both only asks you, on a System task ("Same person? ...": `y y` links them,
+`y n` keeps them apart for good). No model and no agent links anyone. `@jane`
 in search finds what any of Jane's accounts wrote on, and briefs name the
 people on a task's PRs and threads. `riker-tools people` and
 `riker-tools person <who>` show them. It all stays in `riker.db`.
@@ -307,7 +307,7 @@ separate from the Slack inbox (`slack.enabled` can stay off).
    or an agent closed its task. `waiting` posts when an agent waits on you,
    with its question. A reply under a notification is about that task.
    `pollSeconds` overrides how often Riker checks.
-5. **Check it:** `remote` shows on the connector line, and in `C`
+5. **Check it:** `remote` shows on the connector line, and in `r c`
    (connections). Write "what is running?" in the conversation. The answer
    comes back in its thread within a check or two, starting with `[riker]`.
 
@@ -399,12 +399,12 @@ lives in `packages/core/src/capabilities.ts`.
 
 ### Task actions
 
-An action is a skill Riker runs on one task, at your word: `.` on a row picks
+An action is a skill Riker runs on one task, at your word: `a a` on a row picks
 one, the palette lists them, and `riker-tools move action AUG-0012 summarize`
 runs one (the Assistant can too; from Slack it waits for your yes). Its
 answer is an entry of its own in the task's chat, never the agent's. On a
 coding task whose agent is live (its terminal on the Canvas, not the chat)
-the answer opens over it when done, and `.` lists `Read: <action>` to read
+the answer opens over it when done, and `a a` lists `Read: <action>` to read
 each one's last answer again with no run. Three ship
 with Riker, as skills in Riker's own plugin (written under `~/.riker/plugin`, so
 nothing to install):
@@ -417,7 +417,7 @@ nothing to install):
   `plannotator review` with each finding as a comment on its lines (from
   "Riker guide"). The comments you keep, and yours, go to the agent when you
   send feedback. Needs `plannotator` on your PATH. The findings are kept
-  with the guide, so **Open the guide's review** (in `.` and the palette,
+  with the guide, so **Open the guide's review** (in `a a` and the palette,
   once a task has a guide) opens that review again with no model run, each
   finding refit to the change as it is now. The change is taken against
   `origin/main` when it is ahead of your `main`; lock files are left out,
@@ -522,12 +522,12 @@ does the work, and whatever comes out waits for you.
   to finish with `riker-tools done`, leave handoff notes, use Knowledge, link the
   PR it opens (`riker-tools pr`) and read what came back (`riker-tools feedback`).
 - **Nothing sends itself.** A draft (a Slack reply, or a GitHub comment with
-  merge, close or approve riding along) goes out only on `y` plus a confirm.
-  Sending never closes a task. Mark done (`d`) does.
+  merge, close or approve riding along) goes out only on `d y` plus a confirm.
+  Sending never closes a task. Mark done (`t d`) does.
 - **Correcting it teaches it.** A changed kind or priority, an edited draft
-  and a redraft are each recorded. _Ignore_ (`x`) is not: it drops the task
+  and a redraft are each recorded. _Ignore_ (`x i`) is not: it drops the task
   (done, if an agent worked on it) and files its messages as FYI, and says
-  on the task who did it. ctrl+z takes it back, and `d` on a done or dropped
+  on the task who did it. ctrl+z takes it back, and `t o` on a done or dropped
   task (from go-to or the Board's Wins) reopens it without starting its
   agent. A small model call turns each
   one into a line in `LEARNED.md`. New lines start at strength 2 under
@@ -542,7 +542,7 @@ does the work, and whatever comes out waits for you.
 - **The Advisor** reads your open work every few hours and leaves at most three
   ideas on the rail. It also marks a thread _slipped_ when it has waited on
   someone for too long.
-- **Home is the Assistant**, first on the rail; `a` jumps there from anywhere.
+- **Home is the Assistant**, first on the rail; `g h` jumps there.
   It is one long chat about all your work: `@` names a task or a project (it
   offers matches as you type), and the Assistant reads it before answering. It runs Riker for
   you through `riker-tools`: it looks up tasks and projects, makes tasks
@@ -561,22 +561,22 @@ A project is one tmux session; each coding task in it is one window, one
 worktree and one claude. tmux owns the claudes, so they outlive Riker and you can
 work with them from any tmux client.
 
-- **Make or adopt.** Board tab `5` makes a project (`c`) or adopts a session you
-  already have (`A`). Riker tags the session with `@riker_project` and each window
+- **Make or adopt.** The Board makes a project or adopts a session you
+  already have (`p A` on Columns). Riker tags the session with `@riker_project` and each window
   with `@riker_task`; names are only names, so rename freely. A coding task
   started outside a project gets a project of its own.
-- **Start.** `s` asks for the branch (a new one, an existing one, or `pr:N`),
+- **Start.** `a s` asks for the branch (a new one, an existing one, or `pr:N`),
   runs `worktreeCommand`, and opens the window. Esc on the checkout question
   works in a scratch folder instead.
 - **Watch and jump.** The Canvas shows the window through a grouped tmux session
-  of Riker's own, so it never moves your real client. `T` moves your real client
+  of Riker's own, so it never moves your real client. `g a` moves your real client
   there; on the Board, `enter` on a project jumps to its session.
-- **Finish.** `S` closes the window and keeps the worktree, so `s` resumes the
-  same claude. `d` closes the window and runs `wt remove`; a dirty worktree is
+- **Finish.** `a S` closes the window and keeps the worktree, so `a s` resumes the
+  same claude. `t d` closes the window and runs `wt remove`; a dirty worktree is
   kept and Riker says so. A project made for one task is archived when that task
-  is done. `x` on the Board archives a project; `M` moves a task (its window
+  is done. `x a` archives a project; `t m` moves a task (its window
   moves with it).
-- **Brief, goals and docs.** `e` on a project (rail or Board tab `4`) opens
+- **Brief, goals and docs.** `p e` on a project opens
   one Markdown file in `$EDITOR`: the brief (what the project is for), its
   goals as a checklist (`[x]` met, `[-]` dropped; a line without a `G3` ref is
   a new goal) and its docs (a Notion page, a spec: one URL a line). Every
@@ -590,10 +590,10 @@ work with them from any tmux client.
   it (open and working counts, repos); tasks in no project come after. `space`
   folds a project's tasks away (a folded row still shows what they ask of
   you) and unfolds them; Next skips folded tasks and project rows. `enter`
-  selects a project (its open tasks with their lanes). `T` jumps to
-  its session, `x` archives it, `I` shows everything.
+  selects a project (its open tasks with their lanes). `g a` jumps to
+  its session, `x a` archives it, `t i` shows everything.
 - **PRs.** A PR whose head branch is a task's branch belongs to that task, so
-  its reviews and CI land there. `u` types one line into the agent's window
+  its reviews and CI land there. `a u` types one line into the agent's window
   telling it to run `riker-tools feedback`. Nothing else is pasted or sent.
 - **Claudes you start by hand.** `riker install hooks` adds hooks to
   `~/.claude/settings.json` (backed up once to `settings.json.before-riker`).
@@ -640,14 +640,25 @@ If one of your hooks opens a tmux window for every new worktree, guard it with
 
 ## Keys
 
-| Where           | Keys                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Anywhere        | `n`/`b` walk next/back · `/` search the rail (words, `AUG-23`, `#412`, `@someone` in Slack or GitHub) · `a` Home (the Assistant) · `v` Chat/Board · `N` new · `D` docs · `C` connections · `^r` check now · `:` palette · `?` help · `Tab` pane · `q` quit                                                                                                                                                                                                                                                                                                                                      |
-| Rail            | `j`/`k` move the cursor · `enter` select the row · `space` on a project: fold / unfold its tasks. Moves act on the row under the cursor.                                                                                                                                                                                                                                                                                                                                                               |
-| Rail and Canvas | `y` send (asks first) · `e` edit draft in `$EDITOR` (before an agent starts: edit the brief) · `E` redraft · `s` start/continue agent · `S` stop and save · `d` done (on a done or dropped task: reopen) · `r` remind me · `w` watch · `x` ignore / read · `m` make it a task · `p` priority · `t` kind · `W` waiting on someone · `o` open the link or a file the agent made · `O` edit a made file in `$EDITOR` · `i` type (not on a coding task: talk to its agent in its terminal) · `I` info (the row's fields; `c` copies a value) · `V` story and every link (`1`-`9` open one) · Canvas: `1`-`3` brief, notes, updates · `.` actions (summarize, guided review, quiz) · coding: `T` jump to its tmux window · `u` nudge about feedback · `M` move to a project |
-| Chat box        | `enter` send to the agent · `@` name a task (`tab`/`enter` takes it, `↑`/`↓` pick) · `esc` leave                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Agent terminal  | everything goes to the agent · `^]` detach · `^\` go to · `^t` detach and jump your tmux client to the agent's window (`prefix L` comes back; the agent never gets `^t`) · `^e` show or hide the rail, still attached (the agent never gets `^e`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Board           | `1`–`5` Wins / Columns / Knowledge / Inbox / Cost · `j k` move · `h l` column (Columns) or day (Wins) · `enter` open (Wins, Inbox: show details) · `t` go to task · `c` write a Knowledge entry · `A` adopt a tmux session (Columns) · `M` move a task · `.` actions                                                                                                                                                                                                                                                                                          |
+Every command has one key, the same wherever it works. Movement is single
+keys; everything else is a short sequence under a group, and pausing after
+the group key pops up what can follow. The footer shows what works where you
+are, `?` lists it all, and [docs/keyboard.html](https://andycmaj.github.io/riker/keyboard.html)
+has every binding, by place and by scope, and the old keys beside the new.
+
+| Kind                | Keys                                                                                                                                  |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Single keys         | `j`/`k` move · `G` bottom · `h`/`l` left/right on the Board · `n`/`N` walk the rail · `[`/`]` back/forward · `enter` · `space` · `esc` · `/` search (go to anything) · `:` palette · `?` help · `tab` pane |
+| `g` go to           | `g g` top · `g r` rail · `g c` Canvas · `g h` Home · `g v` Chat/Board · `g b`/`g n`/`g u` brief, notes, updates · `g w`/`g o`/`g k`/`g i`/`g $`/`g d` Board tabs · `g t` a row's task · `g a` the agent's tmux window |
+| `t` task            | `t d` done · `t o` reopen · `t r` remind me · `t w` Win · `t p` priority · `t k` kind · `t m` move to a project · `t W` waiting on someone · `t e` brief · `t i` info · `t s` story on/off · `t n` new task |
+| `a` agent           | `a s` start/continue · `a S` stop · `a u` nudge · `a i` type · `a a` actions                                                          |
+| `d` draft, `o` open | `d y` send (asks first) · `d e` edit · `d r` redraft · `o o` link · `o f` a file the agent made · `o p` PR in ghdash · `o s` story · `o j` journal |
+| others              | `x i` ignore · `x a` archive a project · `p` project · `y` a System task's proposal · `f` rail filter · `i` Inbox · `w` Wins · `D` Docs tab · `r` Riker (`r p` check now, `r c` connections, `r d` brain docs, `r r` repos) |
+| Chords              | `^\` detach from an agent · `^e` rail on/off (attached too) · `^z` undo · `^g` the box in `$EDITOR` · `^c` quit                       |
+| Typed fast          | `k j` from the chat box or an attached agent: back to the rail                                                                        |
+
+Config moves any of them: `keys.bind` maps a command id (keyboard.html lists
+them) to a key, `"g,r"` for a sequence, `null` to unbind.
 
 ## What changed for a terminal
 
@@ -655,14 +666,14 @@ What a web app would do, and what Riker does instead:
 
 | On the web                                     | Riker (TUI)                                                                                                                                                                                              |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Chat / Board switch                            | `v` toggles Chat and Board.                                                                                                                                                                             |
-| One-press **Send** button                      | `y` opens a confirm that shows the exact words; a stray key never sends.                                                                                                                               |
-| Draft edited in place                          | `e` opens the draft in `$EDITOR` inside an embedded terminal. Saving updates it and teaches voice.                                                                                                     |
-| Live terminal on the task page                 | The agent runs in tmux; Riker embeds a view of its window ([ghostty-opentui](https://www.npmjs.com/package/ghostty-opentui)): attach by focusing it, `^]` to detach, `T` (or `^t` while attached) to jump there in your own tmux; `prefix L` comes back. Outside tmux it toasts the `tmux attach` line instead. |
-| Docs page with an editor                       | `D` picks a doc, which opens in `$EDITOR`.                                                                                                                                                             |
-| Rail click opens the task                      | The cursor moves freely, `enter` selects the row (marked `▸`), `n`/`b` walk the selection.                                                                                     |
-| Chat pill in the corner                        | `a` opens the Assistant as a modal. Its conversation survives the view switch.                                                                                                                         |
-| File previews (workbooks, images)              | **What it made** renders markdown and CSV/TSV inline. `o` opens any file with your opener (`open`, `wslview`, ...), and `O` opens it in `$EDITOR`. No Slack attachments yet.                           |
+| Chat / Board switch                            | `g v` toggles Chat and Board.                                                                                                                                                                             |
+| One-press **Send** button                      | `d y` opens a confirm that shows the exact words; a stray key never sends.                                                                                                                               |
+| Draft edited in place                          | `d e` opens the draft in `$EDITOR` inside an embedded terminal. Saving updates it and teaches voice.                                                                                                     |
+| Live terminal on the task page                 | The agent runs in tmux; Riker embeds a view of its window ([ghostty-opentui](https://www.npmjs.com/package/ghostty-opentui)): attach by focusing it, `^\` to detach, `g a` to jump there in your own tmux; `prefix L` comes back. Outside tmux it toasts the `tmux attach` line instead. |
+| Docs page with an editor                       | `r d` picks a doc, which opens in `$EDITOR`.                                                                                                                                                             |
+| Rail click opens the task                      | The cursor moves freely, `enter` selects the row (marked `▸`), `n`/`N` walk the selection.                                                                                     |
+| Chat pill in the corner                        | `g h` opens the Assistant. Its conversation survives the view switch.                                                                                                                         |
+| File previews (workbooks, images)              | **What it made** renders markdown and CSV/TSV inline. `o o` opens any file with your opener (`open`, `wslview`, ...), and `o f` opens it in `$EDITOR`. No Slack attachments yet.                           |
 
 ## Develop
 

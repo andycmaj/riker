@@ -4,6 +4,7 @@
 // project's Canvas shows its manager's conversation, never its task list.
 
 import { afterEach, expect, test } from "bun:test";
+import { pressKeys } from "./support/keys";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -57,7 +58,7 @@ async function start() {
     key: string,
     mods?: { ctrl?: boolean; meta?: boolean },
   ) => {
-    setup.mockInput.pressKey(key, mods);
+    pressKeys(setup.mockInput, key, mods);
     await settle();
   };
   const type = async (text: string) => {
@@ -81,7 +82,7 @@ test("Home folds all but the last Q/A; alt+j/k and space work from the box", asy
   home = undefined;
   const ui = await start();
   seed(homeTask().id, SELF);
-  await ui.press("a", { ctrl: true });
+  await ui.press("g,h");
   await ui.settle(120);
 
   let f = ui.frame();
@@ -122,8 +123,8 @@ test("Home folds all but the last Q/A; alt+j/k and space work from the box", asy
   f = ui.frame();
   expect(f).not.toContain("GAMMADETAIL");
 
-  // j/k on the Canvas move card to card; g goes to the first.
-  await ui.press("g");
+  // j/k on the Canvas move card to card; g,g goes to the first.
+  await ui.press("g,g");
   await ui.press(" ");
   ui.keep();
   f = ui.frame();
@@ -142,7 +143,7 @@ test("a project's Canvas is its manager's conversation, as cards, with no task l
     (t) => t.id !== manager.id,
   )!;
 
-  await ui.press("\\", { ctrl: true });
+  await ui.press("/");
   await ui.type(project.name);
   await ui.press("RETURN");
   await ui.settle(120);

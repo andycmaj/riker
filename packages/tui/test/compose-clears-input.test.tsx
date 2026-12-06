@@ -56,7 +56,9 @@ async function boot(editor: string) {
   };
   // Home's box, with a line typed and handed to the editor.
   const compose = async (typed: string) => {
-    setup.mockInput.pressKey("a", { ctrl: true });
+    // g,h: Home, its box ready.
+    setup.mockInput.pressKey("g");
+    setup.mockInput.pressKey("h");
     await settle();
     for (const c of typed) {
       setup.mockInput.pressKey(c);

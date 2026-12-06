@@ -28,6 +28,7 @@ import {
 import { logger } from "./log";
 import { ONBOARD_TASK, propose, systemTask } from "./proposals";
 import * as store from "./store";
+import { markNoticesSeen } from "./notices";
 import { ProposalSource } from "./types";
 
 const log = logger("docs");
@@ -154,6 +155,7 @@ export function offerOnboarding(): boolean {
   );
   store.kvSet(ONBOARD_TASK, String(task.id));
   store.kvSet(OFFERED, "1");
+  markNoticesSeen();
   return true;
 }
 

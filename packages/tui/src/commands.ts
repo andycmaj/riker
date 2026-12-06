@@ -7,23 +7,23 @@ export const Commands = {
 
   // App-level
   VIEW_TOGGLE: "view.toggle",
-  ASK_OPEN: "assistant.open",
   NEW_TASK: "task.new",
   POLL_NOW: "ingest.poll",
   DOCS_OPEN: "docs.open",
   STATUS_OPEN: "status.open",
   WALK_NEXT: "walk.next",
-  WALK_BACK: "walk.back",
+  WALK_PREV: "walk.prev",
+  // Search the rail; go to anything, recent rows first.
   SEARCH_OPEN: "search.open",
-  GO_TO: "nav.goto",
   HISTORY_BACK: "nav.history.back",
   HISTORY_FORWARD: "nav.history.forward",
-  // From anywhere, a modal or an attached agent too (shell.tsx).
-  GO_BACK: "nav.back",
   GO_HOME: "assistant.go",
-  // Back's two chords on an attached terminal (keymap.ts BACK_CHORD).
-  TERMINAL_BACK: "terminal.back",
-  TERMINAL_KITTY_BACK: "terminal.back.kitty",
+  GOTO_RAIL: "goto.rail",
+  GOTO_CANVAS: "goto.canvas",
+  // The task an Inbox, Wins or Docs row belongs to.
+  GOTO_TASK: "goto.task",
+  // k,j from the chat box or an attached agent (an escape sequence).
+  ESCAPE_RAIL: "escape.rail",
   UNDO: "move.undo",
   // The newest error toast (components/toast.tsx), over everything.
   TOAST_DISMISS: "toast.dismiss",
@@ -94,14 +94,12 @@ export const Commands = {
   INPUT_SUBMIT: "input.submit",
   INPUT_LEAVE: "input.leave",
   INPUT_EDITOR: "input.editor",
-  INPUT_TO_RAIL: "input.rail",
   INPUT_COMPLETE: "input.complete",
   INPUT_PICK_UP: "input.pick.up",
   INPUT_PICK_DOWN: "input.pick.down",
 
   // Embedded terminal
   TERMINAL_DETACH: "terminal.detach",
-  TERMINAL_JUMP: "terminal.jump",
 
   // Board
   BOARD_LEFT: "board.left",

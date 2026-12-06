@@ -1,13 +1,11 @@
 // A coding agent's live terminal on the Canvas. While the Canvas has focus
-// and the session runs, every key goes to the agent except the detach chord;
-// detaching moves focus back to the rail and the session keeps running.
-// ctrl+t detaches too and moves your own tmux client to the agent's window;
-// ctrl+e shows or hides the rail and leaves you attached. ctrl+o (ctrl+[ in
-// a kitty terminal) and ctrl+a detach, then go back or Home (shell.tsx).
-// On an agent, jk or kj typed fast detaches too (rail-chord.ts), unless a
-// split in its window has the keys (a diff viewer in nvim).
-// Attached to the editor, no ctrl key reaches it: ctrl+] detaches and every
-// other ctrl key (the reserved ones included) does nothing.
+// and the session runs, every key goes to the agent except the terminal
+// scope's: ctrl+\ detaches (focus back to the rail, the session keeps
+// running) and ctrl+e shows or hides the rail and leaves you attached. On an
+// agent, k,j typed fast detaches too (an escape sequence), unless a split in
+// its window has the keys (a diff viewer in nvim).
+// Attached to the editor, no ctrl key reaches it: ctrl+\ detaches and every
+// other ctrl key does nothing.
 // A paste goes in too, bracketed when the program asked for it. Shown but
 // detached, the screen is greyed out under a veil, so it is plain that
 // typing goes elsewhere.
@@ -30,13 +28,7 @@ import { Commands } from "../commands";
 import { useTerminals } from "../context/terminals";
 import { encodeKey } from "../terminal/key-encode";
 import { LinkMark } from "./link-mark";
-import {
-  chordLetter,
-  isRelease,
-  RailChord,
-  RAIL_CHORD_DEFAULTS,
-  type RailChordKeys,
-} from "../rail-chord";
+import { useKeyFor } from "./ui";
 
 // Often enough that a split the agent opens while you watch takes j and k
 // before you type in it; one tmux call each.
@@ -84,12 +76,7 @@ export function TermView(props: {
   );
 }
 
-const CTRL_T = "\x14";
 const CTRL_E = "\x05";
-const CTRL_A = "\x01";
-const CTRL_O = "\x0f";
-// What ctrl+[ is in a legacy terminal: Esc.
-const CTRL_BRACKET = "\x1b";
 
 function within(node: Renderable | null, target: Renderable): boolean {
   for (let n: Renderable | null = node; n; n = n.parent) {
@@ -105,12 +92,10 @@ export function TerminalHost(props: {
   attached: () => boolean;
   pane: () => Renderable | undefined;
   onDetach: () => void;
-  // Your tmux client to this terminal's window; none for one that has no
-  // window of its own (the editor, ghdash), which get the key instead.
-  onJump?: () => void;
-  // The chord back to the rail (jk, kj); none for a terminal that is not an
-  // agent (the editor, ghdash), whose own j and k must not wait.
-  railChord?: () => RailChordKeys;
+  // An agent's terminal (it has a tmux window of its own): it takes the
+  // escape sequence back to the rail and gives up ctrl+e. The editor and
+  // ghdash get their j, k and ctrl+e at once.
+  agent?: boolean;
   // Whether a split in the agent's window has the keys (a diff viewer in
   // nvim), which then gets j and k at once, as a terminal with no agent does.
   // Asked while attached, so a split the agent opens is seen in time.
@@ -118,9 +103,10 @@ export function TerminalHost(props: {
 }) {
   const terminals = useTerminals();
   const theme = useTheme();
+  const key = useKeyFor();
   const state = () => terminals.get(props.id);
   const running = () => state()?.running ?? false;
-  // The editor gets no ctrl keys at all; ctrl+] (a binding, not passed
+  // The editor gets no ctrl keys at all; ctrl+\\ (a binding, not passed
   // through) still detaches.
   const noCtrl = () => state()?.kind === "editor";
 
@@ -130,10 +116,16 @@ export function TerminalHost(props: {
     }
   };
   let split = false;
-  const chord = new RailChord<string>(
-    () =>
-      (!split && props.railChord?.()) || { ...RAIL_CHORD_DEFAULTS, chords: [] },
-    write,
+  const passthrough = useKeyPassthrough(
+    "terminal",
+    // A dropped ctrl key still goes through here, so it lets a held escape
+    // letter go (first) the way a passed key would.
+    (event) => write(noCtrl() && event.ctrl ? "" : encodeKey(event)),
+    {
+      target: props.pane,
+      enabled: () => running() && props.attached(),
+      escapes: () => Boolean(props.agent) && !split,
+    },
   );
   createEffect(() => {
     const ask = props.splitFocused;
@@ -150,7 +142,7 @@ export function TerminalHost(props: {
         .then((focused) => {
           split = focused;
           if (focused) {
-            chord.flush();
+            passthrough.flush();
           }
         })
         .catch(() => {
@@ -164,26 +156,6 @@ export function TerminalHost(props: {
     const timer = setInterval(check, SPLIT_POLL_MS);
     onCleanup(() => clearInterval(timer));
   });
-  onCleanup(() => chord.flush());
-  useKeyPassthrough(
-    "terminal",
-    (event) => {
-      // A dropped ctrl key is fed as nothing, so it still breaks a held
-      // chord letter (which goes in first) the way a passed key would.
-      const bytes = noCtrl() && event.ctrl ? "" : encodeKey(event);
-      if (isRelease(event)) {
-        return write(bytes);
-      }
-      const fed = chord.feed(chordLetter(event), bytes);
-      if (fed.step === "fire") {
-        return props.onDetach();
-      }
-      if (fed.step === "pass") {
-        write(bytes);
-      }
-    },
-    { target: props.pane, enabled: () => running() && props.attached() },
-  );
 
   createEffect(() => {
     if (!running() || !props.attached()) {
@@ -206,7 +178,7 @@ export function TerminalHost(props: {
     if (event.metadata?.kind === "binary") {
       return;
     }
-    chord.flush();
+    passthrough.flush();
     event.preventDefault();
     event.stopPropagation();
     terminals.paste(props.id, decodePasteBytes(event.bytes));
@@ -214,63 +186,23 @@ export function TerminalHost(props: {
   renderer.keyInput.on("paste", onPaste);
   onCleanup(() => renderer.keyInput.off("paste", onPaste));
 
-  // A reserved key on a terminal with no agent goes to it as typed, except
-  // the editor, which gets no ctrl keys.
+  // ctrl+e on a terminal with no agent goes to it as typed, except the
+  // editor, which gets no ctrl keys.
   const passCtrl = (byte: string) => {
     if (!noCtrl()) {
       terminals.write(props.id, byte);
     }
   };
-  // The go-to chord is reserved here like detach, so it gets past the agent:
-  // it detaches first, so closing the list (or picking another agent's row)
-  // never leaves keys going to a terminal. In the editor it does nothing.
-  const { openModal, toggleSidebar, setActivePane, state: focus } = useFocus();
+  const { toggleSidebar, setActivePane, state: focus } = useFocus();
   useScope(
     "terminal",
     {
       [Commands.TERMINAL_DETACH]: () => props.onDetach(),
-      [Commands.GO_TO]: () => {
-        if (noCtrl()) {
-          return;
-        }
-        props.onDetach();
-        openModal("search");
-      },
-      // Detach, then decline: the key falls through to the shell's own
-      // layer, which goes back (or Home) as from anywhere else.
-      [Commands.TERMINAL_BACK]: () => {
-        if (!props.onJump) {
-          return passCtrl(CTRL_O);
-        }
-        props.onDetach();
-        return false;
-      },
-      [Commands.TERMINAL_KITTY_BACK]: () => {
-        if (!props.onJump) {
-          return passCtrl(CTRL_BRACKET);
-        }
-        props.onDetach();
-        return false;
-      },
-      [Commands.GO_HOME]: () => {
-        if (!props.onJump) {
-          return passCtrl(CTRL_A);
-        }
-        props.onDetach();
-        return false;
-      },
-      [Commands.TERMINAL_JUMP]: () => {
-        if (!props.onJump) {
-          return passCtrl(CTRL_T);
-        }
-        props.onDetach();
-        props.onJump();
-      },
-      // onJump marks an agent (it has a window of its own), as for ctrl+t.
+      [Commands.ESCAPE_RAIL]: () => props.onDetach(),
       // Showing the rail focuses it, which would detach: put focus back in
       // the same batch, so the agent never loses the keys in between.
       [Commands.SIDEBAR_TOGGLE]: () => {
-        if (!props.onJump) {
+        if (!props.agent) {
           return passCtrl(CTRL_E);
         }
         const pane = focus.activePane;
@@ -335,7 +267,9 @@ export function TerminalHost(props: {
           )}
         </Show>
         <Show when={!running()}>
-          <text fg={theme.textMuted}> · s continue · d mark done</text>
+          <text fg={theme.textMuted}>
+            {` · ${key(Commands.START)} continue · ${key(Commands.DONE)} done`}
+          </text>
         </Show>
       </box>
     </box>

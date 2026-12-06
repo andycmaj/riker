@@ -1,6 +1,7 @@
 // The Inbox's t and x, pressed through the real keymap on the demo day.
 
 import { afterEach, expect, test } from "bun:test";
+import { pressKeys } from "./support/keys";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,7 +38,7 @@ async function boot() {
   await settle();
   const press = async (...keys: string[]) => {
     for (const k of keys) {
-      setup.mockInput.pressKey(k);
+      pressKeys(setup.mockInput, k);
       await settle();
     }
   };
@@ -51,7 +52,7 @@ async function boot() {
     await settle();
   };
   const frame = () => setup.captureCharFrame();
-  await press("v", "4");
+  await press("g,i");
   return { press, find, frame, settle };
 }
 
@@ -64,7 +65,7 @@ test("t opens the task even when it is done and off the rail", async () => {
   store.updateTask(RUTH_TASK, { status: TaskStatus.done });
   await find(RUTH);
   expect(frame()).toContain("RIKER-0002");
-  await press("t");
+  await press("g,t");
   // The Canvas shows the task, not the overview's greeting.
   expect(frame()).toContain("Copier renewal - how many seats?");
   expect(frame()).not.toContain("Good ");
@@ -91,7 +92,7 @@ test("x dismisses every message that joined a task, and the task stays", async (
   expect(frame()).toContain("Zebra two");
   expect(frame()).not.toContain("Zebra one");
   expect(frame()).toContain("2 joined a task");
-  await press("x");
+  await press("i,x");
   for (const m of joined) {
     expect(store.getMessage(m.id)!.read_at).not.toBeNull();
   }
@@ -110,7 +111,7 @@ test("x dismisses a message triage could not place", async () => {
   const { press, find, frame } = await boot();
   await find("payroll export is short");
   expect(frame()).toContain("triage failed");
-  await press("x");
+  await press("i,x");
   expect(frame()).not.toContain("triage failed");
   expect(frame()).toContain("Nothing matches");
 });

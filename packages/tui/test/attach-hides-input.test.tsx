@@ -3,6 +3,7 @@
 // cycles past where it would be.
 
 import { afterEach, expect, test } from "bun:test";
+import { pressKeys } from "./support/keys";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -53,7 +54,7 @@ async function boot() {
   await settle();
   const frame = () => setup.captureCharFrame();
   const press = async (key: string, mods?: { ctrl?: boolean }) => {
-    setup.mockInput.pressKey(key, mods);
+    pressKeys(setup.mockInput, key, mods);
     await settle();
   };
   const type = async (text: string) => {
@@ -74,7 +75,7 @@ async function boot() {
 
 test("a coding task has no chat box, attached or not", async () => {
   const { press, type, frame, frameWith } = await boot();
-  await press("\\", { ctrl: true });
+  await press("/");
   await type("CSV import");
   await press("RETURN");
   expect(await frameWith("agent-up")).toContain("agent-up");
@@ -86,11 +87,11 @@ test("a coding task has no chat box, attached or not", async () => {
   await type("zq");
   expect(await frameWith("got[q]")).toContain("got[z]");
 
-  // Detached on the rail: the footer offers no i, and i opens no box.
-  await press("]", { ctrl: true });
+  // Detached on the rail: the footer offers no a,i, and a,i opens no box.
+  await press("\\", { ctrl: true });
   expect(frame()).not.toContain("[attached]");
-  expect(frame()).not.toContain("i type");
-  await press("i");
+  expect(frame()).not.toContain("ai type");
+  await press("a,i");
   expect(frame()).not.toContain("Tell the");
   expect(frame()).not.toContain("esc leave");
 });

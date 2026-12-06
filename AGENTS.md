@@ -547,18 +547,38 @@ Tests live beside their package (`packages/<name>/test/`).
   denies by name every `mcp__` tool an earlier init line listed that the
   allow list does not name (Home's context 166k to 34k tokens,
   `docs/assistant-lifecycle.md`).
-- `packages/tui/src/keymap.ts` is the single binding table. Each mode (Chat, Board) has its
-  own `FocusProvider`. `TerminalsProvider` sits above both, so PTYs survive the
-  switch. A key that means different things by row (`x`, `e`) gets one
-  command per meaning, each `relevant` to its rows and declining the others,
-  so the footer names the one that applies; `packages/tui/test/keymap.test.ts` checks a key
-  means one thing for any row. A view's own `KeyHints` use the footer's words.
+- `packages/tui/src/keymap.ts` is the single binding table
+  (docs/keyboard-leader-design.md). Every command has one key, the same
+  wherever it applies: single keys are movement and a list's own moves
+  (`j/k`, `G`, `h/l`, `n/N`, `[`/`]`, Enter, space, Esc, `/`, `:`, `?`);
+  every other command is a sequence under a labeled group (`KEY_GROUPS`:
+  `g,r` go to the rail, `t,d` done, `x,i` ignore) or a chord. No key is
+  bound to two commands in a pane, so a move that differs by row gets its
+  own sequence and `relevant` only hides it where it does nothing;
+  `packages/tui/test/keymap.test.ts` checks both, and that no group starts
+  with a movement key. A key that does one thing per Board tab (Enter, `/`,
+  `h/l`, `g,t`) is one command whose handler asks the tab (`first` in
+  `board-mode.tsx`). Each mode (Chat, Board) has its own `FocusProvider`.
+  `TerminalsProvider` sits above both, so PTYs survive the switch. A view's
+  own `KeyHints` read the key from the live table (`useKeyFor`), so an
+  override shows there too.
+- The chord engine is opentui-app's (`@opentui/keymap` underneath): keys
+  spelled `ctrl+\`, `F` (shift+f), `g,r`; `KeymapProvider` takes the groups
+  and timing (`keys.escapeMs`, `whichKeyMs`, `sequenceMs`); `<WhichKey>`
+  lists a pending sequence's next keys; `applyKeyOverrides` lays config's
+  `keys.bind` (command id to key, `null` unbinds) over the table, and
+  `KeyNotices` in `app.tsx` toasts what it refused. An older config's
+  `keys.goTo/back/forward/railChord` are read as `keys.bind`
+  (`legacyBinds`).
 - The footer and the `?` help (`components/focus-help.tsx`) show the same
   thing: the bindings reachable from the focused pane, through
   `helpBindings` in `keymap.ts` (relevant to `HelpCtx` first, then the first
-  binding per key; only the `terminal` scope while one is attached). A
-  binding that applies only sometimes says so with `relevant`, or both will
-  list it where it does nothing. The Board's tab is `HelpCtx.board`.
+  binding per key; only the `terminal` scope while one is attached). The
+  footer folds each group into its prefix (`g go to`), or names the one
+  move a group has for the row; a sequence typed so far leads it (`g…`).
+  `?` lists each group's keys, then each scope's. A binding that applies
+  only sometimes says so with `relevant`, or both will list it where it
+  does nothing. The Board's tab is `HelpCtx.board`.
   The `:` palette lists the same set (`packages/tui/src/palette.ts`: one entry per
   command, movement left out, a binding about the row is the one whose
   `relevant` declines with no row) plus the moves with no key, and runs a
@@ -566,35 +586,36 @@ Tests live beside their package (`packages/<name>/test/`).
   It opens on Context (the pane's and the row's, flat, titled for the row:
   each view's `subject`); tab shows All (app-wide and keyless too,
   grouped). The mode is `paletteMode` on the Riker context, one per session.
-- Keymap layers run before a focused `<input>`. Any handler reachable while the
-  chat box has focus must decline (`unlessTyping`).
+- Keymap layers run before a focused `<input>`, but a key that types never
+  dispatches while one has focus (opentui-app's typing guard; `typing: true`
+  keeps one on, like the box's space). Any other handler reachable from the
+  chat box must decline (`unlessTyping`).
 - A key listed in the `terminal` scope gets past an attached agent (the
-  passthrough lets that scope's keys through): `ctrl+]` detaches, and the
-  go-to chord (`ctrl+\`, `keys.goTo` in config) detaches and opens the
-  search list, `ctrl+t` jumps your tmux client to the agent, and `ctrl+e`
-  shows or hides the rail and stays attached (the agent loses them; a
-  terminal with no agent gets them). `buildKeymap` swaps config's navigation
-  keys in at start. `ctrl+]` in the chat box goes to the rail too.
-- jk or kj typed fast (`packages/tui/src/rail-chord.ts`, config
-  `keys.railChord` and `keys.railChordMs`, read each time; `[]` turns it
-  off) goes back to the rail from the chat box or an attached agent. It is
-  two keys, so not a binding: an agent's `TerminalHost` holds the first
-  letter and sends it on a timeout or a break, the chat box types it and
-  takes it back out. A terminal with no agent (the editor, ghdash) never
+  passthrough lets that scope's keys through): `ctrl+\` detaches and
+  `ctrl+e` shows or hides the rail and stays attached (a terminal with no
+  agent gets ctrl+e). Every other key goes to the agent, so everything else
+  is detach, then its key.
+- k,j typed fast (an escape sequence, `escape: true` in the `input` and
+  `terminal` scopes) goes back to the rail from the chat box or an attached
+  agent. The engine never sees it: the box types the k and takes it back
+  out (`useInputEscapes`), an agent's passthrough holds it and sends it on
+  a timeout or a break. A terminal with no agent (the editor, ghdash) never
   gets it, so its j and k never wait; nor does a split focused in the
   agent's window (annodiff's nvim from `riker-tools pane`), which the host
   asks tmux about while attached (`Mux.splitFocused`).
-- `ctrl+o` (and `ctrl+[`) goes back and `ctrl+a` goes Home from anywhere:
-  a modal, the chat box, the Board, an attached agent (detach first). They
-  are a layer with no target under every other (`shell.tsx`), which the
-  terminal's own layer detaches and declines to. `ctrl+[` is the Esc byte
-  unless the terminal speaks the kitty keyboard protocol to Riker, and tmux
-  folds it into Esc whatever `extended-keys` says, so there it is Esc and
-  its hint hides (`HelpCtx.kittyKeys`); `ctrl+o` works in both.
+- `[` goes back (closing a dialog with no text box, leaving the Canvas
+  first: a layer with no target under every other, `shell.tsx`) and `g,h`
+  goes Home.
+- A task's tab (`g,b`, `g,n`, `g,u`) shows over its live agent's terminal
+  instead of attaching to it (`tabsOverAgent`, `task-tabs.tsx`), and the
+  tab bar offers the agent back: `g,c` shows it again, attached.
 - A default ctrl chord must reach Riker inside tmux with `extended-keys`
   off: never `ctrl+j/m/i/h` (the newline, Enter, Tab and Backspace bytes),
-  `ctrl+b` (tmux's prefix) or `ctrl+h/j/k/l` (vim-tmux-navigator).
-  `packages/tui/test/keymap.test.ts` fails on one.
+  `ctrl+b` (tmux's prefix), `ctrl+h/j/k/l` (vim-tmux-navigator) or `ctrl+[`
+  (Esc). `packages/tui/test/keymap.test.ts` fails on one.
+- A one-off note about an upgrade (the keys changed) is `core/notices.ts`:
+  said once per home, and a new home (the onboarding offer, the fixture
+  day, the sim) starts with every one seen.
 - Navigation history is `core/nav-history.ts`, held by the Riker context:
   every change of the selected row or the view is a visit (recorded once per
   handler, so a switch plus a select is one), `[`/`]` go back and forward,

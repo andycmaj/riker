@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { pressKeys } from "./support/keys";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -76,7 +77,7 @@ test("a start that answers after you moved on leaves you where you are", async (
   await selectRow(4);
   expect(setup.captureCharFrame()).toContain(task.title);
 
-  setup.mockInput.pressKey("s");
+  pressKeys(setup.mockInput, "a,s");
   await settle();
   expect(engine.desk.isStarting(ID)).toBe(true);
 
@@ -108,7 +109,7 @@ test("a start that answers after you moved on leaves you where you are", async (
 test("a start that answers while you stay attaches the viewer", async () => {
   const { engine, setup, settle, selectRow, viewers, letGo } = await mount();
   await selectRow(4);
-  setup.mockInput.pressKey("s");
+  pressKeys(setup.mockInput, "a,s");
   await settle();
   letGo();
   await settle();

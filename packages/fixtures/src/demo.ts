@@ -8,6 +8,7 @@ import { githubPlugin } from "@riker/github";
 import { slackPlugin } from "@riker/slack";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { envVar, inAgentEnv } from "@riker/core/brand";
+import { markNoticesSeen } from "@riker/core/notices";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1040,6 +1041,8 @@ export function installFixture(name: string): Engine {
   setMux(new TmuxMux(config.get().tmuxSocket));
   ensureDocs();
   if (store.listTasks().length === 0) {
+    // A new home: nothing to tell it about upgrading.
+    markNoticesSeen();
     seedDemo();
     seedSpend();
   }

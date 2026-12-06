@@ -3,6 +3,7 @@
 // over the Canvas, and the . picker reads it again.
 
 import { afterEach, expect, test } from "bun:test";
+import { pressKeys } from "./support/keys";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -57,7 +58,7 @@ async function boot() {
   await settle();
   const frame = () => setup.captureCharFrame();
   const press = async (key: string, mods?: { ctrl?: boolean }) => {
-    setup.mockInput.pressKey(key, mods);
+    pressKeys(setup.mockInput, key, mods);
     await settle();
   };
   const type = async (text: string) => {
@@ -75,7 +76,7 @@ async function boot() {
   };
   // The . picker's row for a label, picked with j and return.
   const pick = async (label: string) => {
-    await press(".");
+    await press("a,a");
     const rows = frame().split("\n");
     const top = rows.findIndex((l) => l.includes("Actions · "));
     const at = rows.slice(top).findIndex((l) => l.includes(label));
@@ -95,7 +96,7 @@ async function boot() {
 
 test("a summary on a coding task with a live agent shows its answer", async () => {
   const { csv, press, type, frame, frameWith, pick } = await boot();
-  await press("\\", { ctrl: true });
+  await press("/");
   await type("CSV import");
   await press("RETURN");
   expect(await frameWith("agent-up")).toContain("agent-up");

@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { pressKeys } from "./support/keys";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -166,7 +167,7 @@ async function demoRail() {
       .split("\n")
       .map((l) => l.slice(0, 46));
   const press = async (key: string) => {
-    setup.mockInput.pressKey(key);
+    pressKeys(setup.mockInput, key);
     await settle();
   };
   return { rail, press, settle, setup: () => setup };
@@ -174,17 +175,17 @@ async function demoRail() {
 
 // A lit pill is a mark and a count; the line under the pills says in words
 // what the rail is showing, and how to show everything again.
-test("a filter names what it shows, under the pills, until 0 clears it", async () => {
+test("a filter names what it shows, under the pills, until f,0 clears it", async () => {
   const { rail, press } = await demoRail();
   expect(rail().join("\n")).not.toContain("0 all");
-  await press("1");
+  await press("f,1");
   const lines = rail();
   const pills = lines.findIndex((l) => /◆ \d/.test(l));
   const named = lines.findIndex((l) => l.includes("0 all"));
   expect(named).toBeGreaterThan(pills);
   expect(lines[named]).toContain("agent waiting on you");
   expect(lines[named]).not.toContain("f next");
-  await press("0");
+  await press("f,0");
   expect(rail().join("\n")).not.toContain("0 all");
 });
 
@@ -251,7 +252,7 @@ test("a Code Review task is one row: PR ref and subject, the PR's chip, no ref",
 test("a task looked at a moment gets a seen time; one passed over does not", async () => {
   const { settle, setup } = await demoRail();
   const goTo = async (words: string) => {
-    setup().mockInput.pressKey("\\", { ctrl: true });
+    setup().mockInput.pressKey("/");
     await settle();
     for (const c of words) {
       setup().mockInput.pressKey(c);

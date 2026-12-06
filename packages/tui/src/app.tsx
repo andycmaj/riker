@@ -23,8 +23,17 @@ import { BoardMode } from "./components/board-mode";
 import { ChatMode } from "./components/chat-mode";
 import { logger } from "@riker/core/log";
 import { keyedActions } from "@riker/core/task-actions";
-import { actionKeys, BOARD_PANES, buildKeymap, CHAT_PANES } from "./keymap";
-import type { KeymapTable } from "@andycmaj/opentui-app";
+import { Notice } from "@riker/core/notices";
+import {
+  actionKeys,
+  BOARD_PANES,
+  buildKeymap,
+  CHAT_PANES,
+  KEY_GROUPS,
+  keyTiming,
+  legacyKeyNames,
+} from "./keymap";
+import type { KeymapTable, RefusedOverride } from "@andycmaj/opentui-app";
 
 const log = logger("app");
 
@@ -73,19 +82,54 @@ function Mouse(props: {
   return null;
 }
 
+// Said once at start: the keys a config asked for that could not apply, an
+// older config's key names, and (once per home) that the keys changed.
+function KeyNotices(props: { refused: RefusedOverride[]; legacy: string[] }) {
+  const riker = useRiker();
+  const { showToast } = useToast();
+  const lines: string[] = [];
+  if (riker.desk.firstTime(Notice.keysSequences)) {
+    lines.push(
+      "Riker's keys changed: sequences like g,r and t,d, a popup lists what follows. ? or docs/keyboard.html has them all.",
+    );
+  }
+  if (props.legacy.length > 0) {
+    lines.push(
+      `config ${props.legacy.join(", ")}: read as keys.bind for now; move them there.`,
+    );
+  }
+  for (const r of props.refused) {
+    lines.push(`keys.bind ${r.cmd}: ${r.key ?? "null"} not used (${r.why})`);
+  }
+  if (lines.length > 0) {
+    const error = props.refused.length > 0;
+    showToast(
+      lines.join("\n"),
+      error ? 15000 : 10000,
+      error ? "error" : "info",
+    );
+  }
+  return null;
+}
+
 export function App(props: {
   engine: Engine;
   theme?: ThemeName;
   // Tests copy somewhere other than the system clipboard.
   clipboard?: (text: string) => Promise<boolean>;
 }) {
-  // Config's navigation and action keys are read once: the keymap engine
-  // binds at start.
+  // Config's keys and action keys are read once: the keymap engine binds
+  // at start.
   const config = props.engine.desk.config();
-  const keymap = buildKeymap(config.keys, keyedActions(config));
-  for (const r of actionKeys(keyedActions(config), buildKeymap(config.keys))
-    .refused) {
+  const { table, refused } = buildKeymap(config.keys, keyedActions(config));
+  for (const r of actionKeys(
+    keyedActions(config),
+    buildKeymap(config.keys).table,
+  ).refused) {
     log.warn("action key refused", r);
+  }
+  for (const r of refused) {
+    log.warn("key override refused", { ...r, key: r.key ?? "null" });
   }
   return (
     <ThemeProvider name={props.theme}>
@@ -93,9 +137,17 @@ export function App(props: {
       <RikerProvider engine={props.engine}>
         <TerminalsProvider>
           <ToastProvider>
-            <KeymapProvider keymap={keymap as KeymapTable}>
+            <KeymapProvider
+              keymap={table as KeymapTable}
+              groups={KEY_GROUPS}
+              timing={keyTiming(config.keys)}
+            >
               <Modes />
               <Toast />
+              <KeyNotices
+                refused={refused}
+                legacy={legacyKeyNames(config.keys ?? {})}
+              />
               <Mouse
                 on={config.mouse !== false}
                 clipboard={props.clipboard ?? copyToClipboard}

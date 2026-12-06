@@ -1303,7 +1303,12 @@ export class Desk {
         return;
       }
       store.batch(() => {
-        store.updateTask(taskId, { kind });
+        store.updateTask(taskId, {
+          kind,
+          ...(kind === Kind.coding
+            ? { converted_at: new Date().toISOString() }
+            : {}),
+        });
         if (kind === Kind.coding && task.agent_state === AgentState.none) {
           holdForStart(taskId);
         }

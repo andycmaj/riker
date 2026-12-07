@@ -19,8 +19,15 @@ import {
 } from "@riker/core/files";
 import { turnSteps } from "@riker/core/rows";
 import { TurnRole, type DraftAction, type TurnRow } from "@riker/core/types";
-import { CHANNEL_WORD, clock, dayClock, duration, useKeyFor } from "./ui";
 import { Commands } from "../commands";
+import {
+  CHANNEL_WORD,
+  clock,
+  dayClock,
+  duration,
+  KeyHints,
+  useKeyFor,
+} from "./ui";
 
 export function ChatTurn(props: {
   turn: TurnRow;
@@ -491,13 +498,14 @@ function firstLine(text: string): string {
 }
 
 // The draft set up for one press, pinned above the box: who it goes to,
-// the words, and the keys. Nothing goes out until y.
+// the words, and the keys. Nothing goes out until it is sent.
 export function ActionCard(props: {
   action: DraftAction;
   result: string | null;
 }) {
   const theme = useTheme();
   const riker = useRiker();
+  const key = useKeyFor();
   return (
     <box
       flexDirection="column"
@@ -514,14 +522,13 @@ export function ActionCard(props: {
         <text fg={theme.success} attributes={1}>
           {`↑ ${riker.desk.drafts.describe(props.action)}`}
         </text>
-        <text>
-          <span style={{ fg: theme.primary }}>y</span>
-          <span style={{ fg: theme.textMuted }}> send · </span>
-          <span style={{ fg: theme.primary }}>e</span>
-          <span style={{ fg: theme.textMuted }}> edit · </span>
-          <span style={{ fg: theme.primary }}>E</span>
-          <span style={{ fg: theme.textMuted }}> redraft</span>
-        </text>
+        <KeyHints
+          hints={[
+            [key(Commands.SEND), "send"],
+            [key(Commands.EDIT_DRAFT), "edit"],
+            [key(Commands.REDRAFT), "redraft"],
+          ]}
+        />
       </box>
       <text fg={theme.text} wrapMode="word" marginTop={1}>
         {riker.desk.drafts.text(props.action)}

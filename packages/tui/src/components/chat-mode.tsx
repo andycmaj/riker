@@ -234,7 +234,7 @@ export function ChatMode() {
       return false;
     }
     const t = riker.task(item.task.id);
-    return Boolean(t && showsTabs(terminals, t));
+    return Boolean(t && showsTabs(terminals, t, riker.isLive(t)));
   };
 
   // What the palette's context mode is about: the row the keys act on.

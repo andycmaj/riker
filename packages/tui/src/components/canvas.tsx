@@ -79,6 +79,7 @@ import { createQaLog, QaCards, talksInCards, type QaLog } from "./qa-cards";
 import { actionTermId, unlessTyping, type TaskActions } from "./task-actions";
 import { docReviewId } from "./use-doc-review";
 import { prDashId, usePrDash } from "./use-pr-dash";
+import { viewerId, viewerUnavailable } from "./use-viewer";
 import { RAIL_WIDTH } from "./rail";
 import {
   Badge,
@@ -93,14 +94,24 @@ import {
 
 type Terminals = ReturnType<typeof useTerminals>;
 
-// A coding agent's terminal, live, takes the Canvas; once it stops, its
-// Result in the chat does.
+// A coding agent's terminal takes the Canvas while its session is live.
+// The session decides, not the viewer: tmux answers the viewer late, and a
+// Canvas that waited for it would draw the task's tabs first. Until the
+// viewer is up the terminal shows connecting; a viewer that cannot open
+// leaves the tabs, and once it stops, its Result in the chat shows.
 function agentTerminal(
   terminals: Terminals,
   task: TaskRow,
-): TermState | undefined {
-  const tm = inTmux(task) ? terminals.forTask(task.id) : undefined;
-  return tm?.running ? tm : undefined;
+  live: boolean,
+): string | undefined {
+  if (!inTmux(task)) {
+    return undefined;
+  }
+  const tm = terminals.forTask(task.id);
+  if (tm) {
+    return tm.running ? tm.id : undefined;
+  }
+  return live && !viewerUnavailable(task.id) ? viewerId(task.id) : undefined;
 }
 
 // ghdash (P), a System task's diff in revdiff (e) or a task action's
@@ -124,10 +135,15 @@ function overTerminal(
 }
 
 // Whether the task's Canvas shows a terminal instead of its chat: a turn
-// that lands there now (a task action's answer) is out of sight.
-export function chatHidden(terminals: Terminals, task: TaskRow): boolean {
+// that lands there now (a task action's answer) is out of sight. `live` is
+// whether the task's agent session runs (riker.isLive).
+export function chatHidden(
+  terminals: Terminals,
+  task: TaskRow,
+  live: boolean,
+): boolean {
   return Boolean(
-    overTerminal(terminals, task.id) ?? shownAgent(terminals, task),
+    overTerminal(terminals, task.id) ?? shownAgent(terminals, task, live),
   );
 }
 
@@ -135,13 +151,20 @@ export function chatHidden(terminals: Terminals, task: TaskRow): boolean {
 function shownAgent(
   terminals: Terminals,
   task: TaskRow,
-): TermState | undefined {
-  return tabsOverAgent(task.id) ? undefined : agentTerminal(terminals, task);
+  live: boolean,
+): string | undefined {
+  return tabsOverAgent(task.id)
+    ? undefined
+    : agentTerminal(terminals, task, live);
 }
 
 // Whether the task's Canvas shows its tabs: work with no terminal over it.
-export function showsTabs(terminals: Terminals, task: TaskRow): boolean {
-  return hasTabs(task) && !chatHidden(terminals, task);
+export function showsTabs(
+  terminals: Terminals,
+  task: TaskRow,
+  live: boolean,
+): boolean {
+  return hasTabs(task) && !chatHidden(terminals, task, live);
 }
 
 type Compose = (initial: string, keep: (text: string) => void) => void;
@@ -166,13 +189,17 @@ export function Canvas(props: {
     const i = item();
     return i?.type === "task" ? riker.task(i.task.id) : null;
   });
+  const live = () => {
+    const t = task();
+    return Boolean(t && riker.isLive(t));
+  };
   const term = createMemo(() => {
     const t = task();
-    return t ? shownAgent(terminals, t) : undefined;
+    return t ? shownAgent(terminals, t, live()) : undefined;
   });
   const agentUnder = () => {
     const t = task();
-    return Boolean(t && !term() && agentTerminal(terminals, t));
+    return Boolean(t && !term() && agentTerminal(terminals, t, live()));
   };
   // A review row under the selected task (core/reviews.ts): the Canvas
   // shows that review in place of the task's own body.
@@ -185,12 +212,17 @@ export function Canvas(props: {
     const t = task();
     return t ? overTerminal(terminals, t.id) : undefined;
   });
-  const attached = () =>
-    isPaneFocused("canvas") && Boolean(dash() ?? term()?.running);
+  const attached = () => {
+    const id = term();
+    return (
+      isPaneFocused("canvas") &&
+      Boolean(dash() ?? (id && terminals.get(id)?.running))
+    );
+  };
   const editor = () => terminals.get("editor");
   const tabbed = () => {
     const t = task();
-    return Boolean(t && showsTabs(terminals, t));
+    return Boolean(t && showsTabs(terminals, t, live()));
   };
   const showTab = (tab: TaskTab) => {
     const t = task();
@@ -353,9 +385,9 @@ export function Canvas(props: {
                       </Show>
                     }
                   >
-                    {(tm: Accessor<TermState>) => (
+                    {(id: Accessor<string>) => (
                       <TerminalHost
-                        id={tm().id}
+                        id={id()}
                         attached={attached}
                         pane={() => pane}
                         onDetach={leave}

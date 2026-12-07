@@ -666,7 +666,7 @@ export function useActions(dialogs: Dialogs) {
 
   function answerHidden(taskId: number): boolean {
     const now = riker.task(taskId);
-    return !!now && chatHidden(terminals, now);
+    return !!now && chatHidden(terminals, now, riker.isLive(now));
   }
 
   // A task action's answer, over the Canvas: no run.

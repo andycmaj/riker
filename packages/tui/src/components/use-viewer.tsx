@@ -1,7 +1,7 @@
 // The embedded terminal on a coding task: a tmux client linked to the
 // task's window. Closing it detaches, and the claude keeps running.
 
-import { createEffect } from "solid-js";
+import { createEffect, createSignal } from "solid-js";
 import { useToast } from "../context/toast";
 import { useRiker } from "../context/riker";
 import { useTerminals, type TermState } from "../context/terminals";
@@ -14,6 +14,32 @@ const attaching = new Set<number>();
 const refused = new Set<number>();
 
 export const viewerId = (taskId: number) => `view-${taskId}`;
+
+// Live tasks whose viewer could not open (refused, or no window yet): their
+// Canvas shows the tabs rather than waiting on a viewer that will not come.
+const [unviewable, setUnviewable] = createSignal<ReadonlySet<number>>(
+  new Set(),
+);
+
+function markViewable(taskId: number, ok: boolean): void {
+  if (unviewable().has(taskId) === !ok) {
+    return;
+  }
+  setUnviewable((s) => {
+    const out = new Set(s);
+    if (ok) {
+      out.delete(taskId);
+    } else {
+      out.add(taskId);
+    }
+    return out;
+  });
+}
+
+export function viewerUnavailable(taskId: number): boolean {
+  return unviewable().has(taskId);
+}
+
 // The warning about the tmux server is said once a run.
 let warned = false;
 
@@ -48,6 +74,7 @@ export function useViewer() {
     attaching.add(taskId);
     try {
       const viewer = await desk.viewer(taskId);
+      markViewable(taskId, Boolean(viewer && !("refused" in viewer)));
       if (viewer && "refused" in viewer) {
         if (!refused.has(taskId)) {
           showToast(viewer.refused, 6000, "error");

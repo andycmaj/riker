@@ -26,6 +26,7 @@ import {
 } from "@andycmaj/opentui-app";
 import { Commands } from "../commands";
 import { useTerminals } from "../context/terminals";
+import { LinkPhase, type Link } from "@riker/core/link-state";
 import { encodeKey } from "../terminal/key-encode";
 import { LinkMark } from "./link-mark";
 import { useKeyFor } from "./ui";
@@ -46,9 +47,12 @@ export function TermView(props: {
 }) {
   const terminals = useTerminals();
   let host: BoxRenderable | undefined;
+  // Mounted before its session opens (an agent's viewer is still on its
+  // way), it adopts the session once it is listed, and again if reopened.
+  const listed = createMemo(() => Boolean(terminals.get(props.id)));
   createEffect(() => {
     const id = props.id;
-    if (!host) {
+    if (!host || !listed()) {
       return;
     }
     const release = terminals.adopt(id, host);
@@ -77,6 +81,9 @@ export function TermView(props: {
 }
 
 const CTRL_E = "\x05";
+
+// An agent's viewer not yet opened: the Canvas shows it before tmux answers.
+const OPENING: Link = { phase: LinkPhase.connecting, reason: null, since: 0 };
 
 function within(node: Renderable | null, target: Renderable): boolean {
   for (let n: Renderable | null = node; n; n = n.parent) {
@@ -219,7 +226,10 @@ export function TerminalHost(props: {
   // claude booting): say that, animated, rather than a blank screen.
   const link = () => {
     const s = state();
-    return s?.running && s.link.phase !== "connected" ? s.link : null;
+    if (!s) {
+      return props.agent ? OPENING : null;
+    }
+    return s.running && s.link.phase !== "connected" ? s.link : null;
   };
   const status = createMemo(() => {
     const s = state();
@@ -266,7 +276,7 @@ export function TerminalHost(props: {
             </text>
           )}
         </Show>
-        <Show when={!running()}>
+        <Show when={state() && !running()}>
           <text fg={theme.textMuted}>
             {` · ${key(Commands.START)} continue · ${key(Commands.DONE)} done`}
           </text>

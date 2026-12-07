@@ -1,11 +1,10 @@
-// A coding agent's live terminal on the Canvas. While the Canvas has focus
-// and the session runs, every key goes to the agent except the terminal
-// scope's: ctrl+\ detaches (focus back to the rail, the session keeps
-// running) and ctrl+e shows or hides the rail and leaves you attached. On an
-// agent, k,j typed fast detaches too (an escape sequence), unless a split in
-// its window has the keys (a diff viewer in nvim).
-// A terminal with no agent (the editor, ghdash) gets every ctrl key but
-// ctrl+\, ctrl+e included, since nvim and the like need them.
+// A live terminal on the Canvas (an agent, the editor, ghdash). While the
+// Canvas has focus and the session runs, every key goes to it except the
+// terminal scope's: ctrl+\ detaches (focus back to the rail, the session
+// keeps running), ctrl+e shows or hides the rail and leaves you attached,
+// and any key config's keys.terminal keeps does what it does elsewhere. On
+// an agent, k,j typed fast detaches too (an escape sequence), unless a split
+// in its window has the keys (a diff viewer in nvim).
 // A paste goes in too, bracketed when the program asked for it. Shown but
 // detached, the screen is greyed out under a veil, so it is plain that
 // typing goes elsewhere.
@@ -80,8 +79,6 @@ export function TermView(props: {
   );
 }
 
-const CTRL_E = "\x05";
-
 // An agent's viewer not yet opened: the Canvas shows it before tmux answers.
 const OPENING: Link = { phase: LinkPhase.connecting, reason: null, since: 0 };
 
@@ -100,8 +97,8 @@ export function TerminalHost(props: {
   pane: () => Renderable | undefined;
   onDetach: () => void;
   // An agent's terminal (it has a tmux window of its own): it takes the
-  // escape sequence back to the rail and gives up ctrl+e. The editor and
-  // ghdash get their j, k and ctrl+e at once.
+  // escape sequence back to the rail. The editor and ghdash get their j and
+  // k at once.
   agent?: boolean;
   // Whether a split in the agent's window has the keys (a diff viewer in
   // nvim), which then gets j and k at once, as a terminal with no agent does.
@@ -195,12 +192,8 @@ export function TerminalHost(props: {
       [Commands.TERMINAL_DETACH]: () => props.onDetach(),
       [Commands.ESCAPE_RAIL]: () => props.onDetach(),
       // Showing the rail focuses it, which would detach: put focus back in
-      // the same batch, so the agent never loses the keys in between.
+      // the same batch, so the terminal never loses the keys in between.
       [Commands.SIDEBAR_TOGGLE]: () => {
-        // A terminal with no agent gets it as typed (nvim scrolls).
-        if (!props.agent) {
-          return terminals.write(props.id, CTRL_E);
-        }
         const pane = focus.activePane;
         batch(() => {
           toggleSidebar();

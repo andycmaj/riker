@@ -47,6 +47,12 @@ export interface KeysConfig {
   // Command id to key, replacing its default; null unbinds it. A key is a
   // chord ("ctrl+\\"), a single key ("F", ":") or a sequence ("g,r").
   bind?: Record<string, string | null>;
+  // While a terminal is attached (an agent, the editor, ghdash), which keys
+  // Riker keeps and which go to it, laid over the default (ctrl+\ detaches,
+  // ctrl+e shows or hides the rail; every other key goes to the terminal).
+  // "riker" keeps a key for what it does outside a terminal ("ctrl+z":
+  // undo); "pass" sends one of the defaults to the terminal instead.
+  terminal?: Record<string, "riker" | "pass">;
   // An escape sequence's second letter (k,j from the chat box or an agent).
   escapeMs?: number;
   // Before the which-key popup lists a sequence's next keys.

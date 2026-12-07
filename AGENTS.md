@@ -590,11 +590,14 @@ Tests live beside their package (`packages/<name>/test/`).
   dispatches while one has focus (opentui-app's typing guard; `typing: true`
   keeps one on, like the box's space). Any other handler reachable from the
   chat box must decline (`unlessTyping`).
-- A key listed in the `terminal` scope gets past an attached agent (the
-  passthrough lets that scope's keys through): `ctrl+\` detaches and
-  `ctrl+e` shows or hides the rail and stays attached (a terminal with no
-  agent gets ctrl+e). Every other key goes to the agent, so everything else
-  is detach, then its key.
+- A key listed in the `terminal` scope gets past an attached terminal (an
+  agent, the editor, ghdash; the passthrough lets that scope's keys
+  through): `ctrl+\` detaches and `ctrl+e` shows or hides the rail and
+  stays attached. Every other key goes to the terminal, so everything else
+  is detach, then its key. Config's `keys.terminal` (`terminalKeys` in
+  `keymap.ts`) keeps more keys for Riker (`"ctrl+z": "riker"`, a binding
+  there naming the command the key runs on the app or Canvas) or sends a
+  default on (`"ctrl+e": "pass"`); the last detach key never passes.
 - k,j typed fast (an escape sequence, `escape: true` in the `input` and
   `terminal` scopes) goes back to the rail from the chat box or an attached
   agent. The engine never sees it: the box types the k and takes it back

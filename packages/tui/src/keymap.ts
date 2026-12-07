@@ -7,6 +7,8 @@
 import {
   applyKeyOverrides,
   dropShadowed,
+  keyProblem,
+  keyStrokes,
   type BindingSpec,
   type HelpBinding,
   type KeyGroups,
@@ -774,6 +776,8 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
     },
   ],
   // Reserved while a terminal is attached: every other key goes to it.
+  // Config's keys.terminal keeps more of Riker's or passes these on
+  // (`terminalKeys`).
   terminal: [
     {
       key: "ctrl+\\",
@@ -790,7 +794,6 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       help: "rail",
       escape: true,
     },
-    // A terminal with no agent (ghdash) is sent the key as typed.
     {
       key: "ctrl+e",
       cmd: Commands.SIDEBAR_TOGGLE,
@@ -1038,20 +1041,37 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
 };
 
 // The binding table with config's keys laid over the defaults (`keys.bind`,
-// an older config's names under it) and a key per task action that asks for
-// one (config.json `actions.<name>.key`), on the rail and Canvas. What could
-// not apply comes back in `refused`.
+// an older config's names under it), a key per task action that asks for
+// one (config.json `actions.<name>.key`), on the rail and Canvas, and the
+// keys an attached terminal leaves to Riker (`keys.terminal`). What could
+// not apply comes back in `refused` and `terminalRefused`.
 export function buildKeymap(
   keys: KeysConfig & LegacyKeysConfig = {},
   actions: ActionKey[] = [],
-): { table: KeymapTable<HelpCtx>; refused: RefusedOverride[] } {
+): {
+  table: KeymapTable<HelpCtx>;
+  refused: RefusedOverride[];
+  terminalRefused: TerminalRefusal[];
+} {
   const { table: laid, refused } = applyKeyOverrides(defaultKeymap, {
     ...legacyBinds(keys),
     ...keys.bind,
   });
+  const withActions = withActionKeys(laid, actions);
+  const { table, refused: terminalRefused } = terminalKeys(
+    withActions,
+    keys.terminal ?? {},
+  );
+  return { table, refused, terminalRefused };
+}
+
+function withActionKeys(
+  laid: KeymapTable<HelpCtx>,
+  actions: ActionKey[],
+): KeymapTable<HelpCtx> {
   const { bound } = actionKeys(actions, laid);
   if (bound.length === 0) {
-    return { table: laid, refused };
+    return laid;
   }
   const specs: BindingSpec<HelpCtx>[] = bound.map((a) => ({
     key: a.key,
@@ -1064,13 +1084,74 @@ export function buildKeymap(
       isWork(c) && (c.actions?.includes(a.name) ?? true),
   }));
   return {
-    table: {
-      ...laid,
-      rail: [...(laid.rail ?? []), ...specs],
-      canvas: [...(laid.canvas ?? []), ...quietWhileTyping(specs)],
-    },
-    refused,
+    ...laid,
+    rail: [...(laid.rail ?? []), ...specs],
+    canvas: [...(laid.canvas ?? []), ...quietWhileTyping(specs)],
   };
+}
+
+export interface TerminalRefusal {
+  key: string;
+  why: string;
+}
+
+// Where a key Riker keeps from an attached terminal finds its command: the
+// terminal sits in the Canvas, so the app's keys and the Canvas's apply.
+const KEPT_FROM = ["app", "canvas"] as const;
+
+// `keys.terminal` laid over the terminal scope. The passthrough lets every
+// key that scope binds go on to the keymap, so keeping a key is a binding
+// there naming the command it runs outside (no terminal handler takes it,
+// and the app's or the Canvas's does); passing one drops its binding.
+export function terminalKeys(
+  table: KeymapTable<HelpCtx>,
+  wants: Record<string, string>,
+): { table: KeymapTable<HelpCtx>; refused: TerminalRefusal[] } {
+  const refused: TerminalRefusal[] = [];
+  let terminal = [...(table.terminal ?? [])];
+  for (const [key, want] of Object.entries(wants)) {
+    const refuse = (why: string) => refused.push({ key, why });
+    const problem = keyProblem(key);
+    if (problem) {
+      refuse(problem);
+      continue;
+    }
+    const held = terminal.filter((b) => b.key === key);
+    if (want === "pass") {
+      if (held.length === 0) {
+        refuse("it already goes to the terminal");
+        continue;
+      }
+      const rest = terminal.filter((b) => b.key !== key);
+      if (!rest.some((b) => b.cmd === Commands.TERMINAL_DETACH)) {
+        refuse("it is the only key that detaches");
+        continue;
+      }
+      terminal = rest;
+      continue;
+    }
+    if (want !== "riker") {
+      refuse(`say "riker" or "pass", not ${JSON.stringify(want)}`);
+      continue;
+    }
+    if (held.length > 0) {
+      continue;
+    }
+    if (keyStrokes(key).length > 1) {
+      refuse("a sequence: its first key would go to the terminal");
+      continue;
+    }
+    const source = KEPT_FROM.flatMap((scope) => table[scope] ?? []).find(
+      (b) => b.key === key && !b.escape,
+    );
+    if (!source) {
+      refuse("Riker binds nothing to it outside a terminal");
+      continue;
+    }
+    const { escape: _escape, typing: _typing, ...kept } = source;
+    terminal.push(kept);
+  }
+  return { table: { ...table, terminal }, refused };
 }
 
 // An older config's key names as overrides: goTo was the search chord, back

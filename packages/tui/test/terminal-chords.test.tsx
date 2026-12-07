@@ -1,8 +1,8 @@
 // The chords an attached terminal keeps from what runs in it: ctrl+\
-// detaches, and on an agent ctrl+e toggles the rail and leaves you attached
-// (a terminal with no agent, the editor or ghdash, gets ctrl+e as typed).
-// Every other ctrl key goes to what runs there. Pressed through the real
-// keymap.
+// detaches, and ctrl+e toggles the rail and leaves you attached. Every other
+// ctrl key goes to what runs there, an agent or the editor's nvim alike.
+// Config's keys.terminal keeps more for Riker or passes these on. Pressed
+// through the real keymap.
 
 import { afterEach, expect, test } from "bun:test";
 import { onMount, Show } from "solid-js";
@@ -13,12 +13,14 @@ import {
   Pane,
   ThemeProvider,
   useFocus,
+  useScope,
   type KeymapTable,
 } from "@andycmaj/opentui-app";
 import type { Renderable } from "@opentui/core";
 import { TerminalHost } from "../src/components/agent-terminal";
 import { TerminalsProvider, useTerminals } from "../src/context/terminals";
-import { keymap } from "../src/keymap";
+import { Commands } from "../src/commands";
+import { buildKeymap, keymap } from "../src/keymap";
 
 let destroy: (() => void) | undefined;
 afterEach(() => destroy?.());
@@ -35,6 +37,7 @@ async function mount(
   agent: boolean,
   kitty = false,
   kind: "agent" | "editor" | "ghdash" = "agent",
+  table: KeymapTable = keymap as KeymapTable,
 ) {
   const calls: string[] = [];
   let focus: ReturnType<typeof useFocus> | undefined;
@@ -42,11 +45,16 @@ async function mount(
     () => (
       <ThemeProvider>
         <TerminalsProvider>
-          <KeymapProvider keymap={keymap as KeymapTable}>
+          <KeymapProvider keymap={table}>
             <FocusProvider panes={["rail", "canvas"]}>
               {(() => {
                 const terminals = useTerminals();
                 focus = useFocus();
+                useScope("app", {
+                  [Commands.UNDO]: () => {
+                    calls.push("undo");
+                  },
+                });
                 let pane: Renderable | undefined;
                 onMount(() => {
                   terminals.open({
@@ -110,32 +118,29 @@ test("ctrl+\\ on an agent detaches, and the agent never sees it", async () => {
   expect(await frameWith("034")).not.toContain("034");
 });
 
-test("ctrl+e on an agent hides and shows the rail, stays attached, and the agent never sees it", async () => {
-  const { setup, calls, frameWith, focus } = await mount(true);
-  expect(focus()?.sidebarVisible()).toBe(true);
-  setup.mockInput.pressKey("e", { ctrl: true });
-  await setup.renderOnce();
-  expect(focus()?.sidebarVisible()).toBe(false);
-  expect(focus()?.isPaneFocused("canvas")).toBe(true);
-  // Showing it mounts the rail, which would take focus; it must not.
-  setup.mockInput.pressKey("e", { ctrl: true });
-  await setup.renderOnce();
-  await setup.renderOnce();
-  expect(focus()?.sidebarVisible()).toBe(true);
-  expect(focus()?.isPaneFocused("canvas")).toBe(true);
-  expect(setup.renderer.currentFocusedRenderable).not.toBeNull();
-  expect(calls).toEqual([]);
-  expect(await frameWith("005")).not.toContain("005");
-});
-
-test("ctrl+e in a terminal with no agent goes to it as typed", async () => {
-  const { setup, calls, frameWith, focus } = await mount(false);
-  setup.mockInput.pressKey("e", { ctrl: true });
-  expect(await frameWith("005")).toContain("005");
-  expect(calls).toEqual([]);
-  expect(focus()?.sidebarVisible()).toBe(true);
-  expect(focus()?.isPaneFocused("canvas")).toBe(true);
-});
+for (const kind of ["agent", "editor", "ghdash"] as const) {
+  test(`ctrl+e on ${kind} hides and shows the rail, stays attached, and it never sees the key`, async () => {
+    const { setup, calls, frameWith, focus } = await mount(
+      kind === "agent",
+      false,
+      kind,
+    );
+    expect(focus()?.sidebarVisible()).toBe(true);
+    setup.mockInput.pressKey("e", { ctrl: true });
+    await setup.renderOnce();
+    expect(focus()?.sidebarVisible()).toBe(false);
+    expect(focus()?.isPaneFocused("canvas")).toBe(true);
+    // Showing it mounts the rail, which would take focus; it must not.
+    setup.mockInput.pressKey("e", { ctrl: true });
+    await setup.renderOnce();
+    await setup.renderOnce();
+    expect(focus()?.sidebarVisible()).toBe(true);
+    expect(focus()?.isPaneFocused("canvas")).toBe(true);
+    expect(setup.renderer.currentFocusedRenderable).not.toBeNull();
+    expect(calls).toEqual([]);
+    expect(await frameWith("005")).not.toContain("005");
+  });
+}
 
 // Keys an agent once lost to Riker's chords: claude's todo list, transcript
 // and start of line are its own again.
@@ -153,14 +158,12 @@ for (const [name, key, octal] of [
   });
 }
 
-// Attached to the editor (nvim) every ctrl key reaches it, ctrl+e too (the
-// rail stays as it is): only ctrl+\ stays Riker's.
+// Attached to the editor (nvim) every ctrl key but Riker's two reaches it.
 for (const [name, key, octal] of [
   ["ctrl+w", "w", "027"],
   ["ctrl+d", "d", "004"],
   ["ctrl+v", "v", "026"],
   ["ctrl+t", "t", "024"],
-  ["ctrl+e", "e", "005"],
   ["ctrl+o", "o", "017"],
   ["ctrl+a", "a", "001"],
   ["ctrl+]", "]", "035"],
@@ -195,4 +198,41 @@ test("ctrl+x in a terminal with no agent that is not the editor goes to it", asy
   const { setup, frameWith } = await mount(false, false, "ghdash");
   setup.mockInput.pressKey("x", { ctrl: true });
   expect(await frameWith("030")).toContain("030");
+});
+
+test("keys.terminal passing ctrl+e sends it to the editor and leaves the rail", async () => {
+  const { table, terminalRefused } = buildKeymap({
+    terminal: { "ctrl+e": "pass" },
+  });
+  expect(terminalRefused).toEqual([]);
+  const { setup, calls, frameWith, focus } = await mount(
+    false,
+    false,
+    "editor",
+    table as KeymapTable,
+  );
+  setup.mockInput.pressKey("e", { ctrl: true });
+  expect(await frameWith("005")).toContain("005");
+  expect(calls).toEqual([]);
+  expect(focus()?.sidebarVisible()).toBe(true);
+});
+
+test("keys.terminal keeping ctrl+z runs undo, and the terminal never sees it", async () => {
+  const { setup, calls, frameWith } = await mount(
+    true,
+    false,
+    "agent",
+    buildKeymap({ terminal: { "ctrl+z": "riker" } }).table as KeymapTable,
+  );
+  setup.mockInput.pressKey("z", { ctrl: true });
+  await setup.renderOnce();
+  expect(calls).toEqual(["undo"]);
+  expect(await frameWith("032")).not.toContain("032");
+});
+
+test("without keys.terminal ctrl+z goes to the terminal", async () => {
+  const { setup, calls, frameWith } = await mount(true);
+  setup.mockInput.pressKey("z", { ctrl: true });
+  expect(await frameWith("032")).toContain("032");
+  expect(calls).toEqual([]);
 });

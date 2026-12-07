@@ -105,6 +105,10 @@ leader).
    Applied at start. A bad key, or one that clashes with another command
    in a scope it lands in, is refused with a toast and both keep their
    defaults. Ids are the `Commands` strings, listed in keyboard.html.
+   `keys.terminal` maps a key to `"riker"` or `"pass"`: whether an
+   attached terminal leaves it to Riker (its app or Canvas command) or
+   gets it, over the terminal scope's `ctrl+\` and `ctrl+e`. The last
+   detach key never passes.
 8. **Hard cutover.** Old keys stop working in the release that ships
    this. keyboard.html and the release notes carry an old-to-new table;
    the first start after the upgrade toasts that the keys changed. Old

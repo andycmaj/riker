@@ -389,6 +389,30 @@ test("config's keys.bind moves a command's key, and says what it refused", () =>
   expect(buildKeymap({}).table).toEqual(keymap);
 });
 
+test("config's keys.terminal keeps keys for Riker or passes them on, and says what it refused", () => {
+  const { table, terminalRefused } = buildKeymap({
+    terminal: {
+      "ctrl+z": "riker",
+      "ctrl+e": "pass",
+      "ctrl+\\": "pass",
+      "ctrl+q": "riker",
+      "ctrl+w": "pass",
+      "g,r": "riker",
+      "ctrl+t": "keep" as "riker",
+    },
+  });
+  const terminal = (table.terminal ?? []).map((b) => [b.key, b.cmd]);
+  expect(terminal).toContainEqual(["ctrl+z", Commands.UNDO]);
+  expect(terminal).toContainEqual(["ctrl+\\", Commands.TERMINAL_DETACH]);
+  expect(terminal.map(([key]) => key)).not.toContain("ctrl+e");
+  expect(terminalRefused.map((r) => r.key).sort()).toEqual(
+    ["ctrl+\\", "ctrl+q", "ctrl+w", "g,r", "ctrl+t"].sort(),
+  );
+  // Every other scope is as it was.
+  expect({ ...table, terminal: [] }).toEqual({ ...keymap, terminal: [] });
+  expect(buildKeymap({}).terminalRefused).toEqual([]);
+});
+
 test("an older config's key names are read as keys.bind", () => {
   expect(
     legacyBinds({ goTo: "ctrl+g", back: "alt+left", railChord: ["jk"] }),

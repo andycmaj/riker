@@ -32,6 +32,7 @@ import {
   KEY_GROUPS,
   keyTiming,
   legacyKeyNames,
+  type TerminalRefusal,
 } from "./keymap";
 import type { KeymapTable, RefusedOverride } from "@andycmaj/opentui-app";
 
@@ -84,7 +85,11 @@ function Mouse(props: {
 
 // Said once at start: the keys a config asked for that could not apply, an
 // older config's key names, and (once per home) that the keys changed.
-function KeyNotices(props: { refused: RefusedOverride[]; legacy: string[] }) {
+function KeyNotices(props: {
+  refused: RefusedOverride[];
+  terminalRefused: TerminalRefusal[];
+  legacy: string[];
+}) {
   const riker = useRiker();
   const { showToast } = useToast();
   const lines: string[] = [];
@@ -101,8 +106,11 @@ function KeyNotices(props: { refused: RefusedOverride[]; legacy: string[] }) {
   for (const r of props.refused) {
     lines.push(`keys.bind ${r.cmd}: ${r.key ?? "null"} not used (${r.why})`);
   }
+  for (const r of props.terminalRefused) {
+    lines.push(`keys.terminal ${r.key}: not used (${r.why})`);
+  }
   if (lines.length > 0) {
-    const error = props.refused.length > 0;
+    const error = props.refused.length + props.terminalRefused.length > 0;
     showToast(
       lines.join("\n"),
       error ? 15000 : 10000,
@@ -121,7 +129,10 @@ export function App(props: {
   // Config's keys and action keys are read once: the keymap engine binds
   // at start.
   const config = props.engine.desk.config();
-  const { table, refused } = buildKeymap(config.keys, keyedActions(config));
+  const { table, refused, terminalRefused } = buildKeymap(
+    config.keys,
+    keyedActions(config),
+  );
   for (const r of actionKeys(
     keyedActions(config),
     buildKeymap(config.keys).table,
@@ -130,6 +141,9 @@ export function App(props: {
   }
   for (const r of refused) {
     log.warn("key override refused", { ...r, key: r.key ?? "null" });
+  }
+  for (const r of terminalRefused) {
+    log.warn("keys.terminal refused", { ...r });
   }
   return (
     <ThemeProvider name={props.theme}>
@@ -146,6 +160,7 @@ export function App(props: {
               <Toast />
               <KeyNotices
                 refused={refused}
+                terminalRefused={terminalRefused}
                 legacy={legacyKeyNames(config.keys ?? {})}
               />
               <Mouse

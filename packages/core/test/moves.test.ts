@@ -9,7 +9,13 @@ import { Engine } from "../src/engine";
 import { movesHelp } from "../src/assistant";
 import { codingBrief } from "../src/agents";
 import { taskDetail } from "../src/lookup";
-import { drainMoves, MOVE_STALE_MS, waitForMove } from "../src/moves";
+import {
+  drainMoves,
+  extraPositionals,
+  MOVE_STALE_MS,
+  MOVES,
+  waitForMove,
+} from "../src/moves";
 import { EdgeKind } from "../src/edges";
 import { setMux } from "../src/mux";
 import * as store from "../src/store";
@@ -936,10 +942,11 @@ describe("what an agent may ask for", () => {
   });
 
   test("starting, closing and archiving stay the owner's", async () => {
-    const mine = engine.desk.newTask("mine", Kind.general);
+    const mine = engine.desk.newTask("mine", Kind.coding);
     const by = `agent ${store.taskRef(mine.id)}`;
     await engine.runMove("project_new", { name: "x" });
     for (const [verb, args] of [
+      // A coding agent finishes with riker-tools done; the owner closes.
       ["done", { task: store.taskRef(mine.id) }],
       ["start", { task: store.taskRef(mine.id) }],
       ["project_archive", { project: "x" }],
@@ -949,6 +956,113 @@ describe("what an agent may ask for", () => {
       expect(out.result).toStartWith(`${verb} is the owner's move`);
     }
     expect(store.getTask(mine.id)!.status).toBe(TaskStatus.open);
+  });
+});
+
+describe("a task's chat acts on its own task", () => {
+  test("its agent marks it done when the owner says so, and its turn runs on", async () => {
+    const mine = engine.desk.newTask("mine", Kind.general);
+    const stop = spyOn(engine.pool, "stop");
+    const out = await engine.runMove(
+      "done",
+      { task: store.taskRef(mine.id) },
+      `agent ${store.taskRef(mine.id)}`,
+    );
+    expect(out).toEqual({
+      ok: true,
+      result: `${store.taskRef(mine.id)} marked done`,
+    });
+    expect(store.getTask(mine.id)!.status).toBe(TaskStatus.done);
+    expect(stop).not.toHaveBeenCalledWith(mine.id);
+  });
+
+  test("the owner's done still stops a chat turn", async () => {
+    const task = engine.desk.newTask("theirs", Kind.general);
+    const stop = spyOn(engine.pool, "stop");
+    await engine.runMove("done", { task: store.taskRef(task.id) });
+    expect(stop).toHaveBeenCalledWith(task.id);
+  });
+
+  test("done and brief only on its own task, never one it made", async () => {
+    const mine = engine.desk.newTask("mine", Kind.general);
+    const by = `agent ${store.taskRef(mine.id)}`;
+    await engine.runMove("new", { title: "made" }, by);
+    const made = store.listTasks().find((t) => t.title === "made")!;
+    for (const [verb, args] of [
+      ["done", { task: store.taskRef(made.id) }],
+      ["brief", { task: store.taskRef(made.id), text: "new" }],
+    ] as const) {
+      const out = await engine.runMove(verb, args, by);
+      expect(out).toEqual({
+        ok: false,
+        result: `${verb} is the owner's move on any task but your own (${store.taskRef(mine.id)})`,
+      });
+    }
+    expect(store.getTask(made.id)!.status).toBe(TaskStatus.open);
+  });
+
+  test("its agent rewrites its brief after it started", async () => {
+    const mine = engine.desk.newTask("mine", Kind.general, "old brief");
+    store.createSession({
+      id: "s1",
+      taskId: mine.id,
+      kind: SessionKind.chat,
+      cwd: "/w",
+      startedBy: "owner",
+    });
+    const ref = store.taskRef(mine.id);
+    // The owner from outside: the agent started from it.
+    expect((await engine.runMove("brief", { task: ref, text: "x" })).ok).toBe(
+      false,
+    );
+    const out = await engine.runMove(
+      "brief",
+      { task: ref, text: "the new brief" },
+      `agent ${ref}`,
+    );
+    expect(out).toEqual({ ok: true, result: `${ref}'s brief rewritten` });
+    expect(store.getTask(mine.id)!.summary).toBe("the new brief");
+  });
+
+  test("wait_on refuses a task and points at block_on", async () => {
+    const mine = engine.desk.newTask("mine", Kind.general);
+    const other = engine.desk.newTask("other", Kind.general);
+    const ref = store.taskRef(mine.id);
+    await engine.runMove("wait_on", { task: ref, who: "Sam" });
+    const out = await engine.runMove(
+      "wait_on",
+      { task: ref, who: store.taskRef(other.id) },
+      `agent ${ref}`,
+    );
+    expect(out).toEqual({
+      ok: false,
+      result: `${store.taskRef(other.id)} is a task: to wait for it, move block_on ${ref} --on ${store.taskRef(other.id)}`,
+    });
+    expect(store.getTask(mine.id)!.waiting_on).toBe("Sam");
+  });
+
+  test("a coding agent may not close its own task", async () => {
+    const mine = engine.desk.newTask("mine", Kind.coding);
+    const out = await engine.runMove(
+      "done",
+      { task: store.taskRef(mine.id) },
+      `agent ${store.taskRef(mine.id)}`,
+    );
+    expect(out.ok).toBe(false);
+    expect(store.getTask(mine.id)!.status).toBe(TaskStatus.open);
+  });
+});
+
+describe("extra words on a move", () => {
+  test("a word past the ones a move takes is refused, not dropped", () => {
+    expect(extraPositionals(MOVES.wait_on, ["RIKER-0805", "RIKER-1134"])).toBe(
+      "unexpected RIKER-1134: give it with a flag (--who)",
+    );
+    expect(extraPositionals(MOVES.wait_on, ["RIKER-0805"])).toBeNull();
+    expect(extraPositionals(MOVES.link, ["RIKER-1", "https://x"])).toBeNull();
+    expect(extraPositionals(MOVES.done, ["RIKER-1", "now"])).toBe(
+      "unexpected now: give it with a flag",
+    );
   });
 });
 

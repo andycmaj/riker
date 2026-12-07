@@ -57,7 +57,8 @@ export interface AgentDriver {
   // The owner's Stop: whatever is running ends, and Start resumes it.
   stop(task: TaskRow): Promise<void>;
   // After the task is closed: its processes and their leavings go.
-  close(task: TaskRow): Promise<CloseResult>;
+  // keepTurn: a chat turn running now (the one that asked) is let finish.
+  close(task: TaskRow, opts?: { keepTurn?: boolean }): Promise<CloseResult>;
   // Hands the task's pending owner lines to the agent. True when it has
   // them now; false when they wait for the next start.
   deliver(task: TaskRow): Promise<boolean>;
@@ -134,8 +135,13 @@ export class ChatDriver implements AgentDriver {
     startCancelled(task.id);
   }
 
-  async close(task: TaskRow): Promise<CloseResult> {
-    this.pool.stop(task.id);
+  async close(
+    task: TaskRow,
+    opts: { keepTurn?: boolean } = {},
+  ): Promise<CloseResult> {
+    if (!opts.keepTurn) {
+      this.pool.stop(task.id);
+    }
     return NO_RESULT;
   }
 

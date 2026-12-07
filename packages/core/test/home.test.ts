@@ -142,7 +142,7 @@ describe("Home", () => {
   });
 });
 
-test("a general agent may run Riker's lookups and the agent moves, nothing else", async () => {
+test("a general agent may run Riker's lookups and the agent moves, and close its own task; nothing else", async () => {
   const { generalAllow } = await import("../src/agents");
   const bash = generalAllow(config()).filter((r) =>
     r.includes("riker-tools.ts"),
@@ -154,11 +154,13 @@ test("a general agent may run Riker's lookups and the agent moves, nothing else"
   ).toBe(true);
   expect(
     bash.some((r) =>
-      ["move done", "move start", "move project_archive"].some((m) =>
-        r.includes(m),
-      ),
+      ["move start", "move project_archive"].some((m) => r.includes(m)),
     ),
   ).toBe(false);
+  // done is allowed on the shell; the engine keeps it to its own task.
+  expect(bash.some((r) => r.endsWith("riker-tools.ts move done:*)"))).toBe(
+    true,
+  );
 });
 
 test("a general agent's riker-tools rules match the bun path written either way", async () => {

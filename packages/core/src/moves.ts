@@ -415,6 +415,24 @@ async function start(
   }
 }
 
+// What is wrong when a move is called with more bare words than it takes
+// (the task, and its one positional), or null. Those words would be dropped
+// and the move made without them.
+export function extraPositionals(
+  spec: MoveSpec,
+  given: readonly unknown[] | undefined,
+): string | null {
+  const takes = (spec.task ? 1 : 0) + (spec.positional ? 1 : 0);
+  const extra = (given ?? []).slice(takes).map(String);
+  if (!extra.length) {
+    return null;
+  }
+  const flags = Object.keys(spec.args)
+    .filter((name) => name !== spec.positional)
+    .map((name) => `--${name}`);
+  return `unexpected ${extra.join(" ")}: give it with a flag${flags.length ? ` (${flags.join(", ")})` : ""}`;
+}
+
 export const MOVES: Record<string, MoveSpec> = {
   done: {
     help: "Mark the task done",
@@ -423,9 +441,13 @@ export const MOVES: Record<string, MoveSpec> = {
     // The owner's d asks first when the work is not merged; the Assistant
     // moves on the owner's words, so it closes, and names what its PR or
     // branch says is not merged for the owner to hear.
-    async run(desk, task) {
+    async run(desk, task, _args, by) {
       const why = (await desk.unmergedWork(task!.id))?.why;
-      const r = await desk.close(task!.id);
+      // Asked by the task's own agent mid-turn (the owner said so in its
+      // chat): the turn ends with its answer rather than being cut off.
+      const r = await desk.close(task!.id, {
+        keepTurn: agentTask(by) === task!.id,
+      });
       const warnings = [
         ...(why ? [`${why}; reopen undoes it`] : []),
         ...r.warnings,
@@ -797,8 +819,11 @@ export const MOVES: Record<string, MoveSpec> = {
         help: "or the brief in a file you wrote in Riker's drafts/docs folder",
       },
     },
-    run(desk, task, args) {
-      if (!desk.briefEditable(task!.id)) {
+    run(desk, task, args, by) {
+      // Its own agent rewrites it on the owner's word in its chat; a chat
+      // turn reads the brief afresh each time.
+      const own = agentTask(by) === task!.id;
+      if (!own && !desk.briefEditable(task!.id)) {
         throw new MoveError(
           `${ref(task)}'s agent already started from its brief: tell it what changed instead`,
         );
@@ -807,7 +832,7 @@ export const MOVES: Record<string, MoveSpec> = {
       if (brief.text === null) {
         throw new MoveError("brief needs --text or --file");
       }
-      desk.editBrief(task!.id, brief.text);
+      desk.editBrief(task!.id, brief.text, { force: own });
       brief.drop();
       return `${ref(task)}'s brief rewritten`;
     },
@@ -837,6 +862,13 @@ export const MOVES: Record<string, MoveSpec> = {
     task: true,
     args: { who: { help: "who it waits on" } },
     run(desk, task, args) {
+      // A task ref here meant block_on: taken as a person it would clear
+      // the waiting line and block nothing.
+      if (args.who?.trim() && store.parseTaskRef(args.who.trim())) {
+        throw new MoveError(
+          `${args.who.trim()} is a task: to wait for it, move block_on ${ref(task)} --on ${args.who.trim()}`,
+        );
+      }
       desk.waitOn(task!.id, args.who ?? "");
       return args.who?.trim()
         ? `${ref(task)} waits on ${args.who.trim()}`
@@ -1416,6 +1448,11 @@ export const AGENT_MOVES: ReadonlySet<string> = new Set([
   "unnote",
 ]);
 
+// Moves a chat agent may make only on its own task, when the owner asks in
+// that task's chat: closing it, rewriting its brief. A coding agent finishes
+// with riker-tools done, and the owner closes it.
+export const OWN_TASK_MOVES: ReadonlySet<string> = new Set(["done", "brief"]);
+
 // Moves an agent may make on any task, not only its own and the ones it
 // made: they leave something for that task's agent and change nothing else.
 const ANY_TASK_MOVES: ReadonlySet<string> = new Set(["note", "unnote"]);
@@ -1555,9 +1592,19 @@ export async function runMove(
   }
   const own = agentTask(by);
   if (own !== null) {
-    const allowed =
-      store.getTask(own)?.kind === Kind.system ? INTERVIEW_MOVES : AGENT_MOVES;
-    if (!allowed.has(verb)) {
+    const mine = store.getTask(own);
+    const allowed = mine?.kind === Kind.system ? INTERVIEW_MOVES : AGENT_MOVES;
+    const ownOnly =
+      OWN_TASK_MOVES.has(verb) &&
+      mine?.kind !== Kind.system &&
+      mine?.kind !== Kind.coding;
+    if (ownOnly && task && task.id !== own) {
+      return {
+        ok: false,
+        result: `${verb} is the owner's move on any task but your own (${store.taskRef(own)})`,
+      };
+    }
+    if (!ownOnly && !allowed.has(verb)) {
       return {
         ok: false,
         result: `${verb} is the owner's move: say what you need under Next steps`,

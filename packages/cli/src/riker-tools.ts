@@ -54,7 +54,7 @@ import {
   taskDetail,
   taskLine,
 } from "@riker/core/lookup";
-import { MOVES, waitForMove } from "@riker/core/moves";
+import { extraPositionals, MOVES, waitForMove } from "@riker/core/moves";
 import { peopleText, personText } from "@riker/core/people";
 import {
   formatNotes,
@@ -859,6 +859,13 @@ function moveCommand(verb: string) {
     meta: { name: verb, description: spec.help },
     args,
     async run({ args: given }) {
+      // A word past the ones the move takes would be dropped, and the move
+      // made without it (wait_on RIKER-1 RIKER-2 cleared the waiting line).
+      const extra = extraPositionals(spec, given._);
+      if (extra) {
+        console.error(extra);
+        process.exit(1);
+      }
       const values: Record<string, string> = {};
       for (const name of Object.keys(args)) {
         const value = given[name];

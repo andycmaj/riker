@@ -9,7 +9,12 @@ import { envName, SELF } from "./brand";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { assistantCall, rememberWhere, whereThingsStand } from "./assistant";
+import {
+  assistantCall,
+  movesHelp,
+  rememberWhere,
+  whereThingsStand,
+} from "./assistant";
 import {
   managerCall,
   managerModel,
@@ -46,7 +51,7 @@ import {
   turnFinished,
 } from "./lifecycle";
 import { ARTIFACT_TOOLS, linkMadeArtifact } from "./hooks";
-import { AGENT_MOVES } from "./moves";
+import { AGENT_MOVES, OWN_TASK_MOVES } from "./moves";
 import { errorMessage, logger } from "./log";
 import { projectContext, subjectsBlock } from "./lookup";
 import { peopleBlock } from "./people";
@@ -170,13 +175,26 @@ function agentToolRules(): string[] {
       "gh-get",
     ].flatMap((c) => toolsRules(...c.split(" "))),
     ...[...AGENT_MOVES].flatMap((verb) => toolsRules("move", verb)),
+    ...toolsRules("move", "--help"),
   ];
+}
+
+// A chat agent's moves: an agent's, and closing or rewriting the brief of its
+// own task (the engine checks which task).
+function chatToolRules(): string[] {
+  return [...OWN_TASK_MOVES].flatMap((verb) => toolsRules("move", verb));
+}
+
+// The moves a chat turn may make, as it calls them.
+export function chatMovesHelp(): string {
+  return movesHelp((verb) => AGENT_MOVES.has(verb) || OWN_TASK_MOVES.has(verb));
 }
 
 export function generalAllow(config: RikerConfig): string[] {
   return [
     ...GENERAL_ALLOW,
     ...agentToolRules(),
+    ...chatToolRules(),
     ...capabilityAllow("general", config),
   ];
 }
@@ -193,12 +211,14 @@ export function turnSystem(config: RikerConfig): string {
     "",
     `Riker's own tools, on Bash as ${TOOLS_NAME} <command>:`,
     "- tasks [words] | task RIKER-0000 | projects | project <name>: look up the owner's work and projects (a project is a tmux session coding tasks run in, with its repos, brief, goals and docs).",
-    `- move new "<title>" --kind coding|general|task --brief "<what to do, with what the agent needs>" [--project <name>] [--repo owner/repo] --from <this task's ref>: make a task. When the owner asks for work done elsewhere (a coding task in a project, a follow-up), make it, then say its ref. The owner starts it.`,
-    `- move project_new "<name>" [--repo owner/repo]: make a project, when the owner asks for one. Make it before a task that goes in it.`,
-    "- move retitle|project|wait_on|priority|remind|goal RIKER-0000 ...: small edits to this task and tasks you made (goal: the project goal it works toward, G3).",
-    `- move followup RIKER-0000 --in 1d|3h|30m --note "<what to do then>": come back to it later; you are woken then with the note (--at <ISO time> instead of --in). unschedule RIKER-0000 cancels it.`,
-    `- move project_link "<project>" --url <url> [--title "<what it is>"]: attach a doc to the project, for every task in it.`,
-    `- move link RIKER-0000 <url> [--title "<what it is>"]: attach a doc, Slack thread, ticket or a file on disk (absolute path, such as a proof) to this task (unlink takes it off).`,
+    "Moves, run as move <verb> ... (the running Riker makes it and prints one line back):",
+    chatMovesHelp(),
+    "- RIKER-0000 above is this task's ref, or one you made (new --from this task). note goes on any task; done and brief only on this one.",
+    "- When the owner, in this chat, tells you to change this task (retitle it, set its priority, block it on another task, link something, put it away, rewrite its brief, mark it done), make that move on it and say what you did. Never tell the owner to do it in the UI.",
+    "- Another task this one waits for is block_on --on RIKER-0000 (unblock takes it off); wait_on names a person only.",
+    "- done and brief only when the owner asks for them in this chat. done ends the task: when they asked plainly, do it; if unsure, ask.",
+    "- When the owner asks for work done elsewhere (a coding task in a project, a follow-up), make it with new --from this task's ref, then say its ref. The owner starts it. Make a project (project_new) only when they ask for one.",
+    "- A move's own flags: move <verb> --help.",
     "A move that fails says why (no such project: it lists the ones there are). Report that to the owner rather than guessing.",
     "",
     `GitHub, private repos included: gh pr view|list|diff|checks|status, gh issue view|list|status, gh search, gh run view|list, gh repo view, and ${TOOLS_NAME} gh-get <path> [--jq <expr>] for any other REST read (a PR's review comments: ${TOOLS_NAME} gh-get repos/owner/repo/pulls/N/comments). gh api itself is not available. Nothing that writes.`,
@@ -905,6 +925,7 @@ export function codingBrief(config: RikerConfig, task: TaskRow): string {
     `Search it, by words or meaning: ${toolsCommand("knowledge", "search", "<words>")}; what else is about an entry: ${toolsCommand("knowledge", "related", "<id>")}`,
     `Learned something another open task needs? Leave it a note; its agent reads it when it starts, and it never wakes that agent: ${toolsCommand("move", "note", "<RIKER-ref>", "<what it needs>")} (or --file <path>).`,
     `To pick this up again later (check a PR tomorrow and report), set a follow-up; it wakes you then with the note: ${toolsCommand("move", "followup", ref, "--in", "1d", "--note", "<what to do then>")} (--in 30m|3h|1d|2w, or --at <ISO time>). The same small moves (followup, remind, priority, retitle, project, block_on, link) work on tasks you made: one you made without --project goes in with move project <ref> --project <name>.`,
+    `When the owner tells you in this task's chat to change the task itself, make the move on ${ref}: retitle, priority, remind, link, followup, or block_on (another task it waits for: ${toolsCommand("move", "block_on", ref, "--on", "<RIKER-ref>")}; wait_on names a person only). A move's flags: ${toolsCommand("move", "<verb>", "--help")}.`,
     `To show the owner a terminal program (a diff viewer), run it in a split of your own pane, not a new tmux window: ${toolsCommand("pane", "--zoom", "--wait", "--", "<command...>")}`,
     "Do not edit the owner's dotfiles or Claude settings. Setup riker needs there is `riker install <name>` (`riker install --check` lists it); anything else, say in your done reply.",
     "",

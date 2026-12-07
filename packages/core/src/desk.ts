@@ -302,8 +302,13 @@ export class Desk {
     return briefEditable(taskId);
   }
 
-  editBrief(taskId: number, text: string): boolean {
-    if (!text.trim() || !this.briefEditable(taskId)) {
+  // `force`: its own chat agent, on the owner's word, after it started.
+  editBrief(
+    taskId: number,
+    text: string,
+    opts: { force?: boolean } = {},
+  ): boolean {
+    if (!text.trim() || (!opts.force && !this.briefEditable(taskId))) {
       return false;
     }
     this.onTask("brief", taskId, () =>
@@ -479,7 +484,12 @@ export class Desk {
   // Mark done: the task closes first, then its agent's leavings go (a
   // coding task's window and worktree). Undone, it is open again; a project
   // it archived is not brought back, so that one cannot be undone.
-  async close(taskId: number): Promise<CloseResult> {
+  // `keepTurn`: its own chat agent asked, so the turn running now finishes
+  // with its answer.
+  async close(
+    taskId: number,
+    opts: { keepTurn?: boolean } = {},
+  ): Promise<CloseResult> {
     const task = store.getTask(taskId);
     if (!task) {
       return { warnings: [], archived: false };
@@ -489,7 +499,7 @@ export class Desk {
     return this.undos.trackAsync(
       () => {
         taskClosed(taskId);
-        return this.drivers.for(task).close(task);
+        return this.drivers.for(task).close(task, opts);
       },
       (r) =>
         r.archived

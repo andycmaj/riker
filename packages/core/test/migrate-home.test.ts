@@ -5,6 +5,7 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import {
+  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -56,7 +57,8 @@ function seedAugHome(): { taskId: number; other: number } {
       2,
     ),
   );
-  const db = openDb(join(from, "aug.db"));
+  const seed = join(root, "seed.db");
+  const db = openDb(seed);
   useDb(db);
   const task = store.createTask({
     title: "rename aug",
@@ -109,9 +111,14 @@ function seedAugHome(): { taskId: number; other: number } {
     `INSERT INTO pr_status (subject_key, repo, number, url, state, checks, review, mergeable, fetched_at)
      VALUES ('github:andycmaj/aug#10', 'andycmaj/aug', 10, 'https://github.com/andycmaj/aug/pull/10', 'open', 'pass', 'none', 'yes', '2026-11-21')`,
   );
+  // bun:sqlite's close() leaves a connection that ran a transaction open
+  // until its cached statements go, so aug's files are a checkpointed copy
+  // no connection holds.
+  db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
   db.close();
-  // A clean close checkpoints and removes the WAL files; aug was stopped
-  // mid-run, so they are still there (empty ones are a valid, idle WAL).
+  copyFileSync(seed, join(from, "aug.db"));
+  // aug was stopped mid-run, so its WAL files are still there (empty ones
+  // are a valid, idle WAL).
   writeFileSync(join(from, "aug.db-wal"), "");
   writeFileSync(join(from, "aug.db-shm"), "");
   return { taskId: task.id, other: other.id };
@@ -180,10 +187,12 @@ describe("the move", () => {
       "db: update 1 sessions aug started to riker",
       "db: update 1 tasks.repo andycmaj/aug to andycmaj/riker",
       "db: update 1 pr_status.repo andycmaj/aug to andycmaj/riker",
-      "db: update 1 task_threads.thread_key github:andycmaj/aug to github:andycmaj/riker",
       "db: update 1 tasks.url https://github.com/andycmaj/aug to https://github.com/andycmaj/riker",
       "db: update 1 pr_status.url https://github.com/andycmaj/aug to https://github.com/andycmaj/riker",
       "db: update 1 pr_status.subject_key github:andycmaj/aug to github:andycmaj/riker",
+      "db: update 1 subjects.key github:andycmaj/aug to github:andycmaj/riker",
+      "db: update 1 subjects.url https://github.com/andycmaj/aug to https://github.com/andycmaj/riker",
+      "db: update 1 edges.to_key github:andycmaj/aug to github:andycmaj/riker",
       "db: update 1 projects.repos andycmaj/aug to andycmaj/riker",
       "config.json: github.repos andycmaj/aug becomes andycmaj/riker (/w/aug)",
     ]);
@@ -262,9 +271,11 @@ describe("the move", () => {
     expect(
       (
         db
-          .query("SELECT thread_key FROM task_threads ORDER BY task_id")
-          .all() as { thread_key: string }[]
-      ).map((r) => r.thread_key),
+          .query(
+            "SELECT to_key FROM edges WHERE kind = 'works_on' ORDER BY from_key",
+          )
+          .all() as { to_key: string }[]
+      ).map((r) => r.to_key),
     ).toEqual(["github:andycmaj/riker#10", "github:andycmaj/aug-tools#3"]);
     expect(
       one<{ repo: string; url: string }>("SELECT repo, url FROM pr_status"),

@@ -1,8 +1,8 @@
 // The chords an attached terminal keeps from what runs in it: ctrl+\
 // detaches, and on an agent ctrl+e toggles the rail and leaves you attached
-// (a terminal with no agent, ghdash, gets ctrl+e as typed). Every other
-// ctrl key goes to the agent; the editor gets none. Pressed through the
-// real keymap.
+// (a terminal with no agent, the editor or ghdash, gets ctrl+e as typed).
+// Every other ctrl key goes to what runs there. Pressed through the real
+// keymap.
 
 import { afterEach, expect, test } from "bun:test";
 import { onMount, Show } from "solid-js";
@@ -153,9 +153,12 @@ for (const [name, key, octal] of [
   });
 }
 
-// Attached to the editor no ctrl key reaches it, the reserved ones included:
-// only ctrl+\ does anything, and it detaches. Other keys still go in.
+// Attached to the editor (nvim) every ctrl key reaches it, ctrl+e too (the
+// rail stays as it is): only ctrl+\ stays Riker's.
 for (const [name, key, octal] of [
+  ["ctrl+w", "w", "027"],
+  ["ctrl+d", "d", "004"],
+  ["ctrl+v", "v", "026"],
   ["ctrl+t", "t", "024"],
   ["ctrl+e", "e", "005"],
   ["ctrl+o", "o", "017"],
@@ -165,22 +168,17 @@ for (const [name, key, octal] of [
   ["ctrl+x", "x", "030"],
 ] as const) {
   for (const kitty of [false, true]) {
-    test(`${name} in the editor (kitty ${kitty}) does nothing and never reaches it`, async () => {
+    test(`${name} in the editor (kitty ${kitty}) reaches it, and you stay attached`, async () => {
       const { setup, calls, frameWith, focus } = await mount(
         false,
         kitty,
         "editor",
       );
       setup.mockInput.pressKey(key, { ctrl: true });
-      await setup.renderOnce();
+      expect(await frameWith(octal)).toContain(octal);
       expect(calls).toEqual([]);
       expect(focus()?.isPaneFocused("canvas")).toBe(true);
       expect(focus()?.sidebarVisible()).toBe(true);
-      // The next plain key is the one that arrives.
-      setup.mockInput.pressKey("q");
-      const frame = await frameWith(" q");
-      expect(frame).toContain(" q");
-      expect(frame).not.toContain(octal);
     });
   }
 }

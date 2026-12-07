@@ -4,8 +4,8 @@
 // running) and ctrl+e shows or hides the rail and leaves you attached. On an
 // agent, k,j typed fast detaches too (an escape sequence), unless a split in
 // its window has the keys (a diff viewer in nvim).
-// Attached to the editor, no ctrl key reaches it: ctrl+\ detaches and every
-// other ctrl key does nothing.
+// A terminal with no agent (the editor, ghdash) gets every ctrl key but
+// ctrl+\, ctrl+e included, since nvim and the like need them.
 // A paste goes in too, bracketed when the program asked for it. Shown but
 // detached, the screen is greyed out under a veil, so it is plain that
 // typing goes elsewhere.
@@ -113,9 +113,6 @@ export function TerminalHost(props: {
   const key = useKeyFor();
   const state = () => terminals.get(props.id);
   const running = () => state()?.running ?? false;
-  // The editor gets no ctrl keys at all; ctrl+\\ (a binding, not passed
-  // through) still detaches.
-  const noCtrl = () => state()?.kind === "editor";
 
   const write = (bytes: string) => {
     if (bytes) {
@@ -125,9 +122,7 @@ export function TerminalHost(props: {
   let split = false;
   const passthrough = useKeyPassthrough(
     "terminal",
-    // A dropped ctrl key still goes through here, so it lets a held escape
-    // letter go (first) the way a passed key would.
-    (event) => write(noCtrl() && event.ctrl ? "" : encodeKey(event)),
+    (event) => write(encodeKey(event)),
     {
       target: props.pane,
       enabled: () => running() && props.attached(),
@@ -193,13 +188,6 @@ export function TerminalHost(props: {
   renderer.keyInput.on("paste", onPaste);
   onCleanup(() => renderer.keyInput.off("paste", onPaste));
 
-  // ctrl+e on a terminal with no agent goes to it as typed, except the
-  // editor, which gets no ctrl keys.
-  const passCtrl = (byte: string) => {
-    if (!noCtrl()) {
-      terminals.write(props.id, byte);
-    }
-  };
   const { toggleSidebar, setActivePane, state: focus } = useFocus();
   useScope(
     "terminal",
@@ -209,8 +197,9 @@ export function TerminalHost(props: {
       // Showing the rail focuses it, which would detach: put focus back in
       // the same batch, so the agent never loses the keys in between.
       [Commands.SIDEBAR_TOGGLE]: () => {
+        // A terminal with no agent gets it as typed (nvim scrolls).
         if (!props.agent) {
-          return passCtrl(CTRL_E);
+          return terminals.write(props.id, CTRL_E);
         }
         const pane = focus.activePane;
         batch(() => {

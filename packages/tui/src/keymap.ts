@@ -773,9 +773,7 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       help: "dismiss",
     },
   ],
-  // Reserved while a terminal is attached: every other key goes to it,
-  // except in the editor, which gets no ctrl key at all (ctrl+\ detaches;
-  // ctrl+e does nothing there).
+  // Reserved while a terminal is attached: every other key goes to it.
   terminal: [
     {
       key: "ctrl+\\",

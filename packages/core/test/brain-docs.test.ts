@@ -422,7 +422,9 @@ describe("the daily doc pass", () => {
         },
       ],
     }));
-    expect((await runDocPass(config(), new Date(), true)).proposed).toBe(1);
+    // Before its Watching lines are 30 days stale, which archives them.
+    const at = new Date("2026-11-13T09:00:00Z");
+    expect((await runDocPass(config(), at, true)).proposed).toBe(1);
     const [task] = systemTasks();
 
     const engine = new Engine({ config: testConfig() });

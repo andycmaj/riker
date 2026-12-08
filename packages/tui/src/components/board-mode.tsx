@@ -274,6 +274,7 @@ export function BoardMode() {
       [Commands.NUDGE]: onTask((t) => void shell.actions.nudge(t.id)),
       [Commands.DONE]: onTask(shell.actions.done),
       [Commands.ACTIONS]: onTask(shell.actions.pickAction),
+      [Commands.CANCEL_ACTION]: onTask(shell.actions.cancelAction),
       [Commands.REOPEN]: onTask(shell.actions.reopen),
       [Commands.PR_DASH]: () => {
         const t = target();
@@ -315,7 +316,10 @@ export function BoardMode() {
       pr: Boolean(t && riker.taskPr(t)),
       closed: Boolean(t && isClosed(t)),
       ...(t
-        ? { actions: actionsFor(riker.desk.config(), t).map((a) => a.name) }
+        ? {
+            actions: actionsFor(riker.desk.config(), t).map((a) => a.name),
+            actionRunning: riker.actionRunning(t.id),
+          }
         : {}),
       board: tab(),
       ...(tab() === Tab.inbox ? inbox.ctx() : {}),

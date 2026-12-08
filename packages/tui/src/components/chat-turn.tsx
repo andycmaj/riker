@@ -19,7 +19,8 @@ import {
 } from "@riker/core/files";
 import { turnSteps } from "@riker/core/rows";
 import { TurnRole, type DraftAction, type TurnRow } from "@riker/core/types";
-import { CHANNEL_WORD, clock, dayClock, duration } from "./ui";
+import { CHANNEL_WORD, clock, dayClock, duration, useKeyFor } from "./ui";
+import { Commands } from "../commands";
 
 export function ChatTurn(props: {
   turn: TurnRow;
@@ -286,6 +287,10 @@ export function ActionTurn(props: {
   const refusals = createMemo(() => refusalLines(steps()));
   const files = createMemo(() => parseFiles(props.turn.files));
   const running = () => props.turn.status === "running";
+  const key = useKeyFor();
+  // A turn left running by an earlier Riker has nothing here to cancel.
+  const cancellable = () =>
+    running() && riker.actionRunning(props.turn.task_id);
   const liveRan = () => {
     riker.spinner();
     return duration(props.turn.started_at, null, new Date());
@@ -317,6 +322,11 @@ export function ActionTurn(props: {
           <span
             style={{ fg: theme.info }}
           >{`${riker.spinner()} running ${liveRan()}`}</span>
+          <Show when={cancellable()}>
+            <span
+              style={{ fg: theme.textMuted }}
+            >{` · ${key(Commands.CANCEL_ACTION)} cancels`}</span>
+          </Show>
         </Show>
       </text>
       {/* Where a staged run (the guide) is: above its steps, which scroll. */}

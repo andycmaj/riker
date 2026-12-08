@@ -12,7 +12,7 @@ import {
   stem,
   type FilePatch,
 } from "../src/batches";
-import { reviewInBatches, type GuideAsk } from "../src/run";
+import { GuideCancelled, reviewInBatches, type GuideAsk } from "../src/run";
 
 function sh(cwd: string, ...args: string[]) {
   const r = Bun.spawnSync(args, { cwd, stdout: "pipe", stderr: "pipe" });
@@ -313,6 +313,55 @@ describe("the guide's calls", () => {
       ["A", [["src/a.ts", 1]]],
       ["Other changes", [["lib/b.ts", 0]]],
     ]);
+  });
+
+  test("aborted, it sends no call after, and rejects once the calls in flight settle", async () => {
+    const dir = repo({}, [
+      { "src/a.ts": "export const a = 1;\n" },
+      { "lib/b.ts": "export const b = 2;\n" },
+      { "app/c.ts": "export const c = 3;\n" },
+      { "web/d.ts": "export const d = 4;\n" },
+    ]);
+    const patch = patchFor(dir, "main") as Patch;
+    const plan = planBatches(patch, dir, { budget: 100 });
+    expect(plan.batches.length).toBeGreaterThan(3);
+    const abort = new AbortController();
+    const asked: string[] = [];
+    const settled: string[] = [];
+    const ran = reviewInBatches({
+      plan,
+      prompt: (job) => `job: ${job}`,
+      commits: "",
+      signal: abort.signal,
+      ask: async (_p, label) => {
+        asked.push(label);
+        if (label === "batch 1/4") {
+          await Bun.sleep(1);
+          abort.abort();
+          throw new Error("stopped");
+        }
+        await Bun.sleep(10);
+        settled.push(label);
+        return { text: notes([]), denied: [] };
+      },
+    });
+    await expect(ran).rejects.toThrow("stopped");
+    expect(asked).toEqual(["batch 1/4", "batch 2/4", "batch 3/4"]);
+    expect(settled).toEqual(["batch 2/4", "batch 3/4"]);
+
+    const before = new AbortController();
+    before.abort();
+    await expect(
+      reviewInBatches({
+        plan,
+        prompt: (job) => `job: ${job}`,
+        commits: "",
+        signal: before.signal,
+        ask: async () => {
+          throw new Error("never asked");
+        },
+      }),
+    ).rejects.toBeInstanceOf(GuideCancelled);
   });
 
   test("a single batch is the whole job; chapters that are not JSON still keep every file", async () => {

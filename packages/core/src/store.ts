@@ -1647,6 +1647,12 @@ export function updateTurn(id: number, patch: TurnPatch): void {
   patchRow<TurnRow>("turns", id, patch);
 }
 
+// Only for a turn whose work was taken back (a cancelled action's), so the
+// task reads as it did before it: nothing else points at a turn's id.
+export function deleteTurn(id: number): void {
+  run("DELETE FROM turns WHERE id = ?", id);
+}
+
 // JSON array of one-line tool steps, live while the turn runs.
 // A turn keeps its own draft; only the newest one can be sent, so a new draft
 // retires the older pending ones.

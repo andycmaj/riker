@@ -783,18 +783,17 @@ export const MOVES: Record<string, MoveSpec> = {
       if (actionNamed(desk.config(), name)?.via === ActionVia.pane) {
         throw new MoveError(`${name} needs the TUI: press . on ${ref(task)}`);
       }
-      const ready = await desk.prepareAction(task!.id, name);
-      if (ready.type === "failed") {
-        throw new MoveError(ready.error);
+      const started = await desk.launchAction(task!.id, name);
+      if (started.type === "failed") {
+        throw new MoveError(started.error);
       }
-      if (ready.type === "needs") {
+      if (started.type === "needs") {
         throw new MoveError(
-          `needs a path: ${ready.need.repo} has no checkout to make its worktree from (move repo ${ready.need.repo} --path <dir>, or --clone yes)`,
+          `needs a path: ${started.need.repo} has no checkout to make its worktree from (move repo ${started.need.repo} --path <dir>, or --clone yes)`,
         );
       }
-      const started = desk.runAction(task!.id, name);
-      if ("error" in started) {
-        throw new MoveError(started.error);
+      if (started.type === "cancelled") {
+        return started.text;
       }
       // Not awaited: moves run one at a time, and an action takes minutes.
       void started.done.then(

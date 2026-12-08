@@ -43,6 +43,8 @@ export interface HelpCtx {
   // The task actions offered on this row (actionsFor), so an action's own
   // key shows only where it runs. Unset: every work row.
   actions?: string[];
+  // A task action is setting up or running on it: it can be cancelled.
+  actionRunning?: boolean;
   // A text box has focus: only its own keys are worth showing.
   typing?: boolean;
   // The rail's status filter hides some rows.
@@ -330,6 +332,13 @@ const agentKeys = (
     help: "actions",
     desc: "actions: summarize the work, ... (pick one)",
     relevant: isWork,
+  },
+  {
+    key: "a,x",
+    cmd: Commands.CANCEL_ACTION,
+    help: "cancel action",
+    desc: "cancel the action setting up or running (its worktree and turn taken back)",
+    relevant: (c) => Boolean(c.actionRunning),
   },
   {
     key: "g,a",

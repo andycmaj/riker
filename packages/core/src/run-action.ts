@@ -4,6 +4,13 @@
 // pool: like a chat turn the owner asks for, it never waits its turn.
 
 import { peopleBlock } from "./people";
+import {
+  ActionCancelled,
+  beginRun,
+  endRun,
+  stopIfCancelled,
+  type ActionRunEntry,
+} from "./action-runs";
 import { envName } from "./brand";
 import {
   existsSync,
@@ -106,6 +113,8 @@ export interface ActionResult {
   };
   // A pane action opened in a split of the agent's window.
   pane?: boolean;
+  // The owner cancelled it before it was done: its turn is gone again.
+  cancelled?: boolean;
 }
 
 export interface ActionRun {
@@ -120,12 +129,7 @@ const ACTION_ALLOW = ["Read", "Grep", "Glob", "Skill", ...GH_READS];
 // The turns an action reads back: enough for a recap, not a whole history.
 const CONTEXT_TURNS = 40;
 
-const running = new Set<string>();
-const runKey = (taskId: number, name: string) => `${taskId}:${name}`;
-
-export function isRunning(taskId: number, name: string): boolean {
-  return running.has(runKey(taskId, name));
-}
+export { isRunning } from "./action-runs";
 
 function actionSystem(spec: ActionSpec): string {
   return [
@@ -236,6 +240,9 @@ export function startAction(
   review?: GuideReviewInput,
   // Where the PR's head is read, so the guide reviews the code as pushed.
   head?: HeadInput,
+  // The owner's run, begun before its setup (desk.launchAction), which ends
+  // it; none, and the run is begun and ended here.
+  entry?: ActionRunEntry,
 ): ActionRun | { error: string } {
   if (spec.via === ActionVia.pane) {
     return startPane(config, task, spec);
@@ -243,24 +250,31 @@ export function startAction(
   if (spec.via !== ActionVia.headless && spec.via !== ActionVia.fork) {
     return { error: `${spec.name} does not run headless (via ${spec.via})` };
   }
-  const key = runKey(task.id, spec.name);
-  if (running.has(key)) {
+  const own = entry ? null : beginRun(task.id, spec.name);
+  const active = entry ?? own;
+  if (!active) {
     return { error: `${spec.name} is already running here` };
   }
+  const fail = (error: string) => {
+    if (own) {
+      endRun(own);
+    }
+    return { error };
+  };
 
   const grant = oneGrant(config, spec);
   const source = skillSource(spec, grant.pluginDirs);
   if (!source) {
-    return { error: notFound(spec) };
+    return fail(notFound(spec));
   }
   // A user skill's allowed-tools join the run's allow list once it loads:
   // like a plugin's, they must stay within what the capability grants.
   if (source.wrapped) {
     const extra = pluginWidens(source.dir, grant.commands);
     if (extra.length) {
-      return {
-        error: `${spec.skill} asks for ${extra.join(", ")}: grant them with a capability in its actions entry`,
-      };
+      return fail(
+        `${spec.skill} asks for ${extra.join(", ")}: grant them with a capability in its actions entry`,
+      );
     }
   }
 
@@ -274,12 +288,11 @@ export function startAction(
   if (guide) {
     const patch = guidePatch(task, task.worktree ?? cwd);
     if ("error" in patch) {
-      return { error: `${spec.name}: ${patch.error}` };
+      return fail(`${spec.name}: ${patch.error}`);
     }
     plan = { patch, batches: planBatches(patch, task.worktree ?? cwd) };
   }
   const turn = actionTurn(task, spec, event);
-  running.add(key);
   log.info("action start", {
     task: task.id,
     action: spec.name,
@@ -291,6 +304,7 @@ export function startAction(
     ...(guide && review ? { review } : {}),
     ...(guide && head ? { head } : {}),
     cwd,
+    signal: active.abort.signal,
     session: session?.id,
     as: source.as,
     plan,
@@ -304,7 +318,11 @@ export function startAction(
         ...toolsRules("task"),
       ]),
     ],
-  }).finally(() => running.delete(key));
+  }).finally(() => {
+    if (own) {
+      endRun(own);
+    }
+  });
   return { turnId: turn.id, done };
 }
 
@@ -417,6 +435,8 @@ interface RunShape {
   review?: GuideReviewInput;
   head?: HeadInput;
   cwd: string;
+  // The owner's cancel.
+  signal: AbortSignal;
   session?: string;
   // The skill's name as this run loads it (a wrapped user skill's differs).
   as: string;
@@ -440,6 +460,7 @@ async function run(
   try {
     if (shape.plan) {
       const fresh = await freshen(task, shape, shape.plan, steps, turn);
+      stopIfCancelled(shape.signal);
       const { plan, context } = await reviewScope(
         task,
         shape,
@@ -447,6 +468,7 @@ async function run(
         steps,
         turn,
       );
+      stopIfCancelled(shape.signal);
       return await runGuide(
         config,
         task,
@@ -477,6 +499,7 @@ async function run(
       allow: shape.allow,
       pluginDirs: shape.pluginDirs,
       env: { [envName("TASK_ID")]: String(task.id), ...toolsEnv() },
+      signal: shape.signal,
       spend: { role: SpendRole.action, taskId: task.id },
       onStep: (step) => {
         steps.push(step);
@@ -490,6 +513,7 @@ async function run(
       );
       store.updateTurn(turn.id, { steps: JSON.stringify(steps) });
     }
+    stopIfCancelled(shape.signal);
     if (result.isError) {
       throw new BrainError(result.text || "claude failed");
     }
@@ -506,6 +530,14 @@ async function run(
     timing({ ok: true });
     return { ok: true, text: `${spec.title}: done` };
   } catch (err) {
+    // Taken back as if never run: its turn goes, and what it spent stays
+    // in spend.
+    if (err instanceof ActionCancelled || shape.signal.aborted) {
+      timing({ ok: false, cancelled: true });
+      log.info("action cancelled", { task: task.id, action: spec.name });
+      store.deleteTurn(turn.id);
+      return { ok: false, cancelled: true, text: `${spec.title}: cancelled` };
+    }
     timing({ ok: false });
     const message = errorMessage(err);
     log.error("action failed", { task: task.id, action: spec.name, err });
@@ -642,6 +674,7 @@ async function runGuide(
     plan: plan.batches,
     commits,
     progress,
+    signal: shape.signal,
     prompt: (job) =>
       actionPrompt(spec, task, shape.cwd, false, shape.as, job, context),
     ask: async (prompt, label) => {
@@ -654,6 +687,7 @@ async function runGuide(
         allow: shape.allow,
         pluginDirs: shape.pluginDirs,
         env: { [envName("TASK_ID")]: String(task.id), ...toolsEnv() },
+        signal: shape.signal,
         spend: { role: SpendRole.action, taskId: task.id },
         onStep: (step) => {
           steps.push(`${label}: ${step}`);
@@ -667,6 +701,7 @@ async function runGuide(
         );
         store.updateTurn(turn.id, { steps: JSON.stringify(steps) });
       }
+      stopIfCancelled(shape.signal);
       if (result.isError) {
         throw new BrainError(result.text || "claude failed");
       }
@@ -688,6 +723,8 @@ async function runGuide(
     calls: ran.calls,
     gaps: ran.gaps.length,
   });
+  // Saving writes the guide over the last one's: past here it is done.
+  stopIfCancelled(shape.signal);
   return finishGuide(
     task,
     spec,

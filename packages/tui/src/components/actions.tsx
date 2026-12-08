@@ -96,7 +96,7 @@ import {
   ReaderModal,
 } from "./modals";
 import { chatHidden } from "./canvas";
-import { dayClock } from "./ui";
+import { dayClock, useKeyFor } from "./ui";
 import { actionTermId, type TaskActions } from "./task-actions";
 import { useAgentStart } from "./use-agent-start";
 import { useEditor } from "./use-editor";
@@ -130,6 +130,7 @@ export function useDialogs(): Dialogs {
 }
 
 export function useActions(dialogs: Dialogs) {
+  const keyFor = useKeyFor();
   const riker = useRiker();
   const terminals = useTerminals();
   const { showToast } = useToast();
@@ -655,7 +656,8 @@ export function useActions(dialogs: Dialogs) {
   // A task action: started now, its answer a turn on the task; the toast
   // says when it is back. One that reads the change on a task with no
   // worktree yet (a review that just arrived) has it made first, with no
-  // agent started; an unmapped repo asks where it is, as Start does.
+  // agent started; an unmapped repo asks where it is, as Start does. Until
+  // its answer is back, a,x cancels it and takes its setup back.
   function runAction(
     task: TaskRow,
     name: string,
@@ -670,14 +672,19 @@ export function useActions(dialogs: Dialogs) {
     opts: { whole?: boolean },
   ) {
     const spec = actionNamed(desk.config(), name);
+    const cancels = `${keyFor(Commands.CANCEL_ACTION)} cancels`;
     if (spec && makesCheckout(spec, task)) {
       showToast(
-        `${taskRef(task.id)}: making its worktree${task.branch ? ` on ${task.branch}` : ""}...`,
+        `${taskRef(task.id)}: making its worktree${task.branch ? ` on ${task.branch}` : ""}... (${cancels})`,
       );
     }
-    const ready = await desk.prepareAction(task.id, name);
+    const ready = await desk.launchAction(task.id, name, opts);
     if (ready.type === "failed") {
       showToast(ready.error, 5000, "error");
+      return;
+    }
+    if (ready.type === "cancelled") {
+      showToast(ready.text, 3000);
       return;
     }
     if (ready.type === "needs") {
@@ -697,13 +704,16 @@ export function useActions(dialogs: Dialogs) {
       ));
       return;
     }
-    const started = desk.runAction(task.id, name, opts);
-    if ("error" in started) {
-      showToast(started.error, 5000, "error");
-      return;
-    }
-    showToast(`${started.title}: running on ${taskRef(task.id)}`, 3000);
+    const started = ready;
+    showToast(
+      `${started.title}: running on ${taskRef(task.id)} (${cancels})`,
+      3000,
+    );
     void started.done.then((r) => {
+      if (r.cancelled) {
+        showToast(r.text, 3000);
+        return;
+      }
       showToast(r.text, r.ok ? 4000 : 6000, r.ok ? "info" : "error");
       // A pane action: shown where the owner can answer it.
       if (r.terminal) {
@@ -718,6 +728,16 @@ export function useActions(dialogs: Dialogs) {
         readAnswer(task.id, started.turnId);
       }
     });
+  }
+
+  // Takes back what the action's setup made once it unwinds; the launch's
+  // own toast says when it has.
+  function cancelAction(task: TaskRow): false | void {
+    if (!riker.actionRunning(task.id)) {
+      return false;
+    }
+    const said = desk.cancelAction(task.id);
+    showToast(said.text, 3000, said.ok ? undefined : "error");
   }
 
   function answerHidden(taskId: number): boolean {
@@ -1744,6 +1764,7 @@ export function useActions(dialogs: Dialogs) {
         openLensRow(pr);
       },
       [Commands.ACTIONS]: onTask(pickAction),
+      [Commands.CANCEL_ACTION]: onTask(cancelAction),
       ...Object.fromEntries(
         [...keys].map((name) => [
           actionCommand(name),
@@ -1794,6 +1815,7 @@ export function useActions(dialogs: Dialogs) {
     taskActions,
     runAction,
     pickAction,
+    cancelAction,
     openGuideReview,
     prDash,
     editorId: editor.editorId,

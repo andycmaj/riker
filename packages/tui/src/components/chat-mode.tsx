@@ -237,6 +237,7 @@ export function ChatMode() {
       actions: actionsFor(riker.desk.config(), riker.task(t.id) ?? t).map(
         (a) => a.name,
       ),
+      actionRunning: riker.actionRunning(t.id),
     };
   });
 

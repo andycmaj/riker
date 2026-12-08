@@ -40,14 +40,11 @@ function seed(taskId: number, author: string) {
   }
 }
 
-async function start() {
+async function start(size = { width: 140, height: 70 }) {
   home = mkdtempSync(join(tmpdir(), "riker-chat-bubbles-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
-  const setup = await testRender(() => <App engine={engine} />, {
-    width: 140,
-    height: 70,
-  });
+  const setup = await testRender(() => <App engine={engine} />, size);
   destroy = () => setup.renderer.destroy();
   const settle = async (ms = 40) => {
     await Bun.sleep(ms);
@@ -116,12 +113,103 @@ test("Home shows every turn, each its own card: questions left, answers right", 
   expect(ui.bg("Alpha answer")).toEqual(ask);
   expect(ui.bg("ALPHADETAIL")).toEqual(ask);
   expect(ui.canvasBg()).not.toEqual(ask);
+
+  // Both sides pad alike: one bare row of rule over the header and one under
+  // the last words, then the gap before the next bubble.
+  const rows = f.split("\n");
+  const at = (text: string) => rows.findIndex((l) => l.includes(text));
+  const bare = (i: number) =>
+    /┃/.test(rows[i]!) && !/\w/.test(rows[i]!.slice(46));
+  const ruleless = (i: number) => !/┃/.test(rows[i]!.slice(46));
+  for (const [header, last] of [
+    ["first question alpha", "first question alpha"],
+    ["Alpha answer", "ALPHADETAIL"],
+  ] as const) {
+    const top = at(header) - 1;
+    expect(bare(top - 1)).toBe(true);
+    expect(ruleless(top - 2)).toBe(true);
+    expect(bare(at(last) + 1)).toBe(true);
+    expect(ruleless(at(last) + 2)).toBe(true);
+  }
   ui.keep();
 
   // Space folds nothing: there is nothing to fold.
   await ui.press("ESCAPE");
   await ui.press(" ");
   expect(ui.frame()).toContain("GAMMADETAIL");
+});
+
+test("every bubble from the owner or a thread keeps its header over its words in a long log", async () => {
+  const ui = await start({ width: 119, height: 61 });
+  await ui.press("g,h");
+  await ui.settle(120);
+  const id = homeTask().id;
+  // A tall bubble far up and a long run after it, arriving while Home is
+  // open: the shape that once set a bubble's words over its header.
+  const tall = Array.from({ length: 60 }, (_, i) => `tall line ${i}`);
+  addTurn({
+    taskId: id,
+    role: TurnRole.you,
+    author: "you",
+    body: tall.join("\n"),
+  });
+  for (let i = 0; i < 80; i++) {
+    addTurn({
+      taskId: id,
+      role: TurnRole.you,
+      author: "you",
+      body: `filler ask ${i}`,
+    });
+    addTurn({
+      taskId: id,
+      role: TurnRole.agent,
+      author: SELF,
+      body: `filler answer ${i}`,
+    });
+  }
+  const said = (body: string) =>
+    addTurn({ taskId: id, role: TurnRole.you, author: "you", body });
+  said("consecutive one");
+  said("consecutive two");
+  addTurn({
+    taskId: id,
+    role: TurnRole.agent,
+    author: SELF,
+    body: "an answer",
+  });
+  addTurn({
+    taskId: id,
+    role: TurnRole.incoming,
+    author: "Dana",
+    body: "heard from a thread",
+  });
+  said("right after the thread");
+  addTurn({
+    taskId: id,
+    role: TurnRole.agent,
+    author: SELF,
+    body: "a second answer",
+  });
+  said("last word");
+  await ui.settle(300);
+  await ui.settle(100);
+  ui.keep();
+
+  const lines = ui.frame().split("\n");
+  const above = (body: string) => {
+    const at = lines.findIndex((l) => l.includes(body));
+    expect(at).toBeGreaterThan(0);
+    return lines[at - 1]!;
+  };
+  for (const body of [
+    "consecutive one",
+    "consecutive two",
+    "right after the thread",
+    "last word",
+  ]) {
+    expect(above(body)).toMatch(/┃ +You · /);
+  }
+  expect(above("heard from a thread")).toMatch(/┃ +Dana · /);
 });
 
 test("a project's Canvas is its manager's conversation, with no task list", async () => {

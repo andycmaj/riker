@@ -48,10 +48,13 @@ export function ChatTurn(props: {
           borderColor={theme.primary}
           borderStyle="single"
         >
-          <text
-            fg={theme.primary}
-          >{`You · ${dayClock(t().started_at, riker.now())}`}</text>
+          {/* Header and words in one text, so a long log's layout cannot
+              set the words over the header. */}
           <text fg={theme.text} wrapMode="word">
+            <span
+              style={{ fg: theme.primary }}
+            >{`You · ${dayClock(t().started_at, riker.now())}`}</span>
+            {"\n"}
             {t().body}
           </text>
         </box>
@@ -100,11 +103,11 @@ function IncomingTurn(props: { turn: TurnRow; width: number }) {
       borderColor={theme.secondary}
       borderStyle="single"
     >
-      <text
-        fg={theme.secondary}
-        wrapMode="word"
-      >{`${where()} · ${dayClock(props.turn.started_at, riker.now())}`}</text>
       <text fg={theme.text} wrapMode="word">
+        <span
+          style={{ fg: theme.secondary }}
+        >{`${where()} · ${dayClock(props.turn.started_at, riker.now())}`}</span>
+        {"\n"}
         {props.turn.body}
       </text>
     </box>
@@ -184,7 +187,11 @@ function AgentTurn(props: {
         </Match>
         {/* A conversation's answer stays whole, unheaded. */}
         <Match when={props.turn.author === SELF || props.flush}>
-          <box flexDirection="column" paddingLeft={indent()}>
+          <box
+            flexDirection="column"
+            paddingLeft={indent()}
+            marginBottom={trimBelow(props.flush, files())}
+          >
             <Markdown
               text={props.turn.did ?? props.turn.body}
               width={Math.max(20, props.width - 4)}
@@ -359,10 +366,15 @@ export function ActionTurn(props: {
             when={props.turn.body.trim()}
             fallback={<text fg={theme.textMuted}>(it gave no answer)</text>}
           >
-            <Markdown
-              text={props.turn.body}
-              width={Math.max(20, props.width - 4)}
-            />
+            <box
+              flexDirection="column"
+              marginBottom={trimBelow(props.flush, files())}
+            >
+              <Markdown
+                text={props.turn.body}
+                width={Math.max(20, props.width - 4)}
+              />
+            </box>
           </Show>
           <Show when={files().length > 0}>
             <WhatItMade files={files()} width={props.width - 4} />
@@ -508,4 +520,10 @@ export function ActionCard(props: {
       </Show>
     </box>
   );
+}
+
+// Markdown leaves a blank row under its last block. In a bubble, which pads
+// its own bottom, an answer that ends on its words takes that row back.
+function trimBelow(flush: boolean | undefined, files: MadeFile[]): number {
+  return flush && files.length === 0 ? -1 : 0;
 }

@@ -123,6 +123,14 @@ export class FakeMux implements Mux {
     this.windows = this.windows.filter((w) => w.sessionId !== sessionId);
   }
 
+  async renameSession(sessionId: string, name: string): Promise<void> {
+    const s = this.sessions.find((s) => s.id === sessionId);
+    if (!s) {
+      throw new Error(`no session ${sessionId}`);
+    }
+    s.name = name;
+  }
+
   async moveWindow(
     windowId: string,
     _fromSessionId: string,

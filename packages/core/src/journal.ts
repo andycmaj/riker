@@ -9,6 +9,7 @@ import {
   mkdirSync,
   readFileSync,
   renameSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -74,6 +75,61 @@ export function projectDir(project: ProjectRow): string {
   const dir = join(paths.home(), "projects", slug(project.name));
   store.kvSet(key, dir);
   return dir;
+}
+
+export const DirMove = {
+  // No folder yet: the next entry makes it under the new name.
+  none: "none",
+  moved: "moved",
+  // A folder of that name is there already: the old one stays in use.
+  taken: "taken",
+} as const;
+export type DirMove = (typeof DirMove)[keyof typeof DirMove];
+
+// A renamed project's folder takes the new name. The old path is left as a
+// link to the new one, because agents already running were told it; the
+// project's docs that pointed into it point at the new path.
+export function renameProjectDir(
+  project: ProjectRow,
+  name: string,
+): { move: DirMove; from: string | null; to: string } {
+  const key = `journal.dir.${project.id}`;
+  const from = store.kvGet(key);
+  const to = join(paths.home(), "projects", slug(name));
+  if (!from || from === to) {
+    return { move: DirMove.none, from, to: from ?? to };
+  }
+  if (!existsSync(from)) {
+    store.kvSet(key, to);
+    return { move: DirMove.none, from, to };
+  }
+  if (existsSync(to)) {
+    return { move: DirMove.taken, from, to };
+  }
+  mkdirSync(dirname(to), { recursive: true });
+  renameSync(from, to);
+  try {
+    symlinkSync(to, from, "dir");
+  } catch (err) {
+    log.warn("could not leave a link at the old journal folder", { from, err });
+  }
+  store.kvSet(key, to);
+  relinkDocs(project.id, from, to);
+  return { move: DirMove.moved, from, to };
+}
+
+// A doc's URL may be stored as file://<path> or as the bare path.
+function relinkDocs(projectId: number, from: string, to: string): void {
+  for (const link of store.linksForProject(projectId)) {
+    const scheme = link.url.startsWith("file://") ? "file://" : "";
+    const path = link.url.slice(scheme.length);
+    if (path !== from && !path.startsWith(`${from}/`)) {
+      continue;
+    }
+    const url = `${scheme}${to}${path.slice(from.length)}`;
+    store.removeProjectEdge(projectId, link.url);
+    store.addProjectEdge(projectId, url, link.added_by, link.title);
+  }
 }
 
 export function journalFile(project: ProjectRow): string {

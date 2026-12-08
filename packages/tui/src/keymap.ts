@@ -423,6 +423,13 @@ const taskActions: BindingSpec<HelpCtx>[] = [
     relevant: (c) => c.item !== null,
   },
   {
+    key: "t,t",
+    cmd: Commands.RETITLE,
+    help: "retitle",
+    desc: "give the task a new title",
+    relevant: isWork,
+  },
+  {
     key: "t,s",
     cmd: Commands.STORY_SWITCH,
     help: "story",
@@ -484,6 +491,13 @@ const taskActions: BindingSpec<HelpCtx>[] = [
     cmd: Commands.PROJECT_TALK,
     help: "talk",
     desc: "talk to the project's manager (made on your first line)",
+    relevant: inProject,
+  },
+  {
+    key: "p,r",
+    cmd: Commands.PROJECT_RENAME,
+    help: "rename",
+    desc: "rename the project: its tmux session and journal folder follow, its agents keep running",
     relevant: inProject,
   },
   {
@@ -871,6 +885,13 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       help: "reopen",
       desc: "reopen (done or dropped; its agent does not start)",
       relevant: (c) => isWork(c) && Boolean(c.closed),
+    },
+    {
+      key: "t,t",
+      cmd: Commands.RETITLE,
+      help: "retitle",
+      desc: "give the task a new title",
+      relevant: isTask,
     },
     {
       key: "t,m",

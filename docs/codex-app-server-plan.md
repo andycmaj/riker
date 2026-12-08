@@ -335,6 +335,25 @@ the tool result. The alternative, adding `RIKER_HOME` to `writableRoots`,
 gives the model write access to Riker's whole home and is not acceptable.
 Dynamic tools persist in the thread and come back on resume (docs).
 
+**Open: dynamic tools or a Riker MCP server.** Both keep the database
+out of the sandbox; they differ in reach.
+
+| | Dynamic tools | Riker MCP server |
+| --- | --- | --- |
+| Who it serves | Codex app-server only | any runtime that speaks MCP: Codex (`mcp_servers`), headless Claude (`--mcp-config`), interactive coding agents on either, and later runtimes such as opencode |
+| Knowing the calling task | free: the call arrives on the thread Riker started, so Riker knows the task | needs setup per thread: the server must be told the task, e.g. started per thread with `RIKER_TASK_ID` in its env through the thread's `config` override (unverified that a per-thread `mcp_servers` override works) |
+| Approvals | none: Riker serves the call itself | goes through Codex's MCP approval and elicitation flow (`granular.mcp_elicitations`, tool `readOnlyHint`); how a headless thread passes it is unverified |
+| Stability | experimental (`experimentalApi`) | MCP is a stable, shared protocol |
+| Fit with today | new path beside `riker-tools` on Bash | could replace `riker-tools` on Bash for every agent, Claude's too |
+
+The prototype keeps dynamic tools: least setup, and the calling task comes
+for free. Riker means to run coding agents on Codex and to add other
+runtimes (opencode), and every one of those can reach an MCP server while
+only app-server has dynamic tools; so a Riker MCP server may well be the
+long-term answer. Put the tools behind one Riker-side registry (name,
+schema, handler taking the calling task) so either transport serves the
+same handlers, and decide after the prototype.
+
 `item/tool/requestUserInput` and `mcpServer/elicitation/request` must be
 answered at once (decline / cancel): a headless turn has nobody to ask. The
 docs say nothing about a request left unanswered; assume it blocks the turn.
@@ -382,9 +401,16 @@ first request (Codex's own instructions and tool definitions; verified,
 
 Scope:
 
-- Config: `runtime.general: "claude" | "codex"` (default `claude`), and a
-  `codex` section (`bin`, `model`, `effort`, `prices`, `usedPercentHold`).
-  A task-level override (`tasks.runtime`) waits until the prototype passes.
+- The runtime is decided per task: a task's own `tasks.runtime` when set,
+  else the role's default from config (`runtime.general: "claude" |
+  "codex"`, default `claude`). One resolver (`runtimeFor(task, config)`),
+  read at each turn like the models are. The owner sets a task's runtime
+  with a move (`runtime RIKER-0000 --to codex`, one entry in the moves
+  registry, so the Assistant can too); clearing it goes back to the
+  default. A changed runtime starts a new session, since `chatResume` only
+  resumes a session on the runtime that made it.
+- A `codex` config section: `bin`, `model`, `effort`, `prices`,
+  `usedPercentHold`.
 - The rename under **Naming** lands first, on its own.
 - A `codexRuntime(thought: Thought): Promise<ThoughtResult>` beside
   `claudeRuntime`, process model A, on Riker's own typed app-server client
@@ -448,9 +474,26 @@ and recovery from the protocol) and the bigger risk.
 ## Risks
 
 - Protocol churn: everything is experimental, dynamic tools need
-  `experimentalApi`, and versions drift. Check `codex --version` at start,
-  generate the bindings for that version in a test, and fail the Codex
-  runtime closed (back to Claude) on an unknown version.
+  `experimentalApi`, and versions drift. Mitigation, ports and adapters:
+  - **The port is Riker's.** `AgentRuntime` (`(thought) =>
+    Promise<ThoughtResult>`) and the events it reports through `Thought`
+    (step, tool result, usage, denied call, answer) are in Riker's words
+    and never mention Codex. The pool, spend, lifecycle and capabilities
+    code talk only to the port.
+  - **One door to Codex**, like `core/mux.ts` for tmux and `@riker/github`
+    `client.ts` for gh: one module is the only importer of the generated
+    bindings, and it translates protocol types to the port's types. A
+    protocol change is a change in that module and nowhere else.
+  - **Pinned and checked.** The bindings are generated for one Codex
+    version and checked in; a test regenerates them from the installed
+    `codex` and fails on a difference. At start Riker reads `codex
+    --version` and turns the Codex runtime off (tasks run on Claude, with
+    the reason on the status line) on a version it was not built for.
+  - **Contract tests** run the adapter against the fake app-server fixture,
+    whose scripts are recorded from the pinned version's real traffic, so a
+    version bump is: regenerate, re-record, see what broke.
+  - The same port takes the next runtime (opencode) as one more adapter
+    behind its own door.
 - Approval semantics are the least verified part (trusted commands, whether
   an accepted command escapes the sandbox). A wrong guess here either
   over-grants or makes the agent useless.
@@ -475,19 +518,22 @@ and recovery from the protocol) and the bigger risk.
    `CODEX_HOME` under `RIKER_HOME`, writes its `config.toml` (no hooks,
    apps or memories) and walks the owner through one sign-in; settle
    whether `auth.json` can be shared.
-4. **Typed app-server client** on bindings generated for the pinned Codex
-   version, with a test that fails when the installed version's bindings
-   differ; and a **fake app-server fixture** in `@riker/fixtures` speaking
-   the JSONL protocol, scripted per test.
+4. **Typed app-server client**, the one door to Codex, on bindings
+   generated for the pinned Codex version, with a test that fails when the
+   installed version's bindings differ; and a **fake app-server fixture**
+   in `@riker/fixtures` speaking the JSONL protocol, its scripts recorded
+   from the pinned version (contract tests).
 5. **`codexRuntime` adapter**, process model A, with `Thought.runtime`,
    `sessions.runtime`, the instructions hash on the session, the
    strict-schema rewrite and plain-text fallback, items to steps,
    interrupt, approvals from role rules.
 6. **Dynamic tools for `riker-tools` lookups, `AGENT_MOVES` and `gh-get`**,
-   run in Riker's process.
+   run in Riker's process, from one tool registry an MCP server could
+   serve later.
 7. **Codex spend**: tokens per turn, estimated USD from `codex.prices`,
    the `usedPercent` hold, the Cost tab split.
-8. **Wire `runtime.general: codex`** into `AgentPool.run`, refuse tasks
+8. **Runtime per task**: `tasks.runtime`, `runtimeFor(task, config)` over
+   `runtime.general`, the `runtime` move; wire it into `AgentPool.run`, refuse tasks
    whose grants need connectors or plugins, and run the real check on one
    general task. Measure the prompt cache's lifetime there and file it in
    Knowledge.
@@ -495,5 +541,7 @@ and recovery from the protocol) and the bigger risk.
    and `recoverAtBoot`'s `survives` for Codex sessions, so a turn outlives
    a Riker restart.
 10. **Decide Home on Codex** from the prototype's token figures.
-11. **Investigate Codex coding agents** (hooks in tmux vs. `codex --remote`
+11. **Decide dynamic tools or a Riker MCP server** (section 4), with Codex
+    coding agents and opencode in view.
+12. **Investigate Codex coding agents** (hooks in tmux vs. `codex --remote`
     on a Riker-owned server).

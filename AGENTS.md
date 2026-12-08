@@ -574,8 +574,9 @@ Tests live beside their package (`packages/<name>/test/`).
 - The chord engine is opentui-app's (`@opentui/keymap` underneath): keys
   spelled `ctrl+\`, `F` (shift+f), `g,r`; `KeymapProvider` takes the groups
   and timing (`keys.escapeMs`, `whichKeyMs`, `sequenceMs`); `<WhichKey>`
-  lists a pending sequence's next keys; `applyKeyOverrides` lays config's
-  `keys.bind` (command id to key, `null` unbinds) over the table, and
+  lists a pending sequence's next keys, from `left` at the Canvas's bottom
+  left; `applyKeyOverrides` lays config's `keys.bind` (command id to key,
+  `null` unbinds) over the table, and
   `KeyNotices` in `app.tsx` toasts what it refused. An older config's
   `keys.goTo/back/forward/railChord` are read as `keys.bind`
   (`legacyBinds`).

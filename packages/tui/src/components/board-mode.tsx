@@ -37,7 +37,7 @@ import {
 import { BoardTab, type HelpCtx } from "../keymap";
 
 type Handler = () => unknown;
-import { RikerFooter } from "./footer";
+import { RikerFooter, WHICH_KEY_INSET } from "./footer";
 import { boardTab, setBoardTab } from "./board-tab";
 import { CostTab } from "./cost-tab";
 import { useDocsTab } from "./docs-tab";
@@ -415,7 +415,7 @@ export function BoardMode() {
         <RikerFooter ctx={ctx} />
         <box height={1} flexShrink={0} />
       </box>
-      <WhichKey ctx={ctx} bottom={3} />
+      <WhichKey ctx={ctx} left={WHICH_KEY_INSET} bottom={3} />
       <shell.Modals ctx={ctx} subject={subject} />
     </box>
   );

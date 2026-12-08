@@ -13,7 +13,7 @@ import { AgentState, Kind } from "@riker/core/types";
 import type { HelpCtx } from "../keymap";
 import { Canvas, showsTabs } from "./canvas";
 import { talksInCards } from "./qa-cards";
-import { RikerFooter } from "./footer";
+import { RikerFooter, WHICH_KEY_INSET } from "./footer";
 import { Rail, RAIL_WIDTH } from "./rail";
 import { useShell } from "./shell";
 import { PaletteGroup, type PaletteExtra } from "../palette";
@@ -266,6 +266,8 @@ export function ChatMode() {
     return `${taskRef(item.task.id)} ${item.task.title}`;
   };
 
+  const canvasLeft = () => (sidebarVisible() ? RAIL_WIDTH + 2 : 0);
+
   const ctx = createMemo((): HelpCtx => ({
     ...baseCtx(),
     canvasTabs: canvasTabs(),
@@ -288,11 +290,11 @@ export function ChatMode() {
         </Show>
         <box flexDirection="column" flexGrow={1}>
           <Canvas actions={canvasActions} onSay={onSay} onCompose={onCompose} />
-          <RikerFooter ctx={ctx} left={sidebarVisible() ? RAIL_WIDTH + 2 : 0} />
+          <RikerFooter ctx={ctx} left={canvasLeft()} />
           <box height={1} flexShrink={0} />
         </box>
       </box>
-      <WhichKey ctx={ctx} bottom={3} />
+      <WhichKey ctx={ctx} left={canvasLeft() + WHICH_KEY_INSET} bottom={3} />
       <shell.Modals ctx={ctx} subject={subject} />
       <Show when={dims().width < 80}>
         <text fg={theme.warning}>widen the terminal for the full rail</text>

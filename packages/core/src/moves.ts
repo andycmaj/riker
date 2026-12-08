@@ -441,13 +441,9 @@ export const MOVES: Record<string, MoveSpec> = {
     // The owner's d asks first when the work is not merged; the Assistant
     // moves on the owner's words, so it closes, and names what its PR or
     // branch says is not merged for the owner to hear.
-    async run(desk, task, _args, by) {
+    async run(desk, task) {
       const why = (await desk.unmergedWork(task!.id))?.why;
-      // Asked by the task's own agent mid-turn (the owner said so in its
-      // chat): the turn ends with its answer rather than being cut off.
-      const r = await desk.close(task!.id, {
-        keepTurn: agentTask(by) === task!.id,
-      });
+      const r = await desk.close(task!.id);
       const warnings = [
         ...(why ? [`${why}; reopen undoes it`] : []),
         ...r.warnings,
@@ -1449,9 +1445,9 @@ export const AGENT_MOVES: ReadonlySet<string> = new Set([
 ]);
 
 // Moves a chat agent may make only on its own task, when the owner asks in
-// that task's chat: closing it, rewriting its brief. A coding agent finishes
-// with riker-tools done, and the owner closes it.
-export const OWN_TASK_MOVES: ReadonlySet<string> = new Set(["done", "brief"]);
+// that task's chat: rewriting its brief. Marking work done is always the
+// owner's: there may be more to do when the agent thinks it is finished.
+export const OWN_TASK_MOVES: ReadonlySet<string> = new Set(["brief"]);
 
 // Moves an agent may make on any task, not only its own and the ones it
 // made: they leave something for that task's agent and change nothing else.

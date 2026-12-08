@@ -942,11 +942,23 @@ describe("what an agent may ask for", () => {
   });
 
   test("starting, closing and archiving stay the owner's", async () => {
-    const mine = engine.desk.newTask("mine", Kind.coding);
+    // Even a chat task's own agent, asked in its chat: done is always the
+    // owner's, since there may be more to do when the agent thinks it is.
+    for (const kind of [Kind.general, Kind.coding]) {
+      const mine = engine.desk.newTask("mine", kind);
+      const out = await engine.runMove(
+        "done",
+        { task: store.taskRef(mine.id) },
+        `agent ${store.taskRef(mine.id)}`,
+      );
+      expect(out.ok).toBe(false);
+      expect(out.result).toStartWith("done is the owner's move");
+      expect(store.getTask(mine.id)!.status).toBe(TaskStatus.open);
+    }
+    const mine = engine.desk.newTask("mine", Kind.general);
     const by = `agent ${store.taskRef(mine.id)}`;
     await engine.runMove("project_new", { name: "x" });
     for (const [verb, args] of [
-      // A coding agent finishes with riker-tools done; the owner closes.
       ["done", { task: store.taskRef(mine.id) }],
       ["start", { task: store.taskRef(mine.id) }],
       ["project_archive", { project: "x" }],
@@ -960,45 +972,20 @@ describe("what an agent may ask for", () => {
 });
 
 describe("a task's chat acts on its own task", () => {
-  test("its agent marks it done when the owner says so, and its turn runs on", async () => {
-    const mine = engine.desk.newTask("mine", Kind.general);
-    const stop = spyOn(engine.pool, "stop");
-    const out = await engine.runMove(
-      "done",
-      { task: store.taskRef(mine.id) },
-      `agent ${store.taskRef(mine.id)}`,
-    );
-    expect(out).toEqual({
-      ok: true,
-      result: `${store.taskRef(mine.id)} marked done`,
-    });
-    expect(store.getTask(mine.id)!.status).toBe(TaskStatus.done);
-    expect(stop).not.toHaveBeenCalledWith(mine.id);
-  });
-
-  test("the owner's done still stops a chat turn", async () => {
-    const task = engine.desk.newTask("theirs", Kind.general);
-    const stop = spyOn(engine.pool, "stop");
-    await engine.runMove("done", { task: store.taskRef(task.id) });
-    expect(stop).toHaveBeenCalledWith(task.id);
-  });
-
-  test("done and brief only on its own task, never one it made", async () => {
+  test("brief only on its own task, never one it made", async () => {
     const mine = engine.desk.newTask("mine", Kind.general);
     const by = `agent ${store.taskRef(mine.id)}`;
     await engine.runMove("new", { title: "made" }, by);
     const made = store.listTasks().find((t) => t.title === "made")!;
-    for (const [verb, args] of [
-      ["done", { task: store.taskRef(made.id) }],
-      ["brief", { task: store.taskRef(made.id), text: "new" }],
-    ] as const) {
-      const out = await engine.runMove(verb, args, by);
-      expect(out).toEqual({
-        ok: false,
-        result: `${verb} is the owner's move on any task but your own (${store.taskRef(mine.id)})`,
-      });
-    }
-    expect(store.getTask(made.id)!.status).toBe(TaskStatus.open);
+    const out = await engine.runMove(
+      "brief",
+      { task: store.taskRef(made.id), text: "new" },
+      by,
+    );
+    expect(out).toEqual({
+      ok: false,
+      result: `brief is the owner's move on any task but your own (${store.taskRef(mine.id)})`,
+    });
   });
 
   test("its agent rewrites its brief after it started", async () => {
@@ -1039,17 +1026,6 @@ describe("a task's chat acts on its own task", () => {
       result: `${store.taskRef(other.id)} is a task: to wait for it, move block_on ${ref} --on ${store.taskRef(other.id)}`,
     });
     expect(store.getTask(mine.id)!.waiting_on).toBe("Sam");
-  });
-
-  test("a coding agent may not close its own task", async () => {
-    const mine = engine.desk.newTask("mine", Kind.coding);
-    const out = await engine.runMove(
-      "done",
-      { task: store.taskRef(mine.id) },
-      `agent ${store.taskRef(mine.id)}`,
-    );
-    expect(out.ok).toBe(false);
-    expect(store.getTask(mine.id)!.status).toBe(TaskStatus.open);
   });
 });
 

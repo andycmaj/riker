@@ -356,17 +356,21 @@ describe("capabilities", () => {
 
   test("a task's chat may make the moves on its own task, and is told how", () => {
     const allow = generalAllow(DEFAULT_CONFIG);
-    for (const verb of ["done", "brief", "block_on", "retitle", "link"]) {
+    for (const verb of ["brief", "block_on", "retitle", "link"]) {
       expect(allow).toEqual(expect.arrayContaining(toolsRules("move", verb)));
     }
     expect(allow).toEqual(expect.arrayContaining(toolsRules("move", "--help")));
-    // Starting, stopping and schedules stay the owner's.
-    expect(allow).not.toEqual(
-      expect.arrayContaining(toolsRules("move", "start")),
-    );
+    // Starting, closing and schedules stay the owner's.
+    for (const verb of ["start", "done"]) {
+      expect(allow).not.toEqual(
+        expect.arrayContaining(toolsRules("move", verb)),
+      );
+    }
     const system = turnSystem(DEFAULT_CONFIG);
     expect(system).toContain("- move block_on RIKER-0000 --on <");
-    expect(system).toContain("- move done RIKER-0000: Mark the task done");
+    expect(system).toContain("- move brief RIKER-0000");
+    expect(system).not.toContain("- move done ");
+    expect(system).toContain("Marking the task done is always the owner's");
     expect(system).toContain("wait_on names a person only");
     expect(system).not.toContain("- move start ");
   });

@@ -843,7 +843,13 @@ export const RAIL_FILTERS: {
   },
   { filter: "send", lanes: [Lane.approve], ...pill(Lane.approve) },
   { filter: "working", lanes: [Lane.working], ...pill(Lane.working) },
-  { filter: "idle", lanes: [Lane.idle], ...pill(Lane.idle) },
+  // Idle either way; the row's mark says whether it will wake on its own.
+  {
+    filter: "idle",
+    lanes: [Lane.idle, Lane.background],
+    ...pill(Lane.idle),
+    word: "agent idle, or waiting on background",
+  },
   // Not running either way: Start or Continue gets it going.
   {
     filter: "stopped",

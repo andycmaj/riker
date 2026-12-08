@@ -24,6 +24,7 @@ import * as projects from "./projects";
 import * as store from "./store";
 import { ActionEvent } from "./task-actions";
 import { settleStaleTurns } from "./turn-check";
+import { checkBackground } from "./background";
 import { fireDue } from "./timers";
 import { expireInbox } from "./inbox";
 import {
@@ -686,6 +687,11 @@ export class Engine {
       }
     } catch (err) {
       log.warn("turn check failed", { err: errorMessage(err) });
+    }
+    try {
+      checkBackground();
+    } catch (err) {
+      log.warn("background check failed", { err: errorMessage(err) });
     }
   }
 }

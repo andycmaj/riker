@@ -26,7 +26,7 @@ import {
 import { useToast } from "../context/toast";
 import { Commands } from "../commands";
 import { useRiker, ViewMode } from "../context/riker";
-import { BOARD_COLUMNS, LANE_META } from "@riker/core/lanes";
+import { BOARD_COLUMNS, backgroundWord, LANE_META } from "@riker/core/lanes";
 import { isClosed, taskRef } from "@riker/core/rows";
 import {
   AgentState,
@@ -545,6 +545,9 @@ function Card(props: {
     }
     if (t.agent_state === AgentState.ready) {
       return `${LANE_META.ready.mark} ${s?.result ?? LANE_META.ready.word}`;
+    }
+    if (t.agent_state === AgentState.idle && (t.agent_background ?? 0) > 0) {
+      return `${LANE_META.background.mark} ${backgroundWord(t.agent_background ?? 0)}`;
     }
     return `${t.agent_state}`;
   };

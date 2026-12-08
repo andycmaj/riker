@@ -102,6 +102,10 @@ export interface TaskRow {
   agent_state: AgentState;
   // What the agent said when it stopped to wait (a question, an approval).
   agent_says: string | null;
+  // How many background shells (a build, a test run, a watcher) its idle
+  // agent left running; claude wakes it when one ends (core/background.ts).
+  // Only read while idle. Optional: rows built by hand may leave it out.
+  agent_background?: number;
   // Why it waits to start ("held for you", "waiting its turn").
   queue_reason: string | null;
   triage_reason: string | null;

@@ -710,6 +710,12 @@ const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
   // The model a chat session started on: its prompt cache is that model's.
   { table: "sessions", column: "model", ddl: "TEXT" },
   { table: "tasks", column: "merged_at", ddl: "TEXT" },
+  // Background shells its idle agent left running (core/background.ts).
+  {
+    table: "tasks",
+    column: "agent_background",
+    ddl: "INTEGER NOT NULL DEFAULT 0",
+  },
   { table: "pr_status", column: "error", ddl: "TEXT" },
   { table: "spend", column: "session_id", ddl: "TEXT" },
   { table: "spend", column: "session_total", ddl: "REAL" },

@@ -141,7 +141,13 @@ export function sessionActivity(
       says,
       ...(lastTool ? { last_tool: lastTool } : {}),
     });
-    store.updateTask(ref.taskId, { agent_state: state, agent_says: says });
+    store.updateTask(ref.taskId, {
+      agent_state: state,
+      agent_says: says,
+      // Counted afresh while idle (core/background.ts); a turn that runs
+      // owns its shells.
+      ...(state === AgentState.idle ? {} : { agent_background: 0 }),
+    });
   });
 }
 

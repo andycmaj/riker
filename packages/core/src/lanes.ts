@@ -12,6 +12,7 @@ export const Lane = {
   approve: "approve",
   working: "working",
   queued: "queued",
+  background: "background",
   merged: "merged",
   feedback: "feedback",
   review: "review",
@@ -43,6 +44,12 @@ export const LANE_META: Record<Lane, LaneMeta> = {
   approve: { word: "ready to send", mark: "↑", tone: "success" },
   working: { word: "agent working", mark: "◐", tone: "info" },
   queued: { word: "waiting to start", mark: "◌", tone: "muted" },
+  // Idle, but something it started runs on and will wake it.
+  background: {
+    word: "agent waiting on background",
+    mark: "◔",
+    tone: "info",
+  },
   // nf-oct-git_merge: the branch has landed.
   merged: {
     word: "merged, ready to close",
@@ -73,6 +80,13 @@ export type Tone =
   | "error"
   | "secondary"
   | "accent";
+
+// What a task waiting on background says: how many shells, when more than one.
+export function backgroundWord(n: number): string {
+  return n > 1
+    ? `waiting on ${n} background tasks`
+    : "waiting on a background task";
+}
 
 // A lane's look with the mark this terminal's font can draw.
 export function laneMeta(lane: Lane, nerdFont: boolean): LaneMeta {
@@ -147,6 +161,14 @@ export function laneOf(task: TaskRow, facts: LaneFacts): Lane {
   }
   if (task.agent_state === AgentState.queued) {
     return Lane.queued;
+  }
+  // Still moving: its turn is over, but a background shell it started will
+  // wake it (core/background.ts).
+  if (
+    task.agent_state === AgentState.idle &&
+    (task.agent_background ?? 0) > 0
+  ) {
+    return Lane.background;
   }
   const phase = phaseOf(task, facts);
   // Landed work is past review: it only waits to be closed.

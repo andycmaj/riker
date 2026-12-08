@@ -6,6 +6,11 @@
 
 import { readFileSync } from "node:fs";
 import { describeStep } from "./brain";
+import {
+  checkBackground,
+  realBackgroundSource,
+  type BackgroundSource,
+} from "./background";
 import type { TurnAnswer } from "./agents";
 import { Drafts } from "./outbound";
 import {
@@ -48,6 +53,7 @@ export function handleHook(
   event: string,
   payload: HookPayload,
   env: HookEnv,
+  background: () => BackgroundSource = realBackgroundSource,
 ): void {
   switch (event) {
     case "prompt":
@@ -83,6 +89,13 @@ export function handleHook(
     case "stop":
       keepTranscript(env, payload);
       turnEnded(env, endedAsking(lastMessage(payload)));
+      // A turn that left a build or a watcher running will wake on its own:
+      // say so now, not at the next reconcile.
+      try {
+        checkBackground(background(), [env.sessionId]);
+      } catch {
+        // the reconcile clock checks again
+      }
       return;
     case "end":
       keepTranscript(env, payload);

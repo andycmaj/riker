@@ -218,6 +218,15 @@ has not answered in two minutes lets go of the task.
   working. A window that is gone is stopped (reconcile, as today); at boot,
   `recoverAtBoot` as today.
 - Chat agents (`claude -p`) have no idle: a turn ends finished or waiting.
+- **Idle waiting on background** (RIKER-1050) is not a state: the agent
+  is idle, and its task's `agent_background` counts the background shells
+  (a build, a test run, a watcher started with `run_in_background`) its
+  claude still has running. Claude runs each shell as its own child,
+  `zsh -c source ~/.claude/shell-snapshots/...`; once a turn is over the
+  only ones left are background ones, and claude wakes the agent when one
+  ends. `core/background.ts` counts them from the process table at the
+  `stop` hook and on the reconcile clock; any non-idle activity sets it
+  back to 0. Background subagents run inside claude and are not counted.
 
 ### Transitions
 
@@ -253,6 +262,7 @@ then the agent at rest, then whose it is.
 | 4 | approve | ↑ | success | ready to send | a draft waits for Send |
 | 5 | working | spinner ◐ | info | agent working | agent working |
 | 6 | queued | ◌ | muted | waiting to start | agent queued |
+| 6b | background | ◔ | info | agent waiting on background | agent idle, `agent_background` > 0 |
 | 7 | merged | `U+F419` (nf-oct-git_merge) or » | accent (purple) | merged, ready to close | phase merged |
 | 8 | feedback | ✎ | warning | changes requested, review submitted, approved, with notes | phase feedback |
 | 9 | ready | ◈ | success | ready: yours to close | agent ready, task open |
@@ -309,7 +319,7 @@ one thing share a pill:
 | 2 | ready ◈ | ready, merged (on you: review it, or close it) |
 | 3 | send ↑ | approve |
 | 4 | working ◐ | working |
-| 5 | idle ◇ | idle |
+| 5 | idle ◇ | idle, background |
 | 6 | stopped ■ | stopped, queued (not running: needs Start or Continue) |
 | 7 | review ◎ | feedback, review (the PR loop) |
 | 8 | open • | yours, asked |

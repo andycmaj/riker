@@ -39,7 +39,7 @@ import {
 import { Commands } from "../commands";
 import { useRiker } from "../context/riker";
 import { useTerminals, type TermState } from "../context/terminals";
-import type { Lane, LaneMeta } from "@riker/core/lanes";
+import { backgroundWord, type Lane, type LaneMeta } from "@riker/core/lanes";
 import { proposalHeadline } from "@riker/core/knowledge";
 import { prChip, prLine } from "@riker/core/pr";
 import { usd } from "@riker/core/spend";
@@ -540,6 +540,9 @@ function TaskHeader(props: { task: TaskRow; width: number }) {
     }
     if (t.agent_state === AgentState.queued && t.queue_reason) {
       return `waiting to start: ${t.queue_reason}`;
+    }
+    if (t.agent_state === AgentState.idle && (t.agent_background ?? 0) > 0) {
+      return `agent ${backgroundWord(t.agent_background ?? 0)}`;
     }
     if (t.waiting_on) {
       return `waiting on ${t.waiting_on}`;

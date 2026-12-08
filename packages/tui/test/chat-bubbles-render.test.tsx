@@ -113,6 +113,24 @@ test("Home shows every turn, each its own card: questions left, answers right", 
   expect(ui.bg("Alpha answer")).toEqual(ask);
   expect(ui.bg("ALPHADETAIL")).toEqual(ask);
   expect(ui.canvasBg()).not.toEqual(ask);
+
+  // Both sides pad alike: one bare row of rule over the header and one under
+  // the last words, then the gap before the next bubble.
+  const rows = f.split("\n");
+  const at = (text: string) => rows.findIndex((l) => l.includes(text));
+  const bare = (i: number) =>
+    /┃/.test(rows[i]!) && !/\w/.test(rows[i]!.slice(46));
+  const ruleless = (i: number) => !/┃/.test(rows[i]!.slice(46));
+  for (const [header, last] of [
+    ["first question alpha", "first question alpha"],
+    ["Alpha answer", "ALPHADETAIL"],
+  ] as const) {
+    const top = at(header) - 1;
+    expect(bare(top - 1)).toBe(true);
+    expect(ruleless(top - 2)).toBe(true);
+    expect(bare(at(last) + 1)).toBe(true);
+    expect(ruleless(at(last) + 2)).toBe(true);
+  }
   ui.keep();
 
   // Space folds nothing: there is nothing to fold.

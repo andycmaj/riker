@@ -187,7 +187,11 @@ function AgentTurn(props: {
         </Match>
         {/* A conversation's answer stays whole, unheaded. */}
         <Match when={props.turn.author === SELF || props.flush}>
-          <box flexDirection="column" paddingLeft={indent()}>
+          <box
+            flexDirection="column"
+            paddingLeft={indent()}
+            marginBottom={trimBelow(props.flush, files())}
+          >
             <Markdown
               text={props.turn.did ?? props.turn.body}
               width={Math.max(20, props.width - 4)}
@@ -362,10 +366,15 @@ export function ActionTurn(props: {
             when={props.turn.body.trim()}
             fallback={<text fg={theme.textMuted}>(it gave no answer)</text>}
           >
-            <Markdown
-              text={props.turn.body}
-              width={Math.max(20, props.width - 4)}
-            />
+            <box
+              flexDirection="column"
+              marginBottom={trimBelow(props.flush, files())}
+            >
+              <Markdown
+                text={props.turn.body}
+                width={Math.max(20, props.width - 4)}
+              />
+            </box>
           </Show>
           <Show when={files().length > 0}>
             <WhatItMade files={files()} width={props.width - 4} />
@@ -511,4 +520,10 @@ export function ActionCard(props: {
       </Show>
     </box>
   );
+}
+
+// Markdown leaves a blank row under its last block. In a bubble, which pads
+// its own bottom, an answer that ends on its words takes that row back.
+function trimBelow(flush: boolean | undefined, files: MadeFile[]): number {
+  return flush && files.length === 0 ? -1 : 0;
 }

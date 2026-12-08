@@ -58,12 +58,13 @@ export function ChatBubbles(props: { turns: TurnRow[]; width: number }) {
         >
           <Match when={ASKS.has(turn.role)}>
             <Bubble side="left" color={askColor(turn)} max={bubble()}>
-              <text>
+              {/* One text for header and words: in a long log opentui can lay
+                  two sibling texts on the same row, words over the header. */}
+              <text fg={theme.text} wrapMode="word">
                 <span
                   style={{ fg: askColor(turn) }}
                 >{`${who(turn)} · ${dayClock(turn.started_at, riker.now())}`}</span>
-              </text>
-              <text fg={theme.text} wrapMode="word">
+                {"\n"}
                 {turn.body}
               </text>
             </Bubble>

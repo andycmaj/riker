@@ -48,10 +48,13 @@ export function ChatTurn(props: {
           borderColor={theme.primary}
           borderStyle="single"
         >
-          <text
-            fg={theme.primary}
-          >{`You · ${dayClock(t().started_at, riker.now())}`}</text>
+          {/* Header and words in one text, so a long log's layout cannot
+              set the words over the header. */}
           <text fg={theme.text} wrapMode="word">
+            <span
+              style={{ fg: theme.primary }}
+            >{`You · ${dayClock(t().started_at, riker.now())}`}</span>
+            {"\n"}
             {t().body}
           </text>
         </box>
@@ -100,11 +103,11 @@ function IncomingTurn(props: { turn: TurnRow; width: number }) {
       borderColor={theme.secondary}
       borderStyle="single"
     >
-      <text
-        fg={theme.secondary}
-        wrapMode="word"
-      >{`${where()} · ${dayClock(props.turn.started_at, riker.now())}`}</text>
       <text fg={theme.text} wrapMode="word">
+        <span
+          style={{ fg: theme.secondary }}
+        >{`${where()} · ${dayClock(props.turn.started_at, riker.now())}`}</span>
+        {"\n"}
         {props.turn.body}
       </text>
     </box>

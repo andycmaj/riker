@@ -6,7 +6,7 @@ Live checks behind docs/codex-app-server-plan.md, run on 2026-12-07 against
 `--disable hooks --disable apps`. Paths under the scratch folder are shown
 as `<scratch>`.
 
-Four runs:
+Five runs:
 
 1. `probe.ts` (below) over stdio: a strict-schema turn, `account/usage/read`,
    `turn/interrupt` on a running `sleep 20`, a declined approval under
@@ -18,6 +18,8 @@ Four runs:
    25s, `thread/resume`.
 4. Riker's `TURN_SCHEMA` (from packages/core/src/agents.ts) as
    `outputSchema`, unchanged.
+5. `developerInstructions` changed on `thread/resume` (runs 1 to 4 used the
+   same `Server` class; run 5's turns are below).
 
 What the logs show (lines below are cut at 600 characters; the decisive
 fields, read from the full logs):
@@ -94,6 +96,22 @@ fields, read from the full logs):
 
 ```
 2.6s A <- {"method":"error","params":{"error":{"message":"{\"type\":\"error\",\"error\":{\"message\":\"Invalid schema for response_format 'codex_output_schema': 'schema.additionalProperties' is required to be supplied and to be false when strict is true.\",\"type\":\"invalid_request_error\",\"param\":\"text.format.schema\",\"code\":\"invalid_json_schema\"},\"status\":400}","codexErrorInfo":"other","additionalDetails":null,"misalignment":null},"willRetry":false,"threadId":"01a25421-976e-7182-9272-ebc9c17ccfba","turnId":"01a25421-98a5-7f40-8027-03da6edba3e2"},"emittedAtMs":1796707819570}
+```
+
+## Run 5: instructions on resume
+
+A thread started with `developerInstructions: "Always answer in French."`,
+then resumed in a new process with `"Always answer in German."`, then
+resumed again with none (`excludeTurns: true` both times). The rollout file
+afterwards holds `Always answer in French` once and no German line.
+
+```
+1.8s CASE start French "01a2547f-b37f-7c10-8bec-647fe33c1132"
+4.9s ANSWER "Par temps clair, le ciel est bleu."
+5.9s CASE resume German {}
+8.9s ANSWER "L’herbe est verte."
+9.5s CASE resume with no instructions {}
+14.3s ANSWER "La neige est blanche."
 ```
 
 ## probe.ts

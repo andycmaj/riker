@@ -11,7 +11,8 @@ import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import { RAIL_WIDTH } from "../src/components/rail";
-import { WHICH_KEY_INSET, whichKeyLeft } from "../src/components/which-key";
+import { whichKeyLeft } from "@andycmaj/opentui-app";
+import { WHICH_KEY_INSET } from "../src/components/footer";
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -77,11 +78,19 @@ test("moves to the screen's left edge with the rail hidden", async () => {
   expect(popupColumn(frame)).toBe(WHICH_KEY_INSET);
 });
 
-test("pulls left on a terminal too narrow to hold it in the Canvas", () => {
-  // The Canvas starts at 48; a 40-wide popup on 70 columns starts at 30.
-  expect(whichKeyLeft(48, 40, 70)).toBe(30);
-  // Room enough: inset into the Canvas.
-  expect(whichKeyLeft(48, 40, 160)).toBe(48 + WHICH_KEY_INSET);
-  // Wider than the screen: column 0, clipped on the right.
-  expect(whichKeyLeft(48, 90, 70)).toBe(0);
+test("pulls left on a terminal too narrow to hold it in the Canvas", async () => {
+  const frame = await pendingG(80);
+  const col = popupColumn(frame);
+  const top = frame.split("\n").find((l) => l.includes("─ g ─")) ?? "";
+  expect(col).toBeLessThan(RAIL_WIDTH + 2 + WHICH_KEY_INSET);
+  // Its right corner lands on the screen's last column.
+  expect(top.trimEnd().endsWith("┐")).toBe(true);
+  expect(top.trimEnd().length).toBe(80);
+});
+
+test("starts at column 0 when wider than the screen", () => {
+  const wanted = RAIL_WIDTH + 2 + WHICH_KEY_INSET;
+  expect(whichKeyLeft(wanted, 40, 70)).toBe(30);
+  expect(whichKeyLeft(wanted, 40, 160)).toBe(wanted);
+  expect(whichKeyLeft(wanted, 90, 70)).toBe(0);
 });

@@ -24,6 +24,10 @@ const VIEW_MODES = [
 // more). Its key is g,v among the hints, not on the chip.
 const VIEW_CHIP_WIDTH = VIEW_MODES.reduce((n, m) => n + m.label.length + 4, 0);
 
+// The which-key popup's column offset into the pane it floats over: inside
+// the pane's border, clear of its first column.
+export const WHICH_KEY_INSET = 2;
+
 // "escape" reads better as "esc" in a hint line.
 const KEY_WORDS: Record<string, string> = { escape: "esc" };
 export const keyLabel = (keys: string) => KEY_WORDS[keys] ?? keys;

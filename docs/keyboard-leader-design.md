@@ -161,10 +161,9 @@ new. In short:
   (`g…`) at once, before the popup's `whichKeyMs`, so a fast sequence
   never flashes a popup but always shows where you are.
 - **The popup** floats over the Canvas's bottom left, above the footer
-  (Riker's `components/which-key.tsx`, from opentui-app's parts): the
-  relevant continuations as `key  desc`, sub-groups marked `+`, in table
-  order. A terminal too narrow to hold it there pulls it left over the
-  rail.
+  (`<WhichKey left>`): the relevant continuations as `key  desc`,
+  sub-groups marked `+`, in table order. A terminal too narrow to hold it
+  there pulls it left over the rail.
 - **`?` help** lists bindings grouped by prefix (one section per group,
   then chords, then movement), only the relevant ones, as the footer.
 - **The palette** shows each command's key beside it (`t,d  mark done`),

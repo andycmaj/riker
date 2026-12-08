@@ -21,8 +21,8 @@ import {
   usePane,
   useScope,
   useTheme,
-  WhichKey,
 } from "@andycmaj/opentui-app";
+import { WhichKey } from "./which-key";
 import { useToast } from "../context/toast";
 import { Commands } from "../commands";
 import { useRiker, ViewMode } from "../context/riker";
@@ -415,7 +415,7 @@ export function BoardMode() {
         <RikerFooter ctx={ctx} />
         <box height={1} flexShrink={0} />
       </box>
-      <WhichKey ctx={ctx} bottom={3} />
+      <WhichKey ctx={ctx} left={0} bottom={3} />
       <shell.Modals ctx={ctx} subject={subject} />
     </box>
   );

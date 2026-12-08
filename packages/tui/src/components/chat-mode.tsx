@@ -5,7 +5,8 @@ import { RailLens } from "@riker/core/my-prs";
 import { ChildKind, childKind } from "../rail-child";
 import { createEffect, createMemo, Show } from "solid-js";
 import { useTerminalDimensions } from "@opentui/solid";
-import { useFocus, useTheme, WhichKey } from "@andycmaj/opentui-app";
+import { useFocus, useTheme } from "@andycmaj/opentui-app";
+import { WhichKey } from "./which-key";
 import { useRiker } from "../context/riker";
 import { useTerminals } from "../context/terminals";
 import { isClosed, taskRef } from "@riker/core/rows";
@@ -266,6 +267,8 @@ export function ChatMode() {
     return `${taskRef(item.task.id)} ${item.task.title}`;
   };
 
+  const canvasLeft = () => (sidebarVisible() ? RAIL_WIDTH + 2 : 0);
+
   const ctx = createMemo((): HelpCtx => ({
     ...baseCtx(),
     canvasTabs: canvasTabs(),
@@ -288,11 +291,11 @@ export function ChatMode() {
         </Show>
         <box flexDirection="column" flexGrow={1}>
           <Canvas actions={canvasActions} onSay={onSay} onCompose={onCompose} />
-          <RikerFooter ctx={ctx} left={sidebarVisible() ? RAIL_WIDTH + 2 : 0} />
+          <RikerFooter ctx={ctx} left={canvasLeft()} />
           <box height={1} flexShrink={0} />
         </box>
       </box>
-      <WhichKey ctx={ctx} bottom={3} />
+      <WhichKey ctx={ctx} left={canvasLeft()} bottom={3} />
       <shell.Modals ctx={ctx} subject={subject} />
       <Show when={dims().width < 80}>
         <text fg={theme.warning}>widen the terminal for the full rail</text>

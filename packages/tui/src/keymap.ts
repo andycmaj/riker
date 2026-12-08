@@ -25,7 +25,7 @@ import { CHILD_ACTIONS, ChildKind } from "./rail-child";
 // What the footer needs to know to show only the moves that apply.
 export interface HelpCtx {
   // message, fyi and idea are Inbox rows (the Board's tab), never the rail's.
-  item: "task" | "message" | "fyi" | "idea" | "project" | "doc" | null;
+  item: "task" | "message" | "fyi" | "idea" | "project" | "doc" | "pr" | null;
   kind: string | null;
   hasDraft: boolean;
   live: boolean;
@@ -79,6 +79,8 @@ export interface HelpCtx {
   // A project's row, or a task filed under a project: the project's keys
   // reach it.
   inProject?: boolean;
+  // The rail shows the PR lens (the owner's open PRs), not the tasks.
+  prLens?: boolean;
 }
 
 // In tab order (g,w g,o g,k g,i g,$ g,d): Wins first.
@@ -214,19 +216,23 @@ export const FILTER_COMMANDS = [
   Commands.FILTER_9,
 ] as const;
 
+// The status filters narrow the tasks lens only.
+const tasksLens = (c: HelpCtx) => !c.prLens;
+
 const railFilters: BindingSpec<HelpCtx>[] = [
   {
     key: "f,f",
     cmd: Commands.FILTER_CYCLE,
     help: "filter",
     desc: "filter by status: the next one with tasks",
+    relevant: tasksLens,
   },
   {
     key: "f,0",
     cmd: Commands.FILTER_CLEAR,
     help: "all",
     desc: "filter: show every status",
-    relevant: (c) => Boolean(c.filtered),
+    relevant: (c) => Boolean(c.filtered) && tasksLens(c),
   },
   // Not a pill: it narrows every status to tasks whose agent has ever run.
   {
@@ -234,6 +240,14 @@ const railFilters: BindingSpec<HelpCtx>[] = [
     cmd: Commands.FILTER_STARTED,
     help: "started",
     desc: "filter: only started tasks (hide never-started ones), on / off",
+    relevant: tasksLens,
+  },
+  // Not a filter of the tasks: the rail lists the owner's open PRs instead.
+  {
+    key: "f,p",
+    cmd: Commands.LENS_PRS,
+    help: "my PRs",
+    desc: "lens: my open PRs, by repo, instead of the tasks (again: back)",
   },
   // One desc for all, so the ? help shows them as one "f1-f9" row; the
   // rail's filter bar names each pill beside its digit.
@@ -241,6 +255,7 @@ const railFilters: BindingSpec<HelpCtx>[] = [
     key: `f,${i + 1}`,
     cmd: FILTER_COMMANDS[i],
     desc: "filter: toggle that status pill (the bar above the rail)",
+    relevant: tasksLens,
   })),
 ];
 

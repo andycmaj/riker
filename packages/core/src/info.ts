@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import { parseFiles } from "./files";
 import { LANE_META, type Lane } from "./lanes";
 import { paths } from "./paths";
+import { prLine } from "./pr";
 import { ageLabel, type RailItem } from "./rail";
 import { projectProgress } from "./lookup";
 import type { RikerConfig } from "./config";
@@ -211,12 +212,29 @@ export function itemInfo(
         ...(config ? [journalSection(config, fresh)] : []),
       ].filter((s) => s.rows.length > 0);
     }
+    case "pr": {
+      const pr = item.mine;
+      return [
+        section("Pull request", [
+          ["PR", `${pr.repo}#${pr.number}`],
+          ["title", pr.title],
+          ["url", pr.url],
+          ["branch", pr.branch],
+          ["opened", when(pr.createdAt, now)],
+          ["status", pr.status ? prLine(pr.status) : "not read yet"],
+          ["task", "none has it: enter makes one"],
+        ]),
+      ];
+    }
   }
 }
 
 export function infoTitle(item: RailItem): string {
   if (item.type === "task") {
     return `${store.taskRef(item.task.id)} · ${item.task.title}`;
+  }
+  if (item.type === "pr") {
+    return `${item.mine.repo}#${item.mine.number} · ${item.mine.title}`;
   }
   return `Project ${item.project.name}`;
 }

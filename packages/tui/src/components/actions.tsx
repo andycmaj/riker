@@ -43,7 +43,14 @@ import {
 } from "@riker/core/adopt";
 import { strayLabel, type Stray } from "@riker/core/strays";
 import { prChip, type PrRef } from "@riker/core/pr";
-import { baseKey, neighborKey, type RailItem } from "@riker/core/rail";
+import {
+  baseKey,
+  neighborKey,
+  prRowKey,
+  type RailItem,
+  type RailMinePr,
+} from "@riker/core/rail";
+import { RailLens } from "@riker/core/my-prs";
 import {
   actionAnswers,
   docLinks,
@@ -1023,6 +1030,38 @@ export function useActions(dialogs: Dialogs) {
     riker.selectTask(taskId);
   }
 
+  // Enter on a PR lens row: back to the tasks, on the row of the PR under
+  // the task that has it. A PR no task has is offered one first.
+  function openLensRow(pr: RailMinePr) {
+    const land = (taskId: number) => {
+      riker.setLens(RailLens.tasks);
+      riker.select(prRowKey(taskId, pr.key));
+    };
+    if (pr.task) {
+      land(pr.task.id);
+      return;
+    }
+    const ref = `${pr.repo.split("/").pop()}#${pr.number}`;
+    dialogs.show(() => (
+      <ChoiceModal
+        title={`Make a task for ${ref}?`}
+        hint={`No task has ${pr.repo}#${pr.number}: ${pr.title}. A coding task works on it, not started.`}
+        choices={[
+          {
+            label: "Yes, make a coding task",
+            run: () => {
+              const task = desk.taskForPr(pr);
+              land(task.id);
+              showToast(`${taskRef(task.id)} made for ${ref}`);
+            },
+          },
+          { label: "No", run: () => {} },
+        ]}
+        onClose={dialogs.close}
+      />
+    ));
+  }
+
   function goToProject(projectId: number) {
     riker.setMode(ViewMode.chat);
     riker.select(`p${projectId}`);
@@ -1307,7 +1346,9 @@ export function useActions(dialogs: Dialogs) {
     const nested =
       item.type === "task"
         ? (item.pr?.url ?? item.prReview?.url ?? item.thread?.url)
-        : null;
+        : item.type === "pr"
+          ? item.mine.url
+          : null;
     if (nested) {
       open(nested);
       return;
@@ -1692,6 +1733,15 @@ export function useActions(dialogs: Dialogs) {
             item?.type === "task" ? (item.pr ?? item.prReview?.pr) : undefined,
           ),
         )();
+      },
+      [Commands.LENS_OPEN]: () => {
+        const item = get();
+        const pr =
+          item?.type === "pr" || item?.type === "task" ? item.mine : undefined;
+        if (!pr) {
+          return false;
+        }
+        openLensRow(pr);
       },
       [Commands.ACTIONS]: onTask(pickAction),
       ...Object.fromEntries(

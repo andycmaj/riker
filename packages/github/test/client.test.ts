@@ -448,12 +448,15 @@ describe("the poll through the client", () => {
     return { engine, github: github.connector, client: github.client, c };
   }
 
-  test("a REST primary limit: the status line says until when, and the next poll asks nothing", async () => {
+  test("a REST primary limit: the status line says until when, and the next poll asks REST nothing", async () => {
     const gh = fakeGh((args) =>
-      args[2] === "user"
-        ? http(200, core(4000), { login: "me" })
-        : http(403, core(0), { message: "API rate limit exceeded" }),
+      args[1] === "graphql"
+        ? http(200, graphql(4000), { data: { search: { nodes: [] } } })
+        : args[2] === "user"
+          ? http(200, core(4000), { login: "me" })
+          : http(403, core(0), { message: "API rate limit exceeded" }),
     );
+    const rest = () => gh.calls.filter((a) => a[1] !== "graphql").length;
     const { engine, github } = engineWith(gh.run);
     await github.poll();
     expect(engine.status.github.state).toBe("error");
@@ -461,9 +464,9 @@ describe("the poll through the client", () => {
       /^rate limited until \d+:\d\d$/,
     );
     expect(gh.calls.some((a) => a.includes("rate_limit"))).toBe(false);
-    const asked = gh.calls.length;
+    const asked = rest();
     await github.poll(true);
-    expect(gh.calls.length).toBe(asked);
+    expect(rest()).toBe(asked);
   });
 
   test("a GraphQL secondary limit pauses PR status alone, and says so", async () => {

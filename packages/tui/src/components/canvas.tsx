@@ -414,6 +414,11 @@ export function Canvas(props: {
             </>
           )}
         </Match>
+        <Match when={item()?.type === "pr" && item()}>
+          {(i: Accessor<RailItem>) => (
+            <LensPrView item={i() as Extract<RailItem, { type: "pr" }>} />
+          )}
+        </Match>
         <Match when={item()?.type === "project" && item()}>
           {(i: Accessor<RailItem>) => {
             const p = () => i() as Extract<RailItem, { type: "project" }>;
@@ -1117,6 +1122,53 @@ function ProjectView(props: {
           [key(Commands.JOURNAL_READ), "journal"],
           [key(Commands.JOURNAL_SWITCH), "journal on/off"],
           [key(Commands.INFO), "info"],
+        ]}
+      />
+    </box>
+  );
+}
+
+// One of the owner's open PRs that no task has, from the rail's PR lens:
+// what GitHub last said of it, and the way to make it a task.
+function LensPrView(props: { item: Extract<RailItem, { type: "pr" }> }) {
+  const theme = useTheme();
+  const key = useKeyFor();
+  const riker = useRiker();
+  const pr = () => props.item.mine;
+  return (
+    <box
+      flexDirection="column"
+      paddingLeft={2}
+      paddingRight={2}
+      paddingTop={1}
+      flexGrow={1}
+      flexShrink={0}
+      flexBasis={0}
+    >
+      <text fg={theme.secondary} attributes={1} wrapMode="word">
+        {`${pr().repo}#${pr().number} · ${pr().title}`}
+      </text>
+      <text fg={theme.textMuted} wrapMode="word">
+        {[
+          `opened ${dayClock(pr().createdAt, riker.now())}`,
+          pr().branch ? `branch ${pr().branch}` : "",
+          pr().url,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </text>
+      <text wrapMode="word" marginTop={1}>
+        {pr().status ? prLine(pr().status!) : "Not read yet."}
+      </text>
+      <text fg={theme.textMuted} wrapMode="word" marginTop={1}>
+        No task has this PR. Enter on its row offers to make a coding task that
+        works on it, so its reviews and CI land there.
+      </text>
+      <KeyHints
+        hints={[
+          ["enter", "make a task"],
+          [key(Commands.OPEN_URL), "open in browser"],
+          [key(Commands.LENS_PRS), "back to tasks"],
         ]}
       />
     </box>

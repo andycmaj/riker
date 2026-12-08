@@ -300,6 +300,19 @@ export interface GqlAnswer {
   errors?: { message?: string; path?: (string | number)[] }[];
 }
 
+// A PR as the query returns it, its head's checks and last merge queue
+// event lifted beside it.
+export function flattenPr(node: GqlPr): GhPrView {
+  const { commits, timelineItems, ...rest } = node;
+  const head = commits?.nodes?.[0]?.commit;
+  return {
+    ...rest,
+    statusCheckRollup: head?.statusCheckRollup?.contexts?.nodes ?? [],
+    lastQueueEvent: timelineItems?.nodes?.at(-1) ?? null,
+    headCommittedAt: head?.committedDate ?? null,
+  };
+}
+
 export function readPrBatch(prs: PrRef[], answer: GqlAnswer): PrBatch {
   const errors = answer.errors ?? [];
   const data = answer.data;
@@ -316,14 +329,7 @@ export function readPrBatch(prs: PrRef[], answer: GqlAnswer): PrBatch {
     const repo = data[alias] as { pullRequest?: GqlPr | null } | null;
     const node = repo?.pullRequest;
     if (node) {
-      const { commits, timelineItems, ...rest } = node;
-      const head = commits?.nodes?.[0]?.commit;
-      views.set(pr.url, {
-        ...rest,
-        statusCheckRollup: head?.statusCheckRollup?.contexts?.nodes ?? [],
-        lastQueueEvent: timelineItems?.nodes?.at(-1) ?? null,
-        headCommittedAt: head?.committedDate ?? null,
-      });
+      views.set(pr.url, flattenPr(node));
       return;
     }
     const said = errors.find((e) => e.path?.[0] === alias)?.message;

@@ -1,6 +1,7 @@
 // Chat: the rail beside the Canvas. The regular workflow - walk what waits,
 // one item at a time, each task one chat.
 
+import { RailLens } from "@riker/core/my-prs";
 import { ChildKind, childKind } from "../rail-child";
 import { createEffect, createMemo, Show } from "solid-js";
 import { useTerminalDimensions } from "@opentui/solid";
@@ -200,6 +201,18 @@ export function ChatMode() {
         inProject: true,
       };
     }
+    // A PR in the PR lens no task has: open it, or make it a task.
+    if (item.type === "pr") {
+      return {
+        item: "pr",
+        kind: null,
+        hasDraft: false,
+        live: false,
+        coding: false,
+        started: false,
+        pr: false,
+      };
+    }
     const t = item.task;
     const child = isPaneFocused("rail") ? childKind(item) : null;
     const live =
@@ -246,6 +259,9 @@ export function ChatMode() {
     if (item.type === "project") {
       return `project ${item.project.name}`;
     }
+    if (item.type === "pr") {
+      return `${item.mine.repo}#${item.mine.number} ${item.mine.title}`;
+    }
     return `${taskRef(item.task.id)} ${item.task.title}`;
   };
 
@@ -254,6 +270,7 @@ export function ChatMode() {
     canvasTabs: canvasTabs(),
     typing: isPaneFocused("input"),
     filtered: riker.railFilter().size > 0,
+    prLens: riker.lens() === RailLens.prs,
     attached: terminals.attached() !== null,
   }));
 

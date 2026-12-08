@@ -115,6 +115,8 @@ export function titleOf(item: RailItem): string {
       return item.task.kind === Kind.home ? "Home" : item.task.title;
     case "project":
       return item.project.name;
+    case "pr":
+      return item.mine.title;
   }
 }
 
@@ -193,6 +195,9 @@ export function searchIndex(
               { text: item.repos.join(" "), why: "repo" },
             ],
           });
+          break;
+        // The PR lens is its own list; search reads the work.
+        case "pr":
           break;
       }
     }

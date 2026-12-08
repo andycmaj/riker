@@ -42,6 +42,22 @@ export interface RailReview {
   open: number;
 }
 
+// One of the owner's open PRs, as the PR lens lists it (core/my-prs.ts):
+// what GitHub's search last said of it, and the open task that has it.
+export interface RailMinePr {
+  key: string;
+  repo: string;
+  number: number;
+  url: string;
+  title: string;
+  // When it was opened: the row's age.
+  createdAt: string;
+  // Its head branch, for a task made from it.
+  branch: string | null;
+  status: PrStatusRow | null;
+  task: TaskRow | null;
+}
+
 // A Slack thread a task follows, as its child row shows it. The rail nests
 // a Subject only when it can change under the owner and may want a glance:
 // a PR the task works on or reviews, and a thread it follows. What a task
@@ -186,6 +202,8 @@ export const Section = {
   tasks: "tasks",
   reviews: "reviews",
   later: "later",
+  // The PR lens: one heading per repo, its title the repo's name.
+  mine: "mine",
 } as const;
 export type Section = (typeof Section)[keyof typeof Section];
 
@@ -197,6 +215,7 @@ export const SECTION_TITLES: Record<Section, string> = {
   tasks: "Tasks",
   reviews: "Code Reviews",
   later: "For later",
+  mine: "My open PRs",
 };
 
 // The walk visits these in order; For later is never offered by Next, nor is
@@ -253,8 +272,13 @@ export type RailItem =
       // The one PR a Code Review task reviews, worn on the task's own row
       // instead of as a child row under it.
       reviewPr?: RailPr;
+      // A row of the PR lens for a PR this task has (key
+      // `t<id>@mine/<PR key>`, `pr` set too, so the PR's keys reach it).
+      mine?: RailMinePr;
     }
-  | ({ type: "project"; key: string; at: string } & RailProject);
+  | ({ type: "project"; key: string; at: string } & RailProject)
+  // A row of the PR lens for a PR no open task has (key `m/<PR key>`).
+  | { type: "pr"; key: string; at: string; mine: RailMinePr };
 
 type TaskItem = Extract<RailItem, { type: "task" }>;
 
@@ -279,9 +303,10 @@ export const isPrRow = (item: RailItem) =>
   item.type === "task" && item.pr !== undefined;
 
 // Any row nested under a task's own (a PR, a thread, the +N row): listed,
-// never counted.
+// never counted. A PR lens row stands alone.
 export const isChildRow = (item: RailItem) =>
   item.type === "task" &&
+  item.mine === undefined &&
   (item.pr !== undefined ||
     item.thread !== undefined ||
     item.prReview !== undefined ||
@@ -338,6 +363,8 @@ export const isCopy = (item: RailItem) => item.type === "task" && item.copy;
 
 export interface RailSection {
   section: Section;
+  // Said instead of the section's own title (a repo in the PR lens).
+  title?: string;
   items: RailItem[];
   // Tasks in it, folded ones included; project rows are not counted.
   count: number;
@@ -480,6 +507,7 @@ export function buildRail(input: RailInput): RailSection[] {
     tasks: [],
     reviews: [],
     later: [],
+    mine: [],
   };
 
   if (input.home) {

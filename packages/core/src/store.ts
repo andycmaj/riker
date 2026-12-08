@@ -358,6 +358,21 @@ export function openTaskForThread(threadKey: string): TaskRow | null {
   );
 }
 
+// The open task that has a Subject: one holding it first, then one hearing
+// from it, then one linking it; the newest of each.
+export function openTaskWith(key: string): TaskRow | null {
+  return (
+    holderOf(key) ??
+    openTaskForThread(key) ??
+    one<TaskRow>(
+      `SELECT * FROM tasks WHERE ('task:' || id) IN (
+         SELECT from_key FROM edges WHERE to_key = ? AND kind = '${EdgeKind.refs}')
+       AND status IN ('open','later') AND ${WORK} ORDER BY id DESC LIMIT 1`,
+      keyOf(key),
+    )
+  );
+}
+
 export function lastTaskForThread(threadKey: string): TaskRow | null {
   return one<TaskRow>(
     `SELECT * FROM tasks WHERE ${ON_SUBJECT} ORDER BY id DESC LIMIT 1`,

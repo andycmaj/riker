@@ -30,7 +30,8 @@ import {
   taskReopened,
 } from "./lifecycle";
 import { localDay, MAX_WINS, readFolds, writeFolds } from "./rail";
-import { isClosed } from "./rows";
+import { isClosed, projectRepos } from "./rows";
+import type { MyPr } from "./my-prs";
 import type { RikerConfig, ConfigSource, NoiseRule } from "./config";
 import { now } from "./db";
 import { EdgeKind, type LinkKind } from "./edges";
@@ -301,6 +302,35 @@ export class Desk {
       if (kind === Kind.coding) {
         holdForStart(task.id);
       }
+      return store.getTask(task.id) ?? task;
+    }, madeTask);
+  }
+
+  // A task for one of the owner's open PRs (the rail's PR lens): coding,
+  // working on the PR, on its repo and head branch, under the repo's one
+  // project when it has exactly one. Not started. The open task that has
+  // the PR already, when one does.
+  taskForPr(pr: MyPr): TaskRow {
+    const had = store.openTaskWith(pr.key);
+    if (had) {
+      return had;
+    }
+    return this.undos.track(() => {
+      const owners = store
+        .listProjects()
+        .filter((p) => !p.solo && projectRepos(p).includes(pr.repo));
+      const task = store.createTask({
+        title: pr.title,
+        kind: Kind.coding,
+        summary: `Follow up on my open PR ${pr.repo}#${pr.number}: ${pr.title}\n${pr.url}`,
+        channel: "owner",
+        url: pr.url,
+        repo: pr.repo,
+        branch: pr.branch,
+        projectId: owners.length === 1 ? owners[0]!.id : null,
+        triageReason: "you made it from your open PR",
+      });
+      holdForStart(task.id);
       return store.getTask(task.id) ?? task;
     }, madeTask);
   }

@@ -26,6 +26,7 @@ import { defaultHome, paths } from "@riker/core/paths";
 import { DEMO_AGENT_SUBCOMMAND, scriptArgv } from "@riker/core/self";
 import { recordSpend } from "@riker/core/spend";
 import { EdgeKind } from "@riker/core/edges";
+import { setMyOpenPrs } from "@riker/core/my-prs";
 import * as store from "@riker/core/store";
 import { addFollowup } from "@riker/core/timers";
 import {
@@ -619,6 +620,61 @@ export function seedDemo(): void {
       fetched_at: ago(5),
       error: null,
     });
+
+    // The owner's open PRs, as GitHub's search last listed them: two the
+    // tasks above have, two no task has (the rail's PR lens, f,p).
+    const mine = [
+      {
+        repo: "northwind/ledger",
+        number: 219,
+        title: "Strip a UTF-8 BOM before parsing CSV headers",
+        createdAt: ago(300),
+        branch: "fix/csv-bom",
+      },
+      {
+        repo: "northwind/web",
+        number: 91,
+        title: "Retry webhook deliveries with backoff",
+        createdAt: ago(190),
+        branch: "webhook-backoff",
+      },
+      {
+        repo: "northwind/web",
+        number: 95,
+        title: "Dark mode color tokens",
+        createdAt: ago(3 * 24 * 60),
+        branch: "dark-tokens",
+      },
+      {
+        repo: "northwind/infra",
+        number: 14,
+        title: "Bump terraform to 1.9",
+        createdAt: ago(6 * 24 * 60),
+        branch: "tf-1.9",
+      },
+    ].map((p) => ({
+      ...p,
+      key: `github:${p.repo}#${p.number}`,
+      url: `https://github.com/${p.repo}/pull/${p.number}`,
+    }));
+    for (const p of mine.slice(2)) {
+      store.setPrStatus({
+        subject_key: p.key,
+        repo: p.repo,
+        number: p.number,
+        url: p.url,
+        state: p.number === 14 ? "draft" : "open",
+        checks: p.number === 14 ? "pass" : "pending",
+        review: p.number === 14 ? "none" : "changes",
+        mergeable: "clean",
+        queue: "none",
+        queue_position: null,
+        queue_reason: null,
+        fetched_at: ago(5),
+        error: null,
+      });
+    }
+    setMyOpenPrs(mine, ago(5));
 
     // Today's Wins: the urgent export fix and Erin's question.
     const today = localDay(new Date());

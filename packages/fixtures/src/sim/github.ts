@@ -21,6 +21,7 @@ import type {
 import type { PrRef } from "@riker/core/pr";
 import type { ReviewSource } from "@riker/core/plugins";
 import { readReviewContext } from "@riker/github/review-context";
+import { readMyPrs, type GqlMyPr, type MyPrsFetch } from "@riker/github/my-prs";
 import {
   readPrBatch,
   type GqlAnswer,
@@ -511,6 +512,35 @@ export function answerGraphql(s: SimState, prs: PrRef[]): GqlAnswer {
     }
   });
   return { data, ...(errors.length ? { errors } : {}) };
+}
+
+// The answer GitHub's search gives MY_PRS_QUERY: the owner's open PRs.
+export function answerMyPrs(s: SimState): GqlAnswer {
+  const org = s.repo.split("/")[0]!;
+  const nodes: GqlMyPr[] = s.pulls
+    .filter((p) => p.author === s.me && p.state === PullState.open)
+    .map((p) => ({
+      ...toGqlPr(p, org, s.comments),
+      number: p.number,
+      title: p.title,
+      url: `https://github.com/${s.repo}/pull/${p.number}`,
+      createdAt: p.createdAt,
+      headRefName: p.head,
+      repository: { nameWithOwner: s.repo },
+    }));
+  return {
+    data: {
+      rateLimit: {
+        remaining: 5000,
+        resetAt: new Date(Date.now() + 3600_000).toISOString(),
+      },
+      search: { nodes },
+    },
+  };
+}
+
+export function simMyPrs(file: string): MyPrsFetch {
+  return async () => readMyPrs(answerMyPrs(loadState(file)));
 }
 
 export function simPrFetch(file: string): PrFetch {

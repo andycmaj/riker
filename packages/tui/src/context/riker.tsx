@@ -40,6 +40,7 @@ import {
   type RailItem,
   type RailSection,
 } from "@riker/core/rail";
+import { RailLens } from "@riker/core/my-prs";
 import { onChange } from "@riker/core/store";
 import { NavHistory, type Place } from "@riker/core/nav-history";
 import { LinkTracker, motionOn, type Link } from "@riker/core/link-state";
@@ -71,8 +72,9 @@ interface RikerContextValue extends ReadModel {
   // Every row, folded ones included.
   rail: Accessor<RailSection[]>;
   items: Accessor<RailItem[]>;
-  // What the rail shows: the status filter applied and folded projects'
-  // tasks left out. The cursor and the walk move over these.
+  // What the rail shows: in the tasks lens, the status filter applied and
+  // folded projects' tasks left out; in the PR lens, the owner's open PRs
+  // by repo. The cursor and the walk move over these.
   shownRail: Accessor<RailSection[]>;
   shownItems: Accessor<RailItem[]>;
   // The selected task's key (`t<id>`, never a copy's row key): what the
@@ -127,6 +129,10 @@ interface RikerContextValue extends ReadModel {
   // status filter applied over what it leaves.
   startedOnly: Accessor<boolean>;
   toggleStarted: () => void;
+  // Which list the rail shows (core/my-prs.ts); the tasks lens unless the
+  // owner asked for another, for the session.
+  lens: Accessor<RailLens>;
+  setLens: (lens: RailLens) => void;
   // Home: the Assistant's thread, first on the rail.
   homeId: number;
   // Selects Home in Chat and asks for its box to take focus.
@@ -295,8 +301,16 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
   const counts = createMemo(() => filterCounts(startedTasks()));
   // Opened +N rows, for the session: a restart closes them.
   const [expanded, setExpanded] = createSignal<Set<number>>(new Set());
+  const [lens, setLensSignal] = createSignal<RailLens>(RailLens.tasks);
+  // Read only while shown: it asks each PR which task has it.
+  const prLens = createMemo((): RailSection[] =>
+    lens() === RailLens.prs ? reads.prLens() : [],
+  );
+  const lensItems = createMemo(() => flattenRail(prLens()));
   const shownRail = createMemo(() =>
-    foldRail(expandRail(filtered(), expanded()), folded()),
+    lens() === RailLens.prs
+      ? prLens()
+      : foldRail(expandRail(filtered(), expanded()), folded()),
   );
   const shownItems = createMemo(() => flattenRail(shownRail()));
   // Where the selection is on the rail. A row that just left keeps its key
@@ -342,7 +356,8 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
 
   const selected = createMemo((): RailItem | null => {
     const key = selectedKey();
-    const item = rowFor(items(), key);
+    const item =
+      rowFor(items(), key) ?? lensItems().find((i) => i.key === key) ?? null;
     if (item) {
       return item;
     }
@@ -373,6 +388,15 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
   function select(key: string | null) {
     // A row written a moment ago (a new task) is on the rail before we look.
     redraw.flush();
+    // A PR lens row selects its task, or the PR when no task has it; the
+    // cursor stays on the row.
+    const lensRow = lensItems().find((i) => i.key === key);
+    if (lensRow) {
+      setOffRail(null);
+      setSelectedKey(baseKey(lensRow.key));
+      setCursorKey(lensRow.key);
+      return;
+    }
     const item = rowFor(items(), key);
     if (item?.type === "task" && item.group !== null) {
       setFold(item.group, false);
@@ -408,7 +432,9 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
   // reopens) reach it until the cursor moves.
   const cursorItem = createMemo(() => {
     const key = cursorKey();
-    const row = items().find((i) => i.key === key);
+    const row =
+      lensItems().find((i) => i.key === key) ??
+      items().find((i) => i.key === key);
     if (row) {
       return row;
     }
@@ -460,6 +486,20 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
       next.add(filter);
     }
     setRailFilter(next);
+  }
+
+  // Leaving the PR lens with a PR no task has selected selects the row the
+  // cursor lands on: the Canvas has nothing to show for that PR otherwise.
+  function setLens(next: RailLens) {
+    redraw.flush();
+    const sel = selected();
+    batch(() => {
+      setLensSignal(next);
+      if (next === RailLens.tasks && sel?.type === "pr") {
+        const first = shownItems()[0];
+        select(first?.key ?? `t${homeId}`);
+      }
+    });
   }
 
   function walk(direction: 1 | -1): string | null {
@@ -658,6 +698,8 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
           setRailFilter(nextFilter(railFilter(), counts()));
         },
         clearFilter: () => setRailFilter(new Set<RailFilter>()),
+        lens,
+        setLens,
         startedOnly,
         toggleStarted: () => {
           redraw.flush();

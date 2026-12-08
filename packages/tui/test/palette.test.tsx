@@ -176,11 +176,12 @@ test("tab shows every action, grouped, and back", async () => {
   expect(shown).toContain(ALL_ON);
   expect(shown).toContain(PaletteGroup.row);
   expect(shown).toContain(PaletteGroup.anywhere);
-  expect(shown).toContain("Keyboard help");
+  // The app-wide group's first entry, on All's first page.
+  expect(shown).toContain("Quit");
   await tab();
   shown = frame();
   expect(shown).toContain(CONTEXT_ON);
-  expect(shown).not.toContain("Keyboard help");
+  expect(shown).not.toContain("Quit");
 });
 
 test("the query stays across the toggle, and a key's entry does what the key does", async () => {

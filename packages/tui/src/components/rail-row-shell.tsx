@@ -5,7 +5,7 @@
 // kind of row (rail.tsx's RailRow, ReviewRailRow, WinRailRow) works out its
 // own RowView and draws it here.
 
-import { Show, type Accessor } from "solid-js";
+import { For, Show, type Accessor } from "solid-js";
 import {
   contrastingForeground,
   truncate,
@@ -46,6 +46,9 @@ export interface RowView {
   // so the title is cut to make room and the ref never is.
   ref?: string;
   chip?: { text: string; color: ThemeColor } | null;
+  // Several words on the sub line, each in its own color (a PR lens row's
+  // CI and review), ahead of sub; in place of chip.
+  words?: { text: string; color: ThemeColor }[];
   // One line: the title then the chip, `(chip)`, and no sub line.
   oneLine?: boolean;
 }
@@ -280,33 +283,91 @@ export function RailRowShell(
           <box flexDirection="row" gap={1}>
             <text bg={view().bar2}> </text>
             <Show
-              when={view().chip}
+              when={!view().words}
               fallback={
-                <text fg={lit() ? selFg() : theme().textMuted}>
-                  {truncate(view().sub, subWidth())}
-                </text>
+                <SubWords
+                  view={view()}
+                  lit={lit()}
+                  selFg={selFg()}
+                  theme={theme()}
+                  width={subWidth()}
+                />
               }
             >
-              {(chip: Accessor<{ text: string; color: ThemeColor }>) => (
-                <text fg={lit() ? selFg() : theme().textMuted}>
-                  <span style={{ fg: lit() ? selFg() : chip().color }}>
-                    {chip().text}
-                  </span>
-                  <span>
-                    {(() => {
-                      const room = Math.max(0, subWidth() - chip().text.length);
-                      return truncate(
-                        view().sub ? ` · ${view().sub}` : "",
-                        room,
-                      );
-                    })()}
-                  </span>
-                </text>
-              )}
+              <Show
+                when={view().chip}
+                fallback={
+                  <text fg={lit() ? selFg() : theme().textMuted}>
+                    {truncate(view().sub, subWidth())}
+                  </text>
+                }
+              >
+                {(chip: Accessor<{ text: string; color: ThemeColor }>) => (
+                  <text fg={lit() ? selFg() : theme().textMuted}>
+                    <span style={{ fg: lit() ? selFg() : chip().color }}>
+                      {chip().text}
+                    </span>
+                    <span>
+                      {(() => {
+                        const room = Math.max(
+                          0,
+                          subWidth() - chip().text.length,
+                        );
+                        return truncate(
+                          view().sub ? ` · ${view().sub}` : "",
+                          room,
+                        );
+                      })()}
+                    </span>
+                  </text>
+                )}
+              </Show>
             </Show>
           </box>
         </Show>
       </box>
     </box>
+  );
+}
+
+// The sub line as colored words, then sub, cut at the rail's width.
+function SubWords(props: {
+  view: RowView;
+  lit: boolean;
+  selFg: ThemeColor;
+  theme: Theme;
+  width: number;
+}) {
+  const parts = () => {
+    let room = props.width;
+    const out: { text: string; color: ThemeColor }[] = [];
+    const all = [
+      ...(props.view.words ?? []),
+      ...(props.view.sub
+        ? [{ text: props.view.sub, color: props.theme.textMuted }]
+        : []),
+    ];
+    all.forEach((w, i) => {
+      if (room <= 0) {
+        return;
+      }
+      const text = truncate(i === 0 ? w.text : ` · ${w.text}`, room);
+      room -= text.length;
+      if (text) {
+        out.push({ text, color: w.color });
+      }
+    });
+    return out;
+  };
+  return (
+    <text fg={props.lit ? props.selFg : props.theme.textMuted}>
+      <For each={parts()}>
+        {(p) => (
+          <span style={{ fg: props.lit ? props.selFg : p.color }}>
+            {p.text}
+          </span>
+        )}
+      </For>
+    </text>
   );
 }

@@ -31,9 +31,11 @@ import {
   PauseWhy,
   type GateClock,
   type GhRateLimit,
+  type GithubGate,
   type Pause,
 } from "./gate";
 import { githubConfig } from "./config";
+import { myPrsVia, refreshMyPrs, type MyPrsFetch } from "./my-prs";
 import { ghLogin, pollGithub, type GhApi } from "./ingest";
 import {
   prBatchVia,
@@ -50,6 +52,7 @@ export interface GithubOptions {
   // Replace gh (tests, the sim).
   api?: GhApi;
   prs?: PrFetch;
+  mine?: MyPrsFetch;
   clock?: GateClock;
 }
 
@@ -104,6 +107,8 @@ export class GithubConnector implements Connector {
   private readonly client: GithubClient;
   private readonly api: GhApi;
   private readonly prs: PrFetch;
+  // Null where the seams stand in for GitHub and none was given for it.
+  private readonly mine: MyPrsFetch | null;
 
   // The seams (api, prs) replace a whole call; the client is the door the
   // real ones share with Send and the review guide, so one rate limit
@@ -115,6 +120,8 @@ export class GithubConnector implements Connector {
     this.client = client ?? new GithubClient({ clock: opts.clock });
     this.api = opts.api ?? ((path) => this.client.api(path));
     this.prs = opts.prs ?? prBatchVia(this.client);
+    this.mine =
+      opts.mine ?? (opts.api || opts.prs ? null : myPrsVia(this.client));
   }
 
   attach(ctx: ConnectorContext): void {
@@ -322,14 +329,9 @@ export class GithubConnector implements Connector {
       // only when both have, so the next one never overlaps either.
       const [notified, read] = await Promise.allSettled([
         restHeld ? Promise.resolve(0) : this.notifications(api),
-        // On the same clock: what the rail says about each task's PR.
-        graphHeld
-          ? Promise.resolve(null)
-          : refreshPrStatuses({
-              fetch: this.prs,
-              gate,
-              watch: this.reviewWatch(),
-            }),
+        // On the same clock: the owner's open PRs, then what the rail says
+        // about each task's PR.
+        graphHeld ? Promise.resolve(null) : this.readPrs(gate),
       ]);
       if (notified.status === "rejected") {
         throw notified.reason;
@@ -374,6 +376,36 @@ export class GithubConnector implements Connector {
     } finally {
       this.polling = false;
     }
+  }
+
+  // The owner's open PRs first: a search that fails only leaves the last
+  // list up (logged), unless GitHub's limit stopped it, which stops the
+  // round as a PR read's would.
+  private async readPrs(gate: GithubGate): Promise<PrRefresh> {
+    try {
+      if (this.mine) {
+        await refreshMyPrs(this.mine);
+      }
+    } catch (err) {
+      const message = errorMessage(err);
+      log.warn("my open PRs failed", { error: message });
+      if (ghTrouble(message) === GhTrouble.rateLimit) {
+        return {
+          asked: 0,
+          ok: 0,
+          failed: 0,
+          skipped: 0,
+          error: null,
+          limited: message,
+          budget: null,
+        };
+      }
+    }
+    return refreshPrStatuses({
+      fetch: this.prs,
+      gate,
+      watch: this.reviewWatch(),
+    });
   }
 
   // What the round says: new messages, PRs that could not be read, a paused

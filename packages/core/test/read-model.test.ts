@@ -18,6 +18,7 @@ import {
   type ReadName,
 } from "../src/read-model";
 import { EdgeKind } from "../src/edges";
+import { setMyOpenPrs } from "../src/my-prs";
 import * as store from "../src/store";
 import {
   Kind,
@@ -161,6 +162,18 @@ describe("read model", () => {
     store.addIdea("idea", "body", plain.id);
     store.addNote("you", NoteLabel.note, "hi");
     store.addKnowledge("t", "t", "b", "you");
+    setMyOpenPrs(
+      [7, 9].map((n) => ({
+        key: `github:o/r#${n}`,
+        repo: "o/r",
+        number: n,
+        url: `https://github.com/o/r/pull/${n}`,
+        title: `PR ${n}`,
+        createdAt: new Date().toISOString(),
+        branch: null,
+      })),
+      new Date().toISOString(),
+    );
     store.addWin(localDay(new Date()), plain.id);
     store.addSpend({
       day: localDay(new Date()),
@@ -224,6 +237,7 @@ describe("read model", () => {
       closedTasks: (r) => r.closedTasks(),
       rail: (r) => r.rail(new Date(), pending),
       board: (r) => r.board(pending),
+      prLens: (r) => r.prLens(),
       blockers: (r) => r.blockers(plain.id),
       wins: (r) => r.wins("2026-11-15"),
       inbox: (r) => r.inbox(),

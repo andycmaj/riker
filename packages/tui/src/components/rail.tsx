@@ -8,6 +8,7 @@ import {
   contrastingForeground,
   Pane,
   truncate,
+  type CommandHandlers,
   useFocus,
   useScope,
   useTheme,
@@ -51,6 +52,7 @@ import {
 } from "./ui";
 import { ConnectorLine } from "./connector-line";
 import {
+  blankView,
   NEST,
   PRIORITY_MARK,
   RAIL_WIDTH,
@@ -60,6 +62,8 @@ import {
   type RowView,
 } from "./rail-row-shell";
 import { ReviewRailRow } from "./review-rail-row";
+import { MinePrRailRow } from "./mine-pr-rail-row";
+import { RailLens } from "@riker/core/my-prs";
 import { WinRailRow } from "./win-rail-row";
 import type { TaskActions } from "./task-actions";
 
@@ -68,9 +72,16 @@ export { RAIL_WIDTH };
 const isNested = (item: RailItem) =>
   item.type === "task" && item.group !== null;
 
-// Which row component draws an item: a task under Wins has its own short
-// row, a Code Review task its one-node row, anything else the generic one.
-function rowKind(section: Section, item: RailItem): "win" | "review" | "row" {
+// Which row component draws an item: a PR lens row and a task under Wins
+// have their own, a Code Review task its one-node row, anything else the
+// generic one.
+function rowKind(
+  section: Section,
+  item: RailItem,
+): "mine" | "win" | "review" | "row" {
+  if (item.type === "pr" || (item.type === "task" && item.mine)) {
+    return "mine";
+  }
   if (
     item.type !== "task" ||
     isChildRow(item) ||
@@ -132,21 +143,28 @@ export function Rail(props: { actions: TaskActions }) {
     return { top: 0, height: 1 };
   }
 
+  // A scroll asked before the rows it needs were laid out (the lens just
+  // switched to a longer list, a row was just added) stops short; the
+  // rows' box growing asks for it again.
+  let shortOf: string | null = null;
+  function showCursorRow(key: string | null) {
+    if (!scrollRef) {
+      return;
+    }
+    const { top, height } = rowOf(key);
+    const view = scrollRef.viewport.height ?? 10;
+    // Keep the section heading in view when its first row is selected.
+    const want = Math.max(0, top - 1);
+    if (want < scrollRef.scrollTop) {
+      scrollRef.scrollTo(want);
+    } else if (top + height > scrollRef.scrollTop + view) {
+      scrollRef.scrollTo(top + height - view);
+    }
+    shortOf = top + height > scrollRef.scrollTop + view ? key : null;
+  }
+
   createEffect(
-    on([riker.cursorKey, riker.shownRail], ([key]) => {
-      if (!scrollRef) {
-        return;
-      }
-      const { top, height } = rowOf(key);
-      const view = scrollRef.viewport.height ?? 10;
-      // Keep the section heading in view when its first row is selected.
-      const want = Math.max(0, top - 1);
-      if (want < scrollRef.scrollTop) {
-        scrollRef.scrollTo(want);
-      } else if (top + height > scrollRef.scrollTop + view) {
-        scrollRef.scrollTo(top + height - view);
-      }
-    }),
+    on([riker.cursorKey, riker.shownRail], ([key]) => showCursorRow(key)),
   );
 
   // A filter that hides the cursor's row, or leaves it on Home (which every
@@ -164,6 +182,15 @@ export function Rail(props: { actions: TaskActions }) {
       riker.moveCursor(first.key);
     }
   }
+
+  // The status filters narrow the tasks; in the PR lens they do nothing.
+  const tasksLensOnly = (handlers: CommandHandlers): CommandHandlers =>
+    Object.fromEntries(
+      Object.entries(handlers).map(([cmd, fn]) => [
+        cmd,
+        () => (riker.lens() === RailLens.prs ? false : fn?.()),
+      ]),
+    );
 
   const filterHandlers = Object.fromEntries(
     RAIL_FILTERS.map((f, i) => [
@@ -198,6 +225,9 @@ export function Rail(props: { actions: TaskActions }) {
       // +N row it opens or closes it, as space does.
       [Commands.OPEN]: () => {
         const item = riker.cursorItem();
+        if (riker.lens() === RailLens.prs) {
+          return props.actions[Commands.LENS_OPEN]?.();
+        }
         const more = moreRowTask(item);
         if (more !== null) {
           riker.toggleExpand(more);
@@ -220,16 +250,22 @@ export function Rail(props: { actions: TaskActions }) {
         }
         riker.toggleExpand(more);
       },
-      [Commands.FILTER_CYCLE]: () => {
-        riker.cycleFilter();
-        landCursor();
-      },
-      [Commands.FILTER_CLEAR]: () => riker.clearFilter(),
-      [Commands.FILTER_STARTED]: () => {
-        riker.toggleStarted();
-        landCursor();
-      },
-      ...filterHandlers,
+      ...tasksLensOnly({
+        [Commands.FILTER_CYCLE]: () => {
+          riker.cycleFilter();
+          landCursor();
+        },
+        [Commands.FILTER_CLEAR]: () => riker.clearFilter(),
+        [Commands.FILTER_STARTED]: () => {
+          riker.toggleStarted();
+          landCursor();
+        },
+        ...filterHandlers,
+      }),
+      [Commands.LENS_PRS]: () =>
+        riker.setLens(
+          riker.lens() === RailLens.prs ? RailLens.tasks : RailLens.prs,
+        ),
       ...props.actions,
     },
     { target: () => pane },
@@ -242,12 +278,19 @@ export function Rail(props: { actions: TaskActions }) {
       width={RAIL_WIDTH}
       ref={(r) => (pane = r)}
     >
-      <FilterBar
-        onToggle={(f) => {
-          riker.toggleFilter(f);
-          landCursor();
-        }}
-      />
+      <Show
+        when={riker.lens() === RailLens.prs}
+        fallback={
+          <FilterBar
+            onToggle={(f) => {
+              riker.toggleFilter(f);
+              landCursor();
+            }}
+          />
+        }
+      >
+        <LensBar />
+      </Show>
 
       <scrollbox
         ref={(r: ScrollBoxRenderable) => (scrollRef = r)}
@@ -255,84 +298,105 @@ export function Rail(props: { actions: TaskActions }) {
         flexGrow={1}
         stickyScroll={false}
       >
-        <Show when={riker.shownRail().length > 0} fallback={<EmptyRail />}>
-          {/* Index, not For: the rail is rebuilt with fresh objects on every
+        <box
+          flexDirection="column"
+          flexShrink={0}
+          onSizeChange={() => {
+            if (shortOf !== null && shortOf === riker.cursorKey()) {
+              showCursorRow(shortOf);
+            }
+          }}
+        >
+          <Show
+            when={riker.shownRail().length > 0}
+            fallback={
+              riker.lens() === RailLens.prs ? <EmptyLens /> : <EmptyRail />
+            }
+          >
+            {/* Index, not For: the rail is rebuilt with fresh objects on every
               store write, and For would recreate every row (thousands of
               native text buffers) each time. By position, rows are reused
               and only their contents change. Headings and rows get an Index
               each, so a slot never turns from one into the other: a row
               behind a <Match> whose own memos ran before the Switch dropped
               it threw "Stale read from <Match>". */}
-          <Index each={riker.shownRail()}>
-            {(section, index) => (
-              <>
-                <box
-                  paddingLeft={1}
-                  marginTop={index > 0 ? 1 : 0}
-                  flexDirection="row"
-                >
-                  <text fg={theme.accent} attributes={1}>
-                    {section().done !== undefined
-                      ? `${SECTION_TITLES[section().section]} (${section().done}/${section().count})`
-                      : `${SECTION_TITLES[section().section]} (${section().count})`}
-                  </text>
-                </box>
-                <Index each={section().items}>
-                  {(item, at) => {
-                    const row: RowProps = {
-                      get item() {
-                        return item();
-                      },
-                      onPress: () => riker.select(item().key),
-                      get nested() {
-                        return isNested(item());
-                      },
-                      get cursor() {
-                        return riker.cursorKey() === item().key;
-                      },
-                      get onTable() {
-                        return riker.selectedRowKey() === item().key;
-                      },
-                      get twin() {
-                        return (
-                          riker.selectedRowKey() !== item().key &&
-                          riker.selectedKey() === baseKey(item().key)
-                        );
-                      },
-                      get focused() {
-                        return focused();
-                      },
-                      get gapAfter() {
-                        return gapAfter(section().items, at);
-                      },
-                      theme,
-                    };
-                    // Each kind of row is its own component. A slot can
-                    // change kind as the rail is rebuilt; every one of them
-                    // draws any item, so the one going out never throws.
-                    return (
-                      <Show
-                        when={rowKind(section().section, item()) === "win"}
-                        fallback={
+            <Index each={riker.shownRail()}>
+              {(section, index) => (
+                <>
+                  <box
+                    paddingLeft={1}
+                    marginTop={index > 0 ? 1 : 0}
+                    flexDirection="row"
+                  >
+                    <text fg={theme.accent} attributes={1}>
+                      {section().done !== undefined
+                        ? `${section().title ?? SECTION_TITLES[section().section]} (${section().done}/${section().count})`
+                        : `${section().title ?? SECTION_TITLES[section().section]} (${section().count})`}
+                    </text>
+                  </box>
+                  <Index each={section().items}>
+                    {(item, at) => {
+                      const row: RowProps = {
+                        get item() {
+                          return item();
+                        },
+                        onPress: () => riker.select(item().key),
+                        get nested() {
+                          return isNested(item());
+                        },
+                        get cursor() {
+                          return riker.cursorKey() === item().key;
+                        },
+                        get onTable() {
+                          return riker.selectedRowKey() === item().key;
+                        },
+                        get twin() {
+                          return (
+                            riker.selectedRowKey() !== item().key &&
+                            riker.selectedKey() === baseKey(item().key)
+                          );
+                        },
+                        get focused() {
+                          return focused();
+                        },
+                        get gapAfter() {
+                          return gapAfter(section().items, at);
+                        },
+                        theme,
+                      };
+                      // Each kind of row is its own component. A slot can
+                      // change kind as the rail is rebuilt; every one of them
+                      // draws any item, so the one going out never throws.
+                      return (
+                        <Show
+                          when={rowKind(section().section, item()) !== "mine"}
+                          fallback={<MinePrRailRow {...row} />}
+                        >
                           <Show
-                            when={
-                              rowKind(section().section, item()) === "review"
+                            when={rowKind(section().section, item()) === "win"}
+                            fallback={
+                              <Show
+                                when={
+                                  rowKind(section().section, item()) ===
+                                  "review"
+                                }
+                                fallback={<RailRow {...row} />}
+                              >
+                                <ReviewRailRow {...row} />
+                              </Show>
                             }
-                            fallback={<RailRow {...row} />}
                           >
-                            <ReviewRailRow {...row} />
+                            <WinRailRow {...row} />
                           </Show>
-                        }
-                      >
-                        <WinRailRow {...row} />
-                      </Show>
-                    );
-                  }}
-                </Index>
-              </>
-            )}
-          </Index>
-        </Show>
+                        </Show>
+                      );
+                    }}
+                  </Index>
+                </>
+              )}
+            </Index>
+          </Show>
+        </box>
       </scrollbox>
 
       <ConnectorLine />
@@ -405,6 +469,48 @@ function FilterBar(props: { onToggle: (filter: RailFilter) => void }) {
           <text fg={theme.textMuted}>{truncate(shown(), RAIL_WIDTH - 5)}</text>
         </box>
       </Show>
+    </box>
+  );
+}
+
+// Over the PR lens, in the filter bar's place: what the list is, how many,
+// and the key back to the tasks.
+function LensBar() {
+  const riker = useRiker();
+  const theme = useTheme();
+  const key = useKeyFor();
+  const count = () => riker.shownRail().reduce((n, s) => n + s.items.length, 0);
+  const repos = () => riker.shownRail().length;
+  return (
+    <box flexDirection="column" paddingTop={1} paddingBottom={1} flexShrink={0}>
+      <box paddingLeft={2} flexDirection="row" gap={1}>
+        <text fg={theme.accent} attributes={1}>
+          {SECTION_TITLES[Section.mine]}
+        </text>
+        <text fg={theme.textMuted}>
+          {count() > 0
+            ? `${count()} in ${repos()} repo${repos() === 1 ? "" : "s"}`
+            : ""}
+        </text>
+      </box>
+      <box paddingLeft={2}>
+        <text fg={theme.textMuted}>
+          {truncate(
+            `${key(Commands.LENS_PRS)} back to tasks · enter goes to its task`,
+            RAIL_WIDTH - 4,
+          )}
+        </text>
+      </box>
+    </box>
+  );
+}
+
+function EmptyLens() {
+  const theme = useTheme();
+  return (
+    <box paddingLeft={1} paddingTop={1} flexDirection="column">
+      <text fg={theme.textMuted}>No open PRs of yours.</text>
+      <text fg={theme.textMuted}>GitHub's poll lists them here.</text>
     </box>
   );
 }
@@ -569,6 +675,9 @@ function RailRow(props: RowProps) {
           ref: taskRef(item.task.id),
         };
       }
+      // A PR lens row has its own component (mine-pr-rail-row.tsx).
+      case "pr":
+        return blankView(theme());
       case "project": {
         const folded = riker.folded().has(item.project.id);
         // Folded, what its hidden tasks want from you still shows here.

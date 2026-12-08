@@ -685,6 +685,8 @@ function searchTag(item: RailItem): string {
       return item.task.kind === Kind.home ? "home" : taskRef(item.task.id);
     case "project":
       return "project";
+    case "pr":
+      return `#${item.mine.number}`;
   }
 }
 

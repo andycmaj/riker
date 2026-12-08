@@ -46,6 +46,10 @@ export const Commands = {
   FILTER_CYCLE: "rail.filter.cycle",
   FILTER_CLEAR: "rail.filter.clear",
   FILTER_STARTED: "rail.filter.started",
+  // The rail's PR lens: the owner's open PRs by repo, on and off.
+  LENS_PRS: "rail.lens.prs",
+  // Enter on a PR lens row (no key of its own: the rail's Enter asks it).
+  LENS_OPEN: "rail.lens.open",
   FILTER_1: "rail.filter.1",
   FILTER_2: "rail.filter.2",
   FILTER_3: "rail.filter.3",

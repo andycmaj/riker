@@ -44,6 +44,7 @@ import {
   loadState,
   saveState,
   simApi,
+  simMyPrs,
   simPrFetch,
   simReviews,
   SIM_REPO,
@@ -233,6 +234,7 @@ export function installSim(opts: SimOptions): {
   const github = githubPlugin({
     api: simApi(file),
     prs: simPrFetch(file),
+    mine: simMyPrs(file),
     reviews: simReviews(file),
   });
   const engine = new Engine({

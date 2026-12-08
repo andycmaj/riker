@@ -194,6 +194,15 @@ Tests live beside their package (`packages/<name>/test/`).
   stale when the last read failed). `P` opens ghdash in the Canvas
   (`components/use-pr-dash.tsx`) on the PR row under the cursor, else
   the task's one PR, else asks which.
+- **The rail's PR lens is `core/my-prs.ts`**: `f,p` swaps the rail for
+  the owner's open PRs, a heading per repo, oldest first. `@riker/github`
+  `my-prs.ts` lists them with one GraphQL search a poll (`is:pr is:open
+  author:@me`), writes each read to `pr_status` and the list whole to
+  kv. A PR an open task has (`store.openTaskWith`) is a copy of that
+  task's row (`t<id>@mine/<PR key>`, `pr` set, so its keys and Canvas are
+  the task's); any other is a `pr` row (`m/<PR key>`). Enter goes back to
+  the tasks on the task's PR row, or offers a coding task on the PR
+  (`desk.taskForPr`). Another lens is one more `RailLens`.
 - **Reviews on the owner's PRs are `core/reviews.ts`** (docs/subjects-
   design.md, Code review nodes): each review submitted on a PR an open
   task works on, after Riker first read it, is a `review` Subject

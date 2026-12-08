@@ -3,6 +3,7 @@
 // re-runs only the views over what it touched. Views read through here and
 // never import the store.
 
+import { buildPrLens, lensPrs } from "./my-prs";
 import { Table } from "./db";
 import { documents } from "./documents";
 import { threadsByTask } from "./followed";
@@ -181,6 +182,10 @@ function reads(desk: LiveCheck) {
         T.people,
       ],
       rail,
+    ],
+    prLens: [
+      [T.kv, T.prStatus, T.tasks, T.edges, T.subjects],
+      () => buildPrLens(lensPrs()),
     ],
     blockers: [[T.taskBlockers], store.blockersOf],
     wins: [[T.wins], store.winsOn],

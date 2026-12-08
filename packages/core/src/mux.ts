@@ -342,12 +342,14 @@ const CLONE_TIMEOUT_MS = 10 * 60_000;
 // ── tmux ─────────────────────────────────────────────────────────────────
 
 const SEP = "\t";
-const SESSION_FORMAT = ["#{session_id}", "#{session_name}", PROJECT_READ].join(
-  SEP,
-);
-const WINDOW_FORMAT = [
+// state() is one list-windows: every session has a window, and a session's
+// own options (the project tag) read through from a window's format. Each
+// spawn costs ~15ms and the engine asks often.
+const STATE_FORMAT = [
   "#{window_id}",
   "#{session_id}",
+  "#{session_name}",
+  PROJECT_READ,
   "#{window_name}",
   TASK_READ,
 ].join(SEP);
@@ -658,11 +660,9 @@ export class TmuxMux implements Mux {
   }
 
   async state(opts: { strict?: boolean } = {}): Promise<MuxState> {
-    let sessionLines: readonly string[];
-    let windowLines: readonly string[];
+    let lines: readonly string[];
     try {
-      sessionLines = await this.cmd("list-sessions", ["-F", SESSION_FORMAT]);
-      windowLines = await this.cmd("list-windows", ["-a", "-F", WINDOW_FORMAT]);
+      lines = await this.cmd("list-windows", ["-a", "-F", STATE_FORMAT]);
     } catch (err) {
       if (opts.strict && !noServer(err)) {
         throw err;
@@ -671,32 +671,41 @@ export class TmuxMux implements Mux {
       log.debug("tmux state empty", { err: String(err) });
       return { sessions: [], windows: [] };
     }
-    const sessions = sessionLines.filter(Boolean).map((line) => {
-      const [id, name, project] = line.split(SEP);
-      return {
-        id,
-        name,
-        projectId: idOf(project),
-        viewer:
-          name.startsWith(VIEWER_PREFIX) ||
-          name.startsWith(LEGACY_VIEWER_PREFIX),
-      };
+    const rows = lines.filter(Boolean).map((line) => {
+      const [id, sessionId, sessionName, project, name, task] = line.split(SEP);
+      return { id, sessionId, sessionName, project, name, task };
     });
+    const byId = new Map<string, MuxSession>();
+    for (const r of rows) {
+      if (byId.has(r.sessionId)) {
+        continue;
+      }
+      byId.set(r.sessionId, {
+        id: r.sessionId,
+        name: r.sessionName,
+        projectId: idOf(r.project),
+        viewer:
+          r.sessionName.startsWith(VIEWER_PREFIX) ||
+          r.sessionName.startsWith(LEGACY_VIEWER_PREFIX),
+      });
+    }
+    const sessions = [...byId.values()];
     // A viewer lists its task's window again; report each window once,
     // under its project session.
     const viewers = new Set(sessions.filter((s) => s.viewer).map((s) => s.id));
     const seen = new Set<string>();
     const windows: MuxWindow[] = [];
-    for (const line of windowLines) {
-      if (!line) {
+    for (const r of rows) {
+      if (viewers.has(r.sessionId) || seen.has(r.id)) {
         continue;
       }
-      const [id, sessionId, name, task] = line.split(SEP);
-      if (viewers.has(sessionId) || seen.has(id)) {
-        continue;
-      }
-      seen.add(id);
-      windows.push({ id, sessionId, name, taskId: idOf(task) });
+      seen.add(r.id);
+      windows.push({
+        id: r.id,
+        sessionId: r.sessionId,
+        name: r.name,
+        taskId: idOf(r.task),
+      });
     }
     return { sessions, windows };
   }

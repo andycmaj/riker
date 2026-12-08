@@ -15,7 +15,12 @@ export interface PaneRun {
   zoom: boolean;
   wait: boolean;
   pollMs?: number;
+  aliveMs?: number;
 }
+
+// The exit file says a finished command; only a pane killed before it
+// finished needs tmux, which costs a process spawn, so that is asked less.
+const ALIVE_MS = 3_000;
 
 export interface PaneResult {
   paneId: string;
@@ -38,20 +43,38 @@ export async function runInPane(run: PaneRun): Promise<PaneResult> {
   const exitFile = join(dir, "exit");
   try {
     const paneId = await mux().splitPane({ ...split, exitFile });
-    while (await mux().paneAlive(paneId)) {
-      await Bun.sleep(run.pollMs ?? 300);
+    const pollMs = run.pollMs ?? 300;
+    const aliveEvery = Math.max(
+      1,
+      Math.round((run.aliveMs ?? ALIVE_MS) / pollMs),
+    );
+    for (let polls = 1; ; polls++) {
+      const code = readExit(exitFile);
+      if (code !== null) {
+        return { paneId, exitCode: code };
+      }
+      if (polls % aliveEvery === 0 && !(await mux().paneAlive(paneId))) {
+        return { paneId, exitCode: readExit(exitFile) ?? 1 };
+      }
+      await Bun.sleep(pollMs);
     }
-    return { paneId, exitCode: readExit(exitFile) };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
-function readExit(file: string): number {
+// Null until the command has finished writing it: echo writes the code and
+// its newline in one go, so a file without the newline is still being made.
+function readExit(file: string): number | null {
+  let text: string;
   try {
-    const code = Number(readFileSync(file, "utf8").trim());
-    return Number.isInteger(code) ? code : 1;
+    text = readFileSync(file, "utf8");
   } catch {
-    return 1;
+    return null;
   }
+  if (!text.endsWith("\n")) {
+    return null;
+  }
+  const code = Number(text.trim());
+  return Number.isInteger(code) && text.trim() !== "" ? code : 1;
 }

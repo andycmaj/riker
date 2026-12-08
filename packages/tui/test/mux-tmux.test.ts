@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import {
   chmodSync,
   mkdtempSync,
@@ -594,6 +594,48 @@ describe.skipIf(!hasTmux)("window panes", () => {
       await watching.catch(() => {});
     }
     expect(inner.activeWatched).toBe(false);
+  });
+});
+
+describe.skipIf(!hasTmux)("state", () => {
+  test("is one tmux command: sessions, tags, and each window once outside the viewer", async () => {
+    const { s, projId, outerId, windowId } = await withViewer();
+    const mux = new TmuxMux(s);
+    await mux.tagSession(projId, 7);
+    await mux.tagWindow(windowId, 42);
+    const proto = TmuxMux.prototype as unknown as {
+      cmd: (command: string, args: string[]) => Promise<readonly string[]>;
+    };
+    const cmd = spyOn(proto, "cmd");
+    try {
+      const state = await mux.state({ strict: true });
+      expect(cmd).toHaveBeenCalledTimes(1);
+      const byName = new Map(state.sessions.map((x) => [x.name, x]));
+      expect(byName.get("proj")).toMatchObject({ id: projId, projectId: 7 });
+      expect(byName.get("outer")).toMatchObject({
+        id: outerId,
+        projectId: null,
+        viewer: false,
+      });
+      expect(byName.get("riker-view-test")?.viewer).toBe(true);
+      const tagged = state.windows.filter((w) => w.id === windowId);
+      expect(tagged).toEqual([
+        {
+          id: windowId,
+          sessionId: projId,
+          name: expect.any(String),
+          taskId: 42,
+        },
+      ]);
+      expect(state.windows.filter((w) => w.sessionId === projId)).toHaveLength(
+        2,
+      );
+      expect(
+        state.windows.every((w) => w.taskId === 42 || w.taskId === null),
+      ).toBe(true);
+    } finally {
+      cmd.mockRestore();
+    }
   });
 });
 

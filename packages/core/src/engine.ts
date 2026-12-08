@@ -103,6 +103,8 @@ const AUTO_KINDS: ReadonlySet<string> = new Set([
   TaskEventKind.ended,
 ]);
 
+export const RECONCILE_SAFETY_MS = 5 * 60_000;
+
 // task_events kinds that are action triggers: an agent's finished work
 // (sessions.result, set only by workFinished) is ready for review.
 const EVENT_TRIGGERS: Record<string, ActionEvent> = {
@@ -978,7 +980,41 @@ export class Engine {
       });
   }
 
-  async reconcile(by = "start"): Promise<void> {
+  private reconciling: Promise<void> | null = null;
+  private reconcileNext: string | null = null;
+  private tmuxCheckedAt = 0;
+
+  // One at a time: calls made while one runs fold into one more run after
+  // it, so a burst of tmux events costs two reads of tmux, not one each.
+  reconcile(by = "start"): Promise<void> {
+    if (this.reconciling) {
+      if (this.reconcileNext === null || this.reconcileNext === "tick") {
+        this.reconcileNext = by;
+      }
+      return this.reconciling;
+    }
+    this.reconciling = this.reconcileOnce(by).finally(() => {
+      this.reconciling = null;
+      const next = this.reconcileNext;
+      this.reconcileNext = null;
+      if (next) {
+        void this.reconcile(next);
+      }
+    });
+    return this.reconciling;
+  }
+
+  // While the watch runs it hears every window and session change, so the
+  // poll reads tmux only every RECONCILE_SAFETY_MS, for an event it missed.
+  private tmuxDue(by: string): boolean {
+    return (
+      by !== "tick" ||
+      !this.watching ||
+      Date.now() - this.tmuxCheckedAt >= RECONCILE_SAFETY_MS
+    );
+  }
+
+  private async reconcileOnce(by: string): Promise<void> {
     if (by === "start") {
       try {
         const tagged = await projects.copyLegacyTags();
@@ -989,13 +1025,16 @@ export class Engine {
         log.warn("copying aug's tmux tags failed", { err: errorMessage(err) });
       }
     }
-    const done = perfStart("engine.reconcile", { by });
-    try {
-      await projects.reconcile();
-      done();
-    } catch (err) {
-      done({ ok: false });
-      log.warn("reconcile failed", { err: errorMessage(err) });
+    if (this.tmuxDue(by)) {
+      const done = perfStart("engine.reconcile", { by });
+      try {
+        await projects.reconcile();
+        this.tmuxCheckedAt = Date.now();
+        done();
+      } catch (err) {
+        done({ ok: false });
+        log.warn("reconcile failed", { err: errorMessage(err) });
+      }
     }
     try {
       const settled = settleStaleTurns();

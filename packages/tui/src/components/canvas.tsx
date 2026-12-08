@@ -75,7 +75,7 @@ import {
   TaskTabs,
 } from "./task-tabs";
 import { ActionCard, ChatTurn } from "./chat-turn";
-import { createQaLog, QaCards, talksInCards, type QaLog } from "./qa-cards";
+import { ChatBubbles, talksInBubbles } from "./chat-bubbles";
 import { actionTermId, unlessTyping, type TaskActions } from "./task-actions";
 import { docReviewId } from "./use-doc-review";
 import { prDashId, usePrDash } from "./use-pr-dash";
@@ -232,48 +232,15 @@ export function Canvas(props: {
     goToTab(t.id, tab);
   };
 
-  // The conversation on the Canvas, read as Q/A cards: Home, or the
-  // selected project's manager.
-  const log = createQaLog(() => scrollRef);
-  const talk = createMemo((): TaskRow | null => {
-    const t = task();
-    if (t) {
-      return talksInCards(t) ? t : null;
-    }
-    const i = item();
-    return i?.type === "project" ? (riker.manager(i.project.id) ?? null) : null;
-  });
-  const onTalk = (act: (taskId: number) => void, otherwise: () => void) => {
-    const t = talk();
-    if (t) {
-      act(t.id);
-    } else {
-      otherwise();
-    }
-  };
-
   useScope(
     "canvas",
     unlessTyping(
       {
-        [Commands.NAV_DOWN]: () =>
-          onTalk(
-            (id) => log.move(id, 1),
-            () => scrollRef?.scrollBy(2),
-          ),
-        [Commands.NAV_UP]: () =>
-          onTalk(
-            (id) => log.move(id, -1),
-            () => scrollRef?.scrollBy(-2),
-          ),
-        [Commands.NAV_TOP]: () =>
-          onTalk(log.first, () => scrollRef?.scrollTo(0)),
+        [Commands.NAV_DOWN]: () => scrollRef?.scrollBy(2),
+        [Commands.NAV_UP]: () => scrollRef?.scrollBy(-2),
+        [Commands.NAV_TOP]: () => scrollRef?.scrollTo(0),
         [Commands.NAV_BOTTOM]: () =>
-          onTalk(log.last, () => scrollRef?.scrollTo(scrollRef.scrollHeight)),
-        [Commands.CARD_TOGGLE]: () => {
-          const t = talk();
-          return t ? log.toggle(t.id) : false;
-        },
+          scrollRef?.scrollTo(scrollRef.scrollHeight),
         [Commands.SCROLL_PAGEDOWN]: () => scrollRef?.scrollBy(0.8, "viewport"),
         [Commands.SCROLL_PAGEUP]: () => scrollRef?.scrollBy(-0.8, "viewport"),
         [Commands.BACK_TO_RAIL]: leave,
@@ -371,7 +338,6 @@ export function Canvas(props: {
                           <TaskChat
                             task={t()}
                             width={width()}
-                            log={log}
                             scrollRef={(r) => (scrollRef = r)}
                           />
                         }
@@ -408,8 +374,6 @@ export function Canvas(props: {
                   props.onSay(text);
                 }}
                 onCompose={props.onCompose}
-                talk={talk}
-                log={log}
               />
             </>
           )}
@@ -435,7 +399,6 @@ export function Canvas(props: {
                     <TaskChat
                       task={m()}
                       width={width()}
-                      log={log}
                       scrollRef={(r) => (scrollRef = r)}
                     />
                   )}
@@ -446,8 +409,6 @@ export function Canvas(props: {
                   hidden={() => false}
                   onSay={props.onSay}
                   onCompose={props.onCompose}
-                  talk={talk}
-                  log={log}
                 />
               </>
             );
@@ -637,7 +598,6 @@ function TaskHeader(props: { task: TaskRow; width: number }) {
 function TaskChat(props: {
   task: TaskRow;
   width: number;
-  log: QaLog;
   scrollRef: (r: ScrollBoxRenderable) => void;
 }) {
   const riker = useRiker();
@@ -666,16 +626,12 @@ function TaskChat(props: {
     if (t.kind === Kind.home) {
       return [
         [key(Commands.TYPE), "talk"],
-        ["alt+j/k", "cards"],
-        ["space", "fold (empty box)"],
         ["@", "name a task or project"],
       ];
     }
     if (t.kind === Kind.manager) {
       return [
         [key(Commands.TYPE), "talk to the manager"],
-        ["alt+j/k", "cards"],
-        ["space", "fold (empty box)"],
         [key(Commands.STOP), "stop its turn"],
       ];
     }
@@ -732,7 +688,7 @@ function TaskChat(props: {
         )}
       </For>
       <Show
-        when={talksInCards(props.task)}
+        when={talksInBubbles(props.task)}
         fallback={
           <For each={turns()}>
             {(turn) => (
@@ -745,12 +701,7 @@ function TaskChat(props: {
           </For>
         }
       >
-        <QaCards
-          task={props.task}
-          turns={turns()}
-          log={props.log}
-          width={props.width}
-        />
+        <ChatBubbles turns={turns()} width={props.width} />
       </Show>
       <Show when={isClosed(props.task) && props.task.kind !== Kind.home}>
         <text fg={theme.textMuted}>{closedLine(props.task)}</text>
@@ -807,9 +758,6 @@ function ChatInput(props: {
   hidden: () => boolean;
   onSay: (text: string) => void;
   onCompose: Compose;
-  // The conversation whose cards alt+j/k and space move through, if any.
-  talk: () => TaskRow | null;
-  log: QaLog;
 }) {
   const theme = useTheme();
   const riker = useRiker();
@@ -923,19 +871,6 @@ function ChatInput(props: {
         track();
       },
       [Commands.INPUT_COMPLETE]: () => (offering() ? take() : false),
-      [Commands.CARD_UP]: () => {
-        const t = props.talk();
-        return t ? props.log.move(t.id, -1) : false;
-      },
-      [Commands.CARD_DOWN]: () => {
-        const t = props.talk();
-        return t ? props.log.move(t.id, 1) : false;
-      },
-      // Space types once the box holds anything.
-      [Commands.CARD_TOGGLE]: () => {
-        const t = props.talk();
-        return t && !(input?.value ?? "") ? props.log.toggle(t.id) : false;
-      },
       [Commands.INPUT_PICK_UP]: () => {
         if (!offering()) {
           return false;

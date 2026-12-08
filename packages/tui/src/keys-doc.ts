@@ -15,7 +15,6 @@ import {
 import { Commands } from "./commands";
 import {
   BoardTab,
-  altLabeled,
   helpBindings,
   KEY_GROUPS,
   keymap,
@@ -172,7 +171,7 @@ const PLACES: {
     title: "Home",
     where: "Chat, Home selected (the Assistant), focus on the Canvas",
     scopes: ["canvas", "app"],
-    ctx: { ...task, kind: "home", cards: true },
+    ctx: { ...task, kind: "home" },
   },
   {
     id: "canvas-coding",
@@ -185,16 +184,9 @@ const PLACES: {
   {
     id: "typing",
     title: "The chat box",
-    where: "Typing in the box under a task",
+    where: "Typing in the box under a task, Home or a project's manager",
     scopes: ["input", "canvas", "app"],
     ctx: { ...task, typing: true },
-  },
-  {
-    id: "typing-home",
-    title: "The chat box on Home",
-    where: "Typing to the Assistant, or to a project's manager on its Canvas",
-    scopes: ["input", "canvas", "app"],
-    ctx: { ...task, kind: "home", typing: true, cards: true },
   },
   {
     id: "attached",
@@ -282,7 +274,7 @@ function rows(bindings: HelpBinding<HelpCtx>[]): KeyRow[] {
 function everyBinding(): HelpBinding<HelpCtx>[] {
   const seen = new Set<string>();
   return Object.keys(keymap)
-    .flatMap((scope) => getScopeBindings(keymap, scope).map(altLabeled))
+    .flatMap((scope) => getScopeBindings(keymap, scope))
     .filter((b) => {
       if (seen.has(b.cmd)) {
         return false;
@@ -340,7 +332,7 @@ export function keysDoc(): KeysDoc {
     desc: all.find((b) => b.cmd === cmd)?.desc ?? cmd,
   }));
   const scopes = Object.keys(keymap).map((scope) => {
-    const bindings = getScopeBindings(keymap, scope).map(altLabeled);
+    const bindings = getScopeBindings(keymap, scope);
     return {
       scope,
       title: SCOPE_LABELS[scope] ?? scope,

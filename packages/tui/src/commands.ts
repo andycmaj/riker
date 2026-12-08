@@ -92,10 +92,6 @@ export const Commands = {
 
   // Task pane
   BACK_TO_RAIL: "task.back",
-  // A conversation's Q/A cards (Home, a project's manager)
-  CARD_UP: "card.up",
-  CARD_DOWN: "card.down",
-  CARD_TOGGLE: "card.toggle",
 
   // Chat input
   INPUT_SUBMIT: "input.submit",

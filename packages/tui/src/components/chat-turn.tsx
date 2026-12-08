@@ -26,7 +26,8 @@ export function ChatTurn(props: {
   turn: TurnRow;
   latestAgent: boolean;
   width: number;
-  // Inside a chat bubble, which keeps its own spacing.
+  // Inside a chat bubble, which keeps its own spacing. A bubble is a
+  // conversation's answer, so it stays whole, unheaded.
   flush?: boolean;
 }) {
   const theme = useTheme();
@@ -181,8 +182,8 @@ function AgentTurn(props: {
             {props.turn.body}
           </text>
         </Match>
-        {/* Home is a conversation: every answer stays whole, unheaded. */}
-        <Match when={props.turn.author === SELF}>
+        {/* A conversation's answer stays whole, unheaded. */}
+        <Match when={props.turn.author === SELF || props.flush}>
           <box flexDirection="column" paddingLeft={indent()}>
             <Markdown
               text={props.turn.did ?? props.turn.body}

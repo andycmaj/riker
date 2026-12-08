@@ -1,7 +1,6 @@
-// Home's log and a project manager's read as Q/A cards: only the last card
-// is open, alt+j/k in the box and j/k on the Canvas move the cursor, space
-// opens or folds the card under it only while the box is empty, and a
-// project's Canvas shows its manager's conversation, never its task list.
+// Home's log and a project manager's read as a text thread of bubbles, each
+// its own card with nothing folded, and a project's Canvas shows its
+// manager's conversation, never its task list.
 
 import { afterEach, expect, test } from "bun:test";
 import { pressKeys } from "./support/keys";
@@ -32,9 +31,9 @@ afterEach(() => {
 
 function seed(taskId: number, author: string) {
   for (const [q, a] of [
-    ["first question alpha", "Alpha answer\n\nALPHADETAIL below the fold"],
-    ["second question beta", "Beta answer\n\nBETADETAIL below the fold"],
-    ["third question gamma", "Gamma answer\n\nGAMMADETAIL below the fold"],
+    ["first question alpha", "Alpha answer\n\nALPHADETAIL further down"],
+    ["second question beta", "Beta answer\n\nBETADETAIL further down"],
+    ["third question gamma", "Gamma answer\n\nGAMMADETAIL further down"],
   ]) {
     addTurn({ taskId, role: TurnRole.you, author: "you", body: q });
     addTurn({ taskId, role: TurnRole.agent, author, body: a });
@@ -42,7 +41,7 @@ function seed(taskId: number, author: string) {
 }
 
 async function start() {
-  home = mkdtempSync(join(tmpdir(), "riker-qa-cards-"));
+  home = mkdtempSync(join(tmpdir(), "riker-chat-bubbles-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
   const setup = await testRender(() => <App engine={engine} />, {
@@ -68,70 +67,64 @@ async function start() {
     await settle();
   };
   const frame = () => setup.captureCharFrame();
-  // QA_FRAMES=<file> keeps the last frame for a look.
+  // BUBBLE_FRAMES=<file> keeps the last frame for a look.
   const keep = () => {
-    if (process.env.QA_FRAMES) {
-      writeFileSync(process.env.QA_FRAMES, `${frame()}\n`);
+    if (process.env.BUBBLE_FRAMES) {
+      writeFileSync(process.env.BUBBLE_FRAMES, `${frame()}\n`);
     }
   };
+  // The background behind a text, and behind the Canvas's own hint line.
+  const bg = (want: string) => {
+    for (const line of setup.captureSpans().lines) {
+      const span = line.spans.find((s) => s.text.includes(want));
+      if (span) {
+        return span.bg.toInts();
+      }
+    }
+    throw new Error(`no span holds ${want}`);
+  };
+  const canvasBg = () => bg("@");
   await settle();
-  return { press, type, frame, settle, keep };
+  return { press, type, frame, settle, keep, bg, canvasBg };
 }
 
-test("Home folds all but the last Q/A; alt+j/k and space work from the box", async () => {
+test("Home shows every turn, each its own card: questions left, answers right", async () => {
   home = undefined;
   const ui = await start();
   seed(homeTask().id, SELF);
   await ui.press("g,h");
   await ui.settle(120);
 
-  let f = ui.frame();
-  expect(f).toContain("first question alpha");
-  expect(f).toContain("Alpha answer");
-  expect(f).not.toContain("ALPHADETAIL");
-  expect(f).not.toContain("BETADETAIL");
-  expect(f).toContain("GAMMADETAIL");
-  // Read like a text thread: the question on the left, the answer on the
-  // right, open or folded.
-  const col = (text: string) =>
-    f
-      .split("\n")
-      .find((l) => l.includes(text))!
-      .indexOf(text);
-  expect(col("GAMMADETAIL")).toBeGreaterThan(col("third question gamma") + 20);
+  const f = ui.frame();
+  for (const word of ["ALPHADETAIL", "BETADETAIL", "GAMMADETAIL"]) {
+    expect(f).toContain(word);
+  }
+  const line = (text: string) => f.split("\n").find((l) => l.includes(text))!;
+  const col = (text: string) => line(text).indexOf(text);
   expect(col("Alpha answer")).toBeGreaterThan(col("first question alpha") + 20);
+  expect(col("GAMMADETAIL")).toBeGreaterThan(col("third question gamma") + 20);
 
-  // alt+k onto the second card; space, with the box empty, opens it.
-  await ui.press("k", { meta: true });
-  await ui.press(" ");
-  f = ui.frame();
-  expect(f).toContain("BETADETAIL");
-  expect(f).toContain("GAMMADETAIL");
+  // No box around a question and its answers: the bubble's own rule is the
+  // only one in front of its words.
+  const before = (text: string) => line(text).slice(0, col(text));
+  const canvasPart = (text: string) =>
+    before(text).slice(before(text).lastIndexOf("│") + 1);
+  expect(canvasPart("first question alpha").match(/┃/g)?.length).toBe(1);
 
-  // Once the box holds text, space types and the card stays as it is.
-  await ui.type("hi there");
-  await ui.press(" ");
-  f = ui.frame();
-  expect(f).toContain("hi there");
-  expect(f).toContain("BETADETAIL");
+  // Each bubble is a card: the card background, not the Canvas's.
+  const ask = ui.bg("first question alpha");
+  expect(ui.bg("Alpha answer")).toEqual(ask);
+  expect(ui.bg("ALPHADETAIL")).toEqual(ask);
+  expect(ui.canvasBg()).not.toEqual(ask);
+  ui.keep();
 
-  // alt+j back down to the last card, then fold it from the Canvas (esc
-  // leaves the box; space there needs no empty box).
-  await ui.press("j", { meta: true });
+  // Space folds nothing: there is nothing to fold.
   await ui.press("ESCAPE");
   await ui.press(" ");
-  f = ui.frame();
-  expect(f).not.toContain("GAMMADETAIL");
-
-  // j/k on the Canvas move card to card; g,g goes to the first.
-  await ui.press("g,g");
-  await ui.press(" ");
-  ui.keep();
-  f = ui.frame();
-  expect(f).toContain("ALPHADETAIL");
+  expect(ui.frame()).toContain("GAMMADETAIL");
 });
 
-test("a project's Canvas is its manager's conversation, as cards, with no task list", async () => {
+test("a project's Canvas is its manager's conversation, with no task list", async () => {
   const ui = await start();
   const project = listProjects().find((p) => tasksForProject(p.id).length > 0);
   if (!project) {
@@ -151,7 +144,7 @@ test("a project's Canvas is its manager's conversation, as cards, with no task l
   const f = ui.frame();
   expect(f).toContain(`Project · ${project.name}`);
   expect(f).toContain("first question alpha");
-  expect(f).not.toContain("ALPHADETAIL");
+  expect(f).toContain("ALPHADETAIL");
   expect(f).toContain("GAMMADETAIL");
   // The rail lists the task; the Canvas, right of it, does not.
   const canvasCol = f

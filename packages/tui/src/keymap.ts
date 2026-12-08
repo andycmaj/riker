@@ -216,6 +216,11 @@ export const FILTER_COMMANDS = [
   Commands.FILTER_9,
 ] as const;
 
+// A status pill as its keys name it: the mark the bar draws, then its name.
+export function filterLabel(f: { mark: string; filter: string }): string {
+  return `${f.mark} ${f.filter}`;
+}
+
 // The status filters narrow the tasks lens only.
 const tasksLens = (c: HelpCtx) => !c.prLens;
 
@@ -249,12 +254,13 @@ const railFilters: BindingSpec<HelpCtx>[] = [
     help: "my PRs",
     desc: "lens: my open PRs, by repo, instead of the tasks (again: back)",
   },
-  // One desc for all, so the ? help shows them as one "f1-f9" row; the
-  // rail's filter bar names each pill beside its digit.
-  ...RAIL_FILTERS.map((_, i) => ({
+  // Each named by its pill's mark and name, since the bar shows only marks
+  // and counts: the which-key popup and the ? help say which is which.
+  ...RAIL_FILTERS.map((f, i) => ({
     key: `f,${i + 1}`,
     cmd: FILTER_COMMANDS[i],
-    desc: "filter: toggle that status pill (the bar above the rail)",
+    help: filterLabel(f),
+    desc: `filter: ${filterLabel(f)} (${f.word})`,
     relevant: tasksLens,
   })),
 ];

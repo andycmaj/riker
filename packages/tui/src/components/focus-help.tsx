@@ -22,8 +22,7 @@ import {
 import { KEY_GROUPS, SCOPE_LABELS, type HelpCtx } from "../keymap";
 import { useFocusBindings } from "./footer";
 
-// Rows that say the same thing are one row: the rail's filter pills are
-// "f1-f9", not nine lines.
+// Rows that say the same thing are one row, digit keys in a run as "f1-f9".
 function mergeByDesc(rows: HelpRow[]): HelpRow[] {
   const out: HelpRow[] = [];
   for (const row of rows) {

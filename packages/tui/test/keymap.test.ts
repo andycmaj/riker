@@ -4,6 +4,7 @@ import {
   getHelpItems,
   getScopeBindings,
   keyStrokes,
+  whichKeyEntries,
 } from "@andycmaj/opentui-app";
 import { Commands } from "../src/commands";
 import { ChildKind } from "../src/rail-child";
@@ -274,6 +275,26 @@ test("each rail filter pill is f and its digit", () => {
   );
   expect(pills.length).toBe(RAIL_FILTERS.length);
   expect(new Set(pills.map((b) => b.cmd)).size).toBe(RAIL_FILTERS.length);
+});
+
+test("each filter key names its pill's name and mark, where it is listed", () => {
+  const reachable = ["rail", "app"].flatMap((scope) =>
+    getScopeBindings(keymap, scope),
+  );
+  const popup = whichKeyEntries(reachable, "f", KEY_GROUPS, base());
+  const help = helpBindings(reachable, base());
+  RAIL_FILTERS.forEach((f, i) => {
+    const key = String(i + 1);
+    const entry = popup.find((e) => e.key === key);
+    expect(entry?.desc).toContain(f.filter);
+    expect(entry?.desc).toContain(f.mark);
+    const row = help.find((b) => b.strokes?.join(",") === `f,${key}`);
+    expect(row?.desc).toContain(f.filter);
+    expect(row?.desc).toContain(f.mark);
+    expect(row?.help).toContain(f.filter);
+    expect(row?.help).toContain(f.mark);
+  });
+  expect(new Set(popup.map((e) => e.desc)).size).toBe(popup.length);
 });
 
 test("the Board lists each tab's own keys", () => {

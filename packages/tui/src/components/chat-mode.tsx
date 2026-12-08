@@ -12,7 +12,6 @@ import { isClosed, taskRef } from "@riker/core/rows";
 import { AgentState, Kind } from "@riker/core/types";
 import type { HelpCtx } from "../keymap";
 import { Canvas, showsTabs } from "./canvas";
-import { talksInCards } from "./qa-cards";
 import { RikerFooter, WHICH_KEY_INSET } from "./footer";
 import { Rail, RAIL_WIDTH } from "./rail";
 import { useShell } from "./shell";
@@ -197,7 +196,6 @@ export function ChatMode() {
         coding: false,
         started: false,
         pr: false,
-        cards: Boolean(manager),
         inProject: true,
       };
     }
@@ -232,7 +230,6 @@ export function ChatMode() {
         : riker.taskPr(t) !== null,
       child,
       closed: isClosed(t),
-      cards: talksInCards(t),
       inProject: t.project_id !== null,
       actions: actionsFor(riker.desk.config(), riker.task(t.id) ?? t).map(
         (a) => a.name,

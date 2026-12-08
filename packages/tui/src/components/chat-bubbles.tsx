@@ -104,6 +104,8 @@ function Bubble(props: {
       maxWidth={props.max}
       marginBottom={1}
       paddingTop={1}
+      // An answer's turn already ends on a blank row.
+      paddingBottom={props.side === "left" ? 1 : 0}
       paddingLeft={2}
       paddingRight={2}
       border={[props.side]}

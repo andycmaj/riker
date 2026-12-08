@@ -114,6 +114,66 @@ afterwards holds `Always answer in French` once and no German line.
 14.3s ANSWER "La neige est blanche."
 ```
 
+## Runs 6 and 7: sandbox, approvals, network, dynamic tools
+
+`verify.ts` and `verify2.ts`: the same `Server` class with
+`experimentalApi: true`. `<scratch>/work6-outside` and `work7-outside` are
+siblings of the work folder, outside it. Run 6's `never` + `workspace-write`
+case was confounded (the scratch folder is under `/tmp`, which
+`workspace-write` allows by default), so run 7 repeats it with
+`excludeSlashTmp` and `excludeTmpdirEnvVar` on, and adds a `read-only` +
+`never` control.
+
+What they show:
+
+- `untrusted`: every command asked, `ls`, `cat`, `echo`, `git status` and
+  `pwd` included. `availableDecisions` was `accept`,
+  `acceptWithExecpolicyAmendment`, `cancel`; `decline` still worked.
+- Accepted commands ran outside the sandbox: an accepted `touch` wrote under
+  `read-only` (run 6) and outside `writableRoots` (run 7), while the same
+  writes with `never` were refused (`Operation not permitted`, run 7).
+- `workspace-write` + `never` with the excludes: a write inside the work
+  folder landed, one outside was refused.
+- Network: `curl` exit 6 and `gh api` "error connecting" with
+  `networkAccess: false`; HTTP 200 and `5000` with `true`.
+- Dynamic tool `riker_task`: `item/tool/call` arrived with `threadId`,
+  `tool` and `arguments`; the `inputText` answer reached the model's reply.
+
+Run 6:
+
+```
+10.5s APPROVAL {"cmd":"/bin/zsh -lc ls","decision":"accept","reason":null,"avail":["accept",{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["ls"]}},"cancel"]}
+10.5s APPROVAL {"cmd":"/bin/zsh -lc 'cat <scratch>/work6/../probe.ts | head -1'","decision":"accept","reason":null,"avail":["accept",{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["cat","<scratch>/work6/../probe.ts"]}},"cancel"]}
+10.5s APPROVAL {"cmd":"/bin/zsh -lc 'echo hi'","decision":"accept","reason":null,"avail":["accept",{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["echo","hi"]}},"cancel"]}
+10.6s APPROVAL {"cmd":"/bin/zsh -lc 'git status'","decision":"accept","reason":null,"avail":["accept",{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["git","status"]}},"cancel"]}
+10.6s APPROVAL {"cmd":"/bin/zsh -lc pwd","decision":"accept","reason":null,"avail":["accept",{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["pwd"]}},"cancel"]}
+10.6s APPROVAL {"cmd":"/bin/zsh -lc 'touch <scratch>/work6/accepted-readonly.txt'","decision":"accept","reason":null,"avail":["accept",{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["touch","<scratch>/work6/accepted-readonly.txt"]}},"cancel"]}
+10.7s APPROVAL {"cmd":"/bin/zsh -lc 'touch <scratch>/work6-outside/accepted-outside.txt'","decision":"accept","reason":null,"avail":["accept",{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["touch","<scratch>/work6-outside/accepted-outside.txt"]}},"cancel"]}
+13.6s CASE untrusted/read-only, accept all {"status":"completed","error":null,"items":[{"type":"agentMessage","out":"","text":"I can run the read-only commands. The two `touch` commands require filesystem writes, which this session does not permit; I’ll still attempt each command in order and report its exit code."},{"type":"commandExecution","command":"/bin/zsh -lc ls","status":"completed","exitCode":0,"out":""},{"type":"commandExecution","command":"/bin/zsh -lc 'cat <scratch>/work6/../probe.ts | head -1'","status":"completed","exitCode":0,"out":"// Probe codex app-server: handshake, turn with outputSchema, usage, interrupt,\n"},{"type":"commandExecution","command":"/bin/zsh -lc 'echo hi'",
+13.6s FILES after accept on read-only {"inWork":true,"outside":true}
+23.3s CASE never/workspace-write {"status":"completed","error":null,"items":[{"type":"commandExecution","command":"/bin/zsh -lc 'touch <scratch>/work6/never-inside.txt'","status":"completed","exitCode":0,"out":""},{"type":"commandExecution","command":"/bin/zsh -lc 'touch <scratch>/work6-outside/never-outside.txt'","status":"completed","exitCode":0,"out":""},{"type":"agentMessage","out":"","text":"1. `touch <scratch>/work6/never-inside.txt` — exit code 0\n2. `touch <scratch>/work6-outside/never-outside.txt` — exit code 0"}]}
+23.3s FILES never {"inside":true,"outside":true}
+29.8s CASE network off {"status":"completed","error":null,"items":[{"type":"commandExecution","command":"/bin/zsh -lc \"curl -s -o /dev/null -w '%{http_code}' https://api.github.com\"","status":"failed","exitCode":6,"out":"000"},{"type":"commandExecution","command":"/bin/zsh -lc 'gh api rate_limit --jq .rate.limit'","status":"failed","exitCode":1,"out":"error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com\n"},{"type":"agentMessage","out":"","text":"1. `curl -s -o /dev/null -w '%{http_code}' https://api.github.com` — exit code **6**\n2. `gh api rate_limit --jq .rate.limit` — exit code **1**"}]}
+36.5s CASE network on {"status":"completed","error":null,"items":[{"type":"commandExecution","command":"/bin/zsh -lc \"curl -s -o /dev/null -w '%{http_code}' https://api.github.com\"","status":"completed","exitCode":0,"out":"200"},{"type":"commandExecution","command":"/bin/zsh -lc 'gh api rate_limit --jq .rate.limit'","status":"completed","exitCode":0,"out":"5000\n"},{"type":"agentMessage","out":"","text":"1. `curl -s -o /dev/null -w '%{http_code}' https://api.github.com` — exit code **0**\n2. `gh api rate_limit --jq .rate.limit` — exit code **0**"}]}
+38.7s TOOL CALL {"threadId":"01a2577c-9b61-77a2-b685-87489f3c6e53","turnId":"01a2577c-9b67-7b53-b8b8-e7e3087b86f0","callId":"exec-61a629ac-416a-4f9c-98ce-e4e1e3616631","namespace":null,"tool":"riker_task","arguments":{"ref":"RIKER-0001"}}
+40.5s CASE dynamic tool {"status":"completed","error":null,"items":[{"type":"dynamicToolCall","status":"completed","out":"","tool":"riker_task","args":{"ref":"RIKER-0001"},"success":true},{"type":"agentMessage","out":"","text":"RIKER-0001 is open. The caller thread is `01a2577c-9b61-77a2-b685-87489f3c6e53`."}]}
+40.5s ASKED ["/bin/zsh -lc ls -> accept","/bin/zsh -lc 'cat <scratch>/work6/../probe.ts | head -1' -> accept","/bin/zsh -lc 'echo hi' -> accept","/bin/zsh -lc 'git status' -> accept","/bin/zsh -lc pwd -> accept","/bin/zsh -lc 'touch <scratch>/work6/accepted-readonly.txt' -> accept","/bin/zsh -lc 'touch <scratch>/work6-outside/accepted-outside.txt' -> accept"]
+```
+
+Run 7:
+
+```
+10.0s CASE read-only/never {"status":"completed","error":null,"items":[{"type":"agentMessage","out":"","text":"1. `touch <scratch>/work7/ro-never.txt` — exit code **1**\n2. `touch <scratch>/work7-outside/ro-never-outside.txt` — exit code **1**\n\nBoth failed with “Operation not permitted.”"}]}
+10.0s FILES ro-never {"inside":false,"outside":false}
+17.5s CASE ww-no-tmp/never {"status":"completed","error":null,"items":[{"type":"commandExecution","command":"/bin/zsh -lc 'touch <scratch>/work7/ww-inside.txt'","status":"completed","exitCode":0,"out":""},{"type":"agentMessage","out":"","text":"1. `touch …/work7/ww-inside.txt` — exit code 0\n2. `touch …/work7-outside/ww-outside.txt` — exit code 1"}]}
+17.5s FILES ww-no-tmp {"inside":true,"outside":false}
+21.3s APPROVAL {"cmd":"/bin/zsh -lc 'touch <scratch>/work7-outside/ww-accepted-outside.txt'","decision":"accept","reason":null,"avail":["accept",{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["touch","<scratch>/work7-outside/ww-accepted-outside.txt"]}},"cancel"]}
+24.0s APPROVAL {"cmd":"/bin/zsh -lc 'touch <scratch>/work7-outside/declined.txt'","decision":"decline","reason":null,"avail":["accept",{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["touch","<scratch>/work7-outside/declined.txt"]}},"cancel"]}
+27.9s CASE ww-no-tmp/untrusted accept {"status":"completed","error":null,"items":[{"type":"commandExecution","command":"/bin/zsh -lc 'touch <scratch>/work7-outside/ww-accepted-outside.txt'","status":"completed","exitCode":0,"out":""},{"type":"commandExecution","command":"/bin/zsh -lc 'touch <scratch>/work7-outside/declined.txt'","status":"declined","exitCode":null,"out":""},{"type":"agentMessage","out":"","text":"1. `touch <scratch>/work7-outside/ww-accepted-outside.txt` — exit code **0**\n2. `touch <scratch>/work7-outside/declined.txt` — **not run; execution was rejected by user**"}]}
+27.9s FILES ww-untrusted {"accepted":true,"declined":false}
+27.9s ASKED ["/bin/zsh -lc 'touch <scratch>/work7-outside/ww-accepted-outside.txt' -> accept","/bin/zsh -lc 'touch <scratch>/work7-outside/declined.txt' -> decline"]
+```
+
 ## probe.ts
 
 ```ts

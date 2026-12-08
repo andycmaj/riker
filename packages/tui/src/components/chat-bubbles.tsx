@@ -85,7 +85,7 @@ export function ChatBubbles(props: { turns: TurnRow[]; width: number }) {
 // How much of the Canvas a bubble may take, so each side's lean shows.
 const BUBBLE_SHARE = 0.8;
 // A bubble's rule and padding.
-const BUBBLE_FRAME = 3;
+const BUBBLE_FRAME = 5;
 
 // A message bubble: the owner's on the left, Riker's on the right, each as
 // wide as its words up to `max`, with a rule on its outer side. The bubble
@@ -103,8 +103,9 @@ function Bubble(props: {
       alignSelf={props.side === "left" ? "flex-start" : "flex-end"}
       maxWidth={props.max}
       marginBottom={1}
-      paddingLeft={1}
-      paddingRight={1}
+      paddingTop={1}
+      paddingLeft={2}
+      paddingRight={2}
       border={[props.side]}
       borderStyle="heavy"
       borderColor={props.color}

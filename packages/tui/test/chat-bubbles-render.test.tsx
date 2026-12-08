@@ -189,9 +189,9 @@ test("every bubble from the owner or a thread keeps its header over its words in
     "right after the thread",
     "last word",
   ]) {
-    expect(above(body)).toMatch(/┃ You · /);
+    expect(above(body)).toMatch(/┃ +You · /);
   }
-  expect(above("heard from a thread")).toMatch(/┃ Dana · /);
+  expect(above("heard from a thread")).toMatch(/┃ +Dana · /);
 });
 
 test("a project's Canvas is its manager's conversation, with no task list", async () => {

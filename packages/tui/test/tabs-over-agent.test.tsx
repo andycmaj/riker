@@ -1,5 +1,5 @@
 // A task's tab (g,b g,n g,u) shows over its live agent instead of attaching
-// to it, and g,c brings the agent back, attached. Pressed through the real
+// to it, and g,a brings the agent back, attached. Pressed through the real
 // App with a stand-in agent.
 
 import { afterEach, expect, test } from "bun:test";
@@ -81,25 +81,25 @@ async function boot() {
   return { frame, press, until, bytes, goTo };
 }
 
-test("g,b shows the Brief over a live agent; g,c brings the agent back attached", async () => {
+test("g,b shows the Brief over a live agent; g,a brings the agent back attached", async () => {
   const { frame, press, until, bytes, goTo } = await boot();
   await goTo("CSV import");
   expect(await until(() => frame().includes("agent-up"))).toBe(true);
 
   await press("g,b");
-  expect(await until(() => frame().includes("gc Agent"))).toBe(true);
+  expect(await until(() => frame().includes("ga Agent"))).toBe(true);
   expect(frame()).toContain("gb Brief");
   expect(frame()).not.toContain("agent-up");
   expect(frame()).not.toContain("[attached]");
 
   await press("g,u");
-  expect(frame()).toContain("gc Agent");
+  expect(frame()).toContain("ga Agent");
   expect(frame()).not.toContain("[attached]");
 
-  await press("g,c");
+  await press("g,a");
   expect(await until(() => frame().includes("[attached]"))).toBe(true);
   expect(frame()).toContain("agent-up");
-  expect(frame()).not.toContain("gc Agent");
+  expect(frame()).not.toContain("ga Agent");
   // None of the keys reached the agent.
   expect(bytes()).toEqual([]);
 });

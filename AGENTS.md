@@ -620,7 +620,7 @@ Tests live beside their package (`packages/<name>/test/`).
   goes Home.
 - A task's tab (`g,b`, `g,n`, `g,u`) shows over its live agent's terminal
   instead of attaching to it (`tabsOverAgent`, `task-tabs.tsx`), and the
-  tab bar offers the agent back: `g,c` shows it again, attached.
+  tab bar offers the agent back: `g,a` shows it again, attached.
 - A default ctrl chord must reach Riker inside tmux with `extended-keys`
   off: never `ctrl+j/m/i/h` (the newline, Enter, Tab and Backspace bytes),
   `ctrl+b` (tmux's prefix), `ctrl+h/j/k/l` (vim-tmux-navigator) or `ctrl+[`

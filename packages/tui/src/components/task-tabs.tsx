@@ -68,7 +68,7 @@ export function pickTab(taskId: number, tab: TaskTab): void {
 }
 
 // Tasks whose tabs cover their live agent's terminal: the owner went to a
-// tab while it ran. Going to the Canvas (g,c) brings the agent back.
+// tab while it ran. Going to the Canvas (g,a) brings the agent back.
 const [overAgent, setOverAgent] = createSignal<ReadonlySet<number>>(new Set());
 
 // A tab the owner went to: shown even over a live agent.

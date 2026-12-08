@@ -74,7 +74,7 @@ leader).
    - chord: `{modifier}+{key}`, `ctrl+\`
    - single key: `:`, `F` (an uppercase letter is a key, not a modifier)
    - sequence: `{key},{key}` within a window, `g,r`, `f,1`, `k,j`
-3. **Navigation is vim-style `g` sequences**: `g,r` rail, `g,c` Canvas,
+3. **Navigation is vim-style `g` sequences**: `g,r` rail, `g,a` Canvas,
    `g,i` Inbox, ... Detaching from an attached terminal is `ctrl+\`.
 4. **Unique keys per scope.** No key is bound to two commands in one
    scope; a move that today shares a letter by row gets its own sequence
@@ -140,9 +140,9 @@ new. In short:
 - Chords: `ctrl+\` detach, `ctrl+e` rail, `ctrl+z` undo, `ctrl+c` quit;
   in the box `ctrl+g` ($EDITOR) and `alt+j/k` (cards).
 - Typed fast: `k,j` from the box or an attached agent to the rail.
-- Groups: `g` go to (`g,g` top, `g,r` rail, `g,c` Canvas, `g,h` Home,
+- Groups: `g` go to (`g,g` top, `g,r` rail, `g,a` Canvas, `g,h` Home,
   `g,v` view, `g,b/n/u` Canvas tabs, `g,w/o/k/i/$/d` Board tabs, `g,t` a
-  row's task, `g,a` tmux), `t` task, `x` clear (`x,i` ignore, `x,a`
+  row's task, `g,s` tmux), `t` task, `x` clear (`x,i` ignore, `x,a`
   archive), `a` agent, `d` draft, `o` open, `p` project, `y` a System
   task's proposal, `f` rail filter, `i` Inbox, `w` Wins, `D` Docs tab, `r`
   Riker.

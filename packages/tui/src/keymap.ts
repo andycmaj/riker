@@ -341,7 +341,7 @@ const agentKeys = (
     relevant: (c) => Boolean(c.actionRunning),
   },
   {
-    key: "g,a",
+    key: "g,s",
     cmd: Commands.JUMP,
     help: "tmux",
     desc: "jump your tmux client to the agent's or project's window",
@@ -620,7 +620,7 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       desc: "go to the rail",
     },
     {
-      key: "g,c",
+      key: "g,a",
       cmd: Commands.GOTO_CANVAS,
       help: "canvas",
       desc: "go to the Canvas (a task's live agent: attached)",

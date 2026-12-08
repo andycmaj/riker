@@ -2,7 +2,7 @@
 // over its tabs, Brief, Notes and Updates (task-tabs.tsx), or, while a
 // coding agent's terminal is open, that terminal (or ghdash on its PR,
 // while the owner has that open), with the draft pinned above the box. A
-// tab the owner goes to (g,b g,n g,u) covers the agent until g,c.
+// tab the owner goes to (g,b g,n g,u) covers the agent until g,a.
 // Home, a project's manager and a System task are their chat. A coding
 // task has no box: its agent is talked to in its terminal.
 

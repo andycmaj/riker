@@ -175,13 +175,16 @@ test("tab shows every action, grouped, and back", async () => {
   expect(shown).toContain("All commands");
   expect(shown).toContain(ALL_ON);
   expect(shown).toContain(PaletteGroup.row);
+  // A filter reaches an app-wide entry whatever fits the first page.
+  await type("keyboard help");
+  shown = frame();
   expect(shown).toContain(PaletteGroup.anywhere);
-  // The app-wide group's first entry, on All's first page.
-  expect(shown).toContain("Quit");
+  expect(shown).toContain("Keyboard help");
   await tab();
   shown = frame();
   expect(shown).toContain(CONTEXT_ON);
-  expect(shown).not.toContain("Quit");
+  expect(shown).not.toContain("Keyboard help");
+  expect(shown).toContain("No match here.");
 });
 
 test("the query stays across the toggle, and a key's entry does what the key does", async () => {

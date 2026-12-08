@@ -21,6 +21,7 @@ import {
   type MuxSession,
   type MuxState,
 } from "./mux";
+import type { MadeCheckout } from "./action-runs";
 import { paths } from "./paths";
 import { readyReview, type ReviewStart } from "./pr-head";
 import { checkMapped, pathNeed, repoPath, type PathNeed } from "./repos";
@@ -431,7 +432,8 @@ async function makeWorktree(
 }
 
 export type CheckoutResult =
-  | { type: "ready"; task: TaskRow }
+  // made: the worktree this call made, for a cancel to take back.
+  | { type: "ready"; task: TaskRow; made?: MadeCheckout }
   | { type: "needs-path"; need: PathNeed }
   | { type: "failed"; error: string };
 
@@ -478,13 +480,17 @@ export async function ensureCheckout(
     }
     const project = task.project_id ? store.getProject(task.project_id) : null;
     const made = await makeWorktree(config, task, project, path, branch, false);
-    store.addTurn({
+    const said = store.addTurn({
       taskId,
       role: TurnRole.trigger,
       body: `Made its worktree ${made.path} on ${made.branch}, with no agent started.`,
     });
     log.info("checkout made", { task: taskId, branch: made.branch });
-    return { type: "ready", task: store.getTask(taskId)! };
+    return {
+      type: "ready",
+      task: store.getTask(taskId)!,
+      made: { path: made.path, branch: task.branch, turnId: said.id },
+    };
   } catch (err) {
     log.error("checkout failed", { task: taskId, err });
     return {
@@ -492,6 +498,42 @@ export async function ensureCheckout(
       error: err instanceof Error ? err.message : String(err),
     };
   }
+}
+
+// A worktree ensureCheckout made, taken back when the action it was made for
+// is cancelled: removed (wt refuses a dirty tree), and the task's branch and
+// the turn that said so put back. Kept when anything else has taken it up
+// since (an agent started there). Returns why it was kept, if it was.
+export async function undoCheckout(
+  config: RikerConfig,
+  taskId: number,
+  made: MadeCheckout,
+): Promise<string | null> {
+  const task = store.getTask(taskId);
+  if (!task || task.worktree !== made.path) {
+    return null;
+  }
+  if (await liveWindow(taskId)) {
+    return "an agent works there now";
+  }
+  // wt switch answers the main checkout when its branch is out there: the
+  // owner's own, never Riker's to remove.
+  const at = mux().inspectCheckout(made.path).kind;
+  const path = repoPath(config, task.repo);
+  if (at !== "checkout" && at !== "missing" && task.branch && path) {
+    try {
+      await mux().removeWorktree(path, task.branch);
+    } catch (err) {
+      log.warn("cancelled checkout kept", { task: taskId, err });
+      return err instanceof Error ? err.message : String(err);
+    }
+  }
+  store.batch(() => {
+    store.updateTask(taskId, { worktree: null, branch: made.branch });
+    store.deleteTurn(made.turnId);
+  });
+  log.info("checkout taken back", { task: taskId });
+  return null;
 }
 
 function recordStart(

@@ -69,6 +69,9 @@ interface RikerContextValue extends ReadModel {
   // A start asked and not answered yet (desk.isStarting): the row and the
   // Canvas say "starting" until the agent is up or the start fails.
   isStarting: (taskId: number) => boolean;
+  // A task action set up or running on it (desk.actionsRunning): a,x
+  // cancels it.
+  actionRunning: (taskId: number) => boolean;
   // Every row, folded ones included.
   rail: Accessor<RailSection[]>;
   items: Accessor<RailItem[]>;
@@ -217,6 +220,10 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
   const motion = () => motionOn(engine.desk.config());
   const [starting, setStarting] = createSignal<ReadonlySet<number>>(new Set());
   const isStarting = (taskId: number) => starting().has(taskId);
+  const [actionRuns, setActionRuns] = createSignal<ReadonlySet<number>>(
+    new Set(),
+  );
+  const actionRunning = (taskId: number) => actionRuns().has(taskId);
   const [now, setNow] = createSignal(new Date());
   const [frame, setFrame] = createSignal(0);
   const [mode, setMode] = createSignal<ViewMode>(ViewMode.chat);
@@ -238,6 +245,7 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
       applyLinks(s);
     });
     const offStarting = engine.desk.onStarting(setStarting);
+    const offActionRuns = engine.desk.onActionRuns(setActionRuns);
     let seen = dataVersion();
     const poll = setInterval(() => {
       const v = dataVersion();
@@ -252,6 +260,7 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
       offChange();
       offStatus();
       offStarting();
+      offActionRuns();
       clearInterval(poll);
       clearInterval(clock);
       for (const t of trackers.values()) {
@@ -660,6 +669,7 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
         now,
         spinner,
         isStarting,
+        actionRunning,
         rail,
         items,
         shownRail,

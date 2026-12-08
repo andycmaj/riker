@@ -17,6 +17,12 @@ import {
 import type { BatchPlan, FilePatch } from "./batches";
 import { GuideStage, type GuideProgress } from "./progress";
 
+export class GuideCancelled extends Error {
+  constructor() {
+    super("cancelled");
+  }
+}
+
 export type GuideAsk = (
   prompt: string,
   label: string,
@@ -70,8 +76,17 @@ export async function reviewInBatches(opts: {
   commits: string;
   ask: GuideAsk;
   progress?: (p: GuideProgress) => void;
+  // Aborted, no call is sent after; the run rejects once those in flight
+  // settle, so nothing is left reading the checkout.
+  signal?: AbortSignal;
 }): Promise<GuideRun | { error: string; answer?: string }> {
-  const { plan, ask } = opts;
+  const { plan, signal } = opts;
+  const ask: GuideAsk = (prompt, label) => {
+    if (signal?.aborted) {
+      return Promise.reject(new GuideCancelled());
+    }
+    return opts.ask(prompt, label);
+  };
   const progress = opts.progress ?? (() => {});
   const denied: string[] = [];
   const gaps = plan.tooLarge.length
@@ -158,7 +173,7 @@ export async function reviewInBatches(opts: {
     const chunk = plan.batches.slice(k, k + CONCURRENCY);
     sent += chunk.length;
     tell();
-    await Promise.all(
+    const settled = await Promise.allSettled(
       chunk.map((_, i) =>
         one(k + i).finally(() => {
           done++;
@@ -166,6 +181,10 @@ export async function reviewInBatches(opts: {
         }),
       ),
     );
+    const failed = settled.find((r) => r.status === "rejected");
+    if (failed) {
+      throw failed.reason;
+    }
   }
   if (unanswered.length) {
     gaps.push(

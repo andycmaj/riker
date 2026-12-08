@@ -56,6 +56,14 @@ import {
   type ActionResult,
 } from "./run-action";
 import { ReviewEnd, reviewExit } from "./guide-turn";
+import {
+  beginRun,
+  cancelRuns,
+  endRun,
+  onRunsChange,
+  runningOn,
+  type ActionRunEntry,
+} from "./action-runs";
 import { capReached } from "./spend";
 import {
   ActionEvent,
@@ -559,6 +567,7 @@ export class Desk {
     taskId: number,
     name: string,
     opts: { whole?: boolean } = {},
+    entry?: ActionRunEntry,
   ):
     | { error: string }
     | { title: string; turnId?: number; done: Promise<ActionResult> } {
@@ -578,7 +587,107 @@ export class Desk {
     if (why) {
       return { error: why };
     }
-    return this.startAction(config, task, spec, undefined, opts.whole);
+    return this.startAction(config, task, spec, undefined, opts.whole, entry);
+  }
+
+  // The owner's run of an action, setup and all: its worktree made
+  // (prepareAction), then the run (runAction), both under one entry that
+  // cancelAction aborts. A cancel at any point takes the setup back: the
+  // action's turn goes, and a worktree made for it is removed. `needs`
+  // stops with nothing made; the caller asks and calls again.
+  async launchAction(
+    taskId: number,
+    name: string,
+    opts: { whole?: boolean } = {},
+  ): Promise<
+    | { type: "needs"; need: PathNeed }
+    | { type: "failed"; error: string }
+    | { type: "cancelled"; text: string }
+    | {
+        type: "started";
+        title: string;
+        turnId?: number;
+        done: Promise<ActionResult>;
+      }
+  > {
+    const entry = beginRun(taskId, name);
+    if (!entry) {
+      return { type: "failed", error: `${name} is already running here` };
+    }
+    const title = actionNamed(this.config(), name)?.title ?? name;
+    const cancelled = async () => {
+      await this.undoSetup(entry);
+      endRun(entry);
+      return { type: "cancelled" as const, text: `${title}: cancelled` };
+    };
+    let ready: Awaited<ReturnType<Desk["prepareAction"]>>;
+    try {
+      ready = await this.prepareAction(taskId, name, entry);
+    } catch (err) {
+      endRun(entry);
+      throw err;
+    }
+    if (entry.abort.signal.aborted) {
+      return cancelled();
+    }
+    if (ready.type !== "ready") {
+      endRun(entry);
+      return ready;
+    }
+    const started = this.runAction(taskId, name, opts, entry);
+    if ("error" in started) {
+      endRun(entry);
+      return { type: "failed", error: started.error };
+    }
+    const done = started.done
+      .then(async (r) => {
+        if (r.cancelled) {
+          await this.undoSetup(entry);
+        }
+        return r;
+      })
+      .finally(() => endRun(entry));
+    return { type: "started", ...started, done };
+  }
+
+  // Cancels the actions running on a task, in setup or at their model
+  // calls; each takes its own setup back as it unwinds. Says what it did.
+  // Nothing to undo: what it cancels is taken back.
+  cancelAction(taskId: number): { ok: boolean; text: string } {
+    const ref = store.taskRef(taskId);
+    const stopped = cancelRuns(taskId);
+    if (stopped.length === 0) {
+      return { ok: false, text: `${ref}: no action is setting up` };
+    }
+    return { ok: true, text: `${ref}: cancelling ${stopped.join(", ")}...` };
+  }
+
+  // The actions running on a task now (a setup or its run).
+  actionsRunning(taskId: number): string[] {
+    return runningOn(taskId).map((r) => r.name);
+  }
+
+  onActionRuns(listener: (taskIds: ReadonlySet<number>) => void): () => void {
+    return onRunsChange(listener);
+  }
+
+  // What a cancelled setup made, taken back.
+  private async undoSetup(entry: ActionRunEntry): Promise<void> {
+    if (!entry.checkout) {
+      return;
+    }
+    const kept = await projects.undoCheckout(
+      this.config(),
+      entry.taskId,
+      entry.checkout,
+    );
+    if (kept) {
+      store.addTurn({
+        taskId: entry.taskId,
+        role: TurnRole.trigger,
+        body: `The ${entry.name} action was cancelled; its worktree ${entry.checkout.path} was kept: ${kept}`,
+      });
+    }
   }
 
   // What an action offered on a task still needs before runAction: its
@@ -589,6 +698,9 @@ export class Desk {
   async prepareAction(
     taskId: number,
     name: string,
+    // The owner's run this setup is for: what it makes is kept there, for a
+    // cancel to take back.
+    entry?: ActionRunEntry,
   ): Promise<
     | { type: "ready" }
     | { type: "needs"; need: PathNeed }
@@ -619,6 +731,9 @@ export class Desk {
     }
     if (made.type === "failed") {
       return made;
+    }
+    if (entry && made.made) {
+      entry.checkout = made.made;
     }
     return { type: "ready" };
   }
@@ -733,6 +848,7 @@ export class Desk {
     spec: ActionSpec,
     event?: ActionEvent,
     whole = false,
+    entry?: ActionRunEntry,
   ):
     | { error: string }
     | { title: string; turnId?: number; done: Promise<ActionResult> } {
@@ -758,6 +874,7 @@ export class Desk {
         ? { pr, source: this.options.reviews, whole }
         : undefined,
       this.prHead(task),
+      entry,
     );
     if ("error" in run) {
       return run;

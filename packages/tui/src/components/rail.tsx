@@ -35,6 +35,7 @@ import {
   TAG_MARK,
   type RailFilter,
   type RailItem,
+  type RailSection,
 } from "@riker/core/rail";
 import { prChip } from "@riker/core/pr";
 import { REVIEW_MARK, ReviewState } from "@riker/core/reviews";
@@ -125,46 +126,81 @@ export function Rail(props: { actions: TaskActions }) {
   const cursorIndex = () =>
     riker.shownItems().findIndex((i) => i.key === riker.cursorKey());
 
-  function rowOf(key: string | null): { top: number; height: number } {
-    let row = 0;
-    let first = true;
-    for (const section of riker.shownRail()) {
-      row += first ? 1 : 2;
-      first = false;
-      for (let at = 0; at < section.items.length; at++) {
-        const item = section.items[at];
-        const height = isChildRow(item) ? 1 : 2;
-        if (item.key === key) {
-          return { top: row, height };
-        }
-        row += height + (gapAfter(section.items, at) ? 1 : 0);
-      }
+  // A scroll asked before the rows it needs were laid out (the lens just
+  // switched to a longer list, rows were just added) stops short; the rows'
+  // box growing asks for it again, unless the owner scrolled since.
+  let short: { want: number; got: number } | null = null;
+  function scrollTo(want: number) {
+    if (!scrollRef) {
+      return;
     }
-    return { top: 0, height: 1 };
+    scrollRef.scrollTo(want);
+    const got = scrollRef.scrollTop;
+    short = got === want ? null : { want, got };
   }
 
-  // A scroll asked before the rows it needs were laid out (the lens just
-  // switched to a longer list, a row was just added) stops short; the
-  // rows' box growing asks for it again.
-  let shortOf: string | null = null;
   function showCursorRow(key: string | null) {
     if (!scrollRef) {
       return;
     }
-    const { top, height } = rowOf(key);
+    const { top, height } = rowsOf(riker.shownRail()).get(key ?? "") ?? {
+      top: 0,
+      height: 1,
+    };
     const view = scrollRef.viewport.height ?? 10;
     // Keep the section heading in view when its first row is selected.
     const want = Math.max(0, top - 1);
     if (want < scrollRef.scrollTop) {
-      scrollRef.scrollTo(want);
+      scrollTo(want);
     } else if (top + height > scrollRef.scrollTop + view) {
-      scrollRef.scrollTo(top + height - view);
+      scrollTo(top + height - view);
+    } else {
+      short = null;
     }
-    shortOf = top + height > scrollRef.scrollTop + view ? key : null;
+  }
+
+  // The rail is rebuilt on every write, so a rebuild must not move what the
+  // owner is looking at: the row anchoring the view (the cursor's, while in
+  // view, else the first in view) stays on the same screen line. Only the
+  // cursor moving scrolls to it.
+  function keepView(before: RailSection[], after: RailSection[]) {
+    if (!scrollRef) {
+      return;
+    }
+    const was = rowsOf(before);
+    const top = scrollRef.scrollTop;
+    const view = scrollRef.viewport.height ?? 10;
+    const inView = (r: RowSpan) =>
+      r.top >= top && r.top + r.height <= top + view;
+    const cursor = was.get(riker.cursorKey() ?? "");
+    const anchor =
+      cursor && inView(cursor)
+        ? cursor
+        : [...was.values()].find((r) => r.top >= top);
+    if (!anchor) {
+      return;
+    }
+    const now = rowsOf(after).get(anchor.key);
+    if (!now) {
+      return;
+    }
+    const want = Math.max(0, top + now.top - anchor.top);
+    if (want !== top) {
+      scrollTo(want);
+    }
   }
 
   createEffect(
-    on([riker.cursorKey, riker.shownRail], ([key]) => showCursorRow(key)),
+    on(
+      [riker.cursorKey, riker.shownRail],
+      ([key, rail], prev: [string | null, RailSection[]] | undefined) => {
+        if (!prev || prev[0] !== key) {
+          showCursorRow(key);
+        } else {
+          keepView(prev[1], rail);
+        }
+      },
+    ),
   );
 
   // A filter that hides the cursor's row, or leaves it on Home (which every
@@ -302,8 +338,10 @@ export function Rail(props: { actions: TaskActions }) {
           flexDirection="column"
           flexShrink={0}
           onSizeChange={() => {
-            if (shortOf !== null && shortOf === riker.cursorKey()) {
-              showCursorRow(shortOf);
+            if (short && scrollRef?.scrollTop === short.got) {
+              scrollTo(short.want);
+            } else {
+              short = null;
             }
           }}
         >
@@ -531,6 +569,28 @@ const REVIEW_TONE: Record<ReviewState, Tone> = {
   [ReviewState.commented]: "warning",
   [ReviewState.dismissed]: "muted",
 };
+
+type RowSpan = { key: string; top: number; height: number };
+
+// Where each row of a rail sits in the scrollbox's content, in lines: a
+// heading is one line (with one above it but the first), a task's row two,
+// a child row one, and a blank line after a row that no child row follows.
+function rowsOf(rail: RailSection[]): Map<string, RowSpan> {
+  const rows = new Map<string, RowSpan>();
+  let line = 0;
+  let first = true;
+  for (const section of rail) {
+    line += first ? 1 : 2;
+    first = false;
+    for (let at = 0; at < section.items.length; at++) {
+      const item = section.items[at];
+      const height = isChildRow(item) ? 1 : 2;
+      rows.set(item.key, { key: item.key, top: line, height });
+      line += height + (gapAfter(section.items, at) ? 1 : 0);
+    }
+  }
+  return rows;
+}
 
 // A blank line follows a row unless the next one is nested under it.
 function gapAfter(items: RailItem[], at: number): boolean {

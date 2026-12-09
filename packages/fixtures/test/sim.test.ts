@@ -47,6 +47,10 @@ import {
   prStatusOf,
   testConfig,
 } from "@riker/core/test/support/helpers";
+import { advanceClock, frozenClock } from "@riker/core/test/support/clock";
+
+// The sim stamps each event with the clock: one second apart.
+frozenClock();
 
 let checkout: SimCheckout;
 let file: string;
@@ -72,6 +76,7 @@ function simState(over: Partial<SimState> = {}): SimState {
 // Apply events and write the file the fakes read.
 function happen(s: SimState, ...events: SimEvent[]): SimState {
   for (const e of events) {
+    advanceClock(1000);
     applyEvent(s, e);
   }
   saveState(file, s);
@@ -169,8 +174,7 @@ describe("notifications, through pollGithub and toMessage", () => {
 
   test("since: only what changed after it", async () => {
     const s = happen(simState(), { type: "pr-open", by: "bob" });
-    const since = new Date(Date.now() + 5).toISOString();
-    await Bun.sleep(10);
+    const since = advanceClock(1).toISOString();
     expect(await pollGithub(since, simApi(file))).toEqual([]);
     happen(s, { type: "comment", by: "bob", body: "ping" });
     const got = await pollGithub(since, simApi(file));
@@ -269,6 +273,7 @@ describe("the engine on the sim", () => {
       plugins: [triagePlugin(), github],
     });
     for (const step of SCENARIOS["review-cycle"].steps) {
+      advanceClock(1000);
       const done = applyEvent(s, step.event);
       saveState(file, s);
       linkOpened(s, done);
@@ -301,6 +306,7 @@ describe("the engine on the sim", () => {
     });
     const step = async (e?: SimEvent) => {
       if (e) {
+        advanceClock(1000);
         linkOpened(s, applyEvent(s, e));
       }
       saveState(file, s);

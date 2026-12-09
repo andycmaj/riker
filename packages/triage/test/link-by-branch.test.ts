@@ -4,6 +4,9 @@ import { Kind, SessionKind } from "@riker/core/types";
 import { config, freshHome } from "@riker/core/test/support/helpers";
 import { linkByBranch, triage } from "../src/triage";
 import { ROUTING } from "@riker/core/edges";
+import { frozenClock } from "@riker/core/test/support/clock";
+
+const NOW = frozenClock();
 
 // The Subjects a task hears from: what routes a message to it.
 const heard = (taskId: number) => [
@@ -28,7 +31,7 @@ function prMessage(
     title: `acme/ledger#${number} PR: Keep transfers (commented)`,
     body,
     url: `https://github.com/acme/ledger/pull/${number}#c${seq}`,
-    receivedAt: opts.at ?? new Date(Date.now() + seq * 1000).toISOString(),
+    receivedAt: opts.at ?? new Date(NOW.getTime() + seq * 1000).toISOString(),
     fromMe: opts.fromMe,
     meta: {
       repo: "acme/ledger",

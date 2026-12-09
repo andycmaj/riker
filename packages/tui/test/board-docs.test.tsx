@@ -17,6 +17,7 @@ import { isClosed } from "@riker/core/rows";
 import { shiftDay } from "@riker/core/wins-board";
 import { setBoardTab } from "../src/components/board-tab";
 import { BoardTab } from "../src/keymap";
+import { TEST_NOW, withClock } from "@riker/core/test/support/clock";
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -109,46 +110,47 @@ test("Wins keeps each task's whole ref on its row's one line", async () => {
   expect(row).toContain(store.taskRef(5));
 });
 
-test("z on yesterday's open Win pins it for today; with five today it says so", async () => {
-  const { press, board, frame } = await boot();
-  const today = localDay(new Date());
-  const yday = shiftDay(today, -1);
-  const open = store
-    .listTasks()
-    .filter((t) => !isClosed(t) && !store.winsOn(today).includes(t.id));
-  const [carry, refused] = open;
-  store.addWin(yday, carry.id);
-  await board("1");
-  // The tab's hint names it; the footer does too, on the row.
-  expect(frame()).toContain("h earlier · wc win today");
+test("z on yesterday's open Win pins it for today; with five today it says so", () =>
+  withClock(TEST_NOW, async () => {
+    const { press, board, frame } = await boot();
+    const today = localDay(TEST_NOW);
+    const yday = shiftDay(today, -1);
+    const open = store
+      .listTasks()
+      .filter((t) => !isClosed(t) && !store.winsOn(today).includes(t.id));
+    const [carry, refused] = open;
+    store.addWin(yday, carry.id);
+    await board("1");
+    // The tab's hint names it; the footer does too, on the row.
+    expect(frame()).toContain("h earlier · wc win today");
 
-  // Walk down to the first row z applies to: the footer names it there.
-  const walkToCarry = async () => {
-    await press("g,g");
-    for (let i = 0; i < 40 && !frame().includes("win today ·"); i++) {
-      await press("j");
+    // Walk down to the first row z applies to: the footer names it there.
+    const walkToCarry = async () => {
+      await press("g,g");
+      for (let i = 0; i < 40 && !frame().includes("win today ·"); i++) {
+        await press("j");
+      }
+    };
+    await walkToCarry();
+    await press("w,c");
+    expect(store.winsOn(today)).toContain(carry.id);
+    // The toast wraps: "RIKER-0007 is a Win today (3/5)".
+    expect(frame()).toContain(`${store.taskRef(carry.id)} is a Win today (`);
+    // Yesterday's Win is not touched, and z is no longer offered on it.
+    expect(store.winsOn(yday)).toContain(carry.id);
+    expect(frame()).not.toContain("wc win today");
+
+    // Today full: z says so and pins nothing.
+    for (const t of open.slice(2, 2 + (5 - store.winsOn(today).length))) {
+      store.addWin(today, t.id);
     }
-  };
-  await walkToCarry();
-  await press("w,c");
-  expect(store.winsOn(today)).toContain(carry.id);
-  // The toast wraps: "RIKER-0007 is a Win today (3/5)".
-  expect(frame()).toContain(`${store.taskRef(carry.id)} is a Win today (`);
-  // Yesterday's Win is not touched, and z is no longer offered on it.
-  expect(store.winsOn(yday)).toContain(carry.id);
-  expect(frame()).not.toContain("wc win today");
-
-  // Today full: z says so and pins nothing.
-  for (const t of open.slice(2, 2 + (5 - store.winsOn(today).length))) {
-    store.addWin(today, t.id);
-  }
-  store.addWin(yday, refused.id);
-  await walkToCarry();
-  await press("w,c");
-  expect(frame()).toContain("Today has 5 Wins");
-  expect(store.winsOn(today)).not.toContain(refused.id);
-  expect(store.winsOn(today)).toHaveLength(5);
-});
+    store.addWin(yday, refused.id);
+    await walkToCarry();
+    await press("w,c");
+    expect(frame()).toContain("Today has 5 Wins");
+    expect(store.winsOn(today)).not.toContain(refused.id);
+    expect(store.winsOn(today)).toHaveLength(5);
+  }));
 
 test("Docs lists the demo's PRs, issues and project doc, one row per address", async () => {
   const { board, find, frame } = await boot();

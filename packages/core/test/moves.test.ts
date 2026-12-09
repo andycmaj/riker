@@ -23,6 +23,7 @@ import { handleDone } from "../src/hooks";
 import { Kind, MoveStatus, SessionKind, TaskStatus } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig, config } from "./support/helpers";
+import { TEST_NOW, withClock } from "./support/clock";
 
 let engine: Engine;
 let fake: FakeMux;
@@ -120,13 +121,14 @@ describe("the moves bus", () => {
     }
   });
 
-  test("a move older than a minute expires instead of running", async () => {
-    const task = engine.desk.newTask("Old ask", Kind.general);
-    const move = ask("done", { task: store.taskRef(task.id) });
-    await drainMoves(engine.desk, Date.now() + MOVE_STALE_MS + 1);
-    expect(store.getMove(move.id)!.status).toBe(MoveStatus.failed);
-    expect(store.getTask(task.id)!.status).toBe(TaskStatus.open);
-  });
+  test("a move older than a minute expires instead of running", () =>
+    withClock(TEST_NOW, async () => {
+      const task = engine.desk.newTask("Old ask", Kind.general);
+      const move = ask("done", { task: store.taskRef(task.id) });
+      await drainMoves(engine.desk, TEST_NOW.getTime() + MOVE_STALE_MS + 1);
+      expect(store.getMove(move.id)!.status).toBe(MoveStatus.failed);
+      expect(store.getTask(task.id)!.status).toBe(TaskStatus.open);
+    }));
 
   test("waiting gives up on a move nobody picks up, so it never runs later", async () => {
     const task = engine.desk.newTask("Nobody home", Kind.general);
@@ -331,7 +333,7 @@ describe("telling a coding agent", () => {
 
   function stopClaude(taskId: number) {
     const session = store.latestSession(taskId)!;
-    store.updateSession(session.id, { ended_at: new Date().toISOString() });
+    store.updateSession(session.id, { ended_at: TEST_NOW.toISOString() });
   }
 
   test("a line for a running claude is typed into its window", async () => {

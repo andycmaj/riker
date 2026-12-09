@@ -33,6 +33,9 @@ import {
 import { DEFAULT_CONFIG } from "../src/config";
 import { localDay } from "../src/rail";
 import { freshHome } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 beforeEach(() => freshHome());
 
@@ -138,7 +141,7 @@ describe("read model", () => {
       authorName: "A",
       title: "t",
       body: "b",
-      receivedAt: new Date().toISOString(),
+      receivedAt: NOW.toISOString(),
       meta: { channel: "github", type: "PullRequest" },
     })!;
     store.fileMessage(message.id, Verdict.task, "test", withPr.id);
@@ -169,14 +172,14 @@ describe("read model", () => {
         number: n,
         url: `https://github.com/o/r/pull/${n}`,
         title: `PR ${n}`,
-        createdAt: new Date().toISOString(),
+        createdAt: NOW.toISOString(),
         branch: null,
       })),
-      new Date().toISOString(),
+      NOW.toISOString(),
     );
-    store.addWin(localDay(new Date()), plain.id);
+    store.addWin(localDay(NOW), plain.id);
     store.addSpend({
-      day: localDay(new Date()),
+      day: localDay(NOW),
       taskId: plain.id,
       role: SpendRole.general,
       model: "sonnet",
@@ -235,7 +238,7 @@ describe("read model", () => {
       notes: (r) => r.notes(),
       searchSources: (r) => r.searchSources([plain.id, withPr.id]),
       closedTasks: (r) => r.closedTasks(),
-      rail: (r) => r.rail(new Date(), pending),
+      rail: (r) => r.rail(NOW, pending),
       board: (r) => r.board(pending),
       prLens: (r) => r.prLens(),
       blockers: (r) => r.blockers(plain.id),
@@ -246,14 +249,14 @@ describe("read model", () => {
       inboxRuns: (r) => r.inboxRuns(message.id),
       spendOn: (r) => r.spendOn("2026-11-15"),
       taskSpend: (r) => r.taskSpend(plain.id),
-      spendReport: (r) => r.spendReport(DEFAULT_CONFIG, new Date()),
+      spendReport: (r) => r.spendReport(DEFAULT_CONFIG, NOW),
       winsDay: (r) => [
-        r.winsDay(localDay(new Date()), new Date()),
-        r.winsDay("2026-11-15", new Date()),
+        r.winsDay(localDay(NOW), NOW),
+        r.winsDay("2026-11-15", NOW),
       ],
       winDetail: (r) => [
-        r.winDetail(plain.id, localDay(new Date())),
-        r.winDetail(withPr.id, localDay(new Date())),
+        r.winDetail(plain.id, localDay(NOW)),
+        r.winDetail(withPr.id, localDay(NOW)),
       ],
     };
     const known = new Set<string>(TABLES);

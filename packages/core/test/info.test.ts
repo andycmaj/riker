@@ -8,6 +8,9 @@ import { Kind, SessionKind } from "../src/types";
 import { editStory } from "../src/story";
 import { projectSummary } from "../src/lookup";
 import { config, freshHome } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 function taskItem(task: ReturnType<typeof store.createTask>): RailItem {
   return {
@@ -93,7 +96,7 @@ describe("task info", () => {
     );
     editStory(t.id, "## Next steps\n- story-next-0331");
     const item = taskItem(store.getTask(t.id)!);
-    const sections = itemInfo(item, new Date(), config());
+    const sections = itemInfo(item, NOW, config());
     expect(sections.map((s) => s.title)).toEqual(["Task", "Source"]);
     const rows = sections.flatMap((s) => s.rows);
     // The thread it came from is a field; the attached link is not.
@@ -119,7 +122,7 @@ describe("project info", () => {
       at: p.created_at,
       ...projectSummary(p),
     };
-    const rows = itemInfo(item, new Date(), config()).flatMap((s) => s.rows);
+    const rows = itemInfo(item, NOW, config()).flatMap((s) => s.rows);
     expect(rows.some((r) => r.value.includes("x.test"))).toBe(false);
   });
 });

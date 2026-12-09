@@ -754,4 +754,13 @@ if (task.status === "closed") {
   within its limits (`plan.ts`, the whole author loop, no I/O); `--plant`
   (GitHub only) has haiku hide one bug per PR and keeps where in its state.
 - `bun test` covers the core. Reproduce a bug in a test before fixing it.
+- A test reads no clock: `new Date()`, `Date()` and `Date.now()` fail lint
+  in `packages/*/test` (`riker/no-wall-clock`, an oxlint JS plugin in
+  `packages/cli/script/lint-rules.ts`). Name the date (`TEST_NOW` in
+  `@riker/core/test/support/clock`); where the code under test reads the
+  clock, `frozenClock()` freezes Date for a file, `withClock(at, fn)` for
+  one test, and `advanceClock(ms)` moves it on. A frozen Date does not
+  tick, so code waiting on elapsed time hangs under it, and SQLite's own
+  `'now'` (task_events triggers) never sees it. A wait loop's deadline is
+  `performance.now()`.
 - Real-mode checks cost tokens: use `haiku` in a scratch `RIKER_HOME`.

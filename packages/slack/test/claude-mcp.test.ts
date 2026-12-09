@@ -10,6 +10,9 @@ import {
   type ProcLike,
 } from "../src/claude-mcp";
 import { plainText, rawToNewMessage, threadKeyFor } from "../src/shared";
+import { frozenClock } from "@riker/core/test/support/clock";
+
+const NOW = frozenClock();
 
 beforeEach(() => freshHome());
 
@@ -89,7 +92,7 @@ describe("the Slack session's spend", () => {
     await session.ask("b");
     await session.ask("c");
     const costs = store
-      .spendByRole(localDay(new Date()))
+      .spendByRole(localDay(NOW))
       .find((r) => r.role === SpendRole.slack);
     expect(costs?.calls).toBe(3);
     // 0.10, then 0.25 - 0.10, then a new process's 0.05.

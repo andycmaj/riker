@@ -13,6 +13,9 @@ import * as store from "../src/store";
 import { Kind } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 beforeEach(() => {
   freshHome();
@@ -73,7 +76,7 @@ describe("Code Reviews leaves out the owner's own PRs", () => {
 
   test("nor one on a PR the graph says the owner authored", () => {
     const t = task("my change");
-    const now = new Date().toISOString();
+    const now = NOW.toISOString();
     putEdge(
       db(),
       "github:acme/web#2",

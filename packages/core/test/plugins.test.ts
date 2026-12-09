@@ -12,6 +12,9 @@ import * as store from "../src/store";
 import { Kind, MessageState, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 let engine: Engine | null = null;
 
@@ -53,7 +56,7 @@ function message(n: number): store.NewMessage {
     authorName: "U",
     title: "t",
     body: "hello",
-    receivedAt: new Date().toISOString(),
+    receivedAt: NOW.toISOString(),
   };
 }
 
@@ -134,7 +137,7 @@ describe("a plugin's triage", () => {
       triage: {
         arrived: (m) => void arrived.push(m.id),
         next: async () => {
-          const due = store.dueMessages(new Date().toISOString())[0];
+          const due = store.dueMessages(NOW.toISOString())[0];
           if (!due || !store.claimMessage(due.id)) {
             return null;
           }

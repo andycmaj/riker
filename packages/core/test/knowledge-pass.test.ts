@@ -16,6 +16,9 @@ import {
 import * as store from "../src/store";
 import { Kind, ProposalStatus, TaskStatus } from "../src/types";
 import { config, fakeBrain, freshHome } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 const REPO = "acme/app";
 // The checkout's files, by name: what git ls-files would list.
@@ -152,7 +155,7 @@ describe("Knowledge in the daily doc pass", () => {
     const calls = fakeBrain((c) =>
       isKnowledgeCall(c) ? plan() : { edits: [] },
     );
-    const run = await runDocPass(config(), new Date(), true, files);
+    const run = await runDocPass(config(), NOW, true, files);
     expect(run.knowledge).toBe(1);
     const prompt = calls.find(isKnowledgeCall)!.prompt;
     expect(prompt).toContain(`### #${stale} [engine] Poller ticks`);
@@ -184,7 +187,7 @@ describe("Knowledge in the daily doc pass", () => {
 
   test("accept merges and retires; the old entries are kept out of what agents read", async () => {
     fakeBrain((c) => (isKnowledgeCall(c) ? plan() : { edits: [] }));
-    await runDocPass(config(), new Date(), true, files);
+    await runDocPass(config(), NOW, true, files);
     const [task] = knowledgeTasks();
     expect(acceptProposals(task.id)).toBe("wrote Knowledge (2 changes)");
     const merged = store.listKnowledge().find((e) => e.topic === "tmux")!;
@@ -208,7 +211,7 @@ describe("Knowledge in the daily doc pass", () => {
 
   test("a step whose entry was retired since is skipped on accept", async () => {
     fakeBrain((c) => (isKnowledgeCall(c) ? plan() : { edits: [] }));
-    await runDocPass(config(), new Date(), true, files);
+    await runDocPass(config(), NOW, true, files);
     store.retireKnowledge(b, "the owner retired it by hand");
     const [task] = knowledgeTasks();
     expect(acceptProposals(task.id)).toBe(
@@ -220,7 +223,7 @@ describe("Knowledge in the daily doc pass", () => {
 
   test("reject changes nothing", async () => {
     fakeBrain((c) => (isKnowledgeCall(c) ? plan() : { edits: [] }));
-    await runDocPass(config(), new Date(), true, files);
+    await runDocPass(config(), NOW, true, files);
     const [task] = knowledgeTasks();
     rejectProposals(task.id);
     expect(store.proposalsForTask(task.id)[0].status).toBe(
@@ -267,9 +270,7 @@ describe("Knowledge in the daily doc pass", () => {
     fakeBrain((c) =>
       isKnowledgeCall(c) ? { merge: [], retire: [] } : { edits: [] },
     );
-    expect(
-      (await runDocPass(config(), new Date(), true, files)).knowledge,
-    ).toBe(0);
+    expect((await runDocPass(config(), NOW, true, files)).knowledge).toBe(0);
     expect(knowledgeTasks()).toHaveLength(0);
   });
 });

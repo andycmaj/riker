@@ -36,8 +36,8 @@ test("TermView shows the terminal its id names after the id changes", async () =
   // The PTYs write on their own time; poll frames until the text shows.
   const frameWith = async (want: string) => {
     let text = "";
-    const end = Date.now() + 3000;
-    while (!text.includes(want) && Date.now() < end) {
+    const end = performance.now() + 3000;
+    while (!text.includes(want) && performance.now() < end) {
       await Bun.sleep(20);
       await setup.renderOnce();
       text = setup.captureCharFrame();

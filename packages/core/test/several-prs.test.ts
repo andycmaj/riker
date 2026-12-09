@@ -16,6 +16,9 @@ import {
 } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 beforeEach(() => {
   freshHome();
@@ -39,7 +42,7 @@ function read(url: string, state: PrState): PrStatusRow {
     queue: PrQueue.none,
     queue_position: null,
     queue_reason: null,
-    fetched_at: new Date().toISOString(),
+    fetched_at: NOW.toISOString(),
     error: null,
   };
   store.setPrStatus(row);
@@ -128,7 +131,7 @@ describe("the rail", () => {
       tasks: store.listTasks(),
       pendingActions: new Set(),
       lastHeard: new Map(),
-      now: new Date(),
+      now: NOW,
       prs,
       prStates: states,
     });

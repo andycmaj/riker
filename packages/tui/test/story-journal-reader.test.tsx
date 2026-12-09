@@ -19,6 +19,9 @@ import { installFixture } from "@riker/fixtures/demo";
 import { writeJournal } from "@riker/core/journal";
 import { EdgeKind } from "@riker/core/edges";
 import * as store from "@riker/core/store";
+import { frozenClock } from "@riker/core/test/support/clock";
+
+const NOW = frozenClock();
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -70,8 +73,8 @@ async function boot() {
     await press("ESCAPE");
   };
   const frameWith = async (want: string, ms = 3000) => {
-    const end = Date.now() + ms;
-    while (!frame().includes(want) && Date.now() < end) {
+    const end = performance.now() + ms;
+    while (!frame().includes(want) && performance.now() < end) {
       await settle(20);
     }
     return frame();
@@ -111,10 +114,10 @@ test("V reads a task's story as markdown, and e rewrites it in $EDITOR", async (
   delete process.env.VISUAL;
   process.env.EDITOR = script;
   await press("e");
-  const end = Date.now() + 5000;
+  const end = performance.now() + 5000;
   while (
     !store.currentStory(task.id)?.next.includes("edited-in-editor-0241") &&
-    Date.now() < end
+    performance.now() < end
   ) {
     await Bun.sleep(30);
   }
@@ -131,7 +134,7 @@ test("o,j on a project reads its journal as markdown, markers left out", async (
   writeJournal(
     project,
     "2026-11-24 10:00  RIKER-0001  journal-entry-0241  (agent)\nOutcome: ready for review\n\nDid:\n- wrote the reader",
-    new Date().toISOString(),
+    NOW.toISOString(),
   );
   await goTo("ledger fixes");
   expect(frame()).toContain("Project · ledger fixes");
@@ -160,7 +163,7 @@ test("a task's project keys act on its project: o,j reads, p,i talks", async () 
   writeJournal(
     project,
     "2026-11-24 10:00  RIKER-0001  task-journal-0241  (agent)",
-    new Date().toISOString(),
+    NOW.toISOString(),
   );
   await goTo("CSV import");
   await press("o,j");
@@ -180,7 +183,7 @@ test("e on the journal edits a copy; an entry Riker wrote meanwhile is kept", as
   const file = writeJournal(
     project,
     "2026-11-24 10:00  RIKER-0001  made  (first)",
-    new Date().toISOString(),
+    NOW.toISOString(),
   );
   // The editor adds a note at the end of its copy, and while it is open an
   // entry lands in the file (what the engine does).
@@ -196,10 +199,10 @@ test("e on the journal edits a copy; an entry Riker wrote meanwhile is kept", as
   await press("o,j");
   await frameWith("ledger fixes journal");
   await press("e");
-  const end = Date.now() + 5000;
+  const end = performance.now() + 5000;
   while (
     !readFileSync(file, "utf8").includes("owner-note-0241") &&
-    Date.now() < end
+    performance.now() < end
   ) {
     await Bun.sleep(30);
   }
@@ -261,7 +264,7 @@ test("the story reader lists every link by what ties it, and a number opens one"
   expect(row("Runbook 0241")).toMatch(/6 {2}Runbook/);
   expect(shown).toContain("1-6 open");
   await press("4");
-  const end = Date.now() + 3000;
+  const end = performance.now() + 3000;
   const read = () => {
     try {
       return readFileSync(opened, "utf8");
@@ -269,7 +272,7 @@ test("the story reader lists every link by what ties it, and a number opens one"
       return "";
     }
   };
-  while (!read() && Date.now() < end) {
+  while (!read() && performance.now() < end) {
     await Bun.sleep(20);
   }
   expect(read()).toBe("https://example.com/spec-0241\n");

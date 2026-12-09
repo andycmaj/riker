@@ -5,6 +5,9 @@ import { claudeStatuses, QUIET_MS, settleStaleTurns } from "../src/turn-check";
 import * as store from "../src/store";
 import { AgentState, Kind, SessionKind } from "../src/types";
 import { freshHome } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 describe("stale working", () => {
   beforeEach(() => freshHome());
@@ -30,7 +33,7 @@ describe("stale working", () => {
     const interrupted = working("a");
     const longTool = working("b");
     const recent = working("c");
-    const later = Date.now() + QUIET_MS + 1000;
+    const later = NOW.getTime() + QUIET_MS + 1000;
     const statuses = new Map([
       ["a", "idle"],
       ["b", "busy"],
@@ -40,7 +43,7 @@ describe("stale working", () => {
     expect(store.getTask(longTool)!.agent_state).toBe(AgentState.working);
     // Quiet for less than the window: not caught between two tools.
     statuses.set("c", "idle");
-    expect(settleStaleTurns(statuses, Date.now())).toEqual([]);
+    expect(settleStaleTurns(statuses, NOW.getTime())).toEqual([]);
     expect(store.getTask(recent)!.agent_state).toBe(AgentState.working);
   });
 

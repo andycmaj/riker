@@ -15,6 +15,9 @@ import { App } from "../src/app";
 import { LIST_WINDOW } from "../src/components/expand-list";
 import { installFixture } from "@riker/fixtures/demo";
 import * as store from "@riker/core/store";
+import { frozenClock } from "@riker/core/test/support/clock";
+
+const NOW = frozenClock();
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -57,7 +60,7 @@ async function boot() {
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
   // A long Inbox: untriaged messages are actionable, so all of them show.
-  const base = Date.now() - MANY * 1000;
+  const base = NOW.getTime() - MANY * 1000;
   for (let i = 0; i < MANY; i++) {
     store.insertMessage({
       channel: "slack",
@@ -82,8 +85,8 @@ async function boot() {
   // Draws until the frame shows what the test waits for: a loaded machine
   // can take longer than one settle.
   const until = async (ok: (frame: string) => boolean, ms = 5000) => {
-    const end = Date.now() + ms;
-    while (!ok(setup.captureCharFrame()) && Date.now() < end) {
+    const end = performance.now() + ms;
+    while (!ok(setup.captureCharFrame()) && performance.now() < end) {
       await settle();
     }
   };
@@ -148,7 +151,7 @@ test(
       authorName: SENDER,
       title: "#general",
       body: "A late one",
-      receivedAt: new Date().toISOString(),
+      receivedAt: NOW.toISOString(),
     });
     await until((f) => f.includes("A late one"));
     expect(frame()).toContain("A late one");

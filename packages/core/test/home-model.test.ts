@@ -6,6 +6,9 @@ import * as store from "../src/store";
 import { DENIED_STEP } from "../src/capabilities";
 import { Kind, TurnRole, type TurnRow } from "../src/types";
 import { config, freshHome, withLimit } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 let calls: BrainCall[];
 
@@ -196,7 +199,7 @@ describe("Home's model per turn", () => {
       .turnsForTask(home.id)
       .findLast((t) => t.role === TurnRole.agent)!;
     store.updateTurn(answer.id, {
-      finished_at: new Date(Date.now() - 90 * 60_000).toISOString(),
+      finished_at: new Date(NOW.getTime() - 90 * 60_000).toISOString(),
     });
     said("status");
     await pool.request(home.id, "typed", "owner");

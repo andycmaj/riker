@@ -33,6 +33,9 @@ import {
   Verdict,
 } from "../src/types";
 import { config, fakeBrain, freshHome } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 const DONE = { about: "a", did: "b", next: "c", state: "done" };
 
@@ -45,7 +48,7 @@ function spendRows(): {
   task_id: number | null;
   cost_usd: number;
 }[] {
-  return store.spendByRole(localDay(new Date())).flatMap((r) =>
+  return store.spendByRole(localDay(NOW)).flatMap((r) =>
     Array.from({ length: r.calls }, () => ({
       role: r.role,
       task_id: null,
@@ -123,8 +126,8 @@ describe("recording spend", () => {
     const pool = new AgentPool({ config: fixedConfig(capped(100)) });
     await pool.request(general, "x", "owner");
     await pool.request(home.id, "x", "owner");
-    await runAdvisor(config(), new Date(), true);
-    await runDocPass(config(), new Date(), true);
+    await runAdvisor(config(), NOW, true);
+    await runDocPass(config(), NOW, true);
     expect(store.taskSpend(general)).toMatchObject({ calls: 1 });
     expect(store.taskSpend(home.id)).toMatchObject({ calls: 1 });
     expect(
@@ -140,7 +143,7 @@ describe("recording spend", () => {
       costUsd: 1.5,
     });
     recordSpend({ role: SpendRole.triage }, "haiku", { costUsd: 0.02 });
-    const yesterday = new Date(Date.now() - 86400_000);
+    const yesterday = new Date(NOW.getTime() - 86400_000);
     recordSpend(
       { role: SpendRole.general, taskId: t },
       "sonnet",
@@ -507,7 +510,7 @@ describe("the daily cap", () => {
       added: 0,
       skipped: "daily spend cap reached",
     });
-    expect((await runDocPass(capped(1), new Date())).skipped).toBe(
+    expect((await runDocPass(capped(1), NOW)).skipped).toBe(
       "daily spend cap reached",
     );
     expect(calls).toHaveLength(0);
@@ -625,7 +628,7 @@ describe("the Advisor's clock", () => {
       skipped: "work unchanged",
     });
     expect(calls).toHaveLength(1);
-    await runAdvisor(cfg, new Date(), true);
+    await runAdvisor(cfg, NOW, true);
     expect(calls).toHaveLength(2);
     chatTask("two");
     await runAdvisor(cfg);

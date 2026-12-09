@@ -15,6 +15,9 @@ import {
   freshHome,
   testConfig,
 } from "@riker/core/test/support/helpers";
+import { frozenClock } from "@riker/core/test/support/clock";
+
+const NOW = frozenClock();
 
 function slackDm(n: number, body: string): MessageRow {
   return store.insertMessage({
@@ -191,7 +194,7 @@ describe("triage files new work under a project", () => {
       authorName: "erin",
       title: "acme/api#1 issue",
       body: "any update?",
-      receivedAt: new Date().toISOString(),
+      receivedAt: NOW.toISOString(),
     })!;
     const out = await triage(second, { config: config() });
     expect(out.verdict).toBe("attached");

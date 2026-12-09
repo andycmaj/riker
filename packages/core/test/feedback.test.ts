@@ -11,6 +11,9 @@ import * as store from "../src/store";
 import { taskPrs } from "../src/pr";
 import { Kind, SessionKind, TaskStatus } from "../src/types";
 import { freshHome } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 beforeEach(() => freshHome());
 
@@ -30,7 +33,7 @@ function prMessage(
     title: `acme/ledger#${number} PR: Keep transfers (commented)`,
     body,
     url: `https://github.com/acme/ledger/pull/${number}#c${seq}`,
-    receivedAt: opts.at ?? new Date(Date.now() + seq * 1000).toISOString(),
+    receivedAt: opts.at ?? new Date(NOW.getTime() + seq * 1000).toISOString(),
     fromMe: opts.fromMe,
     meta: {
       repo: "acme/ledger",

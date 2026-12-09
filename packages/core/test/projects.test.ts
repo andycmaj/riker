@@ -29,6 +29,9 @@ import * as store from "../src/store";
 import { AgentState, Kind, SessionKind } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, config } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 let fake: FakeMux;
 
@@ -315,7 +318,7 @@ describe("starting a task", () => {
       throw new Error("not started");
     }
     store.updateSession(first.session.id, {
-      ended_at: new Date().toISOString(),
+      ended_at: NOW.toISOString(),
     });
     const again = await startTask(config(), t.id, { resume: first.session.id });
     expect(fake.windows).toHaveLength(1);
@@ -332,7 +335,7 @@ describe("starting a task", () => {
     }
     // Marked ended while its claude still ran (a stray reconcile).
     store.updateSession(first.session.id, {
-      ended_at: new Date().toISOString(),
+      ended_at: NOW.toISOString(),
     });
     const again = await startTask(config(), t.id, { resume: first.session.id });
     if (again.type !== "started") {

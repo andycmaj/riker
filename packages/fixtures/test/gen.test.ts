@@ -26,6 +26,9 @@ import { Ask, DEFAULT_LIMITS, PrState } from "../src/gen/plan";
 import { EMPTY_STATE, tick, type Changes } from "../src/gen/run";
 import { GEN_AUTHOR, simTarget } from "../src/gen/sim-target";
 import type { Change } from "../src/gen/target";
+import { advanceClock, frozenClock } from "@riker/core/test/support/clock";
+
+const NOW = frozenClock();
 
 let file: string;
 
@@ -89,7 +92,7 @@ describe("on the sim", () => {
     await tick(target, state, changes, {
       moves: [{ type: "open", ask: Ask.me }],
     });
-    await Bun.sleep(5);
+    advanceClock(5);
     applyToFile(file, {
       type: "review",
       pr: 1,
@@ -98,7 +101,7 @@ describe("on the sim", () => {
       comments: 1,
     });
     const later = {
-      now: new Date(Date.now() + 1000),
+      now: new Date(NOW.getTime() + 1000),
       limits: { ...DEFAULT_LIMITS, maxOpen: 1 },
     };
     const followed = await tick(target, state, changes, later);
@@ -111,7 +114,7 @@ describe("on the sim", () => {
     // Answered: nothing more until you review again.
     expect((await tick(target, state, changes, later)).said).toEqual([]);
 
-    await Bun.sleep(5);
+    advanceClock(5);
     applyToFile(file, {
       type: "review",
       pr: 1,
@@ -120,7 +123,7 @@ describe("on the sim", () => {
     });
     const merged = await tick(target, state, changes, {
       ...later,
-      now: new Date(Date.now() + 2000),
+      now: new Date(NOW.getTime() + 2000),
     });
     expect(merged.said).toEqual(["#1: merged after your approval"]);
     expect((await target.list())[0]!.state).toBe(PrState.merged);
@@ -132,7 +135,7 @@ describe("on the sim", () => {
     await tick(target, state, changes, {
       moves: [{ type: "open", ask: Ask.me }],
     });
-    await Bun.sleep(5);
+    advanceClock(5);
     applyToFile(file, {
       type: "review",
       pr: 1,
@@ -141,7 +144,7 @@ describe("on the sim", () => {
       comments: 0,
     });
     const later = {
-      now: new Date(Date.now() + 1000),
+      now: new Date(NOW.getTime() + 1000),
       limits: { ...DEFAULT_LIMITS, maxOpen: 1 },
     };
     expect((await tick(target, state, changes, later)).said).toEqual([
@@ -173,7 +176,7 @@ describe("on GitHub, as an App", () => {
     const answers: Record<string, unknown> = {
       "POST /app/installations/9/access_tokens": {
         token: "ghs_x",
-        expires_at: new Date(Date.now() + 3600_000).toISOString(),
+        expires_at: new Date(NOW.getTime() + 3600_000).toISOString(),
       },
       "GET /git/ref/heads/main": { object: { sha: "main1" } },
       "GET /git/commits/main1": { tree: { sha: "tree1" } },

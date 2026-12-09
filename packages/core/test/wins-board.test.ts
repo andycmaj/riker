@@ -25,10 +25,13 @@ import {
   winsDay,
 } from "../src/wins-board";
 import { freshHome } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 beforeEach(() => freshHome());
 
-const now = () => new Date();
+const now = () => NOW;
 const today = () => localDay(now());
 
 function task(title: string, extra: Partial<store.NewTask> = {}): TaskRow {
@@ -81,7 +84,7 @@ describe("task events", () => {
       { taskId: t.id, sessionId: "s1" },
       { summary: "shipped it", closes: false },
     );
-    store.updateTask(t.id, { merged_at: new Date().toISOString() });
+    store.updateTask(t.id, { merged_at: NOW.toISOString() });
     taskClosed(t.id, "you");
     store.reopen(t.id);
     // Closing ends the agent's session.
@@ -94,7 +97,7 @@ describe("task events", () => {
       "reopened",
     ]);
     const done = store
-      .eventsForTask(t.id, new Date(Date.now() + 1000).toISOString())
+      .eventsForTask(t.id, new Date(NOW.getTime() + 1000).toISOString())
       .find((e) => e.kind === "done");
     expect(done?.detail).toBe("you");
   });

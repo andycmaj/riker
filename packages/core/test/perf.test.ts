@@ -19,9 +19,12 @@ import {
 } from "../src/perf";
 import { readModel } from "../src/read-model";
 import { freshHome } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 const on = { log: { enabled: true, level: "error" as const } };
-const hourAgo = () => new Date(Date.now() - 3600_000);
+const hourAgo = () => new Date(NOW.getTime() - 3600_000);
 
 afterEach(() => {
   resetPerf();
@@ -99,7 +102,9 @@ describe("perf", () => {
     const buckets = JSON.stringify(
       Array.from({ length: BOUNDS.length + 1 }, (_, i) => (i === 3 ? 2 : 0)),
     );
-    const old = new Date(Date.now() - 48 * 3600_000).toISOString().slice(0, 16);
+    const old = new Date(NOW.getTime() - 48 * 3600_000)
+      .toISOString()
+      .slice(0, 16);
     db.run(
       "INSERT INTO perf_minutes (minute, proc, pid, op, unit, count, total, max, buckets) VALUES (?, 'riker', 1, 'mux.state', 'ms', 2, 8, 5, ?)",
       [old, buckets],
@@ -110,7 +115,7 @@ describe("perf", () => {
     const report = perfReport({ since: hourAgo(), op: "mux." }, db);
     expect(report.rows.map((r) => [r.op, r.count])).toEqual([["mux.state", 1]]);
     const wide = perfReport(
-      { since: new Date(Date.now() - 72 * 3600_000), op: "mux." },
+      { since: new Date(NOW.getTime() - 72 * 3600_000), op: "mux." },
       db,
     );
     expect(wide.rows[0]!.count).toBe(3);

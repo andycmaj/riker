@@ -15,6 +15,7 @@ import * as store from "../src/store";
 import { Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
+import { TEST_NOW, withClock } from "./support/clock";
 
 let engine: Engine;
 
@@ -120,20 +121,23 @@ describe("converting to coding carries the conversation", () => {
     expect(brief).toMatch(/\d earlier turns left out to keep this under/);
   });
 
-  test("a resumed session gets the converted thread too", () => {
-    const t = engine.desk.newTask("Chat first", Kind.general);
-    store.addTurn({ taskId: t.id, role: TurnRole.you, body: "what is up" });
-    agentSaid(t.id, 1, "the general agent's finding");
-    store.updateTurn(store.turnsForTask(t.id).at(-1)!.id, {
-      started_at: new Date(Date.now() - 1000).toISOString(),
-    });
-    engine.desk.setKind(t.id, Kind.coding);
-    const launch = codingLaunch(config(), store.getTask(t.id)!, {
-      resume: "11111111-2222-3333-4444-555555555555",
-    });
-    const file =
-      launch.argv[launch.argv.indexOf("--append-system-prompt-file") + 1]!;
-    expect(launch.argv).toContain("--resume");
-    expect(readFileSync(file, "utf8")).toContain("the general agent's finding");
-  });
+  test("a resumed session gets the converted thread too", () =>
+    withClock(TEST_NOW, () => {
+      const t = engine.desk.newTask("Chat first", Kind.general);
+      store.addTurn({ taskId: t.id, role: TurnRole.you, body: "what is up" });
+      agentSaid(t.id, 1, "the general agent's finding");
+      store.updateTurn(store.turnsForTask(t.id).at(-1)!.id, {
+        started_at: new Date(TEST_NOW.getTime() - 1000).toISOString(),
+      });
+      engine.desk.setKind(t.id, Kind.coding);
+      const launch = codingLaunch(config(), store.getTask(t.id)!, {
+        resume: "11111111-2222-3333-4444-555555555555",
+      });
+      const file =
+        launch.argv[launch.argv.indexOf("--append-system-prompt-file") + 1]!;
+      expect(launch.argv).toContain("--resume");
+      expect(readFileSync(file, "utf8")).toContain(
+        "the general agent's finding",
+      );
+    }));
 });

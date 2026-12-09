@@ -32,6 +32,9 @@ import {
   TurnStatus,
 } from "@riker/core/types";
 import { freshHome, testConfig } from "@riker/core/test/support/helpers";
+import { frozenClock } from "@riker/core/test/support/clock";
+
+const NOW = frozenClock();
 
 const ME = "U_ME";
 const CHANNEL = "D_SELF";
@@ -60,7 +63,7 @@ class FakeLink implements RemoteLink {
     if (this.failPost) {
       throw new Error("slack unreachable");
     }
-    const ts = String(this.nextTs++ + Date.now() / 1000);
+    const ts = String(this.nextTs++ + NOW.getTime() / 1000);
     this.posts.push({ channel, threadTs, text, ts });
     return ts;
   }
@@ -77,7 +80,7 @@ let ran: { verb: string; args: Record<string, string> }[];
 // Each message a later ts than the last, as Slack gives them.
 let tick = 0;
 const nowTs = (offset = 0) =>
-  (Date.now() / 1000 + offset + tick++ / 1000).toFixed(6);
+  (NOW.getTime() / 1000 + offset + tick++ / 1000).toFixed(6);
 
 function owner(
   text: string,
@@ -479,7 +482,7 @@ describe("held moves from Slack", () => {
     assistantAsks("stop", { task: ref });
     const msg = await askedInSlack(`stop ${ref}`);
     const old = new Date(
-      Date.now() - (CONFIRM_MINUTES + 1) * 60_000,
+      NOW.getTime() - (CONFIRM_MINUTES + 1) * 60_000,
     ).toISOString();
     const raw = JSON.parse(store.kvGet("slack.remote.confirm") ?? "[]") as {
       at: string;

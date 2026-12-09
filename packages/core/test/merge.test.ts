@@ -18,6 +18,9 @@ import {
 } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome, testConfig } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 let fake: FakeMux;
 
@@ -59,7 +62,7 @@ function prState(id: number, state: "open" | "draft" | "closed" | "merged") {
     queue: "none",
     queue_position: null,
     queue_reason: null,
-    fetched_at: new Date().toISOString(),
+    fetched_at: NOW.toISOString(),
     error: null,
   });
 }
@@ -101,9 +104,9 @@ describe("merged", () => {
 
   test("a mark with no merged PR behind it is undone", async () => {
     const bare = branchTask("bare");
-    store.updateTask(bare, { merged_at: new Date().toISOString() });
+    store.updateTask(bare, { merged_at: NOW.toISOString() });
     const closed = branchTask("closed");
-    store.updateTask(closed, { merged_at: new Date().toISOString() });
+    store.updateTask(closed, { merged_at: NOW.toISOString() });
     prState(closed, "closed");
     expect(await checkMerges(config())).toBe(2);
     expect(store.getTask(bare)!.merged_at).toBeNull();
@@ -115,7 +118,7 @@ describe("merged", () => {
     const id = branchTask();
     store.updateTask(id, {
       url: "https://github.com/acme/api/pull/12",
-      merged_at: new Date().toISOString(),
+      merged_at: NOW.toISOString(),
     });
     expect(await checkMerges(config())).toBe(0);
     expect(store.getTask(id)!.merged_at).not.toBeNull();
@@ -244,7 +247,7 @@ describe("unmerged work at done", () => {
 
   test("merged, by mark or PR: nothing to ask", async () => {
     const marked = branchTask("a");
-    store.updateTask(marked, { merged_at: new Date().toISOString() });
+    store.updateTask(marked, { merged_at: NOW.toISOString() });
     expect(await ask(marked)).toBeNull();
     const viaPr = branchTask("c");
     withPr(viaPr, "merged");

@@ -20,6 +20,9 @@ import {
 } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 let engine: Engine;
 let calls: BrainCall[];
@@ -374,7 +377,7 @@ describe("promoting a task to manager", () => {
     const t = taskIn(p.id, "Roadmap");
     store.updateTask(t.id, {
       status: TaskStatus.done,
-      closed_at: new Date().toISOString(),
+      closed_at: NOW.toISOString(),
     });
     expect(engine.desk.promoteManager(t.id)).toMatchObject({ ok: true });
     expect(store.getTask(t.id)!.status).toBe(TaskStatus.open);
@@ -421,9 +424,9 @@ describe("the rail's manager mark", () => {
 });
 
 async function until(ok: () => boolean, ms = 2000) {
-  const start = Date.now();
+  const start = performance.now();
   while (!ok()) {
-    if (Date.now() - start > ms) {
+    if (performance.now() - start > ms) {
       throw new Error("timed out");
     }
     await Bun.sleep(5);

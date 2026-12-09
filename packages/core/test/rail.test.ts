@@ -38,6 +38,9 @@ import {
   TaskStatus,
 } from "../src/types";
 import { freshHome } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 const at = (h: number) => new Date(Date.UTC(2026, 10, 5, h)).toISOString();
 
@@ -362,7 +365,7 @@ describe("projects on the rail", () => {
       tasks: store.listTasks(),
       pendingActions: new Set(),
       lastHeard: new Map(),
-      now: new Date(),
+      now: NOW,
     });
   }
 
@@ -493,7 +496,7 @@ describe("the rail's status filter", () => {
       tasks: store.listTasks(),
       pendingActions: new Set(),
       lastHeard: new Map(),
-      now: new Date(),
+      now: NOW,
     });
   }
 
@@ -573,7 +576,7 @@ describe("the rail's status filter", () => {
       authorName: "Lee",
       title: "#general",
       body: "lunch is here",
-      receivedAt: new Date().toISOString(),
+      receivedAt: NOW.toISOString(),
     })!;
     store.fileMessage(m.id, "fyi", "chatter", null);
     const types = new Set(railNow().flatMap((s) => s.items.map((i) => i.type)));
@@ -631,7 +634,7 @@ describe("the rail's started filter", () => {
       tasks: store.listTasks(),
       pendingActions: new Set(),
       lastHeard: new Map(),
-      now: new Date(),
+      now: NOW,
     });
   }
 
@@ -753,7 +756,7 @@ describe("status model (docs/rail-status-design.md)", () => {
     expect(lane({ blockers: 1, prState: "open" })).toBe(Lane.review);
     expect(lane({ prState: "draft" })).toBe(Lane.review);
     expect(lane({ prState: "closed" })).toBe(Lane.idle);
-    store.updateTask(t.id, { merged_at: new Date().toISOString() });
+    store.updateTask(t.id, { merged_at: NOW.toISOString() });
     expect(lane({ prState: "open" })).toBe(Lane.merged);
     store.updateTask(t.id, { agent_state: AgentState.working });
     expect(lane()).toBe(Lane.working);
@@ -779,8 +782,8 @@ describe("status model (docs/rail-status-design.md)", () => {
     const t = coding();
     store.updateTask(t.id, { waiting_on: "RIKER-0001" });
     const task = store.getTask(t.id)!;
-    expect(isSlipped(task, at(0), new Date())).toBe(true);
-    expect(isSlipped(task, at(0), new Date(), true)).toBe(false);
+    expect(isSlipped(task, at(0), NOW)).toBe(true);
+    expect(isSlipped(task, at(0), NOW, true)).toBe(false);
   });
 
   function railWith(wins: number[]) {
@@ -789,7 +792,7 @@ describe("status model (docs/rail-status-design.md)", () => {
       tasks: store.listTasks(),
       pendingActions: new Set(),
       lastHeard: new Map(),
-      now: new Date(),
+      now: NOW,
       wins,
     });
   }
@@ -820,13 +823,13 @@ describe("status model (docs/rail-status-design.md)", () => {
     const b = coding("b");
     const gone = coding("gone");
     taskClosed(gone.id);
-    store.addWin(localDay(new Date()), a.id);
+    store.addWin(localDay(NOW), a.id);
     const rail = buildRail({
       home: store.homeTask(),
       tasks: store.listTasks(),
       pendingActions: new Set(),
       lastHeard: new Map(),
-      now: new Date(),
+      now: NOW,
       wins: [a.id],
       due: new Map([
         [b.id, at(9)],

@@ -34,3 +34,26 @@ The two migrate-home "the move" failures were fixed on main by #118
 
 `bun test` three times: 1773 pass, 0 fail each. `bun run lint` and
 `bun run typecheck` clean.
+
+## Lint: a test reads no clock
+
+oxlint has no `no-restricted-syntax`, and `no-restricted-properties` reaches
+`Date.now` but not `new Date()`, so the rule is an oxlint JS plugin:
+`riker/no-wall-clock` (`packages/cli/script/lint-rules.ts`), on for
+`packages/*/test/**`. It flagged 167 sites in 66 files.
+
+- Wait-loop deadlines (`const end = Date.now() + 3000`) moved to
+  `performance.now()`: they time elapsed work, not a date.
+- The rest name `TEST_NOW` (2026-11-13T09:00:00Z) and freeze Date with
+  `frozenClock()` (`@riker/core/test/support/clock`).
+- bun's `setSystemTime` freezes Date (a 20 ms sleep reads 0 ms), so code
+  that waits on elapsed time hangs under it, and SQLite's `'now'` in the
+  task_events triggers never sees it. Those files pin one test instead
+  (`withClock`: moves, session-digests, board-docs), and the sim tests step
+  the clock with `advanceClock` where they used to sleep so stamps differ.
+- `packages/cli/test/lint-rules.test.ts` runs real oxlint with the plugin
+  over flagged and allowed cases (oxlint's RuleTester refuses Bun).
+
+`bun test` three times: 1776 pass, 0 fail each. `bun run lint` and
+`bun run typecheck` clean. Headless Chrome renders docs/architecture.html
+with the new script rows and no console errors.

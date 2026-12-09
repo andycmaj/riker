@@ -413,7 +413,7 @@ $ riker-tools move action RIKER-0031 summarize</pre>
   <section id="guide">
     <div class="sec-head">
       <h2>Guided review</h2>
-      <p class="lede">The <code>guide</code> action writes a guided code review of a coding task's change: chapters that walk the diff in a sensible order, with review findings pinned to their lines, saved into Plannotator and opened there on the Canvas. The work is <code>@riker/code-review-plannotator</code>, a library that knows nothing of Riker; Riker's glue is <code>core/run-action.ts</code> and <code>core/guide-turn.ts</code>. A pull request review that triage files is a coding task whose brief is this review, and it offers the guide on arrival: running it makes the PR's worktree with no agent, and its review opens on the PR in Plannotator, whose Post to GitHub sends yours. Step through a run on the map with the <b>Guide action</b> flow; the stages are below.</p>
+      <p class="lede">The <code>guide</code> action writes a guided code review of a coding task's change: chapters that walk the diff in a sensible order, with review findings pinned to their lines, saved into Plannotator and opened there on the Canvas. The work is <code>@riker/code-review-plannotator</code>, a library that knows nothing of Riker; Riker's glue is <code>core/run-action.ts</code> and <code>core/guide-turn.ts</code>. A pull request review that triage files is a coding task whose brief is this review, and it offers the guide on arrival: running it makes the PR's worktree with no agent, and its review opens on the PR in Plannotator, whose Post to GitHub sends yours. Start on that task runs its agent instead, which does the review itself by the <code>riker:code-review</code> skill: its own guide (<code>plannotator guide import</code>), the review opened on the PR with its findings posted through Plannotator's live annotation API, and the close handed back by the <code>review_closed</code> move, where only a Post to GitHub closes the task. Step through a run on the map with the <b>Guide action</b> flow; the stages are below.</p>
     </div>
     <ol class="gates static" id="guideSteps"></ol>
 
@@ -489,7 +489,7 @@ $ bun packages/code-review-plannotator/src/cli.ts review \
     <div class="tbl ftree"><table><tbody id="ftree"></tbody></table></div>
   </section>
 
-  <footer class="stamp">Checked against andycmaj/riker at bf2311c. Published to GitHub Pages by <code>bun run docs:site</code>.</footer>
+  <footer class="stamp">Checked against andycmaj/riker at 5bd52b3. Published to GitHub Pages by <code>bun run docs:site</code>.</footer>
 </div>
 
 <script>
@@ -1056,6 +1056,7 @@ const VERBS = [
   ["unschedule","Cancel the task's follow-ups and schedules, or one"],
   ["retitle","Give the task a new title"],
   ["action","Run a task action (summarize, guide, ...); without a name, lists the ones that apply"],
+  ["review_closed","A review task's agent hands back what Plannotator printed: a Post to GitHub closes the task"],
   ["brief","Rewrite the task's brief before its agent starts"],
   ["kind","Change what kind of work the task is"],
   ["project","Move the task into a project (a running agent's window moves too)"],
@@ -1088,7 +1089,7 @@ const VERBS = [
   ["propose_doc","Propose a whole new PERSONA, JOB or STYLE; it waits for the owner (the interview's only move)"],
   ["remember","Write a line the owner said into LEARNED.md"],
 ];
-const AGENT = new Set(["new","project_new","retitle","project","wait_on","block_on","unblock","priority","remind","followup","unschedule","link","unlink","goal","project_link","note","unnote"]);
+const AGENT = new Set(["new","project_new","retitle","project","wait_on","block_on","unblock","priority","remind","followup","unschedule","link","unlink","goal","project_link","note","unnote","review_closed"]);
 let vf = "all";
 const vfEl = $("#vfilters"), verbsEl = $("#verbs");
 const VF = [["all", `All ${VERBS.length}`], ["agent", `A task's agent may ask (${AGENT.size})`], ["owner", `Owner and Assistant only (${VERBS.length - AGENT.size})`]];

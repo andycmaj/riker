@@ -59,6 +59,8 @@ import { notesBlock } from "./task-notes";
 import { docDraftsDir, paths } from "./paths";
 import { ONBOARD_START, onboardBrief } from "./onboard";
 import { TOOLS_NAME, toolsCommand, toolsEnv, toolsRules } from "./self";
+import { reviewedPr } from "./pr";
+import { ensureReviewPlugin, RIKER_PLUGIN } from "./task-actions";
 import { capReached, capReason } from "./spend";
 import { transcript } from "./transcript";
 import { digestWanted, storySwitch } from "./digests";
@@ -955,6 +957,7 @@ export function codingBrief(config: RikerConfig, task: TaskRow): string {
     `When the owner tells you in this task's chat to change the task itself, make the move on ${ref}: retitle, priority, remind, link, followup, or block_on (another task it waits for: ${toolsCommand("move", "block_on", ref, "--on", "<RIKER-ref>")}; wait_on names a person only). A move's flags: ${toolsCommand("move", "<verb>", "--help")}.`,
     `To show the owner a terminal program (a diff viewer), run it in a split of your own pane, not a new tmux window: ${toolsCommand("pane", "--zoom", "--wait", "--", "<command...>")}`,
     "Do not edit the owner's dotfiles or Claude settings. Setup riker needs there is `riker install <name>` (`riker install --check` lists it); anything else, say in your done reply.",
+    ...reviewLines(task),
     "",
     docsBlock(config, { learned: true }),
     "",
@@ -989,6 +992,24 @@ export function codingBrief(config: RikerConfig, task: TaskRow): string {
   ].join("\n");
 }
 
+// A PR someone asked the owner to review: its agent does the review itself
+// in Plannotator, by the riker:code-review skill from Riker's plugin, and
+// the owner posts it. Riker's own guide plays no part.
+function reviewLines(task: TaskRow): string[] {
+  const pr = reviewedPr(task);
+  if (!pr) {
+    return [];
+  }
+  const ref = store.taskRef(task.id);
+  return [
+    "",
+    "## The review",
+    `This task reviews ${pr.url} for the owner. Do it with the ${RIKER_PLUGIN}:code-review skill: read the change, save your guide of it into Plannotator, open the review on the PR, and post your findings into it as comments through Plannotator's live annotation API. The owner edits them there, and Plannotator's Post to GitHub sends the review.`,
+    `When the review closes, hand Riker what it printed: ${toolsCommand("move", "review_closed", ref, "--file", "<file>")}. A Post to GitHub closes this task.`,
+    "Never post a review or comment to GitHub yourself, and never change the PR's code.",
+  ];
+}
+
 export function codingLaunch(
   config: RikerConfig,
   task: TaskRow,
@@ -1011,6 +1032,9 @@ export function codingLaunch(
     launchFile(task.id, "brief.md", brief),
   );
   argv.push("-n", store.taskRef(task.id));
+  if (!interview && reviewedPr(task)) {
+    argv.push("--plugin-dir", ensureReviewPlugin());
+  }
   const note = opts.note ? ownerNote(task.id, opts.note) : null;
   const first = opts.resume
     ? (note?.inFile ?? note?.text ?? "")

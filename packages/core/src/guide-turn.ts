@@ -39,7 +39,7 @@ export function guideOffer(
   const opens = reviewedPr(task)
     ? "opens the pull request in Plannotator with its findings; Post to GitHub there sends your review and closes this task"
     : "opens it in Plannotator with its findings; what you send goes to the agent, not GitHub";
-  return `A guided review is ready to run: ${key}\`.\` then "${spec.title}". ${checkout[0]!.toUpperCase()}${checkout.slice(1)}reviews the change headless and ${opens}. Start runs the review agent instead.`;
+  return `A guided review is ready to run: ${key}\`.\` then "${spec.title}". ${checkout[0]!.toUpperCase()}${checkout.slice(1)}reviews the change headless and ${opens}. Start runs the review agent instead: it reviews the PR itself and opens it in Plannotator with its own guide and comments.`;
 }
 
 // What the action's turn says: the chapters, then the findings by file.

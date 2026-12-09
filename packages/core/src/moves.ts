@@ -805,6 +805,21 @@ export const MOVES: Record<string, MoveSpec> = {
       return `started ${name} on ${ref(task)}: its answer lands in the task's chat when done (. on the task, Read, shows it over a live agent)`;
     },
   },
+  review_closed: {
+    help: "A review task's agent hands Riker what `plannotator review --json` printed when the owner closed it: a Post to GitHub closes the task, anything else leaves it open",
+    task: true,
+    args: {
+      output: { help: "the --json record plannotator printed", required: true },
+      file: { help: "a file holding it", fileInto: "output" },
+    },
+    async run(desk, task, args) {
+      const said = await desk.agentReviewClosed(task!.id, args.output);
+      if (said.failed) {
+        throw new MoveError(said.text);
+      }
+      return said.text;
+    },
+  },
   brief: {
     help: "Rewrite the task's brief, before its agent starts (after, tell it)",
     task: true,
@@ -1469,6 +1484,7 @@ export const AGENT_MOVES: ReadonlySet<string> = new Set([
   "project_link",
   "note",
   "unnote",
+  "review_closed",
 ]);
 
 // Moves a chat agent may make only on its own task, when the owner asks in

@@ -395,6 +395,13 @@ Tests live beside their package (`packages/<name>/test/`).
   agent. On the owner's own work, notes go to the agent, resuming one
   whose session ended; a bare Approve sends nothing. Plannotator runs with
   `--json` so `desk.finishReview` reads how it ended (`reviewExit`).
+  Start on that task runs its agent instead, which does the review itself
+  (`riker:code-review`, from `ensureReviewPlugin`, loaded with
+  `--plugin-dir`): its own guide (`plannotator guide import --pr`), the
+  review on the PR with its findings posted through Plannotator's live
+  annotation API, and what Plannotator printed handed back by the
+  `review_closed` move, where only a Post to GitHub closes the task. Riker's
+  guide never runs for it.
 - **Other processes ask for moves through `core/moves.ts`.** One registry
   (verb, args, help, run) feeds `riker-tools move <verb>`, the Assistant's
   prompt and the engine's dispatch, which runs each on the desk. riker-tools

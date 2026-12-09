@@ -379,7 +379,7 @@ describe("triage routing", () => {
     expect(task.branch).toBe("pr:40");
     expect(task.url).toBe("https://github.com/acme/api/pull/40");
     expect(task.summary).toContain(
-      "guided Plannotator review of https://github.com/acme/api/pull/40",
+      "Review https://github.com/acme/api/pull/40 in Plannotator",
     );
     expect(task.summary).toContain("linked ticket");
     expect(task.agent_state).toBe(AgentState.queued);
@@ -767,7 +767,7 @@ describe("review requests become coding tasks", () => {
       agent_state: AgentState.queued,
     });
     expect(task.summary.split("\n")[0]).toBe(
-      "Do a guided Plannotator review of https://github.com/acme/api/pull/40 (/plannotator-review https://github.com/acme/api/pull/40). The worktree is on the PR's branch (pr:40).",
+      "Review https://github.com/acme/api/pull/40 in Plannotator with the riker:code-review skill: your guide and your findings as comments, which the owner edits and posts to GitHub from there. The worktree is on the PR's branch (pr:40).",
     );
     expect(store.getMessage(m.id)!.verdict).toBe("coding");
   });

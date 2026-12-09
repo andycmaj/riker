@@ -25,6 +25,7 @@ import type { RikerConfig } from "./config";
 import { digestFromDone, storySwitch, type DigestArgs } from "./digests";
 import { storyFromDigest } from "./story";
 import { EdgeKind } from "./edges";
+import { MADE_TOOLS, madeLink, type MadeLink, type MadeOptions } from "./made";
 import * as store from "./store";
 import { AgentState, TurnRole } from "./types";
 
@@ -204,71 +205,34 @@ export function lastAssistantText(jsonl: string): string | null {
   return null;
 }
 
-// Only the calls that make or change a Claude artifact fire "made": the
-// Artifact tool and the Claude Docs connector's writes. Reads and listings
-// name artifacts the session did not make.
-export const ARTIFACT_TOOLS = "^(Artifact|mcp__.*Claude_Docs__(batch|create))$";
+// The calls that may make something the owner should reach from the task
+// fire "made": files written (core/made.ts says which are documents), Claude
+// artifacts and docs, and connector pages, canvases and drafts.
+export const ARTIFACT_TOOLS = MADE_TOOLS;
 
-const ARTIFACT_URL = /https:\/\/claude\.ai\/(?:code\/)?artifacts?\/[\w-]+/;
-
-function text(v: unknown): string {
-  return typeof v === "string" ? v : (JSON.stringify(v) ?? "");
-}
-
-// The artifact a call made, and what to call it. A publish to an existing
-// one names it in its input; otherwise the result carries the new link.
+// The artifact or document a call made, and what to call it.
 export function artifactLink(
   payload: HookPayload,
-): { url: string; title: string } | null {
-  const tool = payload.tool_name ?? "";
-  const input = payload.tool_input ?? {};
-  let title: string;
-  if (tool === "Artifact") {
-    const action = input.action ?? "publish";
-    if (action !== "publish" || input.asset) {
-      return null;
-    }
-    const file = typeof input.file_path === "string" ? input.file_path : "";
-    title =
-      (typeof input.title === "string" && input.title.trim()) ||
-      file
-        .split("/")
-        .pop()
-        ?.replace(/\.[^.]+$/, "") ||
-      "Claude artifact";
-  } else if (/^mcp__.*Claude_Docs__/.test(tool)) {
-    const container = (input.container ?? {}) as {
-      create?: { name?: unknown };
-    };
-    const name = container.create?.name;
-    title =
-      typeof name === "string" && name.trim() ? name.trim() : "Claude doc";
-  } else {
-    return null;
-  }
-  const url =
-    (typeof input.url === "string"
-      ? input.url.match(ARTIFACT_URL)?.[0]
-      : null) ?? text(payload.tool_response).match(ARTIFACT_URL)?.[0];
-  return url ? { url, title } : null;
+  opts?: MadeOptions,
+): MadeLink | null {
+  return madeLink(payload, opts);
 }
 
-// A republish keeps whatever title the link already has: the agent or the
-// owner may have named it better than a file name does.
 function linkArtifact(payload: HookPayload, env: HookEnv): void {
   linkMadeArtifact(env.taskId, payload);
 }
 
 // Also called by a headless turn for each tool result (agents.ts), which has
-// no PostToolUse hook, so it checks ARTIFACT_TOOLS itself.
+// no PostToolUse hook, so it checks the tool itself; it passes files: false,
+// since its turn keeps the files it left (What it made). A rewrite of the
+// same file or a republish links nothing new and keeps whatever title the
+// link already has: the agent or the owner may have named it better.
 export function linkMadeArtifact(
   taskId: number,
   payload: HookPayload,
+  opts?: MadeOptions,
 ): boolean {
-  if (!new RegExp(ARTIFACT_TOOLS).test(payload.tool_name ?? "")) {
-    return false;
-  }
-  const made = artifactLink(payload);
+  const made = madeLink(payload, opts);
   if (!made) {
     return false;
   }

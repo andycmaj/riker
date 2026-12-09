@@ -318,6 +318,17 @@ Tests live beside their package (`packages/<name>/test/`).
   `core/wins-board.ts`): what happened to a task, kept after its columns
   move on. The Board's tab 1 (`components/wins-tab.tsx`) shows a day's
   Wins and what else got done (docs/rail-status-design.md, Wins).
+- **What an agent made is linked to its task by a hook** (`core/made.ts`):
+  a coding session's PostToolUse `made` hook (`hookSettings`, matcher
+  `MADE_TOOLS`) fires on Write/Edit and on the tools that make things
+  (Artifact, the artifacts and Claude Docs servers, Notion pages, Slack
+  canvases and drafts, Google docs). `madeLink` decides: a file is a
+  document by extension and place (not temp, scratch, dependencies,
+  Claude's or Riker's state; in a checkout only new prose outside
+  tests/tooling, never README/AGENTS.md or an edit); a connector by the URL
+  its result names. `linkMadeArtifact` adds it as a `refs` edge once per
+  Subject, so a rewrite links nothing new. A headless turn passes
+  `files: false` (its files are already What it made).
 - **Docs is the Board's tab 6** (`core/documents.ts`,
   `components/docs-tab.tsx`): every link and doc Riker holds (task links,
   project docs and journals, each task's thread and PR, files agents made,

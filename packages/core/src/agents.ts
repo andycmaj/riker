@@ -670,11 +670,15 @@ export class AgentPool {
         onTool: runsRiker
           ? undefined
           : (call) =>
-              linkMadeArtifact(taskId, {
-                tool_name: call.name,
-                tool_input: call.input,
-                tool_response: call.response,
-              }),
+              linkMadeArtifact(
+                taskId,
+                {
+                  tool_name: call.name,
+                  tool_input: call.input,
+                  tool_response: call.response,
+                },
+                { files: false },
+              ),
       });
       // Kept on the turn: the owner sees what was refused and, for a
       // connector, what to grant; the next turn's prompt names both.

@@ -380,7 +380,7 @@ Marks that change neither lifecycle nor agent state:
     progress (its only row: a done task has no other); the heading says
     `Wins (2/5)`, done of pinned.
   - Tomorrow the box is empty and yesterday's open Wins are back in their
-    sections. Nothing carries over by itself: `z` on an earlier day's Win
+    sections. Nothing carries over by itself: `t,w` on an earlier day's Win
     on the Board's Wins tab pins it for today again (`desk.carryWin`),
     when its task is still open and not pinned today; a done or dropped
     one is left as it came out, and with five today it says so.

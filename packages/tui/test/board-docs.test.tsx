@@ -14,7 +14,7 @@ import { EdgeKind } from "@riker/core/edges";
 import * as store from "@riker/core/store";
 import { localDay } from "@riker/core/rail";
 import { isClosed } from "@riker/core/rows";
-import { shiftDay } from "@riker/core/wins-board";
+import { shiftDay, winsDay } from "@riker/core/wins-board";
 import { setBoardTab } from "../src/components/board-tab";
 import { BoardTab } from "../src/keymap";
 import { TEST_NOW, withClock } from "@riker/core/test/support/clock";
@@ -110,7 +110,17 @@ test("Wins keeps each task's whole ref on its row's one line", async () => {
   expect(row).toContain(store.taskRef(5));
 });
 
-test("z on yesterday's open Win pins it for today; with five today it says so", () =>
+// The tab's rows in the order j walks them: each day's Wins, then what
+// else got done, today first.
+function rowIndex(taskId: number, day: string, today: string): number {
+  const rows = [today, shiftDay(today, -1)].flatMap((d) => {
+    const w = winsDay(d, TEST_NOW);
+    return [...w.wins, ...w.also].map((r) => `${d}:${r.task.id}`);
+  });
+  return rows.indexOf(`${day}:${taskId}`);
+}
+
+test("t,w on yesterday's open Win pins it for today; with five today it says so", () =>
   withClock(TEST_NOW, async () => {
     const { press, board, frame } = await boot();
     const today = localDay(TEST_NOW);
@@ -121,35 +131,58 @@ test("z on yesterday's open Win pins it for today; with five today it says so", 
     const [carry, refused] = open;
     store.addWin(yday, carry.id);
     await board("1");
-    // The tab's hint names it; the footer does too, on the row.
-    expect(frame()).toContain("h earlier · wc win today");
+    // The tab's hint names it.
+    expect(frame()).toContain("h earlier · tw win today");
 
-    // Walk down to the first row z applies to: the footer names it there.
-    const walkToCarry = async () => {
+    const walkTo = async (taskId: number) => {
+      const at = rowIndex(taskId, yday, today);
+      expect(at).toBeGreaterThanOrEqual(0);
       await press("g,g");
-      for (let i = 0; i < 40 && !frame().includes("win today ·"); i++) {
+      for (let i = 0; i < at; i++) {
         await press("j");
       }
     };
-    await walkToCarry();
-    await press("w,c");
+    await walkTo(carry.id);
+    await press("t,w");
     expect(store.winsOn(today)).toContain(carry.id);
     // The toast wraps: "RIKER-0007 is a Win today (3/5)".
     expect(frame()).toContain(`${store.taskRef(carry.id)} is a Win today (`);
-    // Yesterday's Win is not touched, and z is no longer offered on it.
+    // Yesterday's Win is not touched, and nothing is left to carry.
     expect(store.winsOn(yday)).toContain(carry.id);
-    expect(frame()).not.toContain("wc win today");
+    expect(frame()).not.toContain("tw win today");
 
-    // Today full: z says so and pins nothing.
+    // Today full: t,w says so and pins nothing.
     for (const t of open.slice(2, 2 + (5 - store.winsOn(today).length))) {
       store.addWin(today, t.id);
     }
     store.addWin(yday, refused.id);
-    await walkToCarry();
-    await press("w,c");
+    await walkTo(refused.id);
+    await press("t,w");
     expect(frame()).toContain("Today has 5 Wins");
     expect(store.winsOn(today)).not.toContain(refused.id);
     expect(store.winsOn(today)).toHaveLength(5);
+  }));
+
+test("t,w on one of today's Wins unpins it; w,c is no key", () =>
+  withClock(TEST_NOW, async () => {
+    const { press, board, frame } = await boot();
+    const today = localDay(TEST_NOW);
+    const open = store
+      .listTasks()
+      .filter((t) => !isClosed(t) && !store.winsOn(today).includes(t.id));
+    store.addWin(today, open[0].id);
+    const pinned = store.winsOn(today);
+    await board("1");
+    const first = winsDay(today, TEST_NOW).wins[0].task.id;
+    expect(rowIndex(first, today, today)).toBe(0);
+
+    await press("g,g", "w,c");
+    expect(store.winsOn(today)).toEqual(pinned);
+
+    await press("g,g", "t,w");
+    expect(store.winsOn(today)).not.toContain(first);
+    // The toast wraps: "RIKER-0005 is no longer a Win today".
+    expect(frame()).toContain(`${store.taskRef(first)} is no longer a`);
   }));
 
 test("Docs lists the demo's PRs, issues and project doc, one row per address", async () => {

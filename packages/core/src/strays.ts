@@ -8,7 +8,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { OWN_ENTRYPOINTS } from "./brand";
-import { adoptedTitle, claudeDir, gitInfo, type GitInfo } from "./adopt";
+import { adoptedTitle, gitInfo, type GitInfo } from "./adopt";
+import { claudeDir } from "./capabilities";
 import type { RikerConfig } from "./config";
 import {
   EndReason,

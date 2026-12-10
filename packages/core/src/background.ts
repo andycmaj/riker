@@ -9,7 +9,7 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { claudeDir } from "./adopt";
+import { claudeDir } from "./capabilities";
 import * as store from "./store";
 import { AgentState, SessionKind } from "./types";
 

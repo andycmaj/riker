@@ -147,6 +147,21 @@ describe("Start on a review task", () => {
     expect(brief).toContain("Never post a review or comment to GitHub");
   });
 
+  test("its brief overrides an older task text that says to review another way", () => {
+    const { task } = reviewTask();
+    store.updateTask(task.id, {
+      summary: `Do a guided Plannotator review of ${PR} (/plannotator-review ${PR}).`,
+    });
+    const brief = briefOf(codingLaunch(config(), store.getTask(task.id)!).argv);
+    const review = brief.indexOf("## The review");
+    const said = brief.indexOf(
+      "where the task below says to review another way",
+    );
+    expect(review).toBeGreaterThan(-1);
+    expect(said).toBeGreaterThan(review);
+    expect(said).toBeLessThan(brief.indexOf("## The task"));
+  });
+
   test("a coding task that reviews no PR gets neither", () => {
     const engine = new Engine({ config: testConfig() });
     const t = engine.desk.newTask("Fix export", Kind.coding);

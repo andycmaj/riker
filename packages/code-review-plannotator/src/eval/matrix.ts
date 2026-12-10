@@ -18,25 +18,40 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { claudeAsk } from "../ask";
 import { planBatches } from "../batches";
-import { patchFor, readFindings, type Guide } from "../guide";
+import { patchFor, readFindings, type Finding, type Guide } from "../guide";
 import { review, USAGE_FILE, usageOf, writeReview } from "../review";
 import { DEFAULT_SET, readCase, type EvalCase } from "./corpus";
-import { checkout } from "./git";
+import { checkout, gitOk } from "./git";
 import {
   BUG_JUDGE_SCHEMA,
   bugJudgePrompt,
   cellNotes,
+  excerpts,
   GROUP_SCHEMA,
   groupPrompt,
   JUDGE_SYSTEM,
+  numberDiff,
   overlap,
   parseGroups,
   parseHits,
+  parseRatings,
+  plantedFindings,
+  RATE_SCHEMA,
+  RATE_SYSTEM,
+  RatedBy,
+  Rating,
+  ratePrompt,
   scoreCell,
   windowGroups,
   type CellFinding,
   type CellScore,
+  type FileCode,
+  type FindingRating,
 } from "./score";
+
+// Rating a finding means reading code and deciding whether a claim about
+// it holds, which haiku gets wrong more often than the bug judge's matching.
+export const RATE_MODEL = "sonnet";
 
 export const RUNS_DIR = "runs";
 export const MATRIX_FILE = "matrix.json";
@@ -80,6 +95,8 @@ export interface Matrix {
   batchChars: number[];
   maxUsd: number;
   judgeModel: string | null;
+  // The model that rates each finding against the code (absent: none did).
+  rateModel?: string | null;
   // The corpus set the cases are from (<evals>/corpus/<set>/).
   corpus: string;
   cases: string[];
@@ -170,6 +187,8 @@ export interface RunOptions {
   batchChars: number[];
   maxUsd: number;
   judgeModel: string | null;
+  // Rates each finding against the code; null rates none.
+  rateModel: string | null;
   corpus: string;
   jobs: number;
   claude?: string;
@@ -253,6 +272,7 @@ export function planMatrix(
     batchChars: opts.batchChars,
     maxUsd: opts.maxUsd,
     judgeModel: opts.judgeModel,
+    rateModel: opts.rateModel,
     corpus: opts.corpus,
     cases: opts.cases,
     cells,
@@ -381,18 +401,102 @@ async function runCell(
   );
 }
 
-// The judge's work on one case: the bug in each cell, then the issues
-// across its cells. Unjudged (no judge model, or it failed), the line
-// window stands.
+// The judge's work on one case: the bugs in each cell, each finding rated
+// against the case's code, then the issues across its cells. Unjudged (no
+// judge model, or it failed), the line window stands; unrated, a cell's
+// score has no ratings.
 type JudgeOptions = Pick<
   RunOptions,
-  "repo" | "evals" | "judgeModel" | "claude" | "log"
+  "repo" | "evals" | "judgeModel" | "rateModel" | "claude" | "log"
 >;
+
+// What the rating judge reads for one file: its change and the code around
+// the findings, at the reviewed head (the merge with the plant) and, for
+// findings on removed lines, at the base.
+function fileCode(
+  dir: string,
+  base: string,
+  file: string,
+  findings: CellFinding[],
+): FileCode {
+  const range = (f: CellFinding) => ({
+    start: f.note.lineStart,
+    end: f.note.lineEnd,
+  });
+  const onHead = findings.filter((f) => f.note.side !== "old").map(range);
+  const onBase = findings.filter((f) => f.note.side === "old").map(range);
+  const path = join(dir, file);
+  const head =
+    onHead.length && existsSync(path)
+      ? excerpts(readFileSync(path, "utf8"), onHead)
+      : "";
+  const old = onBase.length ? gitOk(dir, ["show", `${base}:${file}`]) : null;
+  const diff = gitOk(dir, ["diff", base, "--", file]) ?? "";
+  return {
+    file,
+    diff: numberDiff(diff),
+    head,
+    base: old === null ? "" : excerpts(old, onBase),
+  };
+}
+
+// Every finding of the case's cells rated, one call per file: id to rating.
+async function rateCase(
+  opts: JudgeOptions,
+  c: EvalCase,
+  patch: string,
+  all: CellFinding[],
+): Promise<{ rated: Map<string, FindingRating>; costUsd: number }> {
+  const rated = new Map<string, FindingRating>();
+  if (!opts.rateModel || !all.length) {
+    return { rated, costUsd: 0 };
+  }
+  const rater = claudeAsk({
+    cwd: opts.repo,
+    model: opts.rateModel,
+    claude: opts.claude,
+    system: RATE_SYSTEM,
+    allow: [],
+    schema: RATE_SCHEMA,
+  });
+  const co = checkout(opts.repo, c.merge, patch);
+  try {
+    const files = [...new Set(all.map((f) => f.file))];
+    for (const file of files) {
+      const mine = all.filter((f) => f.file === file);
+      try {
+        const got = parseRatings(
+          await rater.json(
+            ratePrompt(fileCode(co.dir, c.base, file, mine), c.bugs, mine),
+            `rate ${c.id} ${file}`,
+          ),
+          mine,
+        );
+        for (const [id, r] of got) {
+          rated.set(id, { ...r, by: RatedBy.judge });
+        }
+        if (got.size < mine.length) {
+          opts.log(
+            `${c.id}: ${mine.length - got.size} of ${mine.length} findings on ${file} not rated`,
+          );
+        }
+      } catch (err) {
+        opts.log(
+          `${c.id}: rating failed on ${file}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+  } finally {
+    co.close();
+  }
+  return { rated, costUsd: rater.total().costUsd };
+}
 
 async function judgeCase(
   opts: JudgeOptions,
   m: Matrix,
   c: EvalCase,
+  patch: string,
   cells: Cell[],
 ): Promise<number> {
   const bugJudge = opts.judgeModel
@@ -416,6 +520,13 @@ async function judgeCase(
       })
     : null;
   const all: CellFinding[] = [];
+  const scored: {
+    cell: Cell;
+    dir: string;
+    answered: Guide;
+    findings: Finding[];
+    judged: (number[] | null)[];
+  }[] = [];
   for (const cell of cells) {
     const dir = cellDir(opts.evals, m.name, cell);
     const answered = readJson<Guide>(join(dir, ANSWERED_FILE));
@@ -454,6 +565,28 @@ async function judgeCase(
       }
       judged.push(hits);
     }
+    scored.push({ cell, dir, answered, findings, judged });
+  }
+  const { rated, costUsd: rateUsd } = await rateCase(opts, c, patch, all);
+  for (const { cell, dir, answered, findings, judged } of scored) {
+    const planted = plantedFindings(
+      cellNotes(answered, findings),
+      findings,
+      judged,
+    );
+    const ratings = opts.rateModel
+      ? findings.map((_, i): FindingRating | null => {
+          const r = rated.get(`${cell.key}#${i}`) ?? null;
+          if (!planted.has(i)) {
+            return r;
+          }
+          return {
+            rating: Rating.bug,
+            why: r?.rating === Rating.bug ? r.why : "names a planted bug",
+            by: RatedBy.planted,
+          };
+        })
+      : undefined;
     writeJson(
       join(dir, SCORE_FILE),
       scoreCell({
@@ -461,6 +594,7 @@ async function judgeCase(
         answered,
         findings,
         judged,
+        ratings,
       }) satisfies CellScore,
     );
     redactDir(dir);
@@ -488,29 +622,41 @@ async function judgeCase(
     findings: all,
   });
   redactDir(join(runDir(opts.evals, m.name), c.id));
-  return (bugJudge?.total().costUsd ?? 0) + (groupJudge?.total().costUsd ?? 0);
+  return (
+    (bugJudge?.total().costUsd ?? 0) +
+    (groupJudge?.total().costUsd ?? 0) +
+    rateUsd
+  );
 }
 
 // Judge every cell that ran again from its files, with no review run again:
-// after the scoring changed. What it costs is added to the run's spend.
+// after the scoring changed. What it costs is added to the run's spend; no
+// case starts once this pass has spent `maxUsd`.
 export async function rejudgeMatrix(
-  opts: JudgeOptions,
+  opts: JudgeOptions & { maxUsd: number },
   m: Matrix,
 ): Promise<Matrix> {
+  let spent = 0;
   for (const id of m.cases) {
-    const { case: c } = loadCase(opts.evals, m.corpus, id);
+    const { case: c, patch } = loadCase(opts.evals, m.corpus, id);
     const ran = m.cells.filter(
       (x) => x.case === id && x.status === CellStatus.ran,
     );
     if (!ran.length) {
       continue;
     }
-    const cost = await judgeCase(opts, m, c, ran);
+    if (spent >= opts.maxUsd) {
+      opts.log(`${id}: not judged, this pass spent its $${opts.maxUsd}`);
+      continue;
+    }
+    const cost = await judgeCase(opts, m, c, patch, ran);
+    spent += cost;
     m.judgeUsd += cost;
     m.spentUsd += cost;
     opts.log(`${id}: judged again ($${cost.toFixed(4)})`);
   }
   m.judgeModel = opts.judgeModel;
+  m.rateModel = opts.rateModel;
   saveMatrix(opts.evals, m);
   return m;
 }
@@ -559,7 +705,7 @@ export async function runMatrix(opts: RunOptions, m: Matrix): Promise<Matrix> {
     }
     const ran = cells.filter((x) => x.status === CellStatus.ran);
     if (ran.length) {
-      const cost = await judgeCase(opts, m, c, ran);
+      const cost = await judgeCase(opts, m, c, patch, ran);
       m.judgeUsd += cost;
       m.spentUsd += cost;
     }

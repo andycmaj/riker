@@ -27,6 +27,7 @@ import {
   CellStatus,
   planMatrix,
   readMatrix,
+  RATE_MODEL,
   rejudgeMatrix,
   runDir,
   runMatrix,
@@ -57,12 +58,18 @@ const USAGE = `usage: code-review-plannotator eval <corpus|run|report> [options]
     --max-usd <n>       start no cell past this spend (default: 10)
     --jobs <n>          cells at a time within a case (default: 2)
     --judge-model <m>   the judge (default: haiku)
-    --no-judge          score by the line window only
+    --rate-model <m>    rates each finding against the code: bug, risk,
+                        nit or wrong (default: ${RATE_MODEL})
+    --no-rate           rate no finding
+    --no-judge          score by the line window only, rate nothing
     --dry-run           plan and estimate; spend nothing
 
   rescore <run-dir>     judge every cell that ran again from its files (no review
                         runs again), then report: after the scoring changed
     --judge-model <m>   (default: the run's judge)
+    --rate-model <m>    (default: the run's rater, else ${RATE_MODEL})
+    --no-rate           rate no finding
+    --max-usd <n>       start no case past this pass's spend (default: 10)
 
   report <run-dir>      rebuild report.md and report.json from a run's files
 
@@ -127,6 +134,8 @@ export async function evalMain(argv: string[]): Promise<number> {
       jobs: { type: "string" },
       "judge-model": { type: "string" },
       "no-judge": { type: "boolean" },
+      "rate-model": { type: "string" },
+      "no-rate": { type: "boolean" },
       "dry-run": { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
@@ -255,6 +264,10 @@ export async function evalMain(argv: string[]): Promise<number> {
         judgeModel: values["no-judge"]
           ? null
           : (values["judge-model"] ?? "haiku"),
+        rateModel:
+          values["no-judge"] || values["no-rate"]
+            ? null
+            : (values["rate-model"] ?? RATE_MODEL),
         corpus,
       });
     }
@@ -274,6 +287,7 @@ export async function evalMain(argv: string[]): Promise<number> {
         batchChars: m.batchChars,
         maxUsd,
         judgeModel: m.judgeModel,
+        rateModel: m.rateModel ?? null,
         corpus: m.corpus,
         jobs: Number(values.jobs ?? 2),
         claude: values.claude,
@@ -294,7 +308,13 @@ export async function evalMain(argv: string[]): Promise<number> {
       return 1;
     }
     const at = values.evals ? evals : resolve(dir, "../..");
+    const rescoreUsd = Number(values["max-usd"] ?? 10);
+    if (!(rescoreUsd > 0)) {
+      say("--max-usd wants a positive number");
+      return 1;
+    }
     const m = readMatrix(dir);
+    const before = m.judgeUsd;
     await rejudgeMatrix(
       {
         repo,
@@ -302,13 +322,20 @@ export async function evalMain(argv: string[]): Promise<number> {
         judgeModel: values["no-judge"]
           ? null
           : (values["judge-model"] ?? m.judgeModel ?? "haiku"),
+        rateModel:
+          values["no-judge"] || values["no-rate"]
+            ? null
+            : (values["rate-model"] ?? m.rateModel ?? RATE_MODEL),
+        maxUsd: rescoreUsd,
         claude: values.claude,
         log: say,
       },
       m,
     );
     process.stdout.write(writeReport(at, dir));
-    say(`judging again cost $${m.judgeUsd.toFixed(4)} in all for this run`);
+    say(
+      `judging again cost $${(m.judgeUsd - before).toFixed(4)} ($${m.judgeUsd.toFixed(4)} in all for this run)`,
+    );
     return 0;
   }
 

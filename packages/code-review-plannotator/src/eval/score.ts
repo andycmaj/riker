@@ -2,14 +2,40 @@
 // on its file whose lines come within WINDOW of the bug's line), then by a
 // judge model reading every note the run wrote (did any say what is wrong,
 // wherever it is pinned: a reviewer may name the bug on the file that
-// shows it). Across a case's runs: which findings raise the same issue, so
-// each run's overlap and gaps can be counted.
+// shows it). Each finding: rated against the code it was written on (a real
+// bug, a risk, a nit, or wrong), for precision. Across a case's runs: which
+// findings raise the same issue, so each run's overlap and gaps can be
+// counted.
 
 import type { Finding, Guide, GuideNote } from "../guide";
 import type { Bug } from "./corpus";
 
 export const WINDOW = 3;
 const NOTE_CHARS = 400;
+const RATED_NOTE_CHARS = 800;
+
+export const Rating = {
+  bug: "bug",
+  risk: "risk",
+  nit: "nit",
+  wrong: "wrong",
+} as const;
+export type Rating = (typeof Rating)[keyof typeof Rating];
+export const RATINGS: Rating[] = Object.values(Rating);
+
+// Worth the owner's reading: a defect, or a concern a reviewer should weigh.
+export const USEFUL: ReadonlySet<Rating> = new Set([Rating.bug, Rating.risk]);
+
+export const RatedBy = { judge: "judge", planted: "planted" } as const;
+export type RatedBy = (typeof RatedBy)[keyof typeof RatedBy];
+
+// `planted`: the finding names a planted bug (the bug judge's hit), so it
+// is a bug whatever the rating judge said.
+export interface FindingRating {
+  rating: Rating;
+  why: string;
+  by: RatedBy;
+}
 
 // A note the run wrote: `pinned` when fitting it to the patch kept it (it
 // is one of the findings), else the guide held it somewhere no hunk is.
@@ -40,6 +66,9 @@ export interface CellScore {
   // Every note the run wrote, numbered as `near` and `judged` count them.
   notes: CellNote[];
   bugs: BugScore[];
+  // One per finding, in guide-findings.json's order; null where the judge
+  // gave none. Absent when the cell was not rated.
+  ratings?: (FindingRating | null)[];
 }
 
 type OldScore = Partial<CellScore> & {
@@ -124,6 +153,7 @@ export function scoreCell(opts: {
   answered: Guide;
   findings: Finding[];
   judged: (number[] | null)[];
+  ratings?: (FindingRating | null)[];
 }): CellScore {
   const notes = cellNotes(opts.answered, opts.findings);
   return {
@@ -133,7 +163,234 @@ export function scoreCell(opts: {
     bugs: opts.bugs.map((bug, k) =>
       scoreBug(bug, notes, opts.judged[k] ?? null),
     ),
+    ...(opts.ratings ? { ratings: opts.ratings } : {}),
   };
+}
+
+// The findings (by index) that a judged hit on a planted bug names.
+export function plantedFindings(
+  notes: CellNote[],
+  findings: Finding[],
+  judged: (number[] | null)[],
+): Set<number> {
+  const hit = new Set(judged.flatMap((h) => h ?? []));
+  const out = new Set<number>();
+  findings.forEach((f, i) => {
+    if (
+      notes.some(
+        (n) => hit.has(n.i) && n.file === f.file && sameNote(n.note, f.note),
+      )
+    ) {
+      out.add(i);
+    }
+  });
+  return out;
+}
+
+export interface RatingCounts {
+  rated: number;
+  bug: number;
+  risk: number;
+  nit: number;
+  wrong: number;
+}
+
+export function countRatings(
+  ratings: readonly (FindingRating | null)[],
+): RatingCounts {
+  const out: RatingCounts = { rated: 0, bug: 0, risk: 0, nit: 0, wrong: 0 };
+  for (const r of ratings) {
+    if (r) {
+      out.rated++;
+      out[r.rating]++;
+    }
+  }
+  return out;
+}
+
+// Precision: of the rated findings, the share worth reading; null with none.
+export function precision(c: RatingCounts): number | null {
+  if (!c.rated) {
+    return null;
+  }
+  return [...USEFUL].reduce((n, r) => n + c[r], 0) / c.rated;
+}
+
+export function nitRate(c: RatingCounts): number | null {
+  return c.rated ? c.nit / c.rated : null;
+}
+
+export const RATE_SCHEMA = {
+  type: "object",
+  properties: {
+    ratings: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          rating: { type: "string", enum: RATINGS },
+          why: { type: "string" },
+        },
+        required: ["id", "rating", "why"],
+      },
+    },
+  },
+  required: ["ratings"],
+} as const;
+
+export const RATE_SYSTEM =
+  "You check a code review tool's findings against the code they were written on, like a senior engineer reading each one before passing it to the author. Judge each claim by the code shown, not by how confident it sounds. Answer with the JSON only.";
+
+// A unified diff with each line led by its number in the new file (blank
+// for a removed line), so a finding's line numbers can be found in it.
+export function numberDiff(diff: string): string {
+  const out: string[] = [];
+  let line = 0;
+  for (const text of diff.split("\n")) {
+    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(text);
+    if (hunk) {
+      line = Number(hunk[1]);
+      out.push(text);
+    } else if (!line || text.startsWith("\\")) {
+      out.push(text);
+    } else if (text.startsWith("-")) {
+      out.push(`      ${text}`);
+    } else {
+      out.push(`${String(line).padStart(5)} ${text}`);
+      line++;
+    }
+  }
+  return out.join("\n");
+}
+
+// The lines of `text` around each range, merged where they meet, numbered.
+export function excerpts(
+  text: string,
+  ranges: { start: number; end: number }[],
+  around = 15,
+): string {
+  const lines = text.split("\n");
+  const spans = ranges
+    .map((r) => ({
+      start: Math.max(1, r.start - around),
+      end: Math.min(lines.length, r.end + around),
+    }))
+    .filter((r) => r.start <= r.end)
+    .sort((a, b) => a.start - b.start);
+  const merged: { start: number; end: number }[] = [];
+  for (const s of spans) {
+    const last = merged[merged.length - 1];
+    if (last && s.start <= last.end + 1) {
+      last.end = Math.max(last.end, s.end);
+    } else {
+      merged.push({ ...s });
+    }
+  }
+  return merged
+    .map((s) =>
+      lines
+        .slice(s.start - 1, s.end)
+        .map((l, k) => `${String(s.start + k).padStart(5)} ${l}`)
+        .join("\n"),
+    )
+    .join("\n  ...\n");
+}
+
+export interface FileCode {
+  file: string;
+  // The file's change, numbered by numberDiff; "" when it has none.
+  diff: string;
+  // The file at the reviewed head around the findings; "" when it is gone.
+  head: string;
+  // The file at the base around old-side findings; "" when none are.
+  base: string;
+}
+
+function clipTo(text: string, chars: number): string {
+  return text.length > chars
+    ? `${text.slice(0, chars)}\n[... cut at ${chars} characters]`
+    : text;
+}
+
+export function ratePrompt(
+  code: FileCode,
+  bugs: Bug[],
+  findings: CellFinding[],
+  maxCodeChars = 40_000,
+): string {
+  const half = Math.floor(maxCodeChars / 2);
+  return [
+    `The change to ${code.file} (unified diff, base to head; each line led by its number in the head file):`,
+    "```diff",
+    clipTo(code.diff || "(no change to this file)", half),
+    "```",
+    "",
+    ...(code.head
+      ? [
+          `${code.file} at head, around the findings:`,
+          "```",
+          clipTo(code.head, half),
+          "```",
+          "",
+        ]
+      : []),
+    ...(code.base
+      ? [
+          `${code.file} at base, around the findings on removed lines:`,
+          "```",
+          clipTo(code.base, half),
+          "```",
+          "",
+        ]
+      : []),
+    ...(bugs.length
+      ? [
+          "Bugs known to be in this change (any file); a finding that names one is a bug:",
+          ...bugs.map((b) => `- ${b.file}:${b.line}: ${b.what}`),
+          "",
+        ]
+      : []),
+    `Findings a reviewer wrote on ${code.file} (lines in the head file unless marked old):`,
+    ...findings.map(
+      (f) =>
+        `[${f.id}] ${f.note.side === "old" ? "old " : ""}lines ${f.note.lineStart}-${f.note.lineEnd}: ${clipTo(f.note.text, RATED_NOTE_CHARS)}`,
+    ),
+    "",
+    "ratings: one per finding id, each one of:",
+    "- bug: names a defect the code has now: wrong behavior, a crash, a test that fails, code that contradicts its own documented contract.",
+    "- risk: a real concern worth the author's time that is not a defect today: an edge case or input that would break it, a fragile assumption, missing coverage of a risky path, a likely break on the next change.",
+    "- nit: true but minor: naming, wording, comments, formatting, style, a small cleanup or simplification; nothing to fix for correctness.",
+    "- wrong: its claim is false for this code, misreads it, or asks for what is already there.",
+    'Rate a finding by what it claims, not its label: a note headed "Bug:" that is a style point is a nit, one whose bug the code does not have is wrong. A finding that only describes or explains the code, raising nothing, is a nit. When the code shown cannot settle a claim about other files, rate it by what it does show. why: under 20 words.',
+  ].join("\n");
+}
+
+export function parseRatings(
+  v: unknown,
+  findings: CellFinding[],
+): Map<string, { rating: Rating; why: string }> {
+  const out = new Map<string, { rating: Rating; why: string }>();
+  const rows = (v as { ratings?: unknown })?.ratings;
+  if (!Array.isArray(rows)) {
+    return out;
+  }
+  const known = new Set(findings.map((f) => f.id));
+  for (const row of rows as unknown[]) {
+    const r = row as { id?: unknown; rating?: unknown; why?: unknown };
+    if (
+      typeof r.id === "string" &&
+      known.has(r.id) &&
+      !out.has(r.id) &&
+      RATINGS.includes(r.rating as Rating)
+    ) {
+      out.set(r.id, {
+        rating: r.rating as Rating,
+        why: typeof r.why === "string" ? r.why : "",
+      });
+    }
+  }
+  return out;
 }
 
 export const BUG_JUDGE_SCHEMA = {

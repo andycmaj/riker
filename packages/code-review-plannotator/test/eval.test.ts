@@ -37,16 +37,27 @@ import {
   runMatrix,
   SCORE_FILE,
 } from "../src/eval/matrix";
-import { writeReport } from "../src/eval/report";
+import { groupRating, writeReport } from "../src/eval/report";
 import {
   bugJudgePrompt,
+  cellNotes,
+  countRatings,
+  excerpts,
+  nitRate,
   normalScore,
+  numberDiff,
   overlap,
   parseGroups,
+  parseRatings,
+  plantedFindings,
+  precision,
+  RatedBy,
+  ratePrompt,
   scoreCell,
   windowGroups,
   type CellFinding,
   type CellScore,
+  type FindingRating,
 } from "../src/eval/score";
 import type { Guide } from "../src/guide";
 import { repo, sh } from "./support/repo";
@@ -176,12 +187,14 @@ async function edited(dir: string, evals: string) {
 }
 
 // A `claude` for the evals: a review gets `guide` (or, for a batch, notes),
-// the judge's schemas get `hits` and `groups`.
+// the judge's schemas get `hits`, `groups` and `ratings`. Each rating
+// prompt is kept in rate-prompts.txt beside the binary.
 function fakeClaude(answers: {
   guide: unknown;
   notes: unknown;
   hits: unknown;
   groups: unknown;
+  ratings?: unknown;
 }): string {
   const dir = mkdtempSync(join(tmpdir(), "crp-eval-claude-"));
   const result = (name: string, v: unknown, structured: boolean) =>
@@ -199,6 +212,7 @@ function fakeClaude(answers: {
   result("notes", answers.notes, false);
   result("hits", answers.hits, true);
   result("groups", answers.groups, true);
+  result("ratings", answers.ratings ?? { ratings: [] }, true);
   const bin = join(dir, "claude");
   writeFileSync(
     bin,
@@ -207,6 +221,7 @@ prompt=$(cat)
 schema=""; prev=""
 for a in "$@"; do [ "$prev" = "--json-schema" ] && schema="$a"; prev="$a"; done
 case "$schema" in
+  *ratings*) printf '%s\n' "$prompt" >> "${dir}/rate-prompts.txt"; cat "${dir}/ratings.json";;
   *hits*) cat "${dir}/hits.json";;
   *groups*) cat "${dir}/groups.json";;
   *) case "$prompt" in *"job: notes"*) cat "${dir}/notes.json";; *) cat "${dir}/guide.json";; esac;;
@@ -554,6 +569,159 @@ describe("what a run commits", () => {
   });
 });
 
+describe("rating findings", () => {
+  test("a diff's lines are led by their number in the new file", () => {
+    const diff = [
+      "diff --git a/a.ts b/a.ts",
+      "--- a/a.ts",
+      "+++ b/a.ts",
+      "@@ -3,3 +3,3 @@ x",
+      " keep",
+      "-old",
+      "+new",
+      " tail",
+      "\\ No newline at end of file",
+    ].join("\n");
+    expect(numberDiff(diff).split("\n")).toEqual([
+      "diff --git a/a.ts b/a.ts",
+      "--- a/a.ts",
+      "+++ b/a.ts",
+      "@@ -3,3 +3,3 @@ x",
+      "    3  keep",
+      "      -old",
+      "    4 +new",
+      "    5  tail",
+      "\\ No newline at end of file",
+    ]);
+  });
+
+  test("excerpts number the lines around each range and merge the ones that meet", () => {
+    const text = Array.from({ length: 30 }, (_, i) => `l${i + 1}`).join("\n");
+    const out = excerpts(
+      text,
+      [
+        { start: 20, end: 20 },
+        { start: 3, end: 3 },
+        { start: 6, end: 6 },
+      ],
+      1,
+    );
+    expect(out.split("\n")).toEqual([
+      "    2 l2",
+      "    3 l3",
+      "    4 l4",
+      "    5 l5",
+      "    6 l6",
+      "    7 l7",
+      "  ...",
+      "   19 l19",
+      "   20 l20",
+      "   21 l21",
+    ]);
+  });
+
+  test("ratings keep known ids once with a known rating; counts give precision and nit rate", () => {
+    const f = (id: string): CellFinding => ({
+      id,
+      cell: id.split("#")[0]!,
+      file: "a.ts",
+      note: { lineStart: 1, lineEnd: 1, text: id },
+    });
+    const all = [f("a#0"), f("a#1"), f("b#0")];
+    const got = parseRatings(
+      {
+        ratings: [
+          { id: "a#0", rating: "bug", why: "real" },
+          { id: "a#0", rating: "nit", why: "again" },
+          { id: "a#1", rating: "great", why: "not a rating" },
+          { id: "zz#9", rating: "risk", why: "not a finding" },
+          { id: "b#0", rating: "nit" },
+        ],
+      },
+      all,
+    );
+    expect([...got]).toEqual([
+      ["a#0", { rating: "bug", why: "real" }],
+      ["b#0", { rating: "nit", why: "" }],
+    ]);
+    const r = (rating: FindingRating["rating"]): FindingRating => ({
+      rating,
+      why: "",
+      by: RatedBy.judge,
+    });
+    const counts = countRatings([
+      r("bug"),
+      r("risk"),
+      r("nit"),
+      r("wrong"),
+      null,
+    ]);
+    expect(counts).toEqual({ rated: 4, bug: 1, risk: 1, nit: 1, wrong: 1 });
+    expect(precision(counts)).toBe(0.5);
+    expect(nitRate(counts)).toBe(0.25);
+    expect(precision(countRatings([null]))).toBeNull();
+    expect(groupRating(["nit", "risk", "nit"])).toBe("nit");
+    expect(groupRating(["wrong", "risk"])).toBe("risk");
+    expect(groupRating([])).toBeNull();
+  });
+
+  test("a finding the bug judge hit is a planted one; one only near is not", () => {
+    const pinned = { lineStart: 5, lineEnd: 5, text: "returns lo" };
+    const other = { lineStart: 6, lineEnd: 6, text: "a name" };
+    const answered: Guide = {
+      title: "t",
+      intent: "",
+      unplacedFiles: [],
+      sections: [
+        {
+          title: "s",
+          overview: "",
+          diffs: [{ file: "calc.ts", summary: "", notes: [pinned, other] }],
+        },
+      ],
+    };
+    const findings = [
+      { file: "calc.ts", note: other },
+      { file: "calc.ts", note: pinned },
+    ];
+    const notes = cellNotes(answered, findings);
+    expect([...plantedFindings(notes, findings, [[0], null])]).toEqual([1]);
+    expect([...plantedFindings(notes, findings, [[]])]).toEqual([]);
+  });
+
+  test("the rating prompt carries the file's change, the code around each finding and the known bugs", () => {
+    const prompt = ratePrompt(
+      {
+        file: "calc.ts",
+        diff: "@@ -1 +1 @@\n    1 +x",
+        head: "    1 x",
+        base: "",
+      },
+      [{ file: "text.ts", line: 4, what: "drops one-word names", text: "" }],
+      [
+        {
+          id: "opus-100k#2",
+          cell: "opus-100k",
+          file: "calc.ts",
+          note: { lineStart: 1, lineEnd: 2, text: "Bug: x is wrong" },
+        },
+        {
+          id: "opus-100k#3",
+          cell: "opus-100k",
+          file: "calc.ts",
+          note: { lineStart: 9, lineEnd: 9, side: "old", text: "was better" },
+        },
+      ],
+    );
+    expect(prompt).toContain("The change to calc.ts");
+    expect(prompt).toContain("calc.ts at head, around the findings:");
+    expect(prompt).not.toContain("at base");
+    expect(prompt).toContain("- text.ts:4: drops one-word names");
+    expect(prompt).toContain("[opus-100k#2] lines 1-2: Bug: x is wrong");
+    expect(prompt).toContain("[opus-100k#3] old lines 9-9: was better");
+  });
+});
+
 describe("a run", () => {
   test("plans each cell, runs under the cap, judges each bug, and reports; a budget that cuts the same is not run twice", async () => {
     const dir = editRepo();
@@ -564,6 +732,12 @@ describe("a run", () => {
       notes: { files: [{ file: "calc.ts", summary: "clamp", notes: [NOTE] }] },
       hits: { hits: [0] },
       groups: { groups: [] },
+      ratings: {
+        ratings: [
+          { id: "sonnet-100k#0", rating: "nit", why: "a style point" },
+          { id: "sonnet-10#0", rating: "wrong", why: "misreads it" },
+        ],
+      },
     });
     const opts = {
       repo: dir,
@@ -575,6 +749,7 @@ describe("a run", () => {
       batchChars: [100_000, 200_000, 10],
       maxUsd: 0.15,
       judgeModel: "haiku",
+      rateModel: "sonnet",
     };
     const m = planMatrix(opts);
     expect(
@@ -594,9 +769,11 @@ describe("a run", () => {
       CellStatus.skipped,
     ]);
     // One review call, then the judge once per bug (it reads every note, so
-    // text.ts is asked too); one finding has nothing to group with.
-    expect(saved.spentUsd).toBeCloseTo(0.3);
-    expect(saved.judgeUsd).toBeCloseTo(0.2);
+    // text.ts is asked too) and the rater once for calc.ts; one finding has
+    // nothing to group with.
+    expect(saved.spentUsd).toBeCloseTo(0.4);
+    expect(saved.judgeUsd).toBeCloseTo(0.3);
+    expect(saved.rateModel).toBe("sonnet");
     const ran = cellDir(evals, "t", saved.cells[0]!);
     for (const f of [
       "guide.json",
@@ -618,9 +795,21 @@ describe("a run", () => {
     expect(
       JSON.parse(readFileSync(join(ran, "usage.json"), "utf8")).models,
     ).toEqual(["claude-fake-1"]);
+    // The rater called it a nit, but the bug judge says it names the
+    // planted bug: a bug.
+    expect(score.ratings).toEqual([
+      { rating: "bug", why: "names a planted bug", by: "planted" },
+    ]);
+    const prompt = readFileSync(join(claude, "..", "rate-prompts.txt"), "utf8");
+    expect(prompt).toContain("The change to calc.ts");
+    expect(prompt).toContain("    5 +  if (n >= hi) return lo;");
+    expect(prompt).toContain("[sonnet-100k#0] lines 5-5: Above hi");
+    expect(prompt).toContain("- text.ts:5: One-word names get no initials.");
 
     const md = writeReport(evals, runDir(evals, "t"));
-    expect(md).toContain("| sonnet | 100k | 1 | 2/2 | 1/2 |");
+    expect(md).toContain(
+      "| sonnet | 100k | 1 | 2/2 | 1/2 | 1.0 | 1 | 0 | 0 | 0 | 100% | 0% |",
+    );
     expect(md).toContain("sonnet-200k (= sonnet-100k)");
     expect(md).toContain("sonnet-10 (skipped");
     expect(md).toContain(
@@ -647,12 +836,21 @@ describe("a run", () => {
 
     // Judged again from the files: every bug of each ran cell (the judge
     // sees every note, so text.ts is asked too) and the grouping; no review.
+    // Both cells' findings on calc.ts are rated in one call.
     const before = after.spentUsd;
     const judgedAgain = await rejudgeMatrix(
-      { repo: dir, evals, judgeModel: "haiku", claude, log: () => {} },
+      {
+        repo: dir,
+        evals,
+        judgeModel: "haiku",
+        rateModel: "sonnet",
+        maxUsd: 10,
+        claude,
+        log: () => {},
+      },
       after,
     );
-    expect(judgedAgain.spentUsd - before).toBeCloseTo(0.5);
+    expect(judgedAgain.spentUsd - before).toBeCloseTo(0.6);
     expect(readMatrix(runDir(evals, "t")).spentUsd).toBeCloseTo(
       judgedAgain.spentUsd,
     );

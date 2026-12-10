@@ -1069,7 +1069,7 @@ export function buildKeymap(
   refused: RefusedOverride[];
   terminalRefused: TerminalRefusal[];
 } {
-  const { table: laid, refused } = applyKeyOverrides(defaultKeymap, {
+  const { table: laid, refused } = layOverrides({
     ...legacyBinds(keys),
     ...keys.bind,
   });
@@ -1079,6 +1079,71 @@ export function buildKeymap(
     keys.terminal ?? {},
   );
   return { table, refused, terminalRefused };
+}
+
+// The scopes that are live together: a pane's and the app's above it.
+const PANE_STACKS = ["rail", "canvas", "input", "board"].map((pane) => [
+  pane,
+  "app",
+]);
+
+// The longer key, when one key's strokes start the other's. A key that both
+// runs a command and starts a sequence holds every time for
+// `keys.sequenceMs`, waiting to see which was meant.
+export function startsOther(a: string, b: string): string | null {
+  const [short, long] =
+    keyStrokes(a).length <= keyStrokes(b).length ? [a, b] : [b, a];
+  const s = keyStrokes(short);
+  const l = keyStrokes(long);
+  if (s.length === l.length) {
+    return null;
+  }
+  return s.every((stroke, i) => l[i] === stroke) ? long : null;
+}
+
+// Config's overrides laid over the table, in the order config lists them,
+// less any that would make a key in a pane both a command and the start of
+// a sequence there.
+function layOverrides(overrides: KeyOverrides): {
+  table: KeymapTable<HelpCtx>;
+  refused: RefusedOverride[];
+} {
+  let kept: KeyOverrides = {};
+  const waits: RefusedOverride[] = [];
+  for (const [cmd, key] of Object.entries(overrides)) {
+    const trial = { ...kept, [cmd]: key };
+    const why =
+      key === null
+        ? null
+        : overlapping(applyKeyOverrides(defaultKeymap, trial).table, cmd, key);
+    if (why) {
+      waits.push({ cmd, key, why });
+    } else {
+      kept = trial;
+    }
+  }
+  const { table, refused } = applyKeyOverrides(defaultKeymap, kept);
+  return { table, refused: [...refused, ...waits] };
+}
+
+function overlapping(
+  table: KeymapTable<HelpCtx>,
+  cmd: string,
+  key: string,
+): string | null {
+  for (const stack of PANE_STACKS) {
+    const specs = stack
+      .flatMap((scope) => table[scope] ?? [])
+      .filter((s) => !s.escape);
+    if (!specs.some((s) => s.cmd === cmd && s.key === key)) {
+      continue;
+    }
+    const other = specs.find((s) => startsOther(key, s.key));
+    if (other) {
+      return `${key} and ${other.key} (${other.desc}) would make one wait for the other in ${stack[0]}`;
+    }
+  }
+  return null;
 }
 
 function withActionKeys(
@@ -1199,6 +1264,16 @@ export function legacyKeyNames(keys: LegacyKeysConfig): string[] {
     .map((k) => `keys.${k}`);
 }
 
+// Riker's own over opentui-app's. sequenceMs runs out only on a key that is
+// both a command and the start of a sequence, which neither the table nor
+// config's keys may make (`startsOther`); any other sequence runs on its
+// last key. The which-key popup comes soon after a pause, and the footer
+// shows the typed prefix at once.
+export const RIKER_KEY_TIMING: Partial<KeyTiming> = {
+  whichKeyMs: 200,
+  sequenceMs: 500,
+};
+
 // How long sequences wait, config's over the defaults (an older config's
 // railChordMs is the escape window).
 export function keyTiming(
@@ -1206,7 +1281,7 @@ export function keyTiming(
 ): Partial<KeyTiming> {
   const ms = (v: number | undefined) =>
     typeof v === "number" && v > 0 ? v : undefined;
-  const out: Partial<KeyTiming> = {};
+  const out: Partial<KeyTiming> = { ...RIKER_KEY_TIMING };
   const escape = ms(keys.escapeMs) ?? ms(keys.railChordMs);
   if (escape) {
     out.escapeMs = escape;
@@ -1261,6 +1336,15 @@ export function actionKeys(
         name: a.name,
         key: a.key,
         why: `${a.key} is taken (${taken})`,
+      });
+      continue;
+    }
+    const overlap = [...owner.keys()].find((k) => startsOther(a.key, k));
+    if (overlap) {
+      refused.push({
+        name: a.name,
+        key: a.key,
+        why: `${a.key} and ${overlap} (${owner.get(overlap)}) would make one wait for the other`,
       });
       continue;
     }

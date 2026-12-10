@@ -19,6 +19,7 @@ import {
   keyTiming,
   keymap,
   legacyBinds,
+  RIKER_KEY_TIMING,
   legacyKeyNames,
   type HelpCtx,
 } from "../src/keymap";
@@ -410,6 +411,30 @@ test("config's keys.bind moves a command's key, and says what it refused", () =>
   expect(buildKeymap({}).table).toEqual(keymap);
 });
 
+// A key that runs a command and starts a sequence waits every time, so
+// config cannot make one.
+test("config's keys.bind never makes a key both a command and a sequence start", () => {
+  const { table, refused } = buildKeymap({
+    bind: {
+      [Commands.WIN]: "t",
+      [Commands.FILTER_STARTED]: "g,r,x",
+      [Commands.DONE]: "t,z",
+    },
+  });
+  const keyOf = (scope: string, cmd: string) =>
+    (table[scope] ?? []).filter((b) => b.cmd === cmd).map((b) => b.key);
+  expect(refused.map((r) => r.cmd).sort()).toEqual(
+    [Commands.WIN, Commands.FILTER_STARTED].sort(),
+  );
+  expect(refused.find((r) => r.cmd === Commands.WIN)?.why).toContain(
+    "would make one wait for the other",
+  );
+  expect(keyOf("rail", Commands.WIN)).toEqual(
+    keymap.rail?.filter((b) => b.cmd === Commands.WIN).map((b) => b.key),
+  );
+  expect(keyOf("rail", Commands.DONE)).toEqual(["t,z"]);
+});
+
 test("config's keys.terminal keeps keys for Riker or passes them on, and says what it refused", () => {
   const { table, terminalRefused } = buildKeymap({
     terminal: {
@@ -460,6 +485,7 @@ test("an older config's key names are read as keys.bind", () => {
   expect(keyTiming({ railChordMs: 200, whichKeyMs: 500 })).toEqual({
     escapeMs: 200,
     whichKeyMs: 500,
+    sequenceMs: RIKER_KEY_TIMING.sequenceMs,
   });
 });
 
@@ -483,6 +509,15 @@ test("an action with a key gets it on the rail and the Canvas, never over a move
   ]);
   expect(refused.map((r) => r.name)).toEqual(["clash"]);
   expect(refused[0]!.why).toContain("t,d is taken");
+
+  // Nor where it would make a key both a command and a sequence start.
+  const waits = actionKeys([
+    { name: "group", key: "t", title: "Takes the task group's prefix" },
+    { name: "longer", key: "g,r,x", title: "Starts with go to rail" },
+    { name: "fine", key: "a,z", title: "Summarize" },
+  ]);
+  expect(waits.refused.map((r) => r.name)).toEqual(["group", "longer"]);
+  expect(waits.bound.map((a) => a.name)).toEqual(["fine"]);
 });
 
 test("an action's own key is listed only on the rows it is offered on", () => {

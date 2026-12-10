@@ -7,7 +7,17 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { USAGE_FILE } from "../review";
 import { readCase, type EvalCase } from "./corpus";
-import { budgetLabel, CellStatus, cellDir, GROUPS_FILE, readMatrix, runDir, SCORE_FILE, type Cell, type Matrix } from "./matrix";
+import {
+  budgetLabel,
+  CellStatus,
+  cellDir,
+  GROUPS_FILE,
+  readMatrix,
+  runDir,
+  SCORE_FILE,
+  type Cell,
+  type Matrix,
+} from "./matrix";
 import { normalScore, type CellScore } from "./score";
 
 export const REPORT_MD = "report.md";
@@ -54,7 +64,15 @@ export interface SummaryRow {
 }
 
 interface Usage {
-  total: { calls: number; costUsd: number; ms: number; inputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; outputTokens: number };
+  total: {
+    calls: number;
+    costUsd: number;
+    ms: number;
+    inputTokens: number;
+    cacheReadTokens: number;
+    cacheWriteTokens: number;
+    outputTokens: number;
+  };
 }
 
 interface Groups {
@@ -62,18 +80,28 @@ interface Groups {
 }
 
 function readJson<T>(file: string): T | null {
-  return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as T) : null;
+  return existsSync(file)
+    ? (JSON.parse(readFileSync(file, "utf8")) as T)
+    : null;
 }
 
 export function cellRows(evals: string, m: Matrix): CellRow[] {
   return m.cells.map((cell) => {
-    const source: Cell = cell.sameAs ? (m.cells.find((x) => x.case === cell.case && x.key === cell.sameAs) ?? cell) : cell;
+    const source: Cell = cell.sameAs
+      ? (m.cells.find((x) => x.case === cell.case && x.key === cell.sameAs) ??
+        cell)
+      : cell;
     const dir = cellDir(evals, m.name, source);
-    const usage = source.status === CellStatus.ran ? readJson<Usage>(join(dir, USAGE_FILE)) : null;
+    const usage =
+      source.status === CellStatus.ran
+        ? readJson<Usage>(join(dir, USAGE_FILE))
+        : null;
     const raw = usage ? readJson<CellScore>(join(dir, SCORE_FILE)) : null;
     const score = raw ? normalScore(raw) : null;
     const b = score?.bugs ?? [];
-    const groups = readJson<Groups>(join(runDir(evals, m.name), cell.case, GROUPS_FILE));
+    const groups = readJson<Groups>(
+      join(runDir(evals, m.name), cell.case, GROUPS_FILE),
+    );
     const o = groups?.overlap[source.key];
     return {
       case: cell.case,
@@ -91,26 +119,43 @@ export function cellRows(evals: string, m: Matrix): CellRow[] {
       found: score ? b.filter((x) => x.found).length : null,
       pinned: score ? b.filter((x) => x.pinned).length : null,
       near: score ? b.filter((x) => x.near.length > 0).length : null,
-      marks: b.map((x) => (x.pinned ? "pinned" : x.found ? "found" : x.near.length ? "near" : "missed")),
+      marks: b.map((x) =>
+        x.pinned
+          ? "pinned"
+          : x.found
+            ? "found"
+            : x.near.length
+              ? "near"
+              : "missed",
+      ),
       issues: usage ? (o?.issues ?? 0) : null,
       unique: usage ? (o?.unique ?? 0) : null,
       costUsd: usage?.total.costUsd ?? 0,
       ms: usage?.total.ms ?? 0,
-      inputTokens: usage ? usage.total.inputTokens + usage.total.cacheReadTokens + usage.total.cacheWriteTokens : 0,
+      inputTokens: usage
+        ? usage.total.inputTokens +
+          usage.total.cacheReadTokens +
+          usage.total.cacheWriteTokens
+        : 0,
       outputTokens: usage?.total.outputTokens ?? 0,
     };
   });
 }
 
-const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+const mean = (xs: number[]) =>
+  xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0;
 
 // Over every case a model and budget has a result for (its own or its twin's).
 export function summary(m: Matrix, rows: CellRow[]): SummaryRow[] {
   const out: SummaryRow[] = [];
-  for (const model of m.models)
+  for (const model of m.models) {
     for (const batchChars of m.batchChars) {
-      const mine = rows.filter((r) => r.model === model && r.batchChars === batchChars && r.bugs !== null);
-      const sum = (f: (r: CellRow) => number | null) => mine.reduce((n, r) => n + (f(r) ?? 0), 0);
+      const mine = rows.filter(
+        (r) =>
+          r.model === model && r.batchChars === batchChars && r.bugs !== null,
+      );
+      const sum = (f: (r: CellRow) => number | null) =>
+        mine.reduce((n, r) => n + (f(r) ?? 0), 0);
       out.push({
         model,
         batchChars,
@@ -121,22 +166,34 @@ export function summary(m: Matrix, rows: CellRow[]): SummaryRow[] {
         meanFindings: mean(mine.map((r) => r.findings)),
         meanUnique: mean(mine.map((r) => r.unique ?? 0)),
         // A twin's cost was spent once, by the cell that ran.
-        costUsd: mine.filter((r) => r.status !== CellStatus.same).reduce((n, r) => n + r.costUsd, 0),
+        costUsd: mine
+          .filter((r) => r.status !== CellStatus.same)
+          .reduce((n, r) => n + r.costUsd, 0),
         meanSeconds: mean(mine.map((r) => r.ms / 1000)),
       });
     }
+  }
   return out;
 }
 
-const of = (n: number | null, total: number | null) => (n === null ? "–" : `${n}/${total}`);
+const of = (n: number | null, total: number | null) =>
+  n === null ? "–" : `${n}/${total}`;
 const usd = (n: number) => `$${n.toFixed(3)}`;
 const k = (n: number) => `${Math.round(n / 1000)}k`;
 
 function table(head: string[], rows: string[][]): string[] {
-  return [`| ${head.join(" | ")} |`, `|${head.map(() => "---").join("|")}|`, ...rows.map((r) => `| ${r.join(" | ")} |`)];
+  return [
+    `| ${head.join(" | ")} |`,
+    `|${head.map(() => "---").join("|")}|`,
+    ...rows.map((r) => `| ${r.join(" | ")} |`),
+  ];
 }
 
-export function reportMarkdown(m: Matrix, cases: EvalCase[], rows: CellRow[]): string {
+export function reportMarkdown(
+  m: Matrix,
+  cases: EvalCase[],
+  rows: CellRow[],
+): string {
   const sum = summary(m, rows);
   const lines = [
     `# Eval run ${m.name}`,
@@ -149,7 +206,17 @@ export function reportMarkdown(m: Matrix, cases: EvalCase[], rows: CellRow[]): s
     "## By model and batch budget",
     "",
     ...table(
-      ["model", "budget", "cases", "bugs found", "pinned", "findings (mean)", "unique (mean)", "cost", "time (mean)"],
+      [
+        "model",
+        "budget",
+        "cases",
+        "bugs found",
+        "pinned",
+        "findings (mean)",
+        "unique (mean)",
+        "cost",
+        "time (mean)",
+      ],
       sum.map((s) => [
         s.model,
         budgetLabel(s.batchChars),
@@ -171,12 +238,32 @@ export function reportMarkdown(m: Matrix, cases: EvalCase[], rows: CellRow[]): s
       "",
       `${k(c.chars)} diff chars, ${c.files} files. Planted (${c.style}):`,
       "",
-      ...c.bugs.map((b, i) => `${i + 1}. \`${b.file}:${b.line}\` \`${b.text}\`: ${b.what}`),
+      ...c.bugs.map(
+        (b, i) => `${i + 1}. \`${b.file}:${b.line}\` \`${b.text}\`: ${b.what}`,
+      ),
       "",
       ...table(
-        ["cell", "batches", "calls", "findings", "unpinned", "found", "pinned", "near", "issues", "unique", "cost", "tokens in/out", "time"],
+        [
+          "cell",
+          "batches",
+          "calls",
+          "findings",
+          "unpinned",
+          "found",
+          "pinned",
+          "near",
+          "issues",
+          "unique",
+          "cost",
+          "tokens in/out",
+          "time",
+        ],
         mine.map((r) => [
-          r.sameAs ? `${r.key} (= ${r.sameAs})` : r.status === CellStatus.ran || r.status === CellStatus.same ? r.key : `${r.key} (${r.status}${r.error ? `: ${r.error.slice(0, 60)}` : ""})`,
+          r.sameAs
+            ? `${r.key} (= ${r.sameAs})`
+            : r.status === CellStatus.ran || r.status === CellStatus.same
+              ? r.key
+              : `${r.key} (${r.status}${r.error ? `: ${r.error.slice(0, 60)}` : ""})`,
           String(r.batches),
           String(r.calls),
           String(r.findings),
@@ -193,14 +280,18 @@ export function reportMarkdown(m: Matrix, cases: EvalCase[], rows: CellRow[]): s
       ),
     );
     const scored = mine.filter((r) => r.marks.length);
-    if (c.bugs.length > 1 && scored.length)
+    if (c.bugs.length > 1 && scored.length) {
       lines.push(
         "",
         ...table(
           ["bug", ...scored.map((r) => r.key)],
-          c.bugs.map((_, i) => [String(i + 1), ...scored.map((r) => r.marks[i] ?? "–")]),
+          c.bugs.map((_, i) => [
+            String(i + 1),
+            ...scored.map((r) => r.marks[i] ?? "–"),
+          ]),
         ),
       );
+    }
   }
   return `${lines.join("\n")}\n`;
 }
@@ -208,7 +299,9 @@ export function reportMarkdown(m: Matrix, cases: EvalCase[], rows: CellRow[]): s
 // report.md and report.json for the run in `dir`; the Markdown, to print.
 export function writeReport(evals: string, dir: string): string {
   const m = readMatrix(dir);
-  const cases = m.cases.map((id) => readCase(evals, m.corpus, id)?.case).filter((c): c is EvalCase => !!c);
+  const cases = m.cases
+    .map((id) => readCase(evals, m.corpus, id)?.case)
+    .filter((c): c is EvalCase => !!c);
   const rows = cellRows(evals, m);
   const md = reportMarkdown(m, cases, rows);
   writeFileSync(join(dir, REPORT_MD), md);

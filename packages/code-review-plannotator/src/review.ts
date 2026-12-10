@@ -143,7 +143,10 @@ export function writeReview(
     id,
     title: ran.guide.title,
     base: ran.patch.base,
+    head: ran.patch.head,
     findings: ran.findings,
   });
-  if (usage) writeJson(dir, USAGE_FILE, usage);
+  if (usage) {
+    writeJson(dir, USAGE_FILE, usage);
+  }
 }

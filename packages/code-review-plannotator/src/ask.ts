@@ -149,8 +149,9 @@ export function claudeAsk(opts: ClaudeAskOptions): ClaudeAsk {
       models: Object.keys(event.modelUsage ?? {}),
     };
     calls.push(usage);
-    if (usage.isError)
+    if (usage.isError) {
       throw new Error(event.result || `claude failed (${label})`);
+    }
     return event;
   };
   const ask: GuideAsk = async (prompt, label) => {
@@ -159,7 +160,9 @@ export function claudeAsk(opts: ClaudeAskOptions): ClaudeAsk {
   };
   const json = async (prompt: string, label: string): Promise<unknown> => {
     const event = await call(prompt, label);
-    if (event.structured_output !== undefined) return event.structured_output;
+    if (event.structured_output !== undefined) {
+      return event.structured_output;
+    }
     try {
       return JSON.parse(event.result ?? "");
     } catch {

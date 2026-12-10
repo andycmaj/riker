@@ -266,7 +266,9 @@ export function registeredActions(
       output: merged.output ?? ActionOutput.turn,
       key: merged.key,
       model: merged.model,
-      ...(typeof merged.batchChars === "number" && merged.batchChars > 0 ? { batchChars: merged.batchChars } : {}),
+      ...(typeof merged.batchChars === "number" && merged.batchChars > 0
+        ? { batchChars: merged.batchChars }
+        : {}),
       on: triggers(name, merged.on),
     });
   }

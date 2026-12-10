@@ -5,7 +5,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-export function gitOk(cwd: string, args: string[], stdin?: string): string | null {
+export function gitOk(
+  cwd: string,
+  args: string[],
+  stdin?: string,
+): string | null {
   const r = Bun.spawnSync(["git", "-C", cwd, ...args], {
     stdin: stdin === undefined ? "ignore" : Buffer.from(stdin),
     stdout: "pipe",
@@ -20,7 +24,9 @@ export function git(cwd: string, args: string[], stdin?: string): string {
     stdout: "pipe",
     stderr: "pipe",
   });
-  if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString().trim()}`);
+  if (r.exitCode !== 0) {
+    throw new Error(`git ${args.join(" ")}: ${r.stderr.toString().trim()}`);
+  }
   return r.stdout.toString();
 }
 
@@ -38,7 +44,9 @@ export function checkout(repo: string, sha: string, patch?: string): Checkout {
     rmSync(dir, { recursive: true, force: true });
   };
   try {
-    if (patch) git(dir, ["apply", "--whitespace=nowarn", "-"], patch);
+    if (patch) {
+      git(dir, ["apply", "--whitespace=nowarn", "-"], patch);
+    }
   } catch (err) {
     close();
     throw err;

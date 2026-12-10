@@ -23,7 +23,16 @@ import {
   readCase,
   writeCase,
 } from "./corpus";
-import { CellStatus, planMatrix, readMatrix, rejudgeMatrix, runDir, runMatrix, saveMatrix, type Matrix } from "./matrix";
+import {
+  CellStatus,
+  planMatrix,
+  readMatrix,
+  rejudgeMatrix,
+  runDir,
+  runMatrix,
+  saveMatrix,
+  type Matrix,
+} from "./matrix";
 import { writeReport } from "./report";
 
 const USAGE = `usage: code-review-plannotator eval <corpus|run|report> [options]
@@ -65,7 +74,12 @@ const USAGE = `usage: code-review-plannotator eval <corpus|run|report> [options]
 `;
 
 const list = (v: string | undefined, fallback: string[]) =>
-  v ? v.split(",").map((s) => s.trim()).filter(Boolean) : fallback;
+  v
+    ? v
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : fallback;
 
 function stamp(): string {
   const d = new Date();
@@ -74,7 +88,10 @@ function stamp(): string {
 }
 
 function planLines(m: Matrix): string[] {
-  const est = m.cells.reduce((n, c) => n + (c.status === CellStatus.same ? 0 : c.estimateUsd), 0);
+  const est = m.cells.reduce(
+    (n, c) => n + (c.status === CellStatus.same ? 0 : c.estimateUsd),
+    0,
+  );
   return [
     ...m.cells.map(
       (c) =>
@@ -131,7 +148,9 @@ export async function evalMain(argv: string[]): Promise<number> {
     }
     const set = values.corpus ?? DEFAULT_SET[style];
     // Subtle edits need a stronger planter than a whole new helper does.
-    const model = values["plant-model"] ?? (style === PlantStyle.edited ? "sonnet" : "haiku");
+    const model =
+      values["plant-model"] ??
+      (style === PlantStyle.edited ? "sonnet" : "haiku");
     const bugs = Number(values.bugs ?? BUGS_PER_CASE);
     const merges = listMerges(repo, values.ref ?? "origin/main");
     const wanted = values.prs ? list(values.prs, []).map(Number) : null;
@@ -141,7 +160,11 @@ export async function evalMain(argv: string[]): Promise<number> {
           merges.filter((m) => plantTarget(repo, m, style) !== null),
           Number(values.count ?? 8),
         );
-    if (wanted && picked.length !== wanted.length) say(`not merged on ${values.ref ?? "origin/main"}: ${wanted.filter((n) => !picked.some((m) => m.pr === n)).join(", ")}`);
+    if (wanted && picked.length !== wanted.length) {
+      say(
+        `not merged on ${values.ref ?? "origin/main"}: ${wanted.filter((n) => !picked.some((m) => m.pr === n)).join(", ")}`,
+      );
+    }
     const planter = claudeAsk({
       cwd: repo,
       model,
@@ -157,17 +180,31 @@ export async function evalMain(argv: string[]): Promise<number> {
         say(`${id}: kept (--force plants again)`);
         continue;
       }
-      say(`${id}: planting (${Math.round(merge.chars / 1000)}k chars, ${merge.files} files)...`);
-      const made = await plantCase({ repo, merge, ask: planter.json, model, style, bugs, log: say });
+      say(
+        `${id}: planting (${Math.round(merge.chars / 1000)}k chars, ${merge.files} files)...`,
+      );
+      const made = await plantCase({
+        repo,
+        merge,
+        ask: (prompt, label) => planter.json(prompt, label),
+        model,
+        style,
+        bugs,
+        log: say,
+      });
       if ("error" in made) {
         failed++;
         say(`${id}: ${made.error}`);
         continue;
       }
       writeCase(evals, set, made.case, made.patch);
-      for (const b of made.case.bugs) say(`${id}: ${b.file}:${b.line}: ${b.what}`);
+      for (const b of made.case.bugs) {
+        say(`${id}: ${b.file}:${b.line}: ${b.what}`);
+      }
     }
-    say(`planting cost $${planter.total().costUsd.toFixed(4)}; ${listCases(evals, set).length} cases in ${join(evals, "corpus", set)}`);
+    say(
+      `planting cost $${planter.total().costUsd.toFixed(4)}; ${listCases(evals, set).length} cases in ${join(evals, "corpus", set)}`,
+    );
     return failed ? 1 : 0;
   }
 
@@ -178,7 +215,11 @@ export async function evalMain(argv: string[]): Promise<number> {
       say("--max-usd wants a positive number");
       return 1;
     }
-    const budgets = list(values["batch-chars"], ["25000", "50000", String(BATCH_CHARS)]).map(Number);
+    const budgets = list(values["batch-chars"], [
+      "25000",
+      "50000",
+      String(BATCH_CHARS),
+    ]).map(Number);
     if (budgets.some((b) => !(b > 0))) {
       say("--batch-chars wants positive numbers");
       return 1;
@@ -188,12 +229,19 @@ export async function evalMain(argv: string[]): Promise<number> {
     if (existing) {
       m = readMatrix(runDir(evals, name));
       m.maxUsd = maxUsd;
-      say(`${name}: going on where it stopped ($${m.spentUsd.toFixed(3)} spent)`);
+      say(
+        `${name}: going on where it stopped ($${m.spentUsd.toFixed(3)} spent)`,
+      );
     } else {
       const corpus = values.corpus ?? DEFAULT_SET.edited;
-      const cases = list(values.cases, listCases(evals, corpus).map((c) => c.id));
+      const cases = list(
+        values.cases,
+        listCases(evals, corpus).map((c) => c.id),
+      );
       if (!cases.length) {
-        say(`no cases in ${join(evals, "corpus", corpus)}: run \`eval corpus\` first`);
+        say(
+          `no cases in ${join(evals, "corpus", corpus)}: run \`eval corpus\` first`,
+        );
         return 1;
       }
       m = planMatrix({
@@ -204,12 +252,18 @@ export async function evalMain(argv: string[]): Promise<number> {
         models: list(values.models, ["sonnet", "opus"]),
         batchChars: budgets,
         maxUsd,
-        judgeModel: values["no-judge"] ? null : (values["judge-model"] ?? "haiku"),
+        judgeModel: values["no-judge"]
+          ? null
+          : (values["judge-model"] ?? "haiku"),
         corpus,
       });
     }
-    for (const line of planLines(m)) say(line);
-    if (values["dry-run"]) return 0;
+    for (const line of planLines(m)) {
+      say(line);
+    }
+    if (values["dry-run"]) {
+      return 0;
+    }
     await runMatrix(
       {
         repo,
@@ -242,7 +296,15 @@ export async function evalMain(argv: string[]): Promise<number> {
     const at = values.evals ? evals : resolve(dir, "../..");
     const m = readMatrix(dir);
     await rejudgeMatrix(
-      { repo, evals: at, judgeModel: values["no-judge"] ? null : (values["judge-model"] ?? m.judgeModel ?? "haiku"), claude: values.claude, log: say },
+      {
+        repo,
+        evals: at,
+        judgeModel: values["no-judge"]
+          ? null
+          : (values["judge-model"] ?? m.judgeModel ?? "haiku"),
+        claude: values.claude,
+        log: say,
+      },
       m,
     );
     process.stdout.write(writeReport(at, dir));
@@ -257,7 +319,9 @@ export async function evalMain(argv: string[]): Promise<number> {
       return 1;
     }
     // A run's directory is <evals>/runs/<name>.
-    process.stdout.write(writeReport(values.evals ? evals : resolve(dir, "../.."), dir));
+    process.stdout.write(
+      writeReport(values.evals ? evals : resolve(dir, "../.."), dir),
+    );
     return 0;
   }
 

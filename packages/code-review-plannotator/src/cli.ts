@@ -111,8 +111,9 @@ const usage = usageOf(ran, claude, {
   model: values.model,
   batchChars: batchChars ?? BATCH_CHARS,
 });
-if (values["no-plannotator"]) writeReview(out, ran, usage);
-else {
+if (values["no-plannotator"]) {
+  writeReview(out, ran, usage);
+} else {
   const saved = await saveGuide({
     guide: ran.answered,
     cwd,
@@ -120,7 +121,9 @@ else {
     patch: ran.patch,
     pr: values.pr,
   });
-  if ("error" in saved) fail(saved.error);
+  if ("error" in saved) {
+    fail(saved.error);
+  }
   id = saved.id;
   writeFileSync(join(out, USAGE_FILE), `${JSON.stringify(usage, null, 2)}\n`);
 }

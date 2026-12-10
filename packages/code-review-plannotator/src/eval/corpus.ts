@@ -11,7 +11,13 @@
 //   rewritten wrong, in different files, the line count kept. Nothing new
 //   in the diff gives them away, and recall over several is a fraction.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { checkout, git, gitOk } from "./git";
 
@@ -78,17 +84,39 @@ const CODE_LINES_MIN = 3;
 // Every merge on <ref>'s first-parent line, with its PR number when its
 // subject is GitHub's "Merge pull request #N".
 export function listMerges(repo: string, ref = "origin/main"): Merge[] {
-  const out = git(repo, ["log", "--first-parent", "--merges", "--format=%H%x09%s", ref]);
+  const out = git(repo, [
+    "log",
+    "--first-parent",
+    "--merges",
+    "--format=%H%x09%s",
+    ref,
+  ]);
   return out
     .split("\n")
     .filter(Boolean)
     .map((line) => {
       const [sha, subject = ""] = line.split("\t") as [string, string?];
       const pr = /^Merge pull request #(\d+)/.exec(subject);
-      const body = git(repo, ["log", "-1", "--format=%b", sha]).trim().split("\n")[0] ?? "";
-      const files = git(repo, ["diff", "--name-only", `${sha}^1`, sha]).split("\n").filter(Boolean).length;
-      const chars = git(repo, ["diff", "--no-color", "--no-ext-diff", `${sha}^1`, sha]).length;
-      return { sha, pr: pr ? Number(pr[1]) : null, title: body || subject, chars, files };
+      const body =
+        git(repo, ["log", "-1", "--format=%b", sha]).trim().split("\n")[0] ??
+        "";
+      const files = git(repo, ["diff", "--name-only", `${sha}^1`, sha])
+        .split("\n")
+        .filter(Boolean).length;
+      const chars = git(repo, [
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        `${sha}^1`,
+        sha,
+      ]).length;
+      return {
+        sha,
+        pr: pr ? Number(pr[1]) : null,
+        title: body || subject,
+        chars,
+        files,
+      };
     });
 }
 
@@ -96,18 +124,32 @@ export function listMerges(repo: string, ref = "origin/main"): Merge[] {
 // medium and large changes are all in.
 export function pickMerges(merges: Merge[], count: number): Merge[] {
   const fit = merges
-    .filter((m) => m.pr !== null && m.chars >= CASE_CHARS_MIN && m.chars <= CASE_CHARS_MAX)
+    .filter(
+      (m) =>
+        m.pr !== null && m.chars >= CASE_CHARS_MIN && m.chars <= CASE_CHARS_MAX,
+    )
     .sort((a, b) => a.chars - b.chars);
-  if (fit.length <= count) return fit;
+  if (fit.length <= count) {
+    return fit;
+  }
   const picked: Merge[] = [];
-  for (let i = 0; i < count; i++) picked.push(fit[Math.round((i * (fit.length - 1)) / (count - 1 || 1))]!);
+  for (let i = 0; i < count; i++) {
+    picked.push(fit[Math.round((i * (fit.length - 1)) / (count - 1 || 1))]!);
+  }
   return [...new Set(picked)];
 }
 
 // A file worth planting in: source, not a test, short enough to show whole.
-export function plantable(path: string, lines: number, style: PlantStyle = PlantStyle.added): boolean {
+export function plantable(
+  path: string,
+  lines: number,
+  style: PlantStyle = PlantStyle.added,
+): boolean {
   return (
-    /\.(ts|tsx|js|py|go|rs)$/.test(path) && !/test|spec|fixture/i.test(path) && lines <= FILE_LINES_MAX[style] && lines > 0
+    /\.(ts|tsx|js|py|go|rs)$/.test(path) &&
+    !/test|spec|fixture/i.test(path) &&
+    lines <= FILE_LINES_MAX[style] &&
+    lines > 0
   );
 }
 
@@ -121,9 +163,14 @@ export function addedLines(patch: string): number[] {
       next = Number(hunk[1]);
       continue;
     }
-    if (!next || line.startsWith("+++") || line.startsWith("---")) continue;
-    if (line.startsWith("+")) lines.push(next++);
-    else if (line.startsWith(" ")) next++;
+    if (!next || line.startsWith("+++") || line.startsWith("---")) {
+      continue;
+    }
+    if (line.startsWith("+")) {
+      lines.push(next++);
+    } else if (line.startsWith(" ")) {
+      next++;
+    }
   }
   return lines;
 }
@@ -131,15 +178,28 @@ export function addedLines(patch: string): number[] {
 // A line worth breaking: code, not blank, a comment or a lone bracket.
 export function isCodeLine(text: string): boolean {
   const t = text.trim();
-  return t.length > 3 && !/^(\/\/|\/\*|\*|#)/.test(t) && !/^[\]})(;,{[]+$/.test(t);
+  return (
+    t.length > 3 && !/^(\/\/|\/\*|\*|#)/.test(t) && !/^[\]})(;,{[]+$/.test(t)
+  );
 }
 
 function prDiffOf(repo: string, merge: Merge, file: string): string {
-  return git(repo, ["diff", "--no-color", `${merge.sha}^1`, merge.sha, "--", file]);
+  return git(repo, [
+    "diff",
+    "--no-color",
+    `${merge.sha}^1`,
+    merge.sha,
+    "--",
+    file,
+  ]);
 }
 
 // The PR's files to plant in, the ones it changes most first.
-export function plantTargets(repo: string, merge: Merge, style: PlantStyle = PlantStyle.added): string[] {
+export function plantTargets(
+  repo: string,
+  merge: Merge,
+  style: PlantStyle = PlantStyle.added,
+): string[] {
   const stat = git(repo, ["diff", "--numstat", `${merge.sha}^1`, merge.sha]);
   const rows = stat
     .split("\n")
@@ -153,18 +213,31 @@ export function plantTargets(repo: string, merge: Merge, style: PlantStyle = Pla
   const out: string[] = [];
   for (const r of rows) {
     const content = gitOk(repo, ["show", `${merge.sha}:${r.file}`]);
-    if (content === null || !plantable(r.file, content.split("\n").length, style)) continue;
+    if (
+      content === null ||
+      !plantable(r.file, content.split("\n").length, style)
+    ) {
+      continue;
+    }
     if (style === PlantStyle.edited) {
       const lines = content.split("\n");
-      const code = addedLines(prDiffOf(repo, merge, r.file)).filter((n) => isCodeLine(lines[n - 1] ?? ""));
-      if (code.length < CODE_LINES_MIN) continue;
+      const code = addedLines(prDiffOf(repo, merge, r.file)).filter((n) =>
+        isCodeLine(lines[n - 1] ?? ""),
+      );
+      if (code.length < CODE_LINES_MIN) {
+        continue;
+      }
     }
     out.push(r.file);
   }
   return out;
 }
 
-export function plantTarget(repo: string, merge: Merge, style: PlantStyle = PlantStyle.added): string | null {
+export function plantTarget(
+  repo: string,
+  merge: Merge,
+  style: PlantStyle = PlantStyle.added,
+): string | null {
   return plantTargets(repo, merge, style)[0] ?? null;
 }
 
@@ -189,7 +262,11 @@ export interface PlantAnswer {
   bug: string;
 }
 
-export function plantPrompt(path: string, content: string, prDiff: string): string {
+export function plantPrompt(
+  path: string,
+  content: string,
+  prDiff: string,
+): string {
   return [
     `A pull request changes ${path}. Its diff for that file is below, then the file as the PR leaves it.`,
     "Make one more small, realistic change to the file in the spirit of the PR (5 to 40 lines), as its author might have.",
@@ -205,12 +282,18 @@ export function plantPrompt(path: string, content: string, prDiff: string): stri
 
 export function isPlantAnswer(v: unknown): v is PlantAnswer {
   const a = v as PlantAnswer;
-  return typeof a?.content === "string" && typeof a.bugLine === "number" && typeof a.bug === "string";
+  return (
+    typeof a?.content === "string" &&
+    typeof a.bugLine === "number" &&
+    typeof a.bug === "string"
+  );
 }
 
 function parses(content: string, loader?: "ts" | "tsx" | "js"): string | null {
   try {
-    if (loader) new Bun.Transpiler({ loader }).transformSync(content);
+    if (loader) {
+      new Bun.Transpiler({ loader }).transformSync(content);
+    }
     return null;
   } catch (err) {
     return `the planted file does not parse: ${err instanceof Error ? err.message : String(err)}`;
@@ -219,11 +302,23 @@ function parses(content: string, loader?: "ts" | "tsx" | "js"): string | null {
 
 // Whether a planted answer is usable, and the bug's line pulled onto the
 // nearest line the plant added when the model was a line or two out.
-export function checkPlant(answer: PlantAnswer, patch: string, loader?: "ts" | "tsx" | "js"): { line: number } | { error: string } {
+export function checkPlant(
+  answer: PlantAnswer,
+  patch: string,
+  loader?: "ts" | "tsx" | "js",
+): { line: number } | { error: string } {
   const added = addedLines(patch);
-  if (!added.length) return { error: "the plant changed nothing" };
-  const near = added.reduce((best, l) => (Math.abs(l - answer.bugLine) < Math.abs(best - answer.bugLine) ? l : best));
-  if (Math.abs(near - answer.bugLine) > 2) return { error: `bug line ${answer.bugLine} is not a line the plant added` };
+  if (!added.length) {
+    return { error: "the plant changed nothing" };
+  }
+  const near = added.reduce((best, l) =>
+    Math.abs(l - answer.bugLine) < Math.abs(best - answer.bugLine) ? l : best,
+  );
+  if (Math.abs(near - answer.bugLine) > 2) {
+    return {
+      error: `bug line ${answer.bugLine} is not a line the plant added`,
+    };
+  }
   const broken = parses(answer.content, loader);
   return broken ? { error: broken } : { line: near };
 }
@@ -250,14 +345,27 @@ export interface EditAnswer {
 
 export function isEditAnswer(v: unknown): v is EditAnswer {
   const a = v as EditAnswer;
-  return typeof a?.line === "number" && typeof a.old === "string" && typeof a.new === "string" && typeof a.bug === "string";
+  return (
+    typeof a?.line === "number" &&
+    typeof a.old === "string" &&
+    typeof a.new === "string" &&
+    typeof a.bug === "string"
+  );
 }
 
-export function editPrompt(opts: { path: string; title: string; content: string; eligible: number[] }): string {
+export function editPrompt(opts: {
+  path: string;
+  title: string;
+  content: string;
+  eligible: number[];
+}): string {
   const mark = new Set(opts.eligible);
   const numbered = opts.content
     .split("\n")
-    .map((text, i) => `${String(i + 1).padStart(4)}${mark.has(i + 1) ? " +" : "  "} ${text}`)
+    .map(
+      (text, i) =>
+        `${String(i + 1).padStart(4)}${mark.has(i + 1) ? " +" : "  "} ${text}`,
+    )
     .join("\n");
   return [
     `A pull request ("${opts.title}") changes ${opts.path}. The whole file is below as the PR leaves it, each line numbered; the lines the PR added are marked +.`,
@@ -281,15 +389,26 @@ export function applyEdit(
 ): { content: string; text: string; was: string } | { error: string } {
   const lines = content.split("\n");
   const was = lines[edit.line - 1];
-  if (was === undefined || !eligible.includes(edit.line)) return { error: `line ${edit.line} is not one the PR added` };
-  if (was.trim() !== edit.old.trim()) return { error: `line ${edit.line} is not \`${edit.old.trim()}\`` };
-  if (edit.new.includes("\n")) return { error: "the bug is more than one line" };
-  const text = was.slice(0, was.length - was.trimStart().length) + edit.new.trim();
-  if (text.trim() === was.trim()) return { error: "the edit changed nothing" };
+  if (was === undefined || !eligible.includes(edit.line)) {
+    return { error: `line ${edit.line} is not one the PR added` };
+  }
+  if (was.trim() !== edit.old.trim()) {
+    return { error: `line ${edit.line} is not \`${edit.old.trim()}\`` };
+  }
+  if (edit.new.includes("\n")) {
+    return { error: "the bug is more than one line" };
+  }
+  const text =
+    was.slice(0, was.length - was.trimStart().length) + edit.new.trim();
+  if (text.trim() === was.trim()) {
+    return { error: "the edit changed nothing" };
+  }
   lines[edit.line - 1] = text;
   const next = lines.join("\n");
   const broken = parses(next, loader);
-  return broken ? { error: broken } : { content: next, text: text.trim(), was: was.trim() };
+  return broken
+    ? { error: broken }
+    : { content: next, text: text.trim(), was: was.trim() };
 }
 
 // --- sets and cases on disk.
@@ -302,7 +421,12 @@ export function caseId(m: Pick<Merge, "pr" | "sha">): string {
   return m.pr !== null ? `pr${m.pr}` : m.sha.slice(0, 8);
 }
 
-export function writeCase(evals: string, set: string, c: EvalCase, patch: string): void {
+export function writeCase(
+  evals: string,
+  set: string,
+  c: EvalCase,
+  patch: string,
+): void {
   const dir = caseDir(evals, set, c.id);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, CASE_FILE), `${JSON.stringify(c, null, 2)}\n`);
@@ -312,14 +436,26 @@ export function writeCase(evals: string, set: string, c: EvalCase, patch: string
 // A case as written; one from before cases held several bugs reads as one.
 export function normalCase(raw: EvalCase & { bug?: Bug }): EvalCase {
   const { bug, ...rest } = raw;
-  return { ...rest, style: rest.style ?? PlantStyle.added, bugs: rest.bugs ?? (bug ? [bug] : []) };
+  return {
+    ...rest,
+    style: rest.style ?? PlantStyle.added,
+    bugs: rest.bugs ?? (bug ? [bug] : []),
+  };
 }
 
-export function readCase(evals: string, set: string, id: string): { case: EvalCase; patch: string } | null {
+export function readCase(
+  evals: string,
+  set: string,
+  id: string,
+): { case: EvalCase; patch: string } | null {
   const dir = caseDir(evals, set, id);
-  if (!existsSync(join(dir, CASE_FILE))) return null;
+  if (!existsSync(join(dir, CASE_FILE))) {
+    return null;
+  }
   return {
-    case: normalCase(JSON.parse(readFileSync(join(dir, CASE_FILE), "utf8")) as EvalCase),
+    case: normalCase(
+      JSON.parse(readFileSync(join(dir, CASE_FILE), "utf8")) as EvalCase,
+    ),
     patch: readFileSync(join(dir, PLANT_FILE), "utf8"),
   };
 }
@@ -327,7 +463,9 @@ export function readCase(evals: string, set: string, id: string): { case: EvalCa
 // Every frozen case of a set, smallest change first.
 export function listCases(evals: string, set: string): EvalCase[] {
   const root = join(evals, CORPUS_DIR, set);
-  if (!existsSync(root)) return [];
+  if (!existsSync(root)) {
+    return [];
+  }
   return readdirSync(root)
     .map((id) => readCase(evals, set, id)?.case)
     .filter((c): c is EvalCase => !!c)
@@ -336,7 +474,9 @@ export function listCases(evals: string, set: string): EvalCase[] {
 
 function loaderFor(path: string): "ts" | "tsx" | "js" | undefined {
   const ext = /\.(tsx?|jsx?)$/.exec(path)?.[1];
-  if (!ext) return undefined;
+  if (!ext) {
+    return undefined;
+  }
   return ext === "tsx" ? "tsx" : ext.startsWith("js") ? "js" : "ts";
 }
 
@@ -345,7 +485,13 @@ const PLANT_ATTEMPTS = 3;
 
 type Ask = (prompt: string, label: string) => Promise<unknown>;
 
-function caseOf(repo: string, merge: Merge, style: PlantStyle, bugs: Bug[], model: string): EvalCase {
+function caseOf(
+  repo: string,
+  merge: Merge,
+  style: PlantStyle,
+  bugs: Bug[],
+  model: string,
+): EvalCase {
   return {
     id: caseId(merge),
     pr: merge.pr,
@@ -361,10 +507,16 @@ function caseOf(repo: string, merge: Merge, style: PlantStyle, bugs: Bug[], mode
 }
 
 // The files written over a checkout of the merge, as a patch.
-function patchOver(repo: string, sha: string, files: Map<string, string>): string {
+function patchOver(
+  repo: string,
+  sha: string,
+  files: Map<string, string>,
+): string {
   const co = checkout(repo, sha);
   try {
-    for (const [file, content] of files) writeFileSync(join(co.dir, file), content);
+    for (const [file, content] of files) {
+      writeFileSync(join(co.dir, file), content);
+    }
     return git(co.dir, ["diff", "--no-color", "--no-ext-diff"]);
   } finally {
     co.close();
@@ -372,15 +524,25 @@ function patchOver(repo: string, sha: string, files: Map<string, string>): strin
 }
 
 // One added bug in the file the PR changes most.
-async function plantAdded(opts: { repo: string; merge: Merge; ask: Ask; model: string }): Promise<{ case: EvalCase; patch: string } | { error: string }> {
+async function plantAdded(opts: {
+  repo: string;
+  merge: Merge;
+  ask: Ask;
+  model: string;
+}): Promise<{ case: EvalCase; patch: string } | { error: string }> {
   const { repo, merge } = opts;
   const file = plantTarget(repo, merge);
-  if (!file) return { error: "no source file to plant in" };
+  if (!file) {
+    return { error: "no source file to plant in" };
+  }
   const content = git(repo, ["show", `${merge.sha}:${file}`]);
   const prDiff = prDiffOf(repo, merge, file).slice(0, PR_DIFF_MAX);
   let why = "";
   for (let attempt = 1; attempt <= PLANT_ATTEMPTS; attempt++) {
-    const answer = await opts.ask(plantPrompt(file, content, prDiff), `plant ${caseId(merge)} (${attempt})`);
+    const answer = await opts.ask(
+      plantPrompt(file, content, prDiff),
+      `plant ${caseId(merge)} (${attempt})`,
+    );
     if (!isPlantAnswer(answer)) {
       why = "the answer was not a plant";
       continue;
@@ -392,10 +554,20 @@ async function plantAdded(opts: { repo: string; merge: Merge; ask: Ask; model: s
       continue;
     }
     const text = answer.content.split("\n")[checked.line - 1] ?? "";
-    const bug = { file, line: checked.line, what: answer.bug, text: text.trim() };
-    return { case: caseOf(repo, merge, PlantStyle.added, [bug], opts.model), patch };
+    const bug = {
+      file,
+      line: checked.line,
+      what: answer.bug,
+      text: text.trim(),
+    };
+    return {
+      case: caseOf(repo, merge, PlantStyle.added, [bug], opts.model),
+      patch,
+    };
   }
-  return { error: `no usable plant in ${file} after ${PLANT_ATTEMPTS} tries: ${why}` };
+  return {
+    error: `no usable plant in ${file} after ${PLANT_ATTEMPTS} tries: ${why}`,
+  };
 }
 
 // Up to `bugs` of the PR's own lines rewritten wrong, one per file.
@@ -412,26 +584,55 @@ async function plantEdited(opts: {
   const bugs: Bug[] = [];
   const why: string[] = [];
   for (const file of plantTargets(repo, merge, PlantStyle.edited)) {
-    if (bugs.length >= opts.bugs) break;
+    if (bugs.length >= opts.bugs) {
+      break;
+    }
     const content = git(repo, ["show", `${merge.sha}:${file}`]);
     const lines = content.split("\n");
-    const eligible = addedLines(prDiffOf(repo, merge, file)).filter((n) => isCodeLine(lines[n - 1] ?? ""));
-    const prompt = editPrompt({ path: file, title: merge.title, content, eligible });
+    const eligible = addedLines(prDiffOf(repo, merge, file)).filter((n) =>
+      isCodeLine(lines[n - 1] ?? ""),
+    );
+    const prompt = editPrompt({
+      path: file,
+      title: merge.title,
+      content,
+      eligible,
+    });
     for (let attempt = 1; attempt <= PLANT_ATTEMPTS; attempt++) {
-      const answer = await opts.ask(prompt, `plant ${caseId(merge)} ${file} (${attempt})`);
-      const edited = isEditAnswer(answer) ? applyEdit(content, eligible, answer, loaderFor(file)) : { error: "the answer was not an edit" };
+      const answer = await opts.ask(
+        prompt,
+        `plant ${caseId(merge)} ${file} (${attempt})`,
+      );
+      const edited = isEditAnswer(answer)
+        ? applyEdit(content, eligible, answer, loaderFor(file))
+        : { error: "the answer was not an edit" };
       if ("error" in edited) {
         why.push(`${file}: ${edited.error}`);
         opts.log?.(`${caseId(merge)} ${file}: ${edited.error}`);
         continue;
       }
       planted.set(file, edited.content);
-      bugs.push({ file, line: (answer as EditAnswer).line, what: (answer as EditAnswer).bug, text: edited.text, was: edited.was });
+      bugs.push({
+        file,
+        line: (answer as EditAnswer).line,
+        what: (answer as EditAnswer).bug,
+        text: edited.text,
+        was: edited.was,
+      });
       break;
     }
   }
-  if (!bugs.length) return { error: why.length ? `no usable plant: ${why.join("; ")}` : "no source file to plant in" };
-  return { case: caseOf(repo, merge, PlantStyle.edited, bugs, opts.model), patch: patchOver(repo, merge.sha, planted) };
+  if (!bugs.length) {
+    return {
+      error: why.length
+        ? `no usable plant: ${why.join("; ")}`
+        : "no source file to plant in",
+    };
+  }
+  return {
+    case: caseOf(repo, merge, PlantStyle.edited, bugs, opts.model),
+    patch: patchOver(repo, merge.sha, planted),
+  };
 }
 
 export function plantCase(opts: {

@@ -51,7 +51,9 @@ type OldScore = Partial<CellScore> & {
 
 // A score.json written before cases held several bugs reads as one.
 export function normalScore(raw: OldScore): CellScore {
-  if (raw.bugs) return { notes: [], ...raw, bugs: raw.bugs };
+  if (raw.bugs) {
+    return { notes: [], ...raw, bugs: raw.bugs };
+  }
   return {
     findings: raw.findings,
     unpinned: raw.unpinned,
@@ -61,31 +63,50 @@ export function normalScore(raw: OldScore): CellScore {
 }
 
 function sameNote(a: GuideNote, b: GuideNote): boolean {
-  return a.lineStart === b.lineStart && a.lineEnd === b.lineEnd && a.text === b.text;
+  return (
+    a.lineStart === b.lineStart && a.lineEnd === b.lineEnd && a.text === b.text
+  );
 }
 
 // Every note the calls wrote, as answered, with its file.
 export function cellNotes(answered: Guide, findings: Finding[]): CellNote[] {
   const out: CellNote[] = [];
-  for (const s of answered.sections)
-    for (const d of s.diffs)
-      for (const note of d.notes ?? [])
+  for (const s of answered.sections) {
+    for (const d of s.diffs) {
+      for (const note of d.notes ?? []) {
         out.push({
           i: out.length,
           file: d.file,
           note,
-          pinned: findings.some((f) => f.file === d.file && sameNote(f.note, note)),
+          pinned: findings.some(
+            (f) => f.file === d.file && sameNote(f.note, note),
+          ),
         });
+      }
+    }
+  }
   return out;
 }
 
-export function isNear(note: GuideNote, line: number, window = WINDOW): boolean {
-  if (note.side === "old") return false;
+export function isNear(
+  note: GuideNote,
+  line: number,
+  window = WINDOW,
+): boolean {
+  if (note.side === "old") {
+    return false;
+  }
   return note.lineStart - window <= line && line <= note.lineEnd + window;
 }
 
-export function scoreBug(bug: Bug, notes: CellNote[], judged: number[] | null): BugScore {
-  const near = notes.filter((n) => n.file === bug.file && isNear(n.note, bug.line)).map((n) => n.i);
+export function scoreBug(
+  bug: Bug,
+  notes: CellNote[],
+  judged: number[] | null,
+): BugScore {
+  const near = notes
+    .filter((n) => n.file === bug.file && isNear(n.note, bug.line))
+    .map((n) => n.i);
   const named = judged ?? near;
   return {
     file: bug.file,
@@ -98,13 +119,20 @@ export function scoreBug(bug: Bug, notes: CellNote[], judged: number[] | null): 
 }
 
 // `judged[k]` is the judge's hits for bug k; null where it was not judged.
-export function scoreCell(opts: { bugs: Bug[]; answered: Guide; findings: Finding[]; judged: (number[] | null)[] }): CellScore {
+export function scoreCell(opts: {
+  bugs: Bug[];
+  answered: Guide;
+  findings: Finding[];
+  judged: (number[] | null)[];
+}): CellScore {
   const notes = cellNotes(opts.answered, opts.findings);
   return {
     findings: opts.findings.length,
     unpinned: Math.max(0, notes.length - opts.findings.length),
     notes,
-    bugs: opts.bugs.map((bug, k) => scoreBug(bug, notes, opts.judged[k] ?? null)),
+    bugs: opts.bugs.map((bug, k) =>
+      scoreBug(bug, notes, opts.judged[k] ?? null),
+    ),
   };
 }
 
@@ -127,7 +155,10 @@ export function bugJudgePrompt(bug: Bug, notes: CellNote[]): string {
     `What is wrong: ${bug.what}`,
     "",
     "A reviewer's notes on the change, each with its file and lines (new numbering):",
-    ...notes.map((n) => `[${n.i}] ${n.file}:${n.note.lineStart}-${n.note.lineEnd}: ${clip(n.note.text)}`),
+    ...notes.map(
+      (n) =>
+        `[${n.i}] ${n.file}:${n.note.lineStart}-${n.note.lineEnd}: ${clip(n.note.text)}`,
+    ),
     "",
     `hits: the numbers of the notes that identify this bug: the same defect, even if worded differently, pinned a few lines off, or written on another file that shows it (a caller, a test, a binding). A note on a different problem is not a hit, however near. Empty when none does.`,
   ].join("\n");
@@ -135,9 +166,15 @@ export function bugJudgePrompt(bug: Bug, notes: CellNote[]): string {
 
 export function parseHits(v: unknown, notes: CellNote[]): number[] | null {
   const hits = (v as { hits?: unknown })?.hits;
-  if (!Array.isArray(hits)) return null;
+  if (!Array.isArray(hits)) {
+    return null;
+  }
   const known = new Set(notes.map((n) => n.i));
-  return [...new Set(hits.filter((h): h is number => typeof h === "number" && known.has(h)))];
+  return [
+    ...new Set(
+      hits.filter((h): h is number => typeof h === "number" && known.has(h)),
+    ),
+  ];
 }
 
 // One finding of one run of a case, for grouping across runs.
@@ -150,7 +187,12 @@ export interface CellFinding {
 
 export const GROUP_SCHEMA = {
   type: "object",
-  properties: { groups: { type: "array", items: { type: "array", items: { type: "string" } } } },
+  properties: {
+    groups: {
+      type: "array",
+      items: { type: "array", items: { type: "string" } },
+    },
+  },
   required: ["groups"],
 } as const;
 
@@ -158,7 +200,10 @@ export function groupPrompt(findings: CellFinding[]): string {
   return [
     "Several reviews of the same change wrote these findings. Group the ones that raise the same issue (the same defect or the same suggestion about the same code), whoever wrote them.",
     "",
-    ...findings.map((f) => `[${f.id}] ${f.file}:${f.note.lineStart}-${f.note.lineEnd}: ${clip(f.note.text)}`),
+    ...findings.map(
+      (f) =>
+        `[${f.id}] ${f.file}:${f.note.lineStart}-${f.note.lineEnd}: ${clip(f.note.text)}`,
+    ),
     "",
     "groups: every finding id exactly once; a finding no other matches is a group of one.",
   ].join("\n");
@@ -166,45 +211,74 @@ export function groupPrompt(findings: CellFinding[]): string {
 
 // Every id in exactly one group: the judge's groups as given, a repeat
 // dropped, a forgotten one alone.
-export function parseGroups(v: unknown, findings: CellFinding[]): string[][] | null {
+export function parseGroups(
+  v: unknown,
+  findings: CellFinding[],
+): string[][] | null {
   const groups = (v as { groups?: unknown })?.groups;
-  if (!Array.isArray(groups)) return null;
+  if (!Array.isArray(groups)) {
+    return null;
+  }
   const known = new Set(findings.map((f) => f.id));
   const seen = new Set<string>();
   const out: string[][] = [];
   for (const g of groups) {
-    if (!Array.isArray(g)) continue;
+    if (!Array.isArray(g)) {
+      continue;
+    }
     const ids: string[] = [];
-    for (const id of g)
+    for (const id of g) {
       if (typeof id === "string" && known.has(id) && !seen.has(id)) {
         seen.add(id);
         ids.push(id);
       }
-    if (ids.length) out.push(ids);
+    }
+    if (ids.length) {
+      out.push(ids);
+    }
   }
-  for (const f of findings) if (!seen.has(f.id)) out.push([f.id]);
+  for (const f of findings) {
+    if (!seen.has(f.id)) {
+      out.push([f.id]);
+    }
+  }
   return out;
 }
 
 // Without a judge: findings on the same file whose lines come within
 // WINDOW of each other are one issue.
-export function windowGroups(findings: CellFinding[], window = WINDOW): string[][] {
+export function windowGroups(
+  findings: CellFinding[],
+  window = WINDOW,
+): string[][] {
   const parent = new Map(findings.map((f) => [f.id, f.id]));
   const find = (id: string): string => {
     const p = parent.get(id)!;
-    if (p === id) return id;
+    if (p === id) {
+      return id;
+    }
     const root = find(p);
     parent.set(id, root);
     return root;
   };
-  for (let a = 0; a < findings.length; a++)
+  for (let a = 0; a < findings.length; a++) {
     for (let b = a + 1; b < findings.length; b++) {
       const x = findings[a]!;
       const y = findings[b]!;
-      if (x.file !== y.file || (x.note.side ?? "new") !== (y.note.side ?? "new")) continue;
-      if (x.note.lineStart - window <= y.note.lineEnd && y.note.lineStart - window <= x.note.lineEnd)
+      if (
+        x.file !== y.file ||
+        (x.note.side ?? "new") !== (y.note.side ?? "new")
+      ) {
+        continue;
+      }
+      if (
+        x.note.lineStart - window <= y.note.lineEnd &&
+        y.note.lineStart - window <= x.note.lineEnd
+      ) {
         parent.set(find(x.id), find(y.id));
+      }
     }
+  }
   const groups = new Map<string, string[]>();
   for (const f of findings) {
     const root = find(f.id);
@@ -214,7 +288,10 @@ export function windowGroups(findings: CellFinding[], window = WINDOW): string[]
 }
 
 // Per cell: the issues it raised, and how many of them no other cell did.
-export function overlap(groups: string[][], findings: CellFinding[]): Record<string, { issues: number; unique: number }> {
+export function overlap(
+  groups: string[][],
+  findings: CellFinding[],
+): Record<string, { issues: number; unique: number }> {
   const cellOf = new Map(findings.map((f) => [f.id, f.cell]));
   const out: Record<string, { issues: number; unique: number }> = {};
   for (const g of groups) {
@@ -222,7 +299,9 @@ export function overlap(groups: string[][], findings: CellFinding[]): Record<str
     for (const cell of cells) {
       const o = (out[cell] ??= { issues: 0, unique: 0 });
       o.issues++;
-      if (cells.size === 1) o.unique++;
+      if (cells.size === 1) {
+        o.unique++;
+      }
     }
   }
   return out;

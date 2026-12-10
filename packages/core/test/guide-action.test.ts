@@ -599,16 +599,39 @@ describe("the guide action", () => {
     const models: (string | undefined)[] = [];
     setBrain(async (call): Promise<BrainResult> => {
       models.push(call.model);
-      return { text: JSON.stringify(ANSWER), structured: null, sessionId: null, durationMs: 1, isError: false };
+      return {
+        text: JSON.stringify(ANSWER),
+        structured: null,
+        sessionId: null,
+        durationMs: 1,
+        isError: false,
+      };
     });
     const base = engine.desk.config();
-    const agentHaiku = { ...base, brain: { ...base.brain, agentModel: "haiku" } };
-    const first = startAction(agentHaiku, task, actionNamed(agentHaiku, "guide")!, "triaged");
-    if ("error" in first) throw new Error(first.error);
+    const agentHaiku = {
+      ...base,
+      brain: { ...base.brain, agentModel: "haiku" },
+    };
+    const first = startAction(
+      agentHaiku,
+      task,
+      actionNamed(agentHaiku, "guide")!,
+      "triaged",
+    );
+    if ("error" in first) {
+      throw new Error(first.error);
+    }
     expect((await first.done).ok).toBe(true);
     const deployment = { ...base, actions: { guide: { model: "opus" } } };
-    const second = startAction(deployment, task, actionNamed(deployment, "guide")!, "triaged");
-    if ("error" in second) throw new Error(second.error);
+    const second = startAction(
+      deployment,
+      task,
+      actionNamed(deployment, "guide")!,
+      "triaged",
+    );
+    if ("error" in second) {
+      throw new Error(second.error);
+    }
     expect((await second.done).ok).toBe(true);
     expect(models).toEqual(["sonnet", "opus"]);
   });
@@ -620,15 +643,37 @@ describe("the guide action", () => {
     setBrain(async (call): Promise<BrainResult> => {
       const job = /job: (.*)$/m.exec(call.prompt)![1]!;
       jobs.push(job);
-      const text = job.startsWith("notes") ? JSON.stringify({ files: [] }) : JSON.stringify(ANSWER);
-      return { text, structured: null, sessionId: null, durationMs: 1, isError: false };
+      const text = job.startsWith("notes")
+        ? JSON.stringify({ files: [] })
+        : JSON.stringify(ANSWER);
+      return {
+        text,
+        structured: null,
+        sessionId: null,
+        durationMs: 1,
+        isError: false,
+      };
     });
-    const config = { ...engine.desk.config(), actions: { guide: { batchChars: 10 } } };
+    const config = {
+      ...engine.desk.config(),
+      actions: { guide: { batchChars: 10 } },
+    };
     expect(actionNamed(config, "guide")!.batchChars).toBe(10);
-    const run = startAction(config, task, actionNamed(config, "guide")!, "triaged");
-    if ("error" in run) throw new Error(run.error);
+    const run = startAction(
+      config,
+      task,
+      actionNamed(config, "guide")!,
+      "triaged",
+    );
+    if ("error" in run) {
+      throw new Error(run.error);
+    }
     expect((await run.done).ok).toBe(true);
-    expect(jobs.sort()).toEqual(["chapters", "notes, batch 1 of 2", "notes, batch 2 of 2"]);
+    expect(jobs.sort()).toEqual([
+      "chapters",
+      "notes, batch 1 of 2",
+      "notes, batch 2 of 2",
+    ]);
   });
 
   test("a guide a trigger started shows its stages the same way", async () => {

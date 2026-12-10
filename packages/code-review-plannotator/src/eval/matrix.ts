@@ -7,7 +7,13 @@
 // cap stops starting cells past it. A cell already on disk is kept, so a
 // run cut short goes on where it stopped under the same name.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { claudeAsk } from "../ask";
@@ -96,7 +102,11 @@ function prior(model: string) {
   return PRIOR[Object.keys(PRIOR).find((k) => m.includes(k)) ?? "opus"]!;
 }
 
-export function rawEstimate(model: string, calls: number, chars: number): number {
+export function rawEstimate(
+  model: string,
+  calls: number,
+  chars: number,
+): number {
   const p = prior(model);
   return p.call * calls + (p.kchars * chars) / 1000;
 }
@@ -105,20 +115,30 @@ export function rawEstimate(model: string, calls: number, chars: number): number
 // at, to scale this run's estimates by.
 export function calibration(evals: string): Record<string, number> {
   const root = join(evals, RUNS_DIR);
-  if (!existsSync(root)) return {};
+  if (!existsSync(root)) {
+    return {};
+  }
   const sums: Record<string, { est: number; cost: number }> = {};
   for (const name of readdirSync(root)) {
     const file = join(root, name, MATRIX_FILE);
-    if (!existsSync(file)) continue;
+    if (!existsSync(file)) {
+      continue;
+    }
     const m = JSON.parse(readFileSync(file, "utf8")) as Matrix;
     for (const c of m.cells) {
-      if (c.status !== CellStatus.ran || !c.costUsd) continue;
+      if (c.status !== CellStatus.ran || !c.costUsd) {
+        continue;
+      }
       const s = (sums[c.model] ??= { est: 0, cost: 0 });
       s.est += rawEstimate(c.model, c.batches > 1 ? c.batches + 1 : 1, c.chars);
       s.cost += c.costUsd;
     }
   }
-  return Object.fromEntries(Object.entries(sums).filter(([, s]) => s.est > 0).map(([k, s]) => [k, s.cost / s.est]));
+  return Object.fromEntries(
+    Object.entries(sums)
+      .filter(([, s]) => s.est > 0)
+      .map(([k, s]) => [k, s.cost / s.est]),
+  );
 }
 
 export function budgetLabel(chars: number): string {
@@ -133,7 +153,11 @@ export function runDir(evals: string, name: string): string {
   return join(evals, RUNS_DIR, name);
 }
 
-export function cellDir(evals: string, name: string, cell: Pick<Cell, "case" | "key">): string {
+export function cellDir(
+  evals: string,
+  name: string,
+  cell: Pick<Cell, "case" | "key">,
+): string {
   return join(runDir(evals, name), cell.case, cell.key);
 }
 
@@ -152,15 +176,23 @@ export interface RunOptions {
   log: (line: string) => void;
 }
 
-function loadCase(evals: string, set: string, id: string): { case: EvalCase; patch: string } {
+function loadCase(
+  evals: string,
+  set: string,
+  id: string,
+): { case: EvalCase; patch: string } {
   const got = readCase(evals, set, id);
-  if (!got) throw new Error(`no case ${id} in ${evals}/corpus/${set}`);
+  if (!got) {
+    throw new Error(`no case ${id} in ${evals}/corpus/${set}`);
+  }
   return got;
 }
 
 // Every cell, its batches and its estimate, from the cases' checkouts. No
 // model is called.
-export function planMatrix(opts: Omit<RunOptions, "jobs" | "log" | "claude">): Matrix {
+export function planMatrix(
+  opts: Omit<RunOptions, "jobs" | "log" | "claude">,
+): Matrix {
   const calib = calibration(opts.evals);
   const cells: Cell[] = [];
   for (const id of opts.cases) {
@@ -168,14 +200,22 @@ export function planMatrix(opts: Omit<RunOptions, "jobs" | "log" | "claude">): M
     const co = checkout(opts.repo, c.merge, patch);
     try {
       const p = patchFor(co.dir, c.base);
-      if ("error" in p) throw new Error(`${id}: ${p.error}`);
+      if ("error" in p) {
+        throw new Error(`${id}: ${p.error}`);
+      }
       const seen = new Map<string, number>();
       for (const budget of opts.batchChars) {
         const plan = planBatches(p, co.dir, { budget });
-        const signature = JSON.stringify(plan.batches.map((b) => b.map((f) => f.file)));
+        const signature = JSON.stringify(
+          plan.batches.map((b) => b.map((f) => f.file)),
+        );
         const twin = seen.get(signature);
-        if (twin === undefined) seen.set(signature, budget);
-        const chars = plan.batches.flat().reduce((n, f) => n + f.text.length, 0);
+        if (twin === undefined) {
+          seen.set(signature, budget);
+        }
+        const chars = plan.batches
+          .flat()
+          .reduce((n, f) => n + f.text.length, 0);
         const calls = plan.batches.length > 1 ? plan.batches.length + 1 : 1;
         for (const model of opts.models) {
           const raw = rawEstimate(model, calls, chars);
@@ -199,7 +239,16 @@ export function planMatrix(opts: Omit<RunOptions, "jobs" | "log" | "claude">): M
   return {
     name: opts.name,
     startedAt: new Date().toISOString(),
-    harness: Bun.spawnSync(["git", "-C", opts.repo, "rev-parse", "--short", "HEAD"]).stdout.toString().trim(),
+    harness: Bun.spawnSync([
+      "git",
+      "-C",
+      opts.repo,
+      "rev-parse",
+      "--short",
+      "HEAD",
+    ])
+      .stdout.toString()
+      .trim(),
     models: opts.models,
     batchChars: opts.batchChars,
     maxUsd: opts.maxUsd,
@@ -217,7 +266,9 @@ function writeJson(file: string, value: unknown): void {
 }
 
 function readJson<T>(file: string): T | null {
-  return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as T) : null;
+  return existsSync(file)
+    ? (JSON.parse(readFileSync(file, "utf8")) as T)
+    : null;
 }
 
 export function saveMatrix(evals: string, m: Matrix): void {
@@ -227,7 +278,9 @@ export function saveMatrix(evals: string, m: Matrix): void {
 
 export function readMatrix(dir: string): Matrix {
   const m = readJson<Matrix>(join(dir, MATRIX_FILE));
-  if (!m) throw new Error(`no ${MATRIX_FILE} in ${dir}`);
+  if (!m) {
+    throw new Error(`no ${MATRIX_FILE} in ${dir}`);
+  }
   // Runs from before corpus sets are of the first set.
   return { ...m, corpus: m.corpus ?? DEFAULT_SET.added };
 }
@@ -242,18 +295,28 @@ export function redact(text: string, home = homedir(), tmp = tmpdir()): string {
     [home, "~"],
   ];
   let out = text;
-  for (const [root, as] of roots) if (root.length > 1) out = out.split(root.replace(/\/$/, "")).join(as);
+  for (const [root, as] of roots) {
+    if (root.length > 1) {
+      out = out.split(root.replace(/\/$/, "")).join(as);
+    }
+  }
   return out;
 }
 
 export function redactDir(dir: string): void {
-  if (!existsSync(dir)) return;
+  if (!existsSync(dir)) {
+    return;
+  }
   for (const name of readdirSync(dir)) {
-    if (!name.endsWith(".json")) continue;
+    if (!name.endsWith(".json")) {
+      continue;
+    }
     const file = join(dir, name);
     const text = readFileSync(file, "utf8");
     const clean = redact(text);
-    if (clean !== text) writeFileSync(file, clean);
+    if (clean !== text) {
+      writeFileSync(file, clean);
+    }
   }
 }
 
@@ -262,7 +325,13 @@ interface UsageFile {
 }
 
 // One cell's review, its files written; what it cost.
-async function runCell(opts: RunOptions, m: Matrix, cell: Cell, c: EvalCase, cwd: string): Promise<void> {
+async function runCell(
+  opts: RunOptions,
+  m: Matrix,
+  cell: Cell,
+  c: EvalCase,
+  cwd: string,
+): Promise<void> {
   const dir = cellDir(opts.evals, m.name, cell);
   const kept = readJson<UsageFile>(join(dir, USAGE_FILE));
   if (kept) {
@@ -273,18 +342,35 @@ async function runCell(opts: RunOptions, m: Matrix, cell: Cell, c: EvalCase, cwd
     return;
   }
   const claude = claudeAsk({ cwd, model: cell.model, claude: opts.claude });
-  opts.log(`${cell.case} ${cell.key}: ${cell.batches} batch${cell.batches === 1 ? "" : "es"}...`);
+  opts.log(
+    `${cell.case} ${cell.key}: ${cell.batches} batch${cell.batches === 1 ? "" : "es"}...`,
+  );
   try {
-    const ran = await review({ cwd, ask: claude.ask, base: c.base, batchChars: cell.batchChars, pr: c.pr ? String(c.pr) : undefined });
-    if ("error" in ran) throw new Error(ran.error);
-    writeReview(dir, ran, usageOf(ran, claude, { model: cell.model, batchChars: cell.batchChars }));
+    const ran = await review({
+      cwd,
+      ask: claude.ask,
+      base: c.base,
+      batchChars: cell.batchChars,
+      pr: c.pr ? String(c.pr) : undefined,
+    });
+    if ("error" in ran) {
+      throw new Error(ran.error);
+    }
+    writeReview(
+      dir,
+      ran,
+      usageOf(ran, claude, { model: cell.model, batchChars: cell.batchChars }),
+    );
     writeJson(join(dir, ANSWERED_FILE), ran.answered);
     cell.status = CellStatus.ran;
   } catch (err) {
     cell.status = CellStatus.error;
     cell.error = err instanceof Error ? err.message : String(err);
     mkdirSync(dir, { recursive: true });
-    writeJson(join(dir, "error.json"), { error: cell.error, calls: claude.calls });
+    writeJson(join(dir, "error.json"), {
+      error: cell.error,
+      calls: claude.calls,
+    });
   }
   redactDir(dir);
   const total = claude.total();
@@ -298,61 +384,127 @@ async function runCell(opts: RunOptions, m: Matrix, cell: Cell, c: EvalCase, cwd
 // The judge's work on one case: the bug in each cell, then the issues
 // across its cells. Unjudged (no judge model, or it failed), the line
 // window stands.
-type JudgeOptions = Pick<RunOptions, "repo" | "evals" | "judgeModel" | "claude" | "log">;
+type JudgeOptions = Pick<
+  RunOptions,
+  "repo" | "evals" | "judgeModel" | "claude" | "log"
+>;
 
-async function judgeCase(opts: JudgeOptions, m: Matrix, c: EvalCase, cells: Cell[]): Promise<number> {
+async function judgeCase(
+  opts: JudgeOptions,
+  m: Matrix,
+  c: EvalCase,
+  cells: Cell[],
+): Promise<number> {
   const bugJudge = opts.judgeModel
-    ? claudeAsk({ cwd: opts.repo, model: opts.judgeModel, claude: opts.claude, system: JUDGE_SYSTEM, allow: [], schema: BUG_JUDGE_SCHEMA })
+    ? claudeAsk({
+        cwd: opts.repo,
+        model: opts.judgeModel,
+        claude: opts.claude,
+        system: JUDGE_SYSTEM,
+        allow: [],
+        schema: BUG_JUDGE_SCHEMA,
+      })
     : null;
   const groupJudge = opts.judgeModel
-    ? claudeAsk({ cwd: opts.repo, model: opts.judgeModel, claude: opts.claude, system: JUDGE_SYSTEM, allow: [], schema: GROUP_SCHEMA })
+    ? claudeAsk({
+        cwd: opts.repo,
+        model: opts.judgeModel,
+        claude: opts.claude,
+        system: JUDGE_SYSTEM,
+        allow: [],
+        schema: GROUP_SCHEMA,
+      })
     : null;
   const all: CellFinding[] = [];
   for (const cell of cells) {
     const dir = cellDir(opts.evals, m.name, cell);
     const answered = readJson<Guide>(join(dir, ANSWERED_FILE));
     const findings = readFindings(dir)?.findings ?? [];
-    if (!answered) continue;
-    findings.forEach((f, i) => all.push({ id: `${cell.key}#${i}`, cell: cell.key, file: f.file, note: f.note }));
+    if (!answered) {
+      continue;
+    }
+    findings.forEach((f, i) =>
+      all.push({
+        id: `${cell.key}#${i}`,
+        cell: cell.key,
+        file: f.file,
+        note: f.note,
+      }),
+    );
     const judged: (number[] | null)[] = [];
     const notes = cellNotes(answered, findings);
     for (const bug of c.bugs) {
       let hits: number[] | null = null;
       if (bugJudge && notes.length) {
         try {
-          hits = parseHits(await bugJudge.json(bugJudgePrompt(bug, notes), `judge ${cell.case} ${cell.key} ${bug.file}`), notes);
+          hits = parseHits(
+            await bugJudge.json(
+              bugJudgePrompt(bug, notes),
+              `judge ${cell.case} ${cell.key} ${bug.file}`,
+            ),
+            notes,
+          );
         } catch (err) {
-          opts.log(`${cell.case} ${cell.key}: judge failed on ${bug.file}, the line window stands: ${err instanceof Error ? err.message : err}`);
+          opts.log(
+            `${cell.case} ${cell.key}: judge failed on ${bug.file}, the line window stands: ${err instanceof Error ? err.message : String(err)}`,
+          );
         }
-      } else if (bugJudge) hits = [];
+      } else if (bugJudge) {
+        hits = [];
+      }
       judged.push(hits);
     }
-    writeJson(join(dir, SCORE_FILE), scoreCell({ bugs: c.bugs, answered, findings, judged }) satisfies CellScore);
+    writeJson(
+      join(dir, SCORE_FILE),
+      scoreCell({
+        bugs: c.bugs,
+        answered,
+        findings,
+        judged,
+      }) satisfies CellScore,
+    );
     redactDir(dir);
   }
   let groups: string[][] | null = null;
   let by = "window";
   if (groupJudge && all.length > 1) {
     try {
-      groups = parseGroups(await groupJudge.json(groupPrompt(all), `group ${c.id}`), all);
+      groups = parseGroups(
+        await groupJudge.json(groupPrompt(all), `group ${c.id}`),
+        all,
+      );
       by = opts.judgeModel!;
     } catch (err) {
-      opts.log(`${c.id}: grouping failed, the line window stands: ${err instanceof Error ? err.message : err}`);
+      opts.log(
+        `${c.id}: grouping failed, the line window stands: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
   }
   groups ??= windowGroups(all);
-  writeJson(join(runDir(opts.evals, m.name), c.id, GROUPS_FILE), { by, groups, overlap: overlap(groups, all), findings: all });
+  writeJson(join(runDir(opts.evals, m.name), c.id, GROUPS_FILE), {
+    by,
+    groups,
+    overlap: overlap(groups, all),
+    findings: all,
+  });
   redactDir(join(runDir(opts.evals, m.name), c.id));
   return (bugJudge?.total().costUsd ?? 0) + (groupJudge?.total().costUsd ?? 0);
 }
 
 // Judge every cell that ran again from its files, with no review run again:
 // after the scoring changed. What it costs is added to the run's spend.
-export async function rejudgeMatrix(opts: JudgeOptions, m: Matrix): Promise<Matrix> {
+export async function rejudgeMatrix(
+  opts: JudgeOptions,
+  m: Matrix,
+): Promise<Matrix> {
   for (const id of m.cases) {
     const { case: c } = loadCase(opts.evals, m.corpus, id);
-    const ran = m.cells.filter((x) => x.case === id && x.status === CellStatus.ran);
-    if (!ran.length) continue;
+    const ran = m.cells.filter(
+      (x) => x.case === id && x.status === CellStatus.ran,
+    );
+    if (!ran.length) {
+      continue;
+    }
     const cost = await judgeCase(opts, m, c, ran);
     m.judgeUsd += cost;
     m.spentUsd += cost;
@@ -370,14 +522,20 @@ export async function runMatrix(opts: RunOptions, m: Matrix): Promise<Matrix> {
   for (const id of m.cases) {
     const { case: c, patch } = loadCase(opts.evals, m.corpus, id);
     const cells = m.cells.filter((x) => x.case === id);
-    const todo = cells.filter((x) => x.status !== CellStatus.ran && x.status !== CellStatus.same);
+    const todo = cells.filter(
+      (x) => x.status !== CellStatus.ran && x.status !== CellStatus.same,
+    );
     const co = checkout(opts.repo, c.merge, patch);
     let reserved = 0;
     try {
       const next = async (): Promise<void> => {
         const cell = todo.shift();
-        if (!cell) return;
-        const kept = existsSync(join(cellDir(opts.evals, m.name, cell), USAGE_FILE));
+        if (!cell) {
+          return;
+        }
+        const kept = existsSync(
+          join(cellDir(opts.evals, m.name, cell), USAGE_FILE),
+        );
         if (!kept && m.spentUsd + reserved + cell.estimateUsd > m.maxUsd) {
           cell.status = CellStatus.skipped;
           cell.error = `the cap ($${m.maxUsd}) would be passed`;
@@ -386,12 +544,16 @@ export async function runMatrix(opts: RunOptions, m: Matrix): Promise<Matrix> {
           reserved += cell.estimateUsd;
           await runCell(opts, m, cell, c, co.dir);
           reserved -= cell.estimateUsd;
-          if (!kept) m.spentUsd += cell.costUsd ?? 0;
+          if (!kept) {
+            m.spentUsd += cell.costUsd ?? 0;
+          }
           saveMatrix(opts.evals, m);
         }
         return next();
       };
-      await Promise.all(Array.from({ length: Math.max(1, opts.jobs) }, () => next()));
+      await Promise.all(
+        Array.from({ length: Math.max(1, opts.jobs) }, () => next()),
+      );
     } finally {
       co.close();
     }

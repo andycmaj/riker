@@ -631,6 +631,20 @@ export function unlinkSubject(taskId: number, urlOrKey: string): boolean {
   });
 }
 
+// The task no longer reviews this PR, and holds it no other way: unlike
+// unlinkSubject, a PR that is the task's own URL is not turned into work.
+export function dropReview(taskId: number, urlOrKey: string): boolean {
+  const key = subjectKey(urlOrKey);
+  if (!key) {
+    return false;
+  }
+  const did = dropEdge(taskNode(taskId), EdgeKind.reviews, key);
+  if (did) {
+    changed();
+  }
+  return did;
+}
+
 // The Subjects a task follows or works on beyond what it came from and its
 // own URL: the threads it was given.
 export function linkedThreads(taskId: number): string[] {

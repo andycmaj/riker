@@ -188,7 +188,12 @@ Tests live beside their package (`packages/<name>/test/`).
   `buildRail`) with one PR wears it on its own row instead (`reviewPr`,
   no child row), drawn by `components/review-rail-row.tsx`: titled
   `repo#N: subject` (`reviewTitle`, at render time; the stored title is
-  kept), the PR's chip first on the sub line, no task ref. Rows under
+  kept), the PR's chip first on the sub line, no task ref. Once a PR it
+  reviews merges, the merge sweep (`core/review-merge.ts`, before
+  `checkMerges`) closes the task as done by `riker` when nothing else it
+  holds is open, else drops that `reviews` edge; a PR closed unmerged is
+  left alone, and the PRs it settled are kept in kv so the owner's
+  `reopen` or relink stays. Rows under
   Wins are `components/win-rail-row.tsx`: no project or channel on the
   sub line. Every row draws through `components/rail-row-shell.tsx`. The Canvas's header shows them (marked
   stale when the last read failed). `P` opens ghdash in the Canvas

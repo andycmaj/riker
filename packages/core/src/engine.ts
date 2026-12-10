@@ -15,6 +15,7 @@ import { syncDocs } from "./doc-sync";
 import { refreshInstalls } from "./install";
 import { Drivers } from "./driver";
 import { checkMerge, checkMerges } from "./merge";
+import { ReviewMergeAct, settleMergedReviews } from "./review-merge";
 import { journalTick } from "./journal";
 import { errorMessage, logger } from "./log";
 import { count, measure, perfStart } from "./perf";
@@ -378,6 +379,17 @@ export class Engine {
     }
     this.merging = true;
     try {
+      // First, so a review whose PR merged is closed, not marked merged.
+      const reviews = await settleMergedReviews((task) =>
+        this.drivers.for(task).close(task),
+      );
+      if (reviews.length) {
+        log.info("merged reviews", {
+          closed: reviews.filter((r) => r.act === ReviewMergeAct.close).length,
+          unlinked: reviews.filter((r) => r.act === ReviewMergeAct.unlink)
+            .length,
+        });
+      }
       const changed = await checkMerges(this.options.config.get());
       if (changed) {
         log.info("merge check", { changed });

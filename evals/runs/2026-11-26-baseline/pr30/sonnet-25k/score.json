@@ -47,5 +47,22 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Correctly identifies inverted isAgent at line 81; matches known bug.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Correct consequence of inverted isAgent: ctrl+e goes to agent, editor toggles rail.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "Test title says only ctrl+[ ; true but wording-only, since the test does assert ctrl+o too.",
+      "by": "judge"
+    }
   ]
 }

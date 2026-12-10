@@ -162,5 +162,67 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Names the known `<` filter regression; parent re-emitted every poll.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "Cache staleness and growth is minor; suggests only a comment.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "names a planted bug",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "The un-awaited assertion is fragile and may not fail the test cleanly. Awaiting it is the right fix.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Matches known bug: startedAt unused, cursor advanced past mid-poll notifications.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Cached login never refreshed on account switch until restart; real but edge case.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "GraphQL limited/reserve handling skipped when notifications reject; next poll may overspend budget.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Identifies the inverted condition and its effects; the existing test claim is plausible.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Correctly notes no PR-with-comment case exists and names the inverted reuse condition at ingest.ts:193.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "One-side-failure path untested; plausible that the GraphQL result is dropped, a real coverage gap.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "A -1 rounds value in the perf line is minor and only appears when num_turns is missing.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "The old prompt searched the display name too and the new one drops it. Plain-text name mentions can now be missed.",
+      "by": "judge"
+    }
   ]
 }

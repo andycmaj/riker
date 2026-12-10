@@ -70,5 +70,22 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Names the known inverted showDone filter at line 404, with correct fix.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known defect at line 502: signal set to its current value.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Identifies the inverted `!==` check at line 136; the test claim is plausible and consistent.",
+      "by": "planted"
+    }
   ]
 }

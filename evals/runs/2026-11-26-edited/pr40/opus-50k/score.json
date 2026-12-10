@@ -145,5 +145,57 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Names the known `remaining >= 0` defect; a spent budget gets a one-minute backoff.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Correctly identifies inverted reserve check; healthy budgets get paused.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known remaining===0 misclassification at client.ts:314 and the failing test.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Same client.ts:314 defect makes REST rate_limit body read as secondary.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the inverted observe comparison at gate.ts:138 and the failing assertion.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Same gate.ts:138 inversion breaks the reserve tests and poll tests.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Names inverted githubLimited guard at connector.ts:147; test fails on pause assertion.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "refreshTask fallback path has no test; real coverage gap on a risky path.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the inverted guard and gives the correct fix.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "Footer stamp commit wording; plausible but unverifiable here and doc-only, with no correctness impact.",
+      "by": "judge"
+    }
   ]
 }

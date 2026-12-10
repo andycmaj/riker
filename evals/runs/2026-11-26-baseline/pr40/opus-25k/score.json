@@ -126,5 +126,62 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Matches known bug: isPaused can never return true.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Real: GraphQL settle fallback reads resources[budget], so body fallback is dead and falls to 15 minute guess.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Real: gate() caches even when kvGet throws before the store opens, silently losing saved pauses.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Real: unguarded kvSet failure in call would mask GhThrottled or a good response.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "True but minor: empty 2xx GraphQL body is unlikely; only a clearer error.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Accurate: the catch accepts either outcome and fake still returns 403; test clarity only, behavior is covered elsewhere.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Real coverage gaps: GraphQL reserve and owner calls during a real primary pause are untested.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Retry-After on later strikes is a distinct branch with no test; plausible regression would pass.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "REST can now be paused for reserve, yet restHeld still forces error. A planned saving pause shows as an error, inconsistent with the GraphQL handling.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Comment posts before merge; a throttled merge then makes retry duplicate the comment. Real edge case, ordering unchanged.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Unverifiable from the diff; the claim about commit ancestry may be true, but it's a doc stamp hash, minor.",
+      "by": "judge"
+    }
   ]
 }

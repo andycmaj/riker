@@ -47,5 +47,22 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "risk",
+      "why": "Plausible: withNavKeys isn't shown, but a user config using ctrl+o would clash with the new default back chord; real edge case.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Correctly identifies inverted isAgent; fix matches.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Correct consequence of inverted isAgent at line 150.",
+      "by": "planted"
+    }
   ]
 }

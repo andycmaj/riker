@@ -578,7 +578,8 @@
       "error": "the cap ($10) would be passed"
     }
   ],
-  "judgeUsd": 0.07508806000000001,
-  "spentUsd": 9.222500359999998,
-  "corpus": "plant-added"
+  "judgeUsd": 1.6291606499999998,
+  "spentUsd": 10.776572949999998,
+  "corpus": "plant-added",
+  "rateModel": "sonnet"
 }

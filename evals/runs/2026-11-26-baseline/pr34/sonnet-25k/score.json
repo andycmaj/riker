@@ -26,5 +26,12 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Names the known defect: nextPage returns undefined for the last page despite SitePage return type.",
+      "by": "planted"
+    }
   ]
 }

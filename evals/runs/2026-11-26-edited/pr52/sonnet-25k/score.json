@@ -70,5 +70,22 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Names the inverted guard at line 64; veil never applied, matching the known bug.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the inverted veil condition at line 275; `on ? null : color` clears the veil when on.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known inverted veil condition at line 194: veils when attached, contradicting the documented intent.",
+      "by": "planted"
+    }
   ]
 }

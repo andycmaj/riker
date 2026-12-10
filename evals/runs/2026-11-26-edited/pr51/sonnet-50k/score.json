@@ -136,5 +136,57 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Known inverted comparison at line 285 keeps oldest owner time, contradicting the doc comment.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "True: messages filter omits file: though urlsIn extracts it; a file-only message is missed. Edge case, possibly intentional.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Minor test-strength remark; format mixing is fine for ISO Z strings and it admits it's fine now.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Toast always claims success without checking duplicates or link's result; unlink path does check its return.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Speculative 'check that' request; the PR_DASH conflict is already guarded, and other p/f bindings are in other tabs' onX-gated entries.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Plausible: file links to images/PDFs would open in $EDITOR on the Canvas; binary files are a real edge case.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Real edge case: scrolling to the row alone can leave the group heading offscreen; minor UX.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Fresh wrapper objects defeat keyed For identity, so every row remounts on any rows change; plausible churn, not clearly broken.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Matches the known bug: `<=` shows \"0 more can be pinned\" at MAX_WINS.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "Stamp hash may not match the merged commit; minor docs concern, unverifiable here, nothing functional.",
+      "by": "judge"
+    }
   ]
 }

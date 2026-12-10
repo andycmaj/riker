@@ -80,5 +80,27 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Correctly names inverted reuse condition and its wrong head/review data.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Matches known bug: cursor uses post-poll now() instead of startedAt.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "GraphQL limit not recorded as hold when notifications reject; real concern.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known `<` filter regression at line 299.",
+      "by": "planted"
+    }
   ]
 }

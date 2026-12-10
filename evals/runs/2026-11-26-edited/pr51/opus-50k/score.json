@@ -161,5 +161,67 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Known inverted comparison at line 285; newer links stay buried at their first sighting.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Twin merge keeps one stored value; a second removable spelling on the same task is dropped, so unlinking leaves it behind.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "True: a message carrying only a file:// URL never reaches urlsIn, unlike notes. Edge case, possibly intentional.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Invalidation on turns/messages reruns heavy scans; untracked brain doc mtime can go stale.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Identifies unowned group always first contrary to the comment; that is the swapped comparator defect.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "Wins test assertions are weak, but the test only guards the tab; coverage suggestion is minor.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Magic 5 presses depends on kind count; minor fragility.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "RIKER_HOME is left pointing at a deleted temp dir after tests; later files in the process are affected.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Matches the known bug: `<=` shows \"0 more can be pinned\" with all Wins pinned.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "ownersOf reads only project links, and DocSource has no project doc or journal source, so the doc overclaims.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Missing date on the new stamp entry is true but minor formatting.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "True: project_links goes through checkLink too, but the row's wording is a minor docs gap.",
+      "by": "judge"
+    }
   ]
 }

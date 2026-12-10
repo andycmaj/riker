@@ -66,5 +66,32 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Matches known bug: isPaused always false.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Real: header-less cli calls never reach observe, so secondary strikes persist after success.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Missing-test suggestion for a narrow branch; no defect shown.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "A GraphQL limit between comment and merge fails Send after commenting; pressing Send again double-posts.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Accurate but minor: post-reset call still gets 403, test only counts calls; no success path shown.",
+      "by": "judge"
+    }
   ]
 }

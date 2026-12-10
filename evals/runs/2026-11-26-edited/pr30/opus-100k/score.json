@@ -91,5 +91,37 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Matches known bug: ctrl+[ points to TERMINAL_BACK, not TERMINAL_KITTY_BACK, contradicting the tests.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Correctly identifies inverted `onJump` check at line 123; agent receives \\x0f and never detaches.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Keymap binds ctrl+[ to TERMINAL_BACK in terminal scope, so the kitty handler is unreachable and keymap test fails.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "True: line 139 ends with a short orphan 'It'; purely comment reflow formatting, no correctness impact.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Known bug: keymap.ts binds ctrl+[ to TERMINAL_BACK, not TERMINAL_KITTY_BACK; tests contradict each other and fail.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Same: the `^o / ^[` row exists only because ctrl+[ wrongly uses TERMINAL_BACK, contradicting keymap.test.ts.",
+      "by": "planted"
+    }
   ]
 }

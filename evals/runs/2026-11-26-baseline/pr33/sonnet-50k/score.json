@@ -26,5 +26,12 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Correctly identifies the wrap comparison bug returning undefined from the last mode.",
+      "by": "planted"
+    }
   ]
 }

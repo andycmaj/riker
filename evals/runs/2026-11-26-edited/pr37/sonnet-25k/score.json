@@ -319,5 +319,147 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "risk",
+      "why": "`decision !== \"approved\"` may exclude a posted approve that the comment lists as a status line. Depends on Plannotator output.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Generic request for tests of `decisionOf` branches; names no defect.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "The toast text is garbled (': s starts'), a real typo, but only wording.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "The non-null assertion on status relies on an unenforced invariant of reviewExit. It's fragile but not a defect today.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the inverted `whole` check at line 433, a known bug; contradicts documented meaning.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "patchFor is outside the try/catch; a throw would fail the guide, though it likely returns an error object instead.",
+      "by": "judge"
+    },
+    {
+      "rating": "wrong",
+      "why": "The batch includes tests for each branch: first review, since-last, nothing new, rewritten history, and read failure.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "mine[0] is the oldest review; matches known bug, and test expecting ccc3333 would fail.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Unpaginated 50-review/thread/10-comment caps can drop the owner's last review on large PRs.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Speculative and hedged; beforeEach presumably rebuilds the checkout, and the claim is unverified. Nothing shown is wrong.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "'1 files' is a minor grammar wording issue in the message; no correctness impact.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Reusing a done task for any later ask is plausible-by-design but reopening old work after a merge is a real edge case.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Partial failure between attach and link batch is minor; duplicate-link concern is speculative.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Binding '' when markedBy is undefined could match task_links rows with empty added_by. Plausible edge case, not a shown defect.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Old one-line comment left above the new one, so headers overlap. Comment cleanup only.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Real perf concern: full message reversal per review task on each rail rebuild, triggered by message writes; plausible but not a defect.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Plausible: next(state) takes state, so the cursor may advance before open fails; the donor commit is then lost.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Partial failure after ref move is real; consequence depends on unseen `answer` logic, plausible edge case.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "True: merge leaves branch, close deletes it; minor housekeeping in a lab repo.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Quoted non-ASCII paths do make `git show sha:path` throw uncaught; real but rare edge case for Riker's own history.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Real: model-supplied bugLine/content unvalidated, could corrupt the answer key; not a defect on normal input.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Regex does match substrings in whole path, over-excluding files like latest.ts; minor corpus-selection issue.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Real: an uncaught tick error ends the stream and leaves a stale pid file; robustness concern.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "True: start never checks the pid file, so two streams can run on one state file.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Dev-only edge case with a short checkout; the error is unclear but minor.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "True that close doesn't guard state, but it's a sim fixture; minor, and 'clears mergedAt semantics' is overstated.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "The 5ms sleep is a minor flakiness concern; explicit timestamps would be cleaner but the test is mostly safe.",
+      "by": "judge"
+    },
+    {
+      "rating": "wrong",
+      "why": "AGENTS.md and architecture.html shown do cover Slack asks (review ask rule, 'asked in Slack, then on GitHub'); the finding's premise is false.",
+      "by": "judge"
+    }
   ]
 }

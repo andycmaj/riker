@@ -1,7 +1,7 @@
 {
   "name": "2026-11-26-baseline",
   "harness": "2ad5122",
-  "spentUsd": 9.222500359999998,
+  "spentUsd": 10.776572949999998,
   "summary": [
     {
       "model": "sonnet",
@@ -11,6 +11,15 @@
       "found": 6,
       "pinned": 6,
       "meanFindings": 4.333333333333333,
+      "ratings": {
+        "rated": 26,
+        "bug": 7,
+        "risk": 11,
+        "nit": 8,
+        "wrong": 0
+      },
+      "precision": 0.6923076923076923,
+      "nitRate": 0.3076923076923077,
       "meanUnique": 1.3333333333333333,
       "costUsd": 1.0625655999999999,
       "meanSeconds": 28.935
@@ -23,7 +32,16 @@
       "found": 6,
       "pinned": 6,
       "meanFindings": 5.285714285714286,
-      "meanUnique": 2.142857142857143,
+      "ratings": {
+        "rated": 37,
+        "bug": 9,
+        "risk": 18,
+        "nit": 10,
+        "wrong": 0
+      },
+      "precision": 0.7297297297297297,
+      "nitRate": 0.2702702702702703,
+      "meanUnique": 2.2857142857142856,
       "costUsd": 1.0630715,
       "meanSeconds": 36.575428571428574
     },
@@ -35,7 +53,16 @@
       "found": 6,
       "pinned": 6,
       "meanFindings": 3,
-      "meanUnique": 0,
+      "ratings": {
+        "rated": 18,
+        "bug": 8,
+        "risk": 5,
+        "nit": 5,
+        "wrong": 0
+      },
+      "precision": 0.7222222222222222,
+      "nitRate": 0.2777777777777778,
+      "meanUnique": 0.16666666666666666,
       "costUsd": 0.6332564,
       "meanSeconds": 19.6545
     },
@@ -47,6 +74,15 @@
       "found": 6,
       "pinned": 6,
       "meanFindings": 5.5,
+      "ratings": {
+        "rated": 33,
+        "bug": 8,
+        "risk": 18,
+        "nit": 6,
+        "wrong": 1
+      },
+      "precision": 0.7878787878787878,
+      "nitRate": 0.18181818181818182,
       "meanUnique": 1.5,
       "costUsd": 3.3089617,
       "meanSeconds": 69.732
@@ -59,6 +95,15 @@
       "found": 6,
       "pinned": 6,
       "meanFindings": 4.166666666666667,
+      "ratings": {
+        "rated": 25,
+        "bug": 7,
+        "risk": 13,
+        "nit": 4,
+        "wrong": 1
+      },
+      "precision": 0.8,
+      "nitRate": 0.16,
       "meanUnique": 0.3333333333333333,
       "costUsd": 1.4683188999999999,
       "meanSeconds": 49.97833333333333
@@ -71,9 +116,44 @@
       "found": 6,
       "pinned": 6,
       "meanFindings": 4.166666666666667,
+      "ratings": {
+        "rated": 25,
+        "bug": 9,
+        "risk": 11,
+        "nit": 5,
+        "wrong": 0
+      },
+      "precision": 0.8,
+      "nitRate": 0.2,
       "meanUnique": 0.6666666666666666,
       "costUsd": 1.6112381999999998,
       "meanSeconds": 41.779333333333334
+    }
+  ],
+  "modelOnly": [
+    {
+      "model": "sonnet",
+      "issues": 28,
+      "rated": {
+        "rated": 28,
+        "bug": 1,
+        "risk": 17,
+        "nit": 10,
+        "wrong": 0
+      },
+      "precision": 0.6428571428571429
+    },
+    {
+      "model": "opus",
+      "issues": 19,
+      "rated": {
+        "rated": 19,
+        "bug": 1,
+        "risk": 14,
+        "nit": 3,
+        "wrong": 1
+      },
+      "precision": 0.7894736842105263
     }
   ],
   "cells": [
@@ -94,6 +174,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 1,
+        "bug": 1,
+        "risk": 0,
+        "nit": 0,
+        "wrong": 0
+      },
+      "precision": 1,
+      "nitRate": 0,
       "issues": 1,
       "unique": 0,
       "costUsd": 0.0450176,
@@ -118,6 +207,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 1,
+        "bug": 1,
+        "risk": 0,
+        "nit": 0,
+        "wrong": 0
+      },
+      "precision": 1,
+      "nitRate": 0,
       "issues": 1,
       "unique": 0,
       "costUsd": 0.1236401,
@@ -143,6 +241,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 1,
+        "bug": 1,
+        "risk": 0,
+        "nit": 0,
+        "wrong": 0
+      },
+      "precision": 1,
+      "nitRate": 0,
       "issues": 1,
       "unique": 0,
       "costUsd": 0.0450176,
@@ -168,6 +275,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 1,
+        "bug": 1,
+        "risk": 0,
+        "nit": 0,
+        "wrong": 0
+      },
+      "precision": 1,
+      "nitRate": 0,
       "issues": 1,
       "unique": 0,
       "costUsd": 0.1236401,
@@ -193,6 +309,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 1,
+        "bug": 1,
+        "risk": 0,
+        "nit": 0,
+        "wrong": 0
+      },
+      "precision": 1,
+      "nitRate": 0,
       "issues": 1,
       "unique": 0,
       "costUsd": 0.0450176,
@@ -218,6 +343,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 1,
+        "bug": 1,
+        "risk": 0,
+        "nit": 0,
+        "wrong": 0
+      },
+      "precision": 1,
+      "nitRate": 0,
       "issues": 1,
       "unique": 0,
       "costUsd": 0.1236401,
@@ -242,6 +376,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 3,
+        "bug": 1,
+        "risk": 1,
+        "nit": 1,
+        "wrong": 0
+      },
+      "precision": 0.6666666666666666,
+      "nitRate": 0.3333333333333333,
       "issues": 3,
       "unique": 0,
       "costUsd": 0.053040199999999996,
@@ -266,6 +409,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 4,
+        "bug": 1,
+        "risk": 2,
+        "nit": 1,
+        "wrong": 0
+      },
+      "precision": 0.75,
+      "nitRate": 0.25,
       "issues": 4,
       "unique": 1,
       "costUsd": 0.1420767,
@@ -291,6 +443,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 3,
+        "bug": 1,
+        "risk": 1,
+        "nit": 1,
+        "wrong": 0
+      },
+      "precision": 0.6666666666666666,
+      "nitRate": 0.3333333333333333,
       "issues": 3,
       "unique": 0,
       "costUsd": 0.053040199999999996,
@@ -316,6 +477,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 4,
+        "bug": 1,
+        "risk": 2,
+        "nit": 1,
+        "wrong": 0
+      },
+      "precision": 0.75,
+      "nitRate": 0.25,
       "issues": 4,
       "unique": 1,
       "costUsd": 0.1420767,
@@ -341,6 +511,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 3,
+        "bug": 1,
+        "risk": 1,
+        "nit": 1,
+        "wrong": 0
+      },
+      "precision": 0.6666666666666666,
+      "nitRate": 0.3333333333333333,
       "issues": 3,
       "unique": 0,
       "costUsd": 0.053040199999999996,
@@ -366,6 +545,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 4,
+        "bug": 1,
+        "risk": 2,
+        "nit": 1,
+        "wrong": 0
+      },
+      "precision": 0.75,
+      "nitRate": 0.25,
       "issues": 4,
       "unique": 1,
       "costUsd": 0.1420767,
@@ -390,6 +578,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 4,
+        "bug": 1,
+        "risk": 2,
+        "nit": 1,
+        "wrong": 0
+      },
+      "precision": 0.75,
+      "nitRate": 0.25,
       "issues": 4,
       "unique": 2,
       "costUsd": 0.1147162,
@@ -414,6 +611,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 5,
+        "bug": 1,
+        "risk": 4,
+        "nit": 0,
+        "wrong": 0
+      },
+      "precision": 1,
+      "nitRate": 0,
       "issues": 5,
       "unique": 1,
       "costUsd": 0.4222903,
@@ -438,6 +644,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 1,
+        "bug": 1,
+        "risk": 0,
+        "nit": 0,
+        "wrong": 0
+      },
+      "precision": 1,
+      "nitRate": 0,
       "issues": 1,
       "unique": 0,
       "costUsd": 0.08142110000000001,
@@ -462,6 +677,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 3,
+        "bug": 1,
+        "risk": 2,
+        "nit": 0,
+        "wrong": 0
+      },
+      "precision": 1,
+      "nitRate": 0,
       "issues": 3,
       "unique": 0,
       "costUsd": 0.2425532,
@@ -487,6 +711,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 1,
+        "bug": 1,
+        "risk": 0,
+        "nit": 0,
+        "wrong": 0
+      },
+      "precision": 1,
+      "nitRate": 0,
       "issues": 1,
       "unique": 0,
       "costUsd": 0.08142110000000001,
@@ -512,6 +745,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 3,
+        "bug": 1,
+        "risk": 2,
+        "nit": 0,
+        "wrong": 0
+      },
+      "precision": 1,
+      "nitRate": 0,
       "issues": 3,
       "unique": 0,
       "costUsd": 0.2425532,
@@ -536,6 +778,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 6,
+        "bug": 1,
+        "risk": 3,
+        "nit": 2,
+        "wrong": 0
+      },
+      "precision": 0.6666666666666666,
+      "nitRate": 0.3333333333333333,
       "issues": 6,
       "unique": 0,
       "costUsd": 0.21079789999999998,
@@ -560,7 +811,16 @@
       "marks": [
         "pinned"
       ],
-      "issues": 8,
+      "ratings": {
+        "rated": 10,
+        "bug": 2,
+        "risk": 6,
+        "nit": 2,
+        "wrong": 0
+      },
+      "precision": 0.8,
+      "nitRate": 0.2,
+      "issues": 9,
       "unique": 1,
       "costUsd": 0.6662394,
       "ms": 97233,
@@ -584,7 +844,16 @@
       "marks": [
         "pinned"
       ],
-      "issues": 8,
+      "ratings": {
+        "rated": 10,
+        "bug": 2,
+        "risk": 6,
+        "nit": 2,
+        "wrong": 0
+      },
+      "precision": 0.8,
+      "nitRate": 0.2,
+      "issues": 9,
       "unique": 1,
       "costUsd": 0.18265859999999998,
       "ms": 37773,
@@ -608,7 +877,16 @@
       "marks": [
         "pinned"
       ],
-      "issues": 6,
+      "ratings": {
+        "rated": 8,
+        "bug": 2,
+        "risk": 5,
+        "nit": 1,
+        "wrong": 0
+      },
+      "precision": 0.875,
+      "nitRate": 0.125,
+      "issues": 7,
       "unique": 0,
       "costUsd": 0.4570911,
       "ms": 66315,
@@ -632,7 +910,16 @@
       "marks": [
         "pinned"
       ],
-      "issues": 5,
+      "ratings": {
+        "rated": 6,
+        "bug": 2,
+        "risk": 2,
+        "nit": 2,
+        "wrong": 0
+      },
+      "precision": 0.6666666666666666,
+      "nitRate": 0.3333333333333333,
+      "issues": 6,
       "unique": 0,
       "costUsd": 0.1406833,
       "ms": 23310,
@@ -656,7 +943,16 @@
       "marks": [
         "pinned"
       ],
-      "issues": 7,
+      "ratings": {
+        "rated": 8,
+        "bug": 2,
+        "risk": 3,
+        "nit": 3,
+        "wrong": 0
+      },
+      "precision": 0.625,
+      "nitRate": 0.375,
+      "issues": 8,
       "unique": 1,
       "costUsd": 0.3021637999999999,
       "ms": 41105,
@@ -680,6 +976,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 9,
+        "bug": 1,
+        "risk": 5,
+        "nit": 3,
+        "wrong": 0
+      },
+      "precision": 0.6666666666666666,
+      "nitRate": 0.3333333333333333,
       "issues": 9,
       "unique": 5,
       "costUsd": 0.3436977,
@@ -704,6 +1009,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 11,
+        "bug": 2,
+        "risk": 6,
+        "nit": 3,
+        "wrong": 0
+      },
+      "precision": 0.7272727272727273,
+      "nitRate": 0.2727272727272727,
       "issues": 11,
       "unique": 5,
       "costUsd": 1.1961233999999998,
@@ -728,8 +1042,17 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 7,
+        "bug": 1,
+        "risk": 3,
+        "nit": 3,
+        "wrong": 0
+      },
+      "precision": 0.5714285714285714,
+      "nitRate": 0.42857142857142855,
       "issues": 7,
-      "unique": 1,
+      "unique": 2,
       "costUsd": 0.2523664,
       "ms": 42930,
       "inputTokens": 106726,
@@ -752,6 +1075,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 7,
+        "bug": 1,
+        "risk": 4,
+        "nit": 2,
+        "wrong": 0
+      },
+      "precision": 0.7142857142857143,
+      "nitRate": 0.2857142857142857,
       "issues": 6,
       "unique": 0,
       "costUsd": 0.7686746,
@@ -776,8 +1108,17 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 5,
+        "bug": 1,
+        "risk": 2,
+        "nit": 2,
+        "wrong": 0
+      },
+      "precision": 0.6,
+      "nitRate": 0.4,
       "issues": 5,
-      "unique": 0,
+      "unique": 1,
       "costUsd": 0.20299450000000002,
       "ms": 27994,
       "inputTokens": 91619,
@@ -800,6 +1141,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 6,
+        "bug": 2,
+        "risk": 3,
+        "nit": 1,
+        "wrong": 0
+      },
+      "precision": 0.8333333333333334,
+      "nitRate": 0.16666666666666666,
       "issues": 5,
       "unique": 1,
       "costUsd": 0.5469874,
@@ -824,6 +1174,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 3,
+        "bug": 2,
+        "risk": 0,
+        "nit": 1,
+        "wrong": 0
+      },
+      "precision": 0.6666666666666666,
+      "nitRate": 0.3333333333333333,
       "issues": 2,
       "unique": 1,
       "costUsd": 0.29529599999999995,
@@ -848,6 +1207,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 2,
+        "bug": 1,
+        "risk": 0,
+        "nit": 0,
+        "wrong": 1
+      },
+      "precision": 0.5,
+      "nitRate": 0,
       "issues": 2,
       "unique": 1,
       "costUsd": 0.7585918,
@@ -873,6 +1241,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 3,
+        "bug": 2,
+        "risk": 0,
+        "nit": 1,
+        "wrong": 0
+      },
+      "precision": 0.6666666666666666,
+      "nitRate": 0.3333333333333333,
       "issues": 2,
       "unique": 1,
       "costUsd": 0.29529599999999995,
@@ -898,6 +1275,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 2,
+        "bug": 1,
+        "risk": 0,
+        "nit": 0,
+        "wrong": 1
+      },
+      "precision": 0.5,
+      "nitRate": 0,
       "issues": 2,
       "unique": 1,
       "costUsd": 0.7585918,
@@ -922,6 +1308,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 2,
+        "bug": 2,
+        "risk": 0,
+        "nit": 0,
+        "wrong": 0
+      },
+      "precision": 1,
+      "nitRate": 0,
       "issues": 1,
       "unique": 0,
       "costUsd": 0.2895786,
@@ -946,6 +1341,15 @@
       "marks": [
         "pinned"
       ],
+      "ratings": {
+        "rated": 3,
+        "bug": 2,
+        "risk": 1,
+        "nit": 0,
+        "wrong": 0
+      },
+      "precision": 1,
+      "nitRate": 0,
       "issues": 2,
       "unique": 1,
       "costUsd": 0.7620870000000001,
@@ -969,6 +1373,9 @@
       "pinned": null,
       "near": null,
       "marks": [],
+      "ratings": null,
+      "precision": null,
+      "nitRate": null,
       "issues": null,
       "unique": null,
       "costUsd": 0,
@@ -992,6 +1399,9 @@
       "pinned": null,
       "near": null,
       "marks": [],
+      "ratings": null,
+      "precision": null,
+      "nitRate": null,
       "issues": null,
       "unique": null,
       "costUsd": 0,
@@ -1016,6 +1426,15 @@
       "marks": [
         "near"
       ],
+      "ratings": {
+        "rated": 12,
+        "bug": 1,
+        "risk": 8,
+        "nit": 3,
+        "wrong": 0
+      },
+      "precision": 0.75,
+      "nitRate": 0.25,
       "issues": 12,
       "unique": 12,
       "costUsd": 0.5466253999999999,
@@ -1039,6 +1458,9 @@
       "pinned": null,
       "near": null,
       "marks": [],
+      "ratings": null,
+      "precision": null,
+      "nitRate": null,
       "issues": null,
       "unique": null,
       "costUsd": 0,
@@ -1062,6 +1484,9 @@
       "pinned": null,
       "near": null,
       "marks": [],
+      "ratings": null,
+      "precision": null,
+      "nitRate": null,
       "issues": null,
       "unique": null,
       "costUsd": 0,
@@ -1085,6 +1510,9 @@
       "pinned": null,
       "near": null,
       "marks": [],
+      "ratings": null,
+      "precision": null,
+      "nitRate": null,
       "issues": null,
       "unique": null,
       "costUsd": 0,
@@ -1108,6 +1536,9 @@
       "pinned": null,
       "near": null,
       "marks": [],
+      "ratings": null,
+      "precision": null,
+      "nitRate": null,
       "issues": null,
       "unique": null,
       "costUsd": 0,
@@ -1131,6 +1562,9 @@
       "pinned": null,
       "near": null,
       "marks": [],
+      "ratings": null,
+      "precision": null,
+      "nitRate": null,
       "issues": null,
       "unique": null,
       "costUsd": 0,
@@ -1154,6 +1588,9 @@
       "pinned": null,
       "near": null,
       "marks": [],
+      "ratings": null,
+      "precision": null,
+      "nitRate": null,
       "issues": null,
       "unique": null,
       "costUsd": 0,
@@ -1177,6 +1614,9 @@
       "pinned": null,
       "near": null,
       "marks": [],
+      "ratings": null,
+      "precision": null,
+      "nitRate": null,
       "issues": null,
       "unique": null,
       "costUsd": 0,
@@ -1200,6 +1640,9 @@
       "pinned": null,
       "near": null,
       "marks": [],
+      "ratings": null,
+      "precision": null,
+      "nitRate": null,
       "issues": null,
       "unique": null,
       "costUsd": 0,
@@ -1223,6 +1666,9 @@
       "pinned": null,
       "near": null,
       "marks": [],
+      "ratings": null,
+      "precision": null,
+      "nitRate": null,
       "issues": null,
       "unique": null,
       "costUsd": 0,

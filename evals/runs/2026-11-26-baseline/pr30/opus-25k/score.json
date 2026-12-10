@@ -36,5 +36,17 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Correctly identifies inverted isAgent and its effects on agent and editor.",
+      "by": "planted"
+    },
+    {
+      "rating": "wrong",
+      "why": "The shown data lists nav.back keys as just \"^[\", so offHere is true in tmux; the claim that every back row keeps ^o is contradicted.",
+      "by": "judge"
+    }
   ]
 }

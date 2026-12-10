@@ -149,5 +149,62 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "risk",
+      "why": "An approved-decision post would land in the \"Not posted\" branch while the comment lists it as posted. Plausible but unverified.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Correctly identifies the inverted `whole` condition at line 433.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "The toast text has a stray 's'; this is a wording typo only.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "mine[0] is the oldest review, so lastReviewed is wrong; use at(-1).",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Unpaged reviews and threads can silently drop data on busy PRs.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Speculative performance concern about a cheap read inside a map; trivial cleanup.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Other closed statuses aren't joined, so a duplicate task can be created for the same PR.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Non-atomic attach and link is a minor failure-window concern.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Mode loss is true, but minor for fixture generator; symlink claim is edge.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Unvalidated --hours and --max; bad input gives silent NaN, minor dev-tool issue.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Unvalidated --pr gives NaN; minor input validation.",
+      "by": "judge"
+    }
   ]
 }

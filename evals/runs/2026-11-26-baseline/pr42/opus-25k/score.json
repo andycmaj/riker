@@ -117,5 +117,57 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Names the known bug: copied map discards looked-up names, so users.info repeats every poll.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "Stale who on token change is acceptable and self-described as such; minor suggestion.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the copied-map cache bug in poll(); the test can't catch it as written.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Login cached for the process; an account switch gives stale matching. Real but rare edge case.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Dropped GraphQL limit on REST failure is real, but the next poll just retries; overstated as a bug.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Missing rate-limit failure-path coverage for a concurrency limiter is a legitimate gap, though outside this test's stated purpose.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Mixed-failure path (one leg rejects, other succeeds) is untested; plausible lost GraphQL result, worth coverage.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Unawaited assertion is real; the claim that .catch hides the assertion is slightly off, but the fix is right.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "-1 sentinel in stats is a minor design smell; the claim is true but small.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Display-name search was dropped from the mention lookup; plain-text mentions may be missed. Real recall concern.",
+      "by": "judge"
+    }
   ]
 }

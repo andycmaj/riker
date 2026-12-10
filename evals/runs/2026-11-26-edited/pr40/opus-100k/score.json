@@ -62,7 +62,8 @@
         1
       ],
       "judged": [
-        0
+        0,
+        3
       ],
       "found": true,
       "pinned": true
@@ -74,6 +75,7 @@
         4
       ],
       "judged": [
+        3,
         4
       ],
       "found": true,
@@ -91,6 +93,33 @@
       ],
       "found": true,
       "pinned": true
+    }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Names the known `remaining >= 0` defect; settle never returns primary.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Fallback parses the wrong body shape for GraphQL; only bites when headers are absent.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Correctly names inverted reserve check with right fix and test references.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Correctly says tests fail against the three known inverted checks.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the reversed guard with both effects and the correct fix.",
+      "by": "planted"
     }
   ]
 }

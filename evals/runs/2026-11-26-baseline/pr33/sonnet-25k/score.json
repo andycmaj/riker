@@ -56,5 +56,27 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Names the known defect: i === modes.length never true, so last mode yields undefined; correct fix given.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "Valid ambiguity from the extra 'd' in the query, but the author says the next step covers it; minor.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Plausible fragility: first/last glyph search could mismeasure if other content or wrapping shares the row; not failing now.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "True: RIKER_HOME is set and never restored, leaking a deleted temp dir to later tests in the process.",
+      "by": "judge"
+    }
   ]
 }

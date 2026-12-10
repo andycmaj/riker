@@ -48,8 +48,10 @@
       "file": "packages/tui/src/keymap.ts",
       "line": 600,
       "near": [],
-      "judged": [],
-      "found": false,
+      "judged": [
+        0
+      ],
+      "found": true,
       "pinned": false
     },
     {
@@ -59,6 +61,28 @@
       "judged": [],
       "found": false,
       "pinned": false
+    }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Real: the kitty chord binds TERMINAL_BACK instead of TERMINAL_KITTY_BACK (keymap.ts:600), leaving the id unused and causing the wrong byte.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "Describes the command rename and asks to check other files; the diff already updates them. Nothing concrete is raised.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Comment says it is a deliberate owner decision; the finding only notes the tradeoff, with no defect.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Same dead-code observation as the other: offHere/off tag are unreachable now. It's a cleanup, not a defect.",
+      "by": "judge"
     }
   ]
 }

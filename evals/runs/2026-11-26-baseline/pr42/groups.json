@@ -4,16 +4,29 @@
     [
       "sonnet-25k#0",
       "opus-25k#0",
-      "opus-25k#2",
       "sonnet-50k#1",
+      "opus-50k#1",
+      "sonnet-100k#1",
+      "opus-100k#1"
+    ],
+    [
+      "opus-25k#2",
       "sonnet-50k#2",
       "sonnet-50k#3",
-      "opus-50k#1",
       "opus-50k#3",
-      "sonnet-100k#1",
       "sonnet-100k#2",
-      "opus-100k#1",
       "opus-100k#3"
+    ],
+    [
+      "opus-25k#1",
+      "opus-50k#2"
+    ],
+    [
+      "sonnet-25k#2",
+      "opus-25k#3",
+      "sonnet-50k#5",
+      "opus-50k#6",
+      "opus-100k#5"
     ],
     [
       "sonnet-25k#1",
@@ -24,17 +37,6 @@
       "opus-50k#7",
       "sonnet-100k#3",
       "opus-100k#4"
-    ],
-    [
-      "sonnet-25k#2",
-      "opus-25k#3",
-      "sonnet-50k#5",
-      "opus-50k#6",
-      "opus-100k#5"
-    ],
-    [
-      "opus-25k#1",
-      "opus-50k#2"
     ],
     [
       "sonnet-25k#3",
@@ -80,23 +82,23 @@
       "unique": 0
     },
     "opus-25k": {
-      "issues": 8,
+      "issues": 9,
       "unique": 1
     },
     "sonnet-50k": {
-      "issues": 8,
+      "issues": 9,
       "unique": 1
     },
     "opus-50k": {
-      "issues": 6,
+      "issues": 7,
       "unique": 0
     },
     "sonnet-100k": {
-      "issues": 5,
+      "issues": 6,
       "unique": 0
     },
     "opus-100k": {
-      "issues": 7,
+      "issues": 8,
       "unique": 1
     }
   },

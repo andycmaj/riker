@@ -66,5 +66,32 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "risk",
+      "why": "If the toggle is two rows, the removed padding gave back none of them and chrome grew by one. A short terminal overflows by a row.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Identifies the known wrap bug at line 164; modulo fix is valid.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Real weakness: the extra 'd' confounds the hidden-because-done assertion; asserting with 'badge printer' alone would isolate the cause.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Width is 80% of terminal with no floor or cap; narrow terminals get less than old 66, so descriptions wrap more.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Only 160 columns tested; narrow-width behavior is uncovered, though the test's stated intent is wide help.",
+      "by": "judge"
+    }
   ]
 }

@@ -101,5 +101,37 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Names the inverted guard at line 64; veil never stored. Fix suggestion is correct.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Correctly identifies inverted branch at line 275 contradicting the documented contract; the fix `on ? color : null` is right.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "names a planted bug",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Identifies line 194 passing props.attached() instead of its negation, contradicting the documented veiled contract.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the inverted setVeil guard, a known bug, and correctly predicts the veiled-versus-plain assertion fails.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "True: RIKER_HOME is never restored. It's minor test hygiene, and each boot sets its own value.",
+      "by": "judge"
+    }
   ]
 }

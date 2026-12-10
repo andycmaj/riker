@@ -171,5 +171,72 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Known inverted comparison at line 285; test fixture expects 06 but gets 04.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Parenthesis URLs get truncated, a real edge case; the Markdown comment correction is also valid.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Replacing a twin with a removable link carries over only note, so a title like an agent-made file's name can be lost.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "True: a message with only a file:// URL is skipped, unlike notes. It may be deliberate, and such messages are rare.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Broad invalidation on turns/messages forces full rescans; plausible unbounded cost, not a present defect.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "True that the empty-string message isn't asserted, but it's minor missing assertion polish; behavior is covered by ok:false.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Identifies No-project group pinned first against the comment's intent, which is the swapped comparator.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Plausible: task unlink goes through onTask, which likely tracks undo, and project unlink skips it. Undo behavior isn't shown, so it's a concern, not a proven defect.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Module-level kind/project signals persist across tests; a mid-test failure leaves filters set for later tests.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Magic number 5 tied to kind count; minor fragility.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Missing-test suggestion; index(0) returning -1 is claimed handled by callers. No defect shown.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Matches the known bug: `<=` shows \"0 more can be pinned\" at MAX_WINS.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "True: the new stamp entry lacks a date, unlike earlier ones; minor docs formatting.",
+      "by": "judge"
+    }
   ]
 }

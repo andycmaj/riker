@@ -117,5 +117,57 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "risk",
+      "why": "Unawaited rejects assertion can go unreported; awaiting it is the right fix.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known bug: the copied Map never feeds names back to the cache.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "names a planted bug",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Real coverage gap: the cache claimed in the test title is never exercised across polls.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Only the notifications error is rethrown, so a settled GraphQL limit is skipped. Valid but minor.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Cached login can go stale after an account switch until restart; a plausible edge case.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Same timing-dependent flakiness of toBe(4); gate-based deterministic approach is a valid suggestion.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Fixed sleeps may flake; minor test-robustness suggestion.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Counter persists across turns if a turn ends without a result; leak is plausible on abort or crash, though a restart resets it.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "-1 sentinel for missing num_turns; minor style point.",
+      "by": "judge"
+    }
   ]
 }

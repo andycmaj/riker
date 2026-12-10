@@ -162,5 +162,67 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Known inverted comparison at line 285; the test at line 103 would fail.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Same-task links that fold to one key keep only one stored spelling, so unlinking can leave the row in place.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Accurate: messages are prefiltered only on %http%, so a file:// URL in a message is missed.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Frequent invalidation reruns many queries and stats; valid cost concern, hedged on subscription behavior.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Assertion expects newest time, but the known inverted comparison at documents.ts:285 yields oldest, so this test fails now.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Opening made images/PDFs in $EDITOR is plausibly wrong versus desktop opener, though header documents files open in $EDITOR.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Flags null group sorting first against the 'newest first' comment; the comparator signs are swapped.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Real behavior change: non-http, non-file URLs like slack:// are now refused where openTarget previously opened them; worth checking sources.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "True: comment lists only Inbox and Wins while condition now includes Docs; minor comment staleness, no behavior impact.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "For keys by object identity, so fresh entry objects remount rows and open details; plausible, depends on callers.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Matches the known bug: `<=` shows \"0 more can be pinned\" when all Wins are pinned.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "Missing date is true; the claim that the base lacks the Docs tab is speculative. Minor stamp issue.",
+      "by": "judge"
+    }
   ]
 }

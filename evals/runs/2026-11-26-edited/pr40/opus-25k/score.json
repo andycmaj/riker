@@ -141,5 +141,57 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Names the known `remaining >= 0` defect; spent budget gets a short secondary pause.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "GraphQL fallback reads resources[budget], but the query answers in data.rateLimit; only matters when headers are missing.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Gate cached empty if first built before store opens; kvSet is unguarded. Depends on call timing.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Correctly identifies inverted reserve check at line 138 with accurate consequences.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "GraphQL low-reserve path is untested; real coverage gap.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Repeat-strike retry-after path untested; plausible coverage gap on backoff logic.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Test checks only status text, not that notifications stop reaching gh; weak assertion.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Multi-head parsing loop in parseIncluded has no test; real coverage gap.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Correctly identifies the inverted guard and both consequences, and gives the right fix.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Comment posts before merge; if merge is gated, retry duplicates the comment. Real partial-failure edge case, depends on separate budgets.",
+      "by": "judge"
+    }
   ]
 }

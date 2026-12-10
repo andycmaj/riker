@@ -422,5 +422,197 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "mine[0] picks the earliest review; lastReviewed is stale and the test fails.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "Verdict summary includes dismissed and superseded reviews; minor display imprecision.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Regex keeps trailing punctuation in listed URLs; cosmetic.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known defect: mine[0] picks aaa1111, so the assertion fails against current code; the fix belongs in the source.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Correctly identifies the inverted `whole` condition and the failing test.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "True but minor: the step message wording may blame a rewrite when the commit is merely missing locally.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Title claims worktree removal but test asserts only status; a regression in cleanup would go unnoticed.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Only the stopped-agent path is tested; heard and needs delivery branches are uncovered, so regressions there would go undetected.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Matching only the first line of multi-line output treats notes as posted. This is the known defect at line 172.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Comment lists \"Approved on GitHub\" but code excludes the approved decision. Whether a post can carry that decision is unverified.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Error prefix wording is slightly misleading, but only a message wording issue.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Possible duplicate menu entry on first run; askedReview semantics unseen, minor UI redundancy.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Empty reviewTeams makes every team-only ask FYI without the model; real default-behavior concern.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Plausible that later-parked tasks aren't returned by openTaskForThread, causing duplicates; unverified but worth checking.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Valid small strengthening; the test already checks the fyi verdict, no model call, and the reason text, so the gap is minor.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Duplicated search is true, but lastHeard only covers waiting_on tasks, so reuse wouldn't work directly; minor cleanup.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Follow-up uses changes.next but drops next.planted, so a pushed planted bug goes unrecorded.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Same cursor/plant-before-open concern; open failure is only logged, so the change is skipped.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Claim about tick wasting changes.next is plausible but unseen; at most a minor efficiency cleanup, not a defect here.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Real: 50-PR window of all states can drop old open generator PRs; edge case.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "True: merge leaves branch behind; minor cleanup.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "True: mode hardcoded 100644, but minor fidelity loss for a fixture generator.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Same quoting failure, plus gitlinks, throws uncaught and halts the generator; edge-case input, not hit today.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Per-file cap versus the comment's commit-size wording is true, but minor; MAX_FILES already bounds the total.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Unvalidated bugLine and content could yield a wrong answer key; valid edge-case concern, not a current defect.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Accurate: substring match excludes latest.ts, contest.go etc.; only narrows candidate files, minor.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Cursor indexes a list rebuilt from a moving HEAD~150 in sim mode, so it can skip or repeat commits.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Cursor is shared with different meanings between plant and replay modes; switching modes skips commits.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Unvalidated CLI args in a dev tool; NaN effects are true but minor.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Concurrent once and stream both load and save the same state file; last write wins.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Valid: no pid liveness check in start or state, so a crashed stream shows as running.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Unvalidated --pr gives NaN and a confusing error; minor CLI input validation.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "review() isn't shown; if it clears only requested, the team stays pending in the sim. Plausible fixture inconsistency.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Unguarded state in sim event handlers is true but minor; test fixtures can tolerate it.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Real coverage gap: close after an answered review and the exact staleMs boundary are untested; plausible but not a defect.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "githubTarget.list() is untested and drives planning decisions; the fake has no answers for it, so the gap is real.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Merge and the Ask.me branch of open are unexercised in the fake GitHub tests; real coverage gap.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "The temp repo inherits global git config such as gpgsign, and spawn results go unchecked, so failures would be opaque.",
+      "by": "judge"
+    }
   ]
 }

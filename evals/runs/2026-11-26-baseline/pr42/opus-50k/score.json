@@ -91,11 +91,52 @@
         1
       ],
       "judged": [
-        1,
-        3
+        1
       ],
       "found": true,
       "pinned": true
+    }
+  ],
+  "ratings": [
+    {
+      "rating": "risk",
+      "why": "Unawaited rejects assertion may not fail the test; await is correct.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known bug: names written to the copy are lost, cache stays empty.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Real but conditional concern: cached who stays stale if the token changes mid-process.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Correctly says names aren't cached across polls and the second poll can't detect it.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "-1 sentinel for missing num_turns; minor style point.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Skipped GraphQL hold when notifications reject is real, but it only wastes a retry. Not a clear defect.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Process-lifetime login cache goes stale after gh auth switch; an edge case worth a note.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "No test for one leg failing while the other succeeds; real untested failure path in allSettled handling.",
+      "by": "judge"
     }
   ]
 }

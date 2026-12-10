@@ -76,5 +76,37 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Matches known bug: isPaused inverted, always false.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Plausible: hold keeping the reserve why lets owner calls keep hitting gh during a real limit.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Real: GraphQL fallback parses wrong shape, so falls to 15 minute guess; edge case only.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "hold keeps the reserve 'why' when until is equal, so owner calls may pass during a real rate limit.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "True but minor: strikes are cleared only by calls with headers, and cli calls skip observe; the pause still expires.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Same inconsistency: a REST reserve pause sets error while a GraphQL reserve pause stays ok, so a deliberate saving pause displays as an error.",
+      "by": "judge"
+    }
   ]
 }

@@ -108,5 +108,42 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Names the known `remaining >= 0` defect: spent budget classed secondary, losing its reset.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Real asymmetry: graphql() parses an empty body unguarded, giving a bare SyntaxError; unlikely edge case.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known inverted comparison at gate.ts:138; correct fix direction.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "True: swallowing errors hides 'was not throttled'; minor test clarity cleanup.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the inverted guard at line 147: seam-reported limits never get held.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Import ordering is a style point; no correctness impact.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Wrapping non-SendError errors into SendError with message only loses throttle type; plausible concern, though callers outside batch unverified.",
+      "by": "judge"
+    }
   ]
 }

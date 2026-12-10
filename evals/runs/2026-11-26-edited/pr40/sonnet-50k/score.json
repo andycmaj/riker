@@ -61,7 +61,8 @@
         1
       ],
       "judged": [
-        1
+        1,
+        2
       ],
       "found": true,
       "pinned": true
@@ -89,6 +90,33 @@
       ],
       "found": true,
       "pinned": true
+    }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Correctly identifies the inverted condition at gate.ts:138.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known `remaining >= 0` defect, so the primary branch never runs.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "names a planted bug",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the inverted pause guard: seam limits never pause the budget.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Plausible regression: errors-only answers may no longer fail the whole batch; readPrBatch handling is unshown and untested. It asks to verify.",
+      "by": "judge"
     }
   ]
 }

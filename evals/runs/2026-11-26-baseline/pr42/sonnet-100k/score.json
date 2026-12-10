@@ -71,11 +71,42 @@
         1
       ],
       "judged": [
-        1,
-        2
+        1
       ],
       "found": true,
       "pinned": true
+    }
+  ],
+  "ratings": [
+    {
+      "rating": "risk",
+      "why": "Valid: missing await lets a failed assertion be lost or surface late.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known bug: the copy hides looked-up names from the transport's cache.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Identifies names not kept across polls, the known cache bug, which the test misses.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "A fulfilled read is discarded when notifications reject, skipping limit handling. Real but low impact.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Sleep-based timing could flake; minor test-robustness suggestion.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "-1 sentinel for unknown count; minor style point.",
+      "by": "judge"
     }
   ]
 }

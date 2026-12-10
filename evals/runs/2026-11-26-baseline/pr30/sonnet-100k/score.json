@@ -37,5 +37,17 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Correctly identifies inverted isAgent comparison at line 81.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Correct downstream effect of inverted isAgent at line 150.",
+      "by": "planted"
+    }
   ]
 }

@@ -106,5 +106,52 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Matches known bug: isPaused comparison is inverted and always false.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "Deliberate 60s floor, documented in the comment; harmless wording-level observation, nothing to fix.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Uncapped retry-after is real: first strike uses asked directly, so a huge header stalls the budget.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Plausible concern: observe clears strikes unconditionally; if called on refused calls, backoff resets. Depends on client use.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Valid coverage gap: test title claims notifications wait, but only the status line is asserted, not that calls are skipped.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "An existing pause already covers the budget, so skipping the lookup is harmless. Only a stale pause combined with a test seam could mislead.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Real behavior change (secondary pause now marks error, new REST wording) with no connector-level test seen. A coverage gap, not a defect.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "True API change, but the finding itself says in-repo callers are updated; it's a minor note with nothing to fix.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Partial-answer handling now depends on client.graphql, which isn't shown here. If it throws on errors, one bad PR fails the batch.",
+      "by": "judge"
+    }
   ]
 }

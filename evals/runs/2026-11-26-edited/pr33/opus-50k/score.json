@@ -90,5 +90,32 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Names the known inverted showDone filter at line 404, with correct fix.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known defect at line 502: tab never changes the mode.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Plausible chrome undercount: toggle adds two rows, count rises one; short terminals may overflow by a row.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Correctly identifies the inverted active check at line 136, with the correct fix.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Env var leaked and left pointing at deleted dir; real test hygiene issue, but harmless today since each test resets it.",
+      "by": "judge"
+    }
   ]
 }

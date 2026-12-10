@@ -120,5 +120,47 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "risk",
+      "why": "The un-awaited `rejects` assertion is a real fragility: a failure becomes an unhandled rejection instead of a clean test failure.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known `<=` to `<` regression at line 299; boundary message re-emitted each poll.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known inverted `!==` reuse condition at line 193; correct.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Matches known bug: cursor saved with post-poll now() instead of startedAt, missing notifications arriving mid-poll.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Real: rejected notifications drops successful GraphQL limited/budget signal; second error lost when both reject.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Accurate: `i % 3` delay isn't monotonic, so the comment overstates it. Only wording or test strength, not a defect.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Sleep-based timing is a mild flakiness concern; the assertions mostly hold deterministically with 5ms, so it's minor style.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "The -1 sentinel for a missing num_turns is a minor logging cosmetic. It has no correctness effect.",
+      "by": "judge"
+    }
   ]
 }

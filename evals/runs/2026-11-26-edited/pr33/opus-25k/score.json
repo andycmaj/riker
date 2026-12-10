@@ -91,5 +91,32 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Names the known inverted showDone filter at line 404, with correct fix.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known defect: setter receives the current value, not its negation.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Identifies the inverted `!==` at line 136; the wrong segment is highlighted.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Matches the known bug at modals.tsx:502: handler passes current value, not its negation, so tab never toggles and the test fails.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "True: the getter builds RailLegend twice, once in `when` and once rendered. It is a wasted, harmless instantiation, so minor.",
+      "by": "judge"
+    }
   ]
 }

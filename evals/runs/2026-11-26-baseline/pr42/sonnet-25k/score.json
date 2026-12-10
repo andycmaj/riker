@@ -76,5 +76,37 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Names the known bug: new Map(this.names) copy means cache never grows.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Real: a rejected notifications read drops the settled GraphQL limit state; costs a repeat call, not wrong results.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "True but rare: gh account switch mid-process leaves a stale login until restart.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Exact equality on timer-dependent concurrency with 0–2ms sleeps can flake on loaded runners; real fragility, though likely passes usually.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Fixed 5ms sleeps could flake on slow machines; minor test-robustness point, not a defect today.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Real: unawaited rejects assertion may not fail the test; await is the correct fix.",
+      "by": "judge"
+    }
   ]
 }

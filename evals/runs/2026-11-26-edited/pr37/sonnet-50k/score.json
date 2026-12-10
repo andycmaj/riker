@@ -268,5 +268,122 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "risk",
+      "why": "Only done last tasks are revived; other closed statuses yield a second task for the PR.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Non-atomic attach and link is a minor failure-window concern; throws are unlikely.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "With no markedBy the query binds '' and could match task_links rows with empty added_by. Edge case, not confirmed defect.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Stale old comment line 859 duplicates the new comment. Comment cleanup only.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "String sort of timestamps is fragile if formats differ (e.g. SQLite space-separated); the formats aren't shown, so it's a plausible mixed-format risk.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "mine[0] is the oldest review, not latest; test expecting ccc3333 fails.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Correctly identifies the inverted `whole` check at line 433.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "An approve with decision approved always falls to \"Not posted\", though \"Approved on GitHub\" is documented as posted.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "The toast text is garbled; this is a wording typo with no effect on correctness.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Speculative micro-optimization of a probably cheap store read; no correctness impact.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Overnight window never opens PRs; real edge case with configurable hours, though not a defect for default config.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Cursor may advance before open; a failed open loses the donor commit and any paid plant call.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Follow-up ignores next.planted, so a bug really in the PR is missing from state.planted.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "A list failure rejecting the tick is ordinary behavior; callers handling it is a normal contract.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "DISMISSED is a real review state and is cast to Verdict unfiltered; effect depends on unseen consumer.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Unbounded parallel blob POSTs up to 25 could trip secondary rate limits; plausible fragility.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Real partial-failure path: PR exists without review request if ask fails; retry duplication plausible.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Correct: default core.quotepath quotes unusual paths, so git show fails and throws; edge case.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "bugLine unchecked against content; could be 0 or out of range and corrupt the eval key.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Valid: tick errors escape the loop and kill the stream, leaving a stale pid file.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Valid: start does not check for an existing stream, so duplicates can run.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Planted file is read from seed, so it can revert merged changes on the lab's main; plausible given whole-file writes.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Running status relies on pid file existence only; minor dev-tool display inaccuracy.",
+      "by": "judge"
+    }
   ]
 }

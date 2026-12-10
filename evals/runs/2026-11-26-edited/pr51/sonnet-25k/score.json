@@ -140,5 +140,57 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "risk",
+      "why": "Absolute paths are accepted and opened in $EDITOR; the exposure concern is plausible, but it's a design choice, not a defect.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Matches the known inverted comparison at line 285; row.at becomes oldest, contradicting its documented contract.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Regex excludes parentheses, so URLs containing them are truncated to a wrong address; real edge case.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "ISO strings with identical format sort correctly; the concern is hypothetical style about test fragility, nothing to fix today.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Matches the known bug: `<=` shows \"0 more can be pinned\" when the day is full.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the null-group-first sort contradicting the 'newest first' intent; the comparator signs are swapped.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Duplicate attach is plausible if desk.link doesn't dedupe; owners[0] is likely non-empty. Worth checking.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "o.at comes from stored ISO timestamps; a guard against bad input is minor hardening.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "RIKER_HOME is set and never restored; later test files in the same process could see a deleted dir.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Hardcoded 5 presses depends on kind count; minor maintainability issue.",
+      "by": "judge"
+    }
   ]
 }

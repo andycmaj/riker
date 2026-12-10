@@ -86,5 +86,42 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Matches known bug: isPaused can never return true.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Real but only when GraphQL headers are missing; fallback is dead code for GraphQL.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Asks reviewer to check test coverage; unverifiable and no defect raised.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Body also says remaining 0, so test can't show headers win over body; the comment overstates what is checked.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Same as other .catch finding: test is loose after reset, but it is minor test clarity.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Same valid gap: reserve pause could report itself without blocking notifications and the test would pass.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Comment on REST then merge on GraphQL; a GraphQL pause leaves a posted comment and a duplicate on retry.",
+      "by": "judge"
+    }
   ]
 }

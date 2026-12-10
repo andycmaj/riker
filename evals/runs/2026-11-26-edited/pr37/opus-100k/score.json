@@ -180,5 +180,77 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "mine[0] returns the first review rather than the latest; test fails.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Correctly identifies the inverted `whole` condition and the proper fix.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "`lines.length >= 1` lets multi-line notes whose first line mentions \"on GitHub\" count as posted and close the task. Known defect.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Comment's \"Approved on GitHub\" conflicts with the `decision !== \"approved\"` exclusion. A real posted approve could leave the task open.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Title promises worktree removal but only status is asserted; same missing coverage of cleanup.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "existing may be a non-review task lacking the review link, so the guide won't open in PR mode.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "The attach test already asserts the thread and URL links. The non-review-task case duplicates opus-50k#10, and the reopen test needs little more.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Follow-up ignores next.planted, so the second planted bug never reaches state.planted.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Replay over current main carries unmerged earlier changes; diff no longer matches the donor commit.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "True: merge leaves branch behind; minor cleanup.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Valid: uncaught tick error kills the stream and leaves a stale pid file.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Planted whole file from seed can revert merged changes on the lab's main.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Valid: start has no pid check, so duplicate streams can run and stop only clears one.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "list() with its branch filter, latest-review pick and pushedAt is untested; same real coverage gap.",
+      "by": "judge"
+    }
   ]
 }

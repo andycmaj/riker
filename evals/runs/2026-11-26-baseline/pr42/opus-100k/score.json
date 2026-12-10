@@ -97,5 +97,47 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "risk",
+      "why": "Valid: unawaited assertion may settle after the test ends and go unchecked.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known bug: names found during a poll never reach this.names.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "Real behavior but costs only a few wasted calls on an already failing poll; harmless.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the copied-map bug in TokenTransport.poll and why the test misses it.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Throw skips the GraphQL limit and reserve checks; a REST failure can delay GraphQL pausing.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Stale login after gh auth switch until restart; minor and rare.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Display-name search removed from the mention lookup; plain-text mentions may be lost.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "-1 sentinel could skew averages; minor, only when num_turns is missing.",
+      "by": "judge"
+    }
   ]
 }

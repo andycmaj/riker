@@ -162,5 +162,67 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "risk",
+      "why": "The missing await is real, so a failure surfaces only as an unhandled rejection. The 'can pass' claim is overstated.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known `<` filter regression; parent message at oldest now ingested.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "Unbounded, never-refreshed name cache is true but minor; fine for a single user.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Correct: `<` re-emits the reply at oldest on poll two, so the second-poll assertion fails. This is the known bug.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "names a planted bug",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "True that the 13 bound is loose and cannot check each pool's cap, but this is minor coverage polish.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Matches known bug: cursor uses now() after poll, startedAt unused.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Process-lifetime login cache is stale after gh auth switch; plausible edge case.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Throwing before handling prs drops GraphQL limited/reserve hold; GraphQL now runs despite REST failure.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Correctly identifies inverted reuse condition causing comment cast as GhPull and double fetch.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Failure path of allSettled is untested; real missing coverage of a risky branch, though not a current defect.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "The -1 fallback for rounds only affects how the perf line looks. Nothing breaks.",
+      "by": "judge"
+    }
   ]
 }

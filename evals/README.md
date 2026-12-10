@@ -104,3 +104,13 @@ every bug sonnet missed (21/21 against 17/21 in runs/2026-11-26-edited) at
 about twice the cost per bug found; a deployment that wants that sets
 `actions.guide.model` to `opus`. No budget found more bugs than 100k;
 `actions.guide.batchChars` changes it.
+
+Precision, from both runs rated at 100k: sonnet's findings were 71% bug or risk
+(39 of 55, nit rate 29%), opus's 84% (70 of 83, nit rate 16%), with no finding
+wrong on either. Opus wrote half again as many findings and nearly twice as many
+worth reading, at about 2.6 times the cost: $0.06 per useful finding on sonnet,
+$0.09 on opus, about $0.12 for each one opus adds. The issues only opus raised
+(over every budget) were 66% and 79% bug or risk in the two runs, against 47%
+and 64% for sonnet's: opus's extra findings are worth reading. Many of its
+extra "bugs" are a planted bug named again from a test or doc it breaks; the
+new real ones are mostly risks.

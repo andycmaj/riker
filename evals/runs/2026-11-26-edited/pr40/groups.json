@@ -12,28 +12,27 @@
       "opus-100k#0"
     ],
     [
+      "opus-25k#1",
+      "opus-100k#1"
+    ],
+    [
       "sonnet-25k#2",
       "opus-25k#3",
       "sonnet-50k#0",
       "opus-50k#1",
       "opus-50k#4",
       "opus-50k#5",
-      "sonnet-100k#2",
-      "opus-100k#2"
+      "opus-100k#2",
+      "sonnet-100k#2"
     ],
     [
       "sonnet-25k#4",
       "sonnet-50k#3",
       "sonnet-100k#3",
-      "sonnet-100k#1",
       "opus-25k#8",
       "opus-50k#6",
       "opus-50k#8",
       "opus-100k#4"
-    ],
-    [
-      "opus-25k#1",
-      "opus-100k#1"
     ],
     [
       "sonnet-25k#1"
@@ -46,12 +45,6 @@
     ],
     [
       "sonnet-25k#6"
-    ],
-    [
-      "sonnet-50k#2"
-    ],
-    [
-      "sonnet-50k#4"
     ],
     [
       "opus-25k#2"
@@ -72,6 +65,12 @@
       "opus-25k#9"
     ],
     [
+      "sonnet-50k#2"
+    ],
+    [
+      "sonnet-50k#4"
+    ],
+    [
       "opus-50k#7"
     ],
     [
@@ -79,6 +78,9 @@
     ],
     [
       "opus-100k#3"
+    ],
+    [
+      "sonnet-100k#1"
     ]
   ],
   "overlap": {
@@ -99,8 +101,8 @@
       "unique": 2
     },
     "sonnet-100k": {
-      "issues": 3,
-      "unique": 0
+      "issues": 4,
+      "unique": 1
     },
     "opus-100k": {
       "issues": 5,

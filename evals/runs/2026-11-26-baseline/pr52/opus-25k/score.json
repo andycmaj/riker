@@ -56,5 +56,27 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "nit",
+      "why": "Reference-equality check is plausibly defeated by a fresh RGBA, but the cost is only a redundant render request.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Correctly identifies `||` enabling keystroke passthrough for detached running sessions; matches known bug.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Cleanup clears veil by id, so shared sessions across views would conflict; real but only if multiple views exist.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Correct: the test only checks colours and never types while detached, so the `||` gate regression would go undetected.",
+      "by": "judge"
+    }
   ]
 }

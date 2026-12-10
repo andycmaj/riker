@@ -114,8 +114,7 @@
         1
       ],
       "judged": [
-        1,
-        4
+        1
       ],
       "found": true,
       "pinned": true
@@ -131,6 +130,53 @@
       ],
       "found": true,
       "pinned": true
+    }
+  ],
+  "ratings": [
+    {
+      "rating": "risk",
+      "why": "The un-awaited `rejects` assertion is fragile. A mismatch may not reliably fail the test.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Correctly identifies the inverted condition at lines 192-196 with accurate consequences.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Matches known bug: startedAt unused, cursor set after read finishes.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Throw before prs handling skips GraphQL hold; next poll can overspend quota.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the flipped reuse condition in the PR branch, which the all-Issue test never reaches.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known `<` filter regression; boundary messages re-ingested each poll.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "Never-expiring name cache is minor and acknowledged as fine if intended.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "names a planted bug",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "The -1 sentinel could skew aggregates, but only in rare cases where num_turns is missing, and the log is diagnostic only.",
+      "by": "judge"
     }
   ]
 }

@@ -107,5 +107,42 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Known inverted comparison at line 285; the test expecting 2026-11-06 would get 11-04.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Same-task differently spelled links collapse into one owner; the dropped stored link remains after unlinking and resurfaces.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Messages from anyone can yield file: URLs that become openable rows; a plausible untrusted-input concern, though the store query narrows it.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Accurate: notes match file: and messages don't, so file links in messages are missed. Vague but valid.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Brain doc mtimes come from statSync, which no table tracks, so edits show stale until another write.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Matches the known bug: `<=` shows \"0 more can be pinned\" with a full set pinned.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "Stamp hash may be stale after merge; minor docs wording point.",
+      "by": "judge"
+    }
   ]
 }

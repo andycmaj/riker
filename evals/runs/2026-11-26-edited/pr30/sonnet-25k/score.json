@@ -40,5 +40,17 @@
       "found": false,
       "pinned": false
     }
+  ],
+  "ratings": [
+    {
+      "rating": "nit",
+      "why": "True: test never asserts ctrl+[ or ctrl+o, and the earlier title is stale. Naming and comment mismatch only.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Plausibly true: the merged back row keeps ^o in tmux, so offHere is unused. It is only a cleanup.",
+      "by": "judge"
+    }
   ]
 }

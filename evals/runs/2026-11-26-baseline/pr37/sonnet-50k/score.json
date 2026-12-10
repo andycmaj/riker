@@ -134,5 +134,67 @@
       "found": false,
       "pinned": false
     }
+  ],
+  "ratings": [
+    {
+      "rating": "risk",
+      "why": "Real non-atomicity: attach and linking are separate, so a throw in the batch leaves the message attached but the thread unlinked; failure is unlikely.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "True: stale old comment line 859 duplicates the new comment; a minor cleanup with no correctness impact.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Real: first:50 oldest threads then slice(30) can drop open threads behind resolved ones; edge case on long PRs.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Counts COMMENTED reviews as last-reviewed (only PENDING excluded); plausible semantic concern, author told to check intent.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Toast wording is awkward; the `s` may be a keybinding hint. At worst a wording issue, no correctness impact.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Code shows follow-up calls changes.next, uses next.change, and drops next.planted; planted bug is never recorded in state.planted.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "The stream loop has no try/catch, so a rejected tick from a network or rate-limit error would end the background stream. That is a robustness gap, not a defect today.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Deleting a path absent from base_tree does return 422 in the trees API; plausible edge case, speculative drift scenario, not a current defect.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Real: git quotes non-ASCII paths in --name-status by default, breaking `git show sha:path`; only affects non-ASCII filenames, so edge case.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Real: bugLine is unvalidated model output, so the corpus answer key could be wrong. Not a defect today; the suggested checks are sensible.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "True: close and rerequest don't check state, but this is a dev simulator where tests may intentionally apply events; minor.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Real but speculative flakiness: sleeps and timestamp ordering depend on clock precision; injected clock would be sturdier, though not a current defect.",
+      "by": "judge"
+    }
   ]
 }

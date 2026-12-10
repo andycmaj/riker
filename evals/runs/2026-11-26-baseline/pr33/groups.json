@@ -16,17 +16,17 @@
       "opus-25k#2"
     ],
     [
+      "sonnet-25k#2"
+    ],
+    [
+      "sonnet-25k#3"
+    ],
+    [
       "opus-25k#3",
       "opus-50k#2"
     ],
     [
       "opus-25k#4"
-    ],
-    [
-      "sonnet-25k#2"
-    ],
-    [
-      "sonnet-25k#3"
     ]
   ],
   "overlap": {

@@ -79,5 +79,32 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Matches known bug: ctrl+[ terminal binding uses TERMINAL_BACK, so editor gets ctrl+o byte; test expects KITTY_BACK.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Inverted condition at line 123 matches known bug; agents get ctrl+o written instead of detaching.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known wrong ctrl+[ terminal binding; this expectation only passes because of it and conflicts with keymap.test.ts.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Plausible: lookup matches raw keys, so tmux ctrl+[ hits the merged row and skips the Esc note. Lookup isn't shown, and impact is small.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "True wording gap: ctrl+[ is a default yet doesn't reach Riker in tmux; the prior bullet already explains it. Minor doc clarification.",
+      "by": "judge"
+    }
   ]
 }

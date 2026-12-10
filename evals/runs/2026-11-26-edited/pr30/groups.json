@@ -10,16 +10,18 @@
     ],
     [
       "opus-25k#0",
-      "opus-25k#2",
       "opus-100k#0",
       "opus-100k#2",
       "opus-100k#4",
-      "opus-100k#5",
       "sonnet-100k#0"
     ],
     [
       "opus-25k#1",
       "opus-100k#1"
+    ],
+    [
+      "opus-25k#2",
+      "opus-100k#5"
     ],
     [
       "opus-25k#3"
@@ -47,11 +49,11 @@
       "unique": 2
     },
     "opus-25k": {
-      "issues": 4,
+      "issues": 5,
       "unique": 2
     },
     "opus-100k": {
-      "issues": 3,
+      "issues": 4,
       "unique": 1
     }
   },

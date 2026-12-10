@@ -111,5 +111,42 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Identifies the known `<` filter regression re-emitting parent and last-seen reply.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "Process-lifetime cache without invalidation is minor; acknowledged as probably fine.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "names a planted bug",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the inverted `===` to `!==` condition; real defect.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "New test covers only Issue notifications; PR head/review path in refactored function untested, which let the inversion through.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Matches known bug: cursor set with now() after poll rather than startedAt.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "The -1 fallback is a deliberate way to fit a Record<string, number>. Omitting the key is a cosmetic preference.",
+      "by": "judge"
+    }
   ]
 }

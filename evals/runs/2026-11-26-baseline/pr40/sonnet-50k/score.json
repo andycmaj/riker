@@ -86,5 +86,42 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Matches known bug: isPaused always false.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Plausible: 403 with remaining>0 relies solely on wording match to detect secondary limits.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Minor: error message lacks body when stderr empty; finding itself says it is fine.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Cli calls not resetting strikes is minor; a successful call under a bypassed pause clearing strikes is arguably correct.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Same comment-before-merge ordering; a failed merge makes retry duplicate the comment. Pre-existing but real.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "An errors-only answer with no data now reaches readPrBatch instead of throwing as before. That path needs a check and a test.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Comment wrapping is cosmetic. The early return on any pause is harmless and only reachable through test seams.",
+      "by": "judge"
+    }
   ]
 }

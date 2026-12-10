@@ -46,5 +46,22 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "risk",
+      "why": "Same row accounting: the toggle adds two rows, chrome grew by one, and a short terminal overflows by one row.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Correctly identifies that i === modes.length never matches, so the last mode returns undefined.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Real concern: 80% of narrow terminals falls below old 66 columns; arithmetic (80→64, 60→48) is correct.",
+      "by": "judge"
+    }
   ]
 }

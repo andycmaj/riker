@@ -70,5 +70,22 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Names the known inverted showDone filter at line 404, with correct fix.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known inverted active check at line 136 and gives the correct fix.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known defect: handler writes back the current value, so tab never toggles.",
+      "by": "planted"
+    }
   ]
 }

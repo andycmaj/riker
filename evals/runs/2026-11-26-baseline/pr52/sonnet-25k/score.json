@@ -46,5 +46,22 @@
       "found": true,
       "pinned": true
     }
+  ],
+  "ratings": [
+    {
+      "rating": "nit",
+      "why": "A fresh RGBA per call defeats the identity check, so each call costs an extra render. A stale veil colour after a theme change is a minor cosmetic edge.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known `||` vs `&&` defect: passthrough enabled when running but detached.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "True: the test never types while detached, so the key-gating change in `enabled` goes unchecked. Missing coverage of a risky path.",
+      "by": "judge"
+    }
   ]
 }

@@ -264,6 +264,22 @@ const RETIRED: Record<string, { now: string; why: string }> = {
     now: Commands.BOARD_RIGHT,
     why: "h/l are one command that asks the tab",
   },
+  "canvas card.toggle": {
+    now: Commands.NAV_DOWN,
+    why: "nothing folds: each turn is its own bubble, j/k scroll",
+  },
+  "input card.toggle": {
+    now: Commands.INPUT_LEAVE,
+    why: "nothing folds: leave the box, then j/k scroll",
+  },
+  "input card.up": {
+    now: Commands.INPUT_LEAVE,
+    why: "no card cursor: leave the box, then k scrolls",
+  },
+  "input card.down": {
+    now: Commands.INPUT_LEAVE,
+    why: "no card cursor: leave the box, then j scrolls",
+  },
   "input input.rail": {
     now: Commands.ESCAPE_RAIL,
     why: "k,j typed fast leaves the box",

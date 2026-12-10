@@ -149,8 +149,51 @@ test("every sequence starts with a labeled group, never a movement key", () => {
     }
   }
   for (const prefix of Object.keys(KEY_GROUPS)) {
-    expect(["j", "k", "h", "l", "n", "N", "G"]).not.toContain(prefix);
+    expect(["j", "k", "h", "n", "N", "G"]).not.toContain(prefix);
   }
+});
+
+// l moves right on the Board, so its links group lives where l moves
+// nothing: the rail and the Canvas, never the Board or app-wide.
+test("l starts sequences only on the rail and the Canvas", () => {
+  const scopes = Object.entries(keymap)
+    .filter(([, specs]) => specs.some((s) => keyStrokes(s.key)[0] === "l"))
+    .map(([scope, specs]) => [
+      scope,
+      specs.some((s) => keyStrokes(s.key).length > 1 && s.key.startsWith("l,")),
+    ]);
+  expect(scopes).toEqual([
+    ["rail", true],
+    ["canvas", true],
+    ["board", false],
+  ]);
+});
+
+test("l lists a digit per link the row has, 0 for the tenth, m past it", () => {
+  const links = (n: number) =>
+    [...shown(["rail", "app"], { ...quiet, links: n }).keys()].filter((k) =>
+      k.startsWith("l,"),
+    );
+  expect(links(0)).toEqual([]);
+  expect(links(2)).toEqual(["l,1", "l,2"]);
+  expect(links(10)).toContain("l,0");
+  expect(links(10)).not.toContain("l,m");
+  expect(links(11)).toContain("l,m");
+  expect(links(11)).toHaveLength(11);
+  const onProject = shown(["canvas", "app"], {
+    ...base(),
+    item: "project",
+    inProject: true,
+    links: 1,
+  });
+  expect(onProject.get("l,1")).toBe(Commands.LINK_1);
+});
+
+test("the footer folds the links into l, only where there are some", () => {
+  expect(footer(["rail", "app"], { ...quiet, links: 3 }).get("l")).toBe(
+    "links",
+  );
+  expect(footer(["rail", "app"], { ...quiet, links: 0 }).has("l")).toBe(false);
 });
 
 // ctrl+j/m/i/h are the newline, Enter, Tab and Backspace bytes, ctrl+b is

@@ -150,7 +150,10 @@ new. In short:
   row's task, `g,s` tmux), `t` task, `x` clear (`x,i` ignore, `x,a`
   archive), `a` agent, `d` draft, `o` open, `p` project, `y` a System
   task's proposal, `f` rail filter, `i` Inbox, `w` Wins, `D` Docs tab, `r`
-  Riker.
+  Riker, `l` links (the rail and the Canvas only, since `l` moves right on
+  the Board: `l,1` to `l,9`, then `l,0`, a task's or project's links; `l,m`
+  past ten). Its popup is Riker's own (`link-keys-popup.tsx`), naming each
+  digit by its link's title, which a binding's fixed words cannot.
 - Modals keep their own single keys (Enter, Esc, `j/k`, `y` copy, ...).
 - Enter, `/`, `h/l` and `g,t` on the Board are one command each; the
   handler asks the tab which list it means.

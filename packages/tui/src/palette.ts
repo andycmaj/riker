@@ -6,6 +6,7 @@
 import type { HelpBinding } from "@andycmaj/opentui-app";
 import { Commands } from "./commands";
 import { FILTER_COMMANDS, type HelpCtx } from "./keymap";
+import { LINK_COMMANDS } from "./link-keys";
 
 // Moving around is what the keys are for; the palette lists things to do.
 const SKIP = new Set<string>([
@@ -20,6 +21,8 @@ const SKIP = new Set<string>([
   Commands.BOARD_LEFT,
   Commands.BOARD_RIGHT,
   ...FILTER_COMMANDS,
+  // Listed by each link's title instead (chat-mode's palette extras).
+  ...LINK_COMMANDS,
 ]);
 
 export const PaletteGroup = {

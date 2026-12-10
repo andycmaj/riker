@@ -21,6 +21,12 @@ import { Commands } from "./commands";
 import type { KeysConfig, LegacyKeysConfig } from "@riker/core/config";
 import { RAIL_FILTERS } from "@riker/core/rail";
 import { CHILD_ACTIONS, ChildKind } from "./rail-child";
+import {
+  LINK_COMMANDS,
+  LINK_MORE_KEY,
+  LINK_PREFIX,
+  linkDigit,
+} from "./link-keys";
 
 // What the footer needs to know to show only the moves that apply.
 export interface HelpCtx {
@@ -84,6 +90,8 @@ export interface HelpCtx {
   prLens?: boolean;
   // The rail shows the Code Reviews lens, not the tasks.
   reviewsLens?: boolean;
+  // How many links the task or project under the keys has (l and a digit).
+  links?: number;
 }
 
 // In tab order (g,w g,o g,k g,i g,$ g,d): Wins first.
@@ -152,8 +160,9 @@ export const CHAT_PANES = ["rail", "canvas", "input"];
 export const BOARD_PANES = ["board"];
 
 // Sequence prefixes: the footer shows each as one hint, the which-key popup
-// marks it as a group. No prefix is a movement key (j k h l n N G), and g's
-// own g is the top of a list.
+// marks it as a group. No prefix is a movement key (j k h n N G), and g's
+// own g is the top of a list. l moves right only on the Board, so it is a
+// prefix on the rail and the Canvas alone.
 export const KEY_GROUPS: KeyGroups = {
   g: "go to",
   t: "task",
@@ -168,6 +177,7 @@ export const KEY_GROUPS: KeyGroups = {
   w: "wins",
   D: "docs",
   r: "riker",
+  [LINK_PREFIX]: "links",
 };
 
 // Movement in a list: vim's, with g,g for the top since g starts sequences.
@@ -250,6 +260,25 @@ const railFilters: BindingSpec<HelpCtx>[] = [
     desc: `filter: ${filterLabel(f)} (${f.word})`,
     relevant: tasksLens,
   })),
+];
+
+// l and a digit: the task's or project's links, numbered as they were added,
+// each key only where that many exist. Past ten, l,m picks from them all.
+const linkBindings: BindingSpec<HelpCtx>[] = [
+  ...LINK_COMMANDS.map((cmd, i) => ({
+    key: `${LINK_PREFIX},${linkDigit(i)}`,
+    cmd,
+    help: "open link",
+    desc: "open a link on the task or project by its number (0 is the tenth; the popup names each)",
+    relevant: (c: HelpCtx) => (c.links ?? 0) > i,
+  })),
+  {
+    key: `${LINK_PREFIX},${LINK_MORE_KEY}`,
+    cmd: Commands.LINK_MORE,
+    help: "all links",
+    desc: `pick from every link on the task or project (past ${LINK_COMMANDS.length})`,
+    relevant: (c: HelpCtx) => (c.links ?? 0) > LINK_COMMANDS.length,
+  },
 ];
 
 // A nested row's own keys, by what it is; listed ahead of the task's, so
@@ -489,6 +518,7 @@ const taskActions: BindingSpec<HelpCtx>[] = [
     desc: "the PR row's PR in ghdash, on the Canvas (several ask; again closes)",
     relevant: (c) => c.pr,
   },
+  ...linkBindings,
   {
     key: "o,s",
     cmd: Commands.STORY_READ,

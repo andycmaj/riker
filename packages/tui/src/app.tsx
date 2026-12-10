@@ -10,8 +10,10 @@ import {
   FocusProvider,
   KeymapProvider,
   ThemeProvider,
+  useKeymap,
   type ThemeName,
 } from "@andycmaj/opentui-app";
+import { holdOnlyForLiveSequences } from "./live-prefixes";
 import { RikerProvider, useRiker, ViewMode } from "./context/riker";
 import { useToast } from "./context/toast";
 import { SelectionColors } from "./selection-colors";
@@ -80,6 +82,11 @@ function Mouse(props: {
   };
   renderer.on(CliRenderEvents.SELECTION, copy);
   onCleanup(() => renderer.off(CliRenderEvents.SELECTION, copy));
+  return null;
+}
+
+function LiveSequencesOnly() {
+  onCleanup(holdOnlyForLiveSequences(useKeymap()));
   return null;
 }
 
@@ -159,6 +166,7 @@ export function App(props: {
               groups={KEY_GROUPS}
               timing={keyTiming(config.keys)}
             >
+              <LiveSequencesOnly />
               <Modes />
               <Toast />
               <KeyNotices

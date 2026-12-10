@@ -58,7 +58,7 @@ async function pendingG(width: number, railHidden = false) {
     await settle();
   }
   setup.mockInput.pressKey("g");
-  // Past the default whichKeyMs (300), inside sequenceMs (1000).
+  // Past whichKeyMs; a prefix that runs nothing waits for its next key.
   await settle(450);
   return frame();
 }

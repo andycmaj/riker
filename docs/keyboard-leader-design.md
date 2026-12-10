@@ -88,23 +88,28 @@ leader).
    if no second key comes. Single keys and other sequences never fire
    there.
 6. **Timing.** Escape sequences: `keys.escapeMs` (180), no popup. Other
-   sequences: the which-key popup after `keys.whichKeyMs` (300) lists the
+   sequences: the which-key popup after `keys.whichKeyMs` (200) lists the
    next keys relevant here, grouped by prefix label; once up it waits for
-   a key, Esc cancels, Backspace steps back. A key that is a command and
-   a prefix both runs its command after `keys.sequenceMs` (1000).
+   a key, Esc cancels, Backspace steps back. A sequence runs on its last
+   key. A key that is a command and a prefix both would run its command
+   after `keys.sequenceMs` (500), so neither the table nor config may make
+   one (config's is refused); a prefix whose sequences are all inactive
+   here (a key that types while the box has focus) does not wait
+   (`tui/src/live-prefixes.ts`).
 7. **Config** maps command to key, one key per command, replacing the
    default; `null` unbinds. `relevant` is code, not config.
 
    ```json
    "keys": {
      "bind": { "goto.rail": "g,r", "filter.started": "F", "task.ignore": null },
-     "escapeMs": 180, "whichKeyMs": 300, "sequenceMs": 1000
+     "escapeMs": 180, "whichKeyMs": 200, "sequenceMs": 500
    }
    ```
 
-   Applied at start. A bad key, or one that clashes with another command
-   in a scope it lands in, is refused with a toast and both keep their
-   defaults. Ids are the `Commands` strings, listed in keyboard.html.
+   Applied at start. A bad key, one that clashes with another command
+   in a scope it lands in, or one that would be both a command and the
+   start of a sequence in a pane, is refused with a toast and both keep
+   their defaults. Ids are the `Commands` strings, listed in keyboard.html.
    `keys.terminal` maps a key to `"riker"` or `"pass"`: whether an
    attached terminal leaves it to Riker (its app or Canvas command) or
    gets it, over the terminal scope's `ctrl+\` and `ctrl+e`. The last

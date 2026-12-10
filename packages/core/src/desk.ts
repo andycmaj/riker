@@ -842,6 +842,31 @@ export class Desk {
     };
   }
 
+  // A review task's agent ran Plannotator on the PR itself and it closed;
+  // `output` is what `plannotator review --json` printed. Only the owner's
+  // Post to GitHub ends the task, as from the guide's review; anything else
+  // already reached the agent, which ran it, so nothing is handed on.
+  async agentReviewClosed(
+    taskId: number,
+    output: string,
+  ): Promise<{ text: string; failed?: boolean }> {
+    const ref = store.taskRef(taskId);
+    const task = store.getTask(taskId);
+    if (!task || !reviewedPr(task)) {
+      return {
+        text: `${ref} reviews no pull request asked of you`,
+        failed: true,
+      };
+    }
+    if (reviewExit("github", output).end === ReviewEnd.posted) {
+      const said = await this.finishReview(taskId, "github", output);
+      return said ?? { text: `${ref}: closed` };
+    }
+    return {
+      text: `${ref}: nothing was posted to GitHub; the task stays open`,
+    };
+  }
+
   private startAction(
     config: RikerConfig,
     task: TaskRow,

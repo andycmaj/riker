@@ -1346,8 +1346,8 @@ export function reviewForOthers(
 // context JOB.md's review flow gathers first.
 export function reviewBrief(pr: ReviewPr, summary = ""): string {
   return [
-    `Do a guided Plannotator review of ${pr.url} (/plannotator-review ${pr.url}). The worktree is on the PR's branch (pr:${pr.number}).`,
-    "Before you open it, gather what the review needs: the PR's description and discussion, its linked ticket (Notion or elsewhere) and related threads. Link each one to this task.",
+    `Review ${pr.url} in Plannotator with the riker:code-review skill: your guide and your findings as comments, which the owner edits and posts to GitHub from there. The worktree is on the PR's branch (pr:${pr.number}).`,
+    "Before you write it, read what the review needs: the PR's description and discussion, its linked ticket (Notion or elsewhere) and related threads. Link each one to this task.",
     summary.trim(),
   ]
     .filter(Boolean)

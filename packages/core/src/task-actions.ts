@@ -20,6 +20,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import guideSkill from "@riker/code-review-plannotator/SKILL.md" with { type: "text" };
+import codeReviewSkill from "../plugin/skills/code-review/SKILL.md" with { type: "text" };
 import quizSkill from "../plugin/skills/quiz/SKILL.md" with { type: "text" };
 import summarizeSkill from "../plugin/skills/summarize/SKILL.md" with { type: "text" };
 import { claudeDir, declaredRules, pluginSkillFiles } from "./capabilities";
@@ -189,6 +190,28 @@ export function ensureRikerPlugin(dir = rikerPluginDir()): string {
   for (const [name, text] of Object.entries(RIKER_SKILLS)) {
     writeIfChanged(join(dir, "skills", name, "SKILL.md"), text);
   }
+  return dir;
+}
+
+// What a review task's agent loads (codingLaunch): Riker's plugin with its
+// code-review skill only, so the actions' job skills are never offered to
+// it. The review is the agent's own; this only tells it how.
+export function ensureReviewPlugin(
+  dir = join(paths.home(), "review-plugin"),
+): string {
+  const manifest = {
+    name: RIKER_PLUGIN,
+    version: "1.0.0",
+    description: "Riker's review agent: the code-review skill.",
+  };
+  writeIfChanged(
+    join(dir, ".claude-plugin", "plugin.json"),
+    `${JSON.stringify(manifest, null, 2)}\n`,
+  );
+  writeIfChanged(
+    join(dir, "skills", "code-review", "SKILL.md"),
+    codeReviewSkill,
+  );
   return dir;
 }
 

@@ -1,7 +1,8 @@
 // The Wins tab: a day and the day before it, newest first, each with its
 // Wins and how they came out, then what else landed or moved. h and l walk
-// the pair a day; Enter opens a row in place; t goes to the task; z pins an
-// earlier day's open Win as one of today's again.
+// the pair a day; Enter opens a row in place; g,t goes to the task; t,w
+// pins a row's open task as one of today's Wins (an earlier day's Win
+// carried over) or unpins one of today's.
 
 import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
 import { truncate, useTheme } from "@andycmaj/opentui-app";
@@ -9,7 +10,7 @@ import { Commands } from "../commands";
 import { useRiker } from "../context/riker";
 import { localDay, MAX_WINS } from "@riker/core/rail";
 import { prChip } from "@riker/core/pr";
-import { taskRef } from "@riker/core/rows";
+import { isClosed, taskRef } from "@riker/core/rows";
 import { tokens, usd } from "@riker/core/spend";
 import { TurnRole, type TaskRow, type TurnRow } from "@riker/core/types";
 import {
@@ -119,13 +120,23 @@ export function useWinsTab(opts: { active: () => boolean; actions: Actions }) {
     Boolean(
       l && carriesOver(fresh(l), l.day, { day: today(), wins: todayWins() }),
     );
+  const pinnedToday = (l: WinsLine) => todayWins().includes(l.row.task.id);
+  // A closed task not pinned today stays as it came out.
+  const pins = (l: WinsLine | null): boolean =>
+    Boolean(l && (pinnedToday(l) || !isClosed(fresh(l).task)));
 
   const commands: Record<string, Handler> = {
     [Commands.WINS_EXPAND]: onLine((l) => cursor.toggle(l.key)),
     [Commands.WINS_GO]: onLine((l) => opts.actions.goToTask(l.row.task.id)),
-    [Commands.WINS_CARRY]: onLine((l) =>
-      carries(l) ? opts.actions.carryWin(fresh(l).task) : false,
-    ),
+    [Commands.WIN]: onLine((l) => {
+      if (!pins(l)) {
+        return false;
+      }
+      const task = fresh(l).task;
+      return pinnedToday(l)
+        ? opts.actions.win(task)
+        : opts.actions.carryWin(task);
+    }),
     [Commands.WINS_PREV_DAY]: () => (opts.active() ? shift(-1) : false),
     [Commands.WINS_NEXT_DAY]: () =>
       opts.active() && focusDay() ? shift(1) : false,
@@ -149,7 +160,7 @@ export function useWinsTab(opts: { active: () => boolean; actions: Actions }) {
     move,
     ctx: () => ({
       winsToday: focusDay() === null,
-      winCarry: opts.active() && carries(line()),
+      winPin: opts.active() && pins(line()),
     }),
     View: (props: { width: number }) => (
       <WinsView
@@ -262,7 +273,7 @@ function WinsView(props: {
           `${d.day}:wins`,
           `Wins ${d.wins.length ? `${done}/${d.wins.length}` : ""}`.trim(),
           d.isToday && d.wins.length < MAX_WINS
-            ? `${MAX_WINS - d.wins.length} more can be pinned: z on a rail row`
+            ? `${MAX_WINS - d.wins.length} more can be pinned: ${key(Commands.WIN)} on a row`
             : undefined,
         ),
         ...(d.wins.length
@@ -271,7 +282,7 @@ function WinsView(props: {
               quiet(
                 `${d.day}:no-wins`,
                 d.isToday
-                  ? "No Wins pinned today. z on a rail row pins one (up to 5)."
+                  ? `No Wins pinned today. ${key(Commands.WIN)} on a row pins one (up to ${MAX_WINS}).`
                   : "No Wins were pinned this day.",
               ),
             ]),
@@ -324,7 +335,7 @@ function WinsView(props: {
             props.days[0]?.isToday
               ? null
               : `${key(Commands.BOARD_RIGHT)} later · ${key(Commands.WINS_TODAY)} today`,
-            props.canCarry ? `${key(Commands.WINS_CARRY)} win today` : null,
+            props.canCarry ? `${key(Commands.WIN)} win today` : null,
           ]
             .filter(Boolean)
             .join(" · ")}

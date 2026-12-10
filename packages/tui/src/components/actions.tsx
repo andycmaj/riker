@@ -1831,6 +1831,7 @@ export function useActions(dialogs: Dialogs) {
     stop,
     done,
     reopen,
+    win,
     carryWin,
     send,
     say,

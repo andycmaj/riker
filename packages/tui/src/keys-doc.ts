@@ -201,7 +201,13 @@ const PLACES: {
     title: "Board · Wins",
     where: "Board, Wins (g w), on a won task",
     scopes: ["board", "app"],
-    ctx: { ...task, board: BoardTab.wins, winsToday: true, closed: true },
+    ctx: {
+      ...task,
+      board: BoardTab.wins,
+      winsToday: true,
+      closed: true,
+      winPin: true,
+    },
   },
   {
     id: "board-wins-open",
@@ -209,7 +215,7 @@ const PLACES: {
     where:
       "Board, Wins (g w), on an earlier day's Win whose task is still open",
     scopes: ["board", "app"],
-    ctx: { ...task, board: BoardTab.wins, winsToday: true, winCarry: true },
+    ctx: { ...task, board: BoardTab.wins, winsToday: true, winPin: true },
   },
   {
     id: "board-columns",

@@ -69,8 +69,8 @@ export interface HelpCtx {
   inboxWork?: boolean;
   // The Wins tab shows today (l and 0 have nowhere to go).
   winsToday?: boolean;
-  // A Wins row that is an earlier day's Win still open: z carries it to today.
-  winCarry?: boolean;
+  // A Wins row t,w acts on: its task is open, or one of today's Wins.
+  winPin?: boolean;
   // A Docs row a task or project owns (t has somewhere to go).
   docOwned?: boolean;
   // A Docs row someone attached, so it can be taken off.
@@ -893,6 +893,15 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       desc: "move the task to a project",
       relevant: (c) => isTask(c) || (onInbox(c) && Boolean(c.inboxWork)),
     },
+    // The rail's Win toggle, on a Wins row: an earlier day's open Win (or
+    // any open task) pinned today, one of today's unpinned.
+    {
+      key: "t,w",
+      cmd: Commands.WIN,
+      help: "win",
+      desc: "Wins: pin as one of today's Wins (an earlier day's too) / unpin",
+      relevant: (c) => onWins(c) && Boolean(c.winPin),
+    },
     {
       key: "o,p",
       cmd: Commands.PR_DASH,
@@ -916,13 +925,6 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       relevant: (c) => c.board === BoardTab.knowledge,
     },
     // Wins: a day's Wins and what else got done, the day before beside it.
-    {
-      key: "w,c",
-      cmd: Commands.WINS_CARRY,
-      help: "win today",
-      desc: "Wins: pin an earlier day's open Win as one of today's again",
-      relevant: (c) => onWins(c) && Boolean(c.winCarry),
-    },
     {
       key: "w,t",
       cmd: Commands.WINS_TODAY,

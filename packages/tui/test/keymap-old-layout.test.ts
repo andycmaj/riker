@@ -256,6 +256,10 @@ const RETIRED: Record<string, { now: string; why: string }> = {
     now: Commands.SEARCH_OPEN,
     why: "/ is one command that asks the tab",
   },
+  "board wins.carry": {
+    now: Commands.WIN,
+    why: "t,w pins a Wins row's task today, an earlier day's open Win too",
+  },
   "board wins.prev-day": {
     now: Commands.BOARD_LEFT,
     why: "h/l are one command that asks the tab",
@@ -337,8 +341,8 @@ test("a retired command names one that is bound, and is not bound itself", () =>
   }
 });
 
-test("the Win toggle is a task key on the rail and the Canvas", () => {
-  for (const scope of ["rail", "canvas"]) {
+test("the Win toggle is a task key on the rail, the Canvas and the Board", () => {
+  for (const scope of ["rail", "canvas", "board"]) {
     const keys = keymap[scope].filter((b) => b.cmd === Commands.WIN);
     expect(keys.map((b) => b.key)).toEqual(["t,w"]);
   }

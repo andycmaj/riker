@@ -132,7 +132,7 @@ function outcomeNow(task: TaskRow): Outcome {
 }
 
 // A Win from a day before today whose task is still open now and not
-// pinned today yet: z pins it as one of today's Wins again
+// pinned today yet: t,w pins it as one of today's Wins again
 // (desk.carryWin). A done or dropped one is left as it came out.
 export function carriesOver(
   row: DayRow,

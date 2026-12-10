@@ -305,6 +305,25 @@ export interface FileCode {
   head: string;
   // The file at the base around old-side findings; "" when none are.
   base: string;
+  // Changes to other files the findings name, numbered like `diff`.
+  others?: { file: string; diff: string }[];
+}
+
+// The case's other changed files a finding's text names, by path or by
+// file name: what a claim about a caller or a test needs to be checked.
+export function namedFiles(
+  changed: string[],
+  file: string,
+  findings: CellFinding[],
+): string[] {
+  const text = findings.map((f) => f.note.text).join("\n");
+  return changed.filter((other) => {
+    if (other === file) {
+      return false;
+    }
+    const name = other.split("/").pop() ?? other;
+    return text.includes(other) || text.includes(name);
+  });
 }
 
 function clipTo(text: string, chars: number): string {
@@ -320,6 +339,12 @@ export function ratePrompt(
   maxCodeChars = 40_000,
 ): string {
   const half = Math.floor(maxCodeChars / 2);
+  let left = half;
+  const others = (code.others ?? []).flatMap((o) => {
+    const diff = clipTo(o.diff, Math.min(left, half / 2));
+    left -= diff.length;
+    return left > 0 ? [{ file: o.file, diff }] : [];
+  });
   return [
     `The change to ${code.file} (unified diff, base to head; each line led by its number in the head file):`,
     "```diff",
@@ -344,6 +369,13 @@ export function ratePrompt(
           "",
         ]
       : []),
+    ...others.flatMap((o) => [
+      `The change to ${o.file}, which the findings name:`,
+      "```diff",
+      o.diff,
+      "```",
+      "",
+    ]),
     ...(bugs.length
       ? [
           "Bugs known to be in this change (any file); a finding that names one is a bug:",
@@ -362,7 +394,7 @@ export function ratePrompt(
     "- risk: a real concern worth the author's time that is not a defect today: an edge case or input that would break it, a fragile assumption, missing coverage of a risky path, a likely break on the next change.",
     "- nit: true but minor: naming, wording, comments, formatting, style, a small cleanup or simplification; nothing to fix for correctness.",
     "- wrong: its claim is false for this code, misreads it, or asks for what is already there.",
-    'Rate a finding by what it claims, not its label: a note headed "Bug:" that is a style point is a nit, one whose bug the code does not have is wrong. A finding that only describes or explains the code, raising nothing, is a nit. When the code shown cannot settle a claim about other files, rate it by what it does show. why: under 20 words.',
+    'Rate a finding by what it claims, not its label: a note headed "Bug:" that is a style point is a nit, one whose bug the code does not have is wrong. A finding that only describes or explains the code, raising nothing, is a nit. Rate wrong only when the code shown contradicts the claim; a claim about code not shown that fits what is shown is rated as if it holds. why: under 20 words.',
   ].join("\n");
 }
 

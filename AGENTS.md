@@ -64,10 +64,13 @@ other way (a new package gets a line in its `ALLOWED`).
   call's cost and tokens; `bun packages/code-review-plannotator/src/cli.ts
   review [--model] [--batch-chars] [--no-plannotator] [--open]` writes
   guide.json, guide-findings.json and usage.json. Its evals (`src/eval/`,
-  `bun run eval:review corpus|run|report`, `evals/README.md`) run frozen
-  cases (a merged PR with up to three of its own lines rewritten wrong) at
-  each model and batch budget under a dollar cap, score each cell by the
-  line window and a haiku judge, and commit everything under `evals/`.
+  `bun run eval:review corpus|run|rescore|report`, `evals/README.md`) run
+  frozen cases (a merged PR with up to three of its own lines rewritten
+  wrong) at each model and batch budget under a dollar cap, score each
+  cell's recall by the line window and a haiku judge and its precision by a
+  sonnet rater (each finding a bug, risk, nit or wrong against the code),
+  and commit everything under `evals/`. The plan they follow is
+  `todos/review-evals-plan.md`.
   From them the guide runs on sonnet at 100k by default;
   `actions.guide.model` and `actions.guide.batchChars` change them per
   deployment.

@@ -60,9 +60,11 @@ runs.
 - `report.md`, `report.json`: rebuilt from the files by
   `bun run eval:review report runs/<name>`.
 
-`bun run eval:review rescore runs/<name>` judges every cell that ran again from
-its files, with no review run again (cents, on haiku): for when the scoring
-changes.
+`bun run eval:review rescore runs/<name>` judges and rates every cell that ran
+again from its files, with no review run again (cents to a few dollars): for
+when the scoring changes. `--max-usd` (default 10) caps the pass: no case
+starts once it has spent that; `--rate-model` picks the rater, `--no-rate`
+skips it.
 
 ## Reading the report
 
@@ -73,6 +75,20 @@ changes.
   either way on a note that gives a bug's effect but the wrong cause (about one
   verdict in 40 changed between two judgings), so read a one-bug difference
   between cells as noise.
+- **bug / risk / nit / wrong**: each finding (a note pinned to a hunk: what the
+  owner reads) rated against the code by the rater (sonnet, `--rate-model`, no
+  tools). It reads the file's change, numbered by the head's lines, and the
+  code around the findings, and rates every cell's findings on that file in
+  one call. Bug: a defect the code has now. Risk: a real concern that is not a
+  defect today. Nit: true but minor. Wrong: the claim is false for this code.
+  A finding the bug judge says names a planted bug is a bug whatever the rater
+  said. The ratings and the rater's reasons are in each cell's `score.json`
+  (`ratings`, one per finding in `guide-findings.json`'s order).
+- **precision**: (bug + risk) / rated, the share of findings worth reading.
+  **nit rate**: nit / rated.
+- **Issues only one model raised**: the case's issues (below) no cell of
+  another model raised, each rated as most of its findings are: what one
+  model's extra findings are worth.
 - **pinned**: a note that names it is pinned within 3 lines of it: what the
   owner sees on the line.
 - **near**: some note is within 3 lines, whatever it says.

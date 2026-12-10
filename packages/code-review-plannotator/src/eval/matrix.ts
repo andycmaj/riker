@@ -30,6 +30,7 @@ import {
   GROUP_SCHEMA,
   groupPrompt,
   JUDGE_SYSTEM,
+  namedFiles,
   numberDiff,
   overlap,
   parseGroups,
@@ -418,6 +419,7 @@ function fileCode(
   base: string,
   file: string,
   findings: CellFinding[],
+  changed: string[],
 ): FileCode {
   const range = (f: CellFinding) => ({
     start: f.note.lineStart,
@@ -437,6 +439,10 @@ function fileCode(
     diff: numberDiff(diff),
     head,
     base: old === null ? "" : excerpts(old, onBase),
+    others: namedFiles(changed, file, findings).map((other) => ({
+      file: other,
+      diff: numberDiff(gitOk(dir, ["diff", base, "--", other]) ?? ""),
+    })),
   };
 }
 
@@ -462,12 +468,19 @@ async function rateCase(
   const co = checkout(opts.repo, c.merge, patch);
   try {
     const files = [...new Set(all.map((f) => f.file))];
+    const changed = (gitOk(co.dir, ["diff", "--name-only", c.base]) ?? "")
+      .split("\n")
+      .filter(Boolean);
     for (const file of files) {
       const mine = all.filter((f) => f.file === file);
       try {
         const got = parseRatings(
           await rater.json(
-            ratePrompt(fileCode(co.dir, c.base, file, mine), c.bugs, mine),
+            ratePrompt(
+              fileCode(co.dir, c.base, file, mine, changed),
+              c.bugs,
+              mine,
+            ),
             `rate ${c.id} ${file}`,
           ),
           mine,

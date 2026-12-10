@@ -43,6 +43,7 @@ import {
   cellNotes,
   countRatings,
   excerpts,
+  namedFiles,
   nitRate,
   normalScore,
   numberDiff,
@@ -689,6 +690,26 @@ describe("rating findings", () => {
     expect([...plantedFindings(notes, findings, [[]])]).toEqual([]);
   });
 
+  test("a finding's other files are the changed ones its text names, by path or name", () => {
+    const f: CellFinding = {
+      id: "a#0",
+      cell: "a",
+      file: "src/calc.ts",
+      note: {
+        lineStart: 1,
+        lineEnd: 1,
+        text: "The test in calc.test.ts and src/gate.ts:12 expect otherwise.",
+      },
+    };
+    expect(
+      namedFiles(
+        ["src/calc.ts", "test/calc.test.ts", "src/gate.ts", "src/other.ts"],
+        "src/calc.ts",
+        [f],
+      ),
+    ).toEqual(["test/calc.test.ts", "src/gate.ts"]);
+  });
+
   test("the rating prompt carries the file's change, the code around each finding and the known bugs", () => {
     const prompt = ratePrompt(
       {
@@ -696,6 +717,7 @@ describe("rating findings", () => {
         diff: "@@ -1 +1 @@\n    1 +x",
         head: "    1 x",
         base: "",
+        others: [{ file: "calc.test.ts", diff: "    7 +expect(x)" }],
       },
       [{ file: "text.ts", line: 4, what: "drops one-word names", text: "" }],
       [
@@ -716,6 +738,9 @@ describe("rating findings", () => {
     expect(prompt).toContain("The change to calc.ts");
     expect(prompt).toContain("calc.ts at head, around the findings:");
     expect(prompt).not.toContain("at base");
+    expect(prompt).toContain(
+      "The change to calc.test.ts, which the findings name:",
+    );
     expect(prompt).toContain("- text.ts:4: drops one-word names");
     expect(prompt).toContain("[opus-100k#2] lines 1-2: Bug: x is wrong");
     expect(prompt).toContain("[opus-100k#3] old lines 9-9: was better");

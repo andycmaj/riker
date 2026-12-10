@@ -49,7 +49,7 @@ test("the footer at rest folds each group, and every group lists its keys", () =
 test("each old key names its command's key now", () => {
   const doc = keysDoc();
   const was = (old: string) => doc.changes.find((c) => c.was === old)?.now;
-  expect(was("S")).toBe("a S");
+  expect(was("S")).toBe("a q");
   expect(was("^]")).toBe("^\\");
   expect(was("jk / kj")).toBe("k j");
   expect(doc.changes.every((c) => c.now !== "(none)")).toBe(true);

@@ -38,6 +38,7 @@ export const Commands = {
   INBOX_READ: "inbox.read",
   DISMISS_IDEA: "idea.dismiss",
   START: "agent.start",
+  START_ATTACH: "agent.start-attach",
   STOP: "agent.stop",
   JUMP: "agent.jump",
   NUDGE: "agent.nudge",

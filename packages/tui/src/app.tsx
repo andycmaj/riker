@@ -98,6 +98,9 @@ function KeyNotices(props: {
       "Riker's keys changed: sequences like g,r and t,d, a popup lists what follows. ? or docs/keyboard.html has them all.",
     );
   }
+  if (riker.desk.firstTime(Notice.stopKey)) {
+    lines.push("a,S now starts the agent and attaches to it; stop is a,q.");
+  }
   if (props.legacy.length > 0) {
     lines.push(
       `config ${props.legacy.join(", ")}: read as keys.bind for now; move them there.`,

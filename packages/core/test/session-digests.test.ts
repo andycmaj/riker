@@ -456,6 +456,24 @@ describe("the journal", () => {
     expect(store.linksForProject(project.id)).toHaveLength(1);
   });
 
+  test("all off: the tick writes nothing, and turning one on starts from now", async () => {
+    const { project, task } = setup({
+      journal: { enabled: false },
+      story: { enabled: false },
+    });
+    await journalTick(on(true, false));
+    expect(store.kvGet("journal.events")).not.toBeNull();
+    await journalTick(config());
+    expect(store.kvGet("journal.events")).toBeNull();
+    workMerged(task.id, "while off");
+    await journalTick(config());
+    expect(store.kvGet("journal.events")).toBeNull();
+    store.updateProject(project.id, { journal: 1 });
+    await journalTick(config());
+    await journalTick(config());
+    expect(existsSync(journalFile(project))).toBe(false);
+  });
+
   test("off for the project: no file", async () => {
     const { project, task } = setup();
     store.updateProject(project.id, { journal: 0 });

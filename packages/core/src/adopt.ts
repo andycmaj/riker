@@ -12,7 +12,6 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   ARTIFACT_TOOLS,
@@ -20,6 +19,7 @@ import {
   type HookEnv,
   type HookPayload,
 } from "./hooks";
+import { claudeDir } from "./capabilities";
 import { logger } from "./log";
 import { mux } from "./mux";
 import { CMD, envName, LEGACY, legacyOption, option } from "./brand";
@@ -195,10 +195,6 @@ const HOOK_EVENTS: [
 ];
 
 const GUARD_NAME = "adopt-hook.sh";
-
-export function claudeDir(): string {
-  return process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
-}
 
 export function claudeSettingsPath(): string {
   return join(claudeDir(), "settings.json");

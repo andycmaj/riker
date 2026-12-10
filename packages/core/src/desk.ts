@@ -55,7 +55,7 @@ import {
   startAction,
   type ActionResult,
 } from "./run-action";
-import { ReviewEnd, reviewExit } from "./guide-turn";
+import { guideOffer, ReviewEnd, reviewExit } from "./guide-turn";
 import {
   beginRun,
   cancelRuns,
@@ -93,7 +93,12 @@ import type {
   TriageEffect,
   TriageOutcome,
 } from "./plugins";
-import { reviewedPr, taskPr } from "./pr";
+import { reviewedPr, selfReviewedPr, taskPr } from "./pr";
+import {
+  reviewFromPr,
+  selfReviewTarget,
+  type ReviewFromPr,
+} from "./review-from-pr";
 import type { HeadInput, ReviewStart } from "./pr-head";
 import {
   AgentState,
@@ -341,6 +346,60 @@ export class Desk {
       holdForStart(task.id);
       return store.getTask(task.id) ?? task;
     }, madeTask);
+  }
+
+  // A Code Review task on a PR (a PR row's `t,c`, the `review` move), made
+  // from the task the PR was under, which stays as it was. The open review
+  // of that PR when there is one.
+  reviewFromPr(
+    urlOrKey: string,
+    fromTaskId?: number | null,
+    by = "you",
+  ): ReviewFromPr {
+    const from = fromTaskId ? store.getTask(fromTaskId) : null;
+    return this.undos.track(
+      () => {
+        const r = reviewFromPr(urlOrKey, from);
+        if (!("task" in r) || !r.made) {
+          return r;
+        }
+        const ref = store.taskRef(r.task.id);
+        const pr = r.task.title.replace(/^Review /, "");
+        store.batch(() => {
+          store.addTurn({
+            taskId: r.task.id,
+            role: TurnRole.trigger,
+            body: [
+              from
+                ? `Made from ${store.taskRef(from.id)} by ${by}`
+                : `Made by ${by}`,
+              r.own
+                ? "Your own PR: the review reads it, the task that works on it keeps it, and your notes go there."
+                : "",
+            ]
+              .filter(Boolean)
+              .join(". "),
+          });
+          if (from) {
+            store.addTurn({
+              taskId: from.id,
+              role: TurnRole.trigger,
+              body: `${by} made ${ref} to review ${pr}`,
+            });
+          }
+          const offer = guideOffer(this.config(), r.task);
+          if (offer) {
+            store.addTurn({
+              taskId: r.task.id,
+              role: TurnRole.trigger,
+              body: offer,
+            });
+          }
+        });
+        return r;
+      },
+      (r) => ("task" in r && r.made ? madeTask(r.task) : null),
+    );
   }
 
   // The brief is what the agent starts from. Once it has started, a new
@@ -780,7 +839,8 @@ export class Desk {
   // its worktree (made by wt from refs that may be old) is brought to the
   // head first, with the base fetched.
   private reviewStart(task: TaskRow): ReviewStart | undefined {
-    const head = reviewedPr(task) ? this.prHead(task) : undefined;
+    const head =
+      reviewedPr(task) || selfReviewedPr(task) ? this.prHead(task) : undefined;
     return head ? { head, base: actionBase(task) } : undefined;
   }
 
@@ -799,6 +859,9 @@ export class Desk {
     if (!task) {
       return null;
     }
+    if (selfReviewedPr(task)) {
+      return this.finishSelfReview(task, output);
+    }
     const ref = store.taskRef(taskId);
     const { end, notes, status } = reviewExit(posts, output);
     if (end === ReviewEnd.posted) {
@@ -815,6 +878,51 @@ export class Desk {
     if (!notes) {
       return status ? { text: `${ref}: ${status}` } : null;
     }
+    return this.sendNotes(taskId, notes);
+  }
+
+  // A review of the owner's own PR ended: its notes go to the task that
+  // works on the PR (resumed as any notes are), and the review, having
+  // nothing left to do, closes. Closed with nothing, it stays open.
+  private async finishSelfReview(
+    review: TaskRow,
+    output: string,
+  ): Promise<{ text: string; failed?: boolean } | null> {
+    const ref = store.taskRef(review.id);
+    const { end, notes, status } = reviewExit(undefined, output);
+    if (!notes && end !== ReviewEnd.approved) {
+      return status ? { text: `${ref}: ${status}` } : null;
+    }
+    const target = notes ? selfReviewTarget(review) : null;
+    if (notes && !target) {
+      store.addTurn({
+        taskId: review.id,
+        role: TurnRole.trigger,
+        body: `No open task works on this PR, so your notes stay here:\n\n${notes}`,
+      });
+      return {
+        text: `${ref}: no task works on the PR; your notes are on ${ref}`,
+        failed: true,
+      };
+    }
+    const sent = target ? await this.sendNotes(target.id, notes!) : null;
+    const closed = await this.close(review.id);
+    const warn = closed.warnings.length
+      ? ` (${closed.warnings.join("; ")})`
+      : "";
+    return {
+      text: `${sent?.text ?? `${ref}: ${status}`}; ${ref} closed${warn}`,
+      ...(sent?.failed ? { failed: true } : {}),
+    };
+  }
+
+  // Review notes to a task's agent: told while it is live, else resumed
+  // with them, since sending them is the owner's word to go on.
+  private async sendNotes(
+    taskId: number,
+    notes: string,
+  ): Promise<{ text: string; failed?: boolean }> {
+    const ref = store.taskRef(taskId);
     const heard = await this.say(
       taskId,
       `My notes from the guided review in Plannotator (with the review findings riker posted there that I kept):\n\n${notes}`,
@@ -852,6 +960,10 @@ export class Desk {
   ): Promise<{ text: string; failed?: boolean }> {
     const ref = store.taskRef(taskId);
     const task = store.getTask(taskId);
+    if (task && selfReviewedPr(task)) {
+      const said = await this.finishSelfReview(task, output);
+      return said ?? { text: `${ref}: closed with nothing; it stays open` };
+    }
     if (!task || !reviewedPr(task)) {
       return {
         text: `${ref} reviews no pull request asked of you`,

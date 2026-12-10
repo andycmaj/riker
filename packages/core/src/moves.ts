@@ -805,6 +805,28 @@ export const MOVES: Record<string, MoveSpec> = {
       return `started ${name} on ${ref(task)}: its answer lands in the task's chat when done (. on the task, Read, shows it over a live agent)`;
     },
   },
+  review: {
+    help: "Make a Code Review task for a pull request, from the task it came up on (the owner's own PR too: its notes go to the task that works on it)",
+    task: false,
+    positional: "url",
+    args: {
+      url: { help: "the pull request's URL", required: true },
+      from: { help: "the task it comes out of (RIKER-0012)" },
+    },
+    run(desk, _task, args, by) {
+      const fromId = args.from ? store.parseTaskRef(args.from) : null;
+      if (args.from && !(fromId && store.getTask(fromId))) {
+        throw new MoveError(`no task ${args.from}`);
+      }
+      const r = desk.reviewFromPr(args.url.trim(), fromId, by);
+      if ("error" in r) {
+        throw new MoveError(r.error);
+      }
+      return r.made
+        ? `${ref(r.task)} made to review it${r.own ? " (your own PR: notes go to the task that works on it)" : ""}. Start its agent with: start ${ref(r.task)}`
+        : `${ref(r.task)} already reviews it`;
+    },
+  },
   review_closed: {
     help: "A review task's agent hands Riker what `plannotator review --json` printed when the owner closed it: a Post to GitHub closes the task, anything else leaves it open",
     task: true,

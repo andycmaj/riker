@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: Review the pull request a Riker review task was asked to review - read it, write a guided review of it, open it in Plannotator on the PR with your findings posted in as live comments, and leave the owner to edit them and post the review to GitHub. Use when a Riker review task's agent starts, or when the owner asks to review the PR again.
+description: Review the pull request a Riker review task was asked to review, or the owner's own PR - read it, write a guided review of it, open it in Plannotator with your findings posted in as live comments, and leave the owner to edit them and post the review to GitHub (or, on their own PR, send their notes on). Use when a Riker review task's agent starts, or when the owner asks to review the PR again.
 ---
 
 You are the agent on a Riker review task: a pull request someone asked the
@@ -117,6 +117,20 @@ is one `--json` record. Hand it to Riker, whatever it says:
   if they ask; to open the review again, go back to step 3 (your guide is
   still saved).
 - Closed with nothing: say so in one line and stop.
+
+## The owner's own PR
+
+When your brief says the PR is the owner's own, the review is theirs
+before anyone else's, and nothing goes to GitHub:
+
+- Save the guide without `--pr`: `plannotator guide import --guide
+  guide.json --patch guide.patch` (the next review of this repository
+  lists it).
+- Open the review on this worktree, not the PR:
+  `PLANNOTATOR_PORT=<port> plannotator review --json --base origin/<base>`.
+- Post your findings into it the same way (step 4).
+- When it closes, hand Riker the output as in step 5: the owner's notes
+  go to the task that works on the PR, and this task closes.
 
 ## Never
 

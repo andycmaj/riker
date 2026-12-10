@@ -10,7 +10,7 @@
 import type { CloseResult } from "./projects";
 import { taskClosed } from "./lifecycle";
 import { errorMessage, logger } from "./log";
-import { EdgeKind, HOLDING } from "./edges";
+import { HOLDING, REVIEWING } from "./edges";
 import { prUrl } from "./pr";
 import * as store from "./store";
 import { githubItem } from "./subjects";
@@ -56,7 +56,10 @@ export function mergedReviews(): ReviewMerged[] {
   const reviewTasks = store.tasksFromReviewRequests();
   const byTask = new Map<number, ReturnType<typeof store.taskPrEdges>>();
   for (const e of store.taskPrEdges()) {
-    if (!reviewTasks.has(e.task_id) || !HOLDING.includes(e.kind)) {
+    if (
+      !reviewTasks.has(e.task_id) ||
+      !(HOLDING.includes(e.kind) || REVIEWING.includes(e.kind))
+    ) {
       continue;
     }
     byTask.set(e.task_id, [...(byTask.get(e.task_id) ?? []), e]);
@@ -73,7 +76,7 @@ export function mergedReviews(): ReviewMerged[] {
     const done = settled(taskId);
     const merged = edges.filter(
       (e) =>
-        e.kind === EdgeKind.reviews &&
+        REVIEWING.includes(e.kind) &&
         e.status?.state === PrState.merged &&
         !done.has(e.key),
     );

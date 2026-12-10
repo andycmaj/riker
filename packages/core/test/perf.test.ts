@@ -17,7 +17,7 @@ import {
   timing,
   BOUNDS,
 } from "../src/perf";
-import { readModel } from "../src/read-model";
+import { readModel, readTally } from "../src/read-model";
 import { freshHome } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 
@@ -160,6 +160,22 @@ describe("perf", () => {
     const ops = perfReport({ since: hourAgo() }).rows.map((r) => r.op);
     expect(ops).toContain("read.projects");
     expect(ops).toContain("outer");
+  });
+
+  test("a read tally names the reads run most since it started", () => {
+    freshHome(on);
+    resetPerf();
+    const reads = readModel(() => {}, { isLive: () => false });
+    reads.projects();
+    const tally = readTally(2);
+    for (let i = 0; i < 3; i++) {
+      reads.latestActionTurns();
+    }
+    reads.projects();
+    expect(tally()).toEqual({
+      reads: 4,
+      top: "latestActionTurns×3,projects×1",
+    });
   });
 
   test("empty report says how to turn it on", () => {

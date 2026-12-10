@@ -237,10 +237,36 @@ export type ReadName = keyof Reads;
 export type ReadModel = { [K in ReadName]: Reads[K][1] };
 
 // Reads run so far, for the TUI's refresh to say how many a bump re-ran
-// (the invalidation fan-out). Counted only while perf is on.
+// (the invalidation fan-out), and by name, so a fan-out that is one read
+// run per row (an N+1) names itself. Counted only while perf is on.
 let runs = 0;
+const runsByName = new Map<string, number>();
 export function readsRun(): number {
   return runs;
+}
+
+// Starts a tally of the reads run from now; call the result to get how many
+// ran and the most-run few, as "name×n" (latestActionTurns×111).
+export function readTally(top = 3): () => { reads: number; top: string } {
+  const runsBefore = runs;
+  const before = new Map(runsByName);
+  return () => {
+    const ran: [string, number][] = [];
+    for (const [name, n] of runsByName) {
+      const d = n - (before.get(name) ?? 0);
+      if (d > 0) {
+        ran.push([name, d]);
+      }
+    }
+    ran.sort((a, b) => b[1] - a[1]);
+    return {
+      reads: runs - runsBefore,
+      top: ran
+        .slice(0, top)
+        .map(([name, n]) => `${name}×${n}`)
+        .join(","),
+    };
+  };
 }
 
 export function readModel(track: Track, desk: LiveCheck): ReadModel {
@@ -254,6 +280,7 @@ export function readModel(track: Track, desk: LiveCheck): ReadModel {
         return read(...args);
       }
       runs++;
+      runsByName.set(name, (runsByName.get(name) ?? 0) + 1);
       const started = performance.now();
       try {
         return read(...args);

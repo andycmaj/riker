@@ -155,10 +155,7 @@ export function useTaskStanding(): (
       item.lane === Lane.working;
     // A task action running on it (the guide) says where it is, in
     // place of its lane's word; then, for a while, that it ended.
-    const acting = actionRailWord(
-      riker.latestActionTurns().get(item.task.id),
-      now,
-    );
+    const acting = actionRailWord(riker.actionTurn(item.task.id), now);
     // A start in flight says so until the agent is up: nothing else on
     // the row moves yet, and a second s would be refused.
     const starting = riker.isStarting(item.task.id);

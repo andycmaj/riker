@@ -22,7 +22,7 @@ import type { Desk } from "@riker/core/desk";
 import { Engine, type EngineStatus } from "@riker/core/engine";
 import { laneOf, type BoardColumn, type LaneFacts } from "@riker/core/lanes";
 import { count, perfOn, sample, timing } from "@riker/core/perf";
-import { readModel, readsRun, type ReadModel } from "@riker/core/read-model";
+import { readModel, readTally, type ReadModel } from "@riker/core/read-model";
 import {
   baseKey,
   cycleFilter as nextFilter,
@@ -46,7 +46,7 @@ import { NavHistory, type Place } from "@riker/core/nav-history";
 import { LinkTracker, motionOn, type Link } from "@riker/core/link-state";
 import { MotionContext } from "./motion";
 import { useRenderPerf } from "./render-perf";
-import { AgentState, type TaskRow } from "@riker/core/types";
+import { AgentState, type TaskRow, type TurnRow } from "@riker/core/types";
 
 // How long a task's Canvas stays open before it counts as looked at.
 export const SEEN_AFTER_MS = 1500;
@@ -72,6 +72,10 @@ interface RikerContextValue extends ReadModel {
   // A task action set up or running on it (desk.actionsRunning): a,x
   // cancels it.
   actionRunning: (taskId: number) => boolean;
+  // A task's latest action turn, from one read shared by every row: each
+  // row reading latestActionTurns itself ran the query once per row on
+  // every redraw and spinner frame.
+  actionTurn: (taskId: number) => TurnRow | undefined;
   // Every row, folded ones included.
   rail: Accessor<RailSection[]>;
   items: Accessor<RailItem[]>;
@@ -177,7 +181,7 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
   let seenTables = tableVersions();
   const refresh = () => {
     const started = performance.now();
-    const runsBefore = readsRun();
+    const tally = perfOn() ? readTally() : null;
     const next = tableVersions();
     const bumped: Table[] = [];
     batch(() => {
@@ -191,16 +195,23 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
     seenTables = next;
     // Solid re-runs the reads over the bumped tables when the batch ends,
     // so this times the whole fan-out a write causes (not the frame).
-    if (!perfOn()) {
+    if (!tally) {
       return;
     }
     for (const t of bumped) {
       count(`bump.${t}`);
     }
-    const reran = readsRun() - runsBefore;
+    // A data_version move that bumped no table we track (a write that
+    // changed nothing): the redraw cost nothing, but the wakeup still did.
+    if (!bumped.length) {
+      count("tui.refresh_empty");
+    }
+    const { reads: reran, top } = tally();
     timing("tui.refresh", performance.now() - started, {
       tables: bumped.join(","),
       reads: reran,
+      // The most-run reads: one read run once per rail row is an N+1.
+      top,
     });
     sample("tui.refresh_reads", reran, "reads");
   };
@@ -274,6 +285,8 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
   });
 
   const pending = createMemo(() => reads.tasksWithPendingAction());
+  const actionTurns = createMemo(() => reads.latestActionTurns());
+  const actionTurn = (taskId: number) => actionTurns().get(taskId);
 
   // Kept in kv by the desk, so a restart opens the rail folded as it was.
   const [folded, setFolded] = createSignal<Set<number>>(
@@ -672,7 +685,21 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
     }
     spinMoves = motion();
     const spin = setInterval(
-      () => setFrame((f) => (f + 1) % SPINNER.length),
+      () => {
+        // A frame should redraw the spinners and read nothing: reads here
+        // run eight times a second.
+        const tally = perfOn() ? readTally() : null;
+        const started = performance.now();
+        setFrame((f) => (f + 1) % SPINNER.length);
+        if (tally) {
+          const { reads: ran, top } = tally();
+          timing("tui.spin_frame", performance.now() - started, {
+            reads: ran,
+            top,
+          });
+          sample("tui.spin_reads", ran, "reads");
+        }
+      },
       spinMoves ? SPIN_MS : STILL_TICK_MS,
     );
     onCleanup(() => clearInterval(spin));
@@ -701,6 +728,7 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
         spinner,
         isStarting,
         actionRunning,
+        actionTurn,
         rail,
         items,
         shownRail,

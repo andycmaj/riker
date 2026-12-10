@@ -101,6 +101,9 @@ CREATE TABLE IF NOT EXISTS turns (
   finished_at TEXT
 );
 CREATE INDEX IF NOT EXISTS turns_task ON turns(task_id);
+-- Each task's latest action turn (store.latestActionTurns) without reading
+-- every turn: the rail asks on every redraw.
+CREATE INDEX IF NOT EXISTS turns_role_task ON turns(role, task_id, id);
 
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY,

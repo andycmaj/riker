@@ -156,6 +156,7 @@ function reads(desk: LiveCheck) {
     proposals: [[T.proposals], store.proposalsForTask],
     project: [[T.projects], store.getProject],
     projects: [[T.projects], store.listProjects],
+    projectsById: [[T.projects], store.projectsById],
     projectLinks: [[T.edges, T.subjects], store.linksForProject],
     projectSummary: [[T.tasks, T.goals], projectSummary],
     projectProgress: [[T.tasks, T.goals], projectProgress],

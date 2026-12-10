@@ -31,7 +31,7 @@ export function ReviewRailRow(props: RowProps) {
     const pr = item.reviewPr;
     const chip = pr?.status ? prChip(pr.status) : null;
     const project = projectChip(
-      item.task.project_id ? riker.project(item.task.project_id) : null,
+      item.task.project_id ? riker.projectOf(item.task.project_id) : null,
     );
     return {
       ...view,

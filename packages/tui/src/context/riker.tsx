@@ -46,7 +46,12 @@ import { NavHistory, type Place } from "@riker/core/nav-history";
 import { LinkTracker, motionOn, type Link } from "@riker/core/link-state";
 import { MotionContext } from "./motion";
 import { useRenderPerf } from "./render-perf";
-import { AgentState, type TaskRow, type TurnRow } from "@riker/core/types";
+import {
+  AgentState,
+  type ProjectRow,
+  type TaskRow,
+  type TurnRow,
+} from "@riker/core/types";
 
 // How long a task's Canvas stays open before it counts as looked at.
 export const SEEN_AFTER_MS = 1500;
@@ -76,6 +81,8 @@ interface RikerContextValue extends ReadModel {
   // row reading latestActionTurns itself ran the query once per row on
   // every redraw and spinner frame.
   actionTurn: (taskId: number) => TurnRow | undefined;
+  // A project by id, from one read shared by every row, as actionTurn.
+  projectOf: (projectId: number) => ProjectRow | null;
   // Every row, folded ones included.
   rail: Accessor<RailSection[]>;
   items: Accessor<RailItem[]>;
@@ -287,6 +294,9 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
   const pending = createMemo(() => reads.tasksWithPendingAction());
   const actionTurns = createMemo(() => reads.latestActionTurns());
   const actionTurn = (taskId: number) => actionTurns().get(taskId);
+  const projectsById = createMemo(() => reads.projectsById());
+  const projectOf = (projectId: number) =>
+    projectsById().get(projectId) ?? null;
 
   // Kept in kv by the desk, so a restart opens the rail folded as it was.
   const [folded, setFolded] = createSignal<Set<number>>(
@@ -729,6 +739,7 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
         isStarting,
         actionRunning,
         actionTurn,
+        projectOf,
         rail,
         items,
         shownRail,

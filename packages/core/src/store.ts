@@ -1196,6 +1196,14 @@ export function documentSources(): DocumentSources {
   };
 }
 
+// Every project by id, archived ones too (a task can sit in one): what the
+// rail's rows look their project up in, one read for the whole rail.
+export function projectsById(): Map<number, ProjectRow> {
+  return new Map(
+    all<ProjectRow>("SELECT * FROM projects").map((p) => [p.id, p]),
+  );
+}
+
 export function listProjects(): ProjectRow[] {
   return all<ProjectRow>(
     "SELECT * FROM projects WHERE status = 'active' ORDER BY created_at, id",

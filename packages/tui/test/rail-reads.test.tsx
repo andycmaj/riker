@@ -21,10 +21,11 @@ afterEach(() => {
   }
 });
 
-// Every task row says whether a task action runs on it. That read is one
-// query over all turns; a row that ran it itself ran it once per row on
-// every redraw (the N+1 behind second-long refreshes).
-test("a redraw reads each task's latest action once, not once per row", async () => {
+// Every task row says whether a task action runs on it, and names its
+// project. Each is one read for the whole rail; a row that read it itself
+// ran it once per row on every redraw (the N+1 behind second-long
+// refreshes).
+test("a redraw reads action turns and projects once, not once per row", async () => {
   home = mkdtempSync(join(tmpdir(), "riker-rail-reads-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
@@ -45,12 +46,15 @@ test("a redraw reads each task's latest action once, not once per row", async ()
   const rows = store.listTasks().length;
   expect(rows).toBeGreaterThan(5);
   const tally = readTally(50);
-  // A tasks write rebuilds the rail; a turns write is what the read is over.
+  // A tasks write rebuilds every row and touches neither read's table, so
+  // neither read runs again (before, each ran once per row).
   store.updateTask(5, { agent_state: "idle" });
   await settle();
   store.updateTask(5, { agent_state: "working" });
   await settle();
   const { top } = tally();
-  const ran = Number(/latestActionTurns×(\d+)/.exec(top)?.[1] ?? 0);
-  expect(ran).toBeLessThanOrEqual(2);
+  const ran = (read: string) =>
+    Number(new RegExp(`(?:^|,)${read}×(\\d+)`).exec(top)?.[1] ?? 0);
+  expect(ran("latestActionTurns")).toBe(0);
+  expect(ran("project")).toBe(0);
 });

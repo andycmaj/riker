@@ -280,6 +280,7 @@ function ownersOf(src: DocumentSources): DocOwner[] {
         });
         break;
       case EdgeKind.reviews:
+      case EdgeKind.selfReviews:
         add({
           ...seen,
           source: DocSource.pr,

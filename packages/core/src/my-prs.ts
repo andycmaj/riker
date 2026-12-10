@@ -25,8 +25,13 @@ import {
   type PrStatusRow,
 } from "./types";
 
-// The lens the rail shows: the work, or the owner's open PRs.
-export const RailLens = { tasks: "tasks", prs: "prs" } as const;
+// The lens the rail shows: the work, the Code Reviews asked of the owner
+// (lensSections), or the owner's open PRs.
+export const RailLens = {
+  tasks: "tasks",
+  reviews: "reviews",
+  prs: "prs",
+} as const;
 export type RailLens = (typeof RailLens)[keyof typeof RailLens];
 
 export interface MyPr {
@@ -185,4 +190,18 @@ export function lensWords(status: PrStatusRow | null): LensWord[] {
     ...(status.error ? [{ text: "stale", tone: "muted" } as LensWord] : []),
   ];
   return [ci, review, ...extra];
+}
+
+// What the tasks and reviews lenses show of the rail: Code Reviews is a
+// lens of its own, so the tasks lens is every section but it. A review
+// task listed again under Wins or Due stays there.
+export function lensSections(
+  sections: RailSection[],
+  lens: RailLens,
+): RailSection[] {
+  return sections.filter((s) =>
+    lens === RailLens.reviews
+      ? s.section === Section.reviews
+      : s.section !== Section.reviews,
+  );
 }

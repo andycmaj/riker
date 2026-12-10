@@ -415,6 +415,17 @@ export function holderOf(prKey: string, except?: number): TaskRow | null {
   );
 }
 
+// The tasks with this edge to a Subject, oldest first.
+export function tasksWithEdge(kind: EdgeKind, key: string): number[] {
+  return all<{ id: number }>(
+    `SELECT CAST(substr(from_key, 6) AS INTEGER) AS id FROM edges
+     WHERE kind = ? AND to_key = ? AND from_key LIKE 'task:%'
+     ORDER BY at, rowid`,
+    kind,
+    keyOf(key),
+  ).map((r) => r.id);
+}
+
 // A task's edges to Subjects, oldest first, with what each one reaches.
 export function edgesOfTask(
   taskId: number,
@@ -623,12 +634,29 @@ export function unlinkSubject(taskId: number, urlOrKey: string): boolean {
     if (own) {
       putEdge(from, EdgeKind.worksOn, own, "riker", null);
     }
-    const did = link || thread || review;
+    const self = dropEdge(from, EdgeKind.selfReviews, key);
+    const did = link || thread || review || self;
     if (did) {
       changed();
     }
     return did;
   });
+}
+
+// A Code Review task on the owner's own PR: it reviews the PR without
+// holding it, so the task that works on the PR keeps its CI, its reviews
+// and its messages.
+export function addSelfReview(taskId: number, prUrl: string, by: string) {
+  const ref = parseSubject(prUrl);
+  if (!ref || !isPrRef(ref)) {
+    return false;
+  }
+  batch(() => {
+    putEdge(taskNode(taskId), EdgeKind.selfReviews, ref, by, null);
+    upsertSubject(db(), ref, now());
+    changed();
+  });
+  return true;
 }
 
 // The task no longer reviews this PR, and holds it no other way: unlike
@@ -638,7 +666,9 @@ export function dropReview(taskId: number, urlOrKey: string): boolean {
   if (!key) {
     return false;
   }
-  const did = dropEdge(taskNode(taskId), EdgeKind.reviews, key);
+  const reviewed = dropEdge(taskNode(taskId), EdgeKind.reviews, key);
+  const own = dropEdge(taskNode(taskId), EdgeKind.selfReviews, key);
+  const did = reviewed || own;
   if (did) {
     changed();
   }
@@ -1708,6 +1738,8 @@ export function pendingAction(
 // counts too. The rail keeps them under Code Reviews. An ask on a PR the
 // task works on, or on one the owner opened, is not a review: GitHub sends
 // review_requested on the owner's own PR when they ask others to review it.
+// A review the owner made of their own PR (`self_reviews`) is one all the
+// same.
 export function tasksFromReviewRequests(): Set<number> {
   return new Set(
     all<{ task_id: number }>(
@@ -1734,7 +1766,10 @@ export function tasksFromReviewRequests(): Set<number> {
              AND au.kind = '${EdgeKind.authoredBy}'
              AND au.to_key IN (SELECT from_key FROM mine))
          AND (a.opened IS NULL
-           OR 'github:@' || a.opened NOT IN (SELECT from_key FROM mine))`,
+           OR 'github:@' || a.opened NOT IN (SELECT from_key FROM mine))
+       UNION
+       SELECT CAST(substr(from_key, 6) AS INTEGER) FROM edges
+       WHERE kind = '${EdgeKind.selfReviews}' AND from_key LIKE 'task:%'`,
     ).map((r) => r.task_id),
   );
 }
@@ -2643,7 +2678,8 @@ export function taskPrEdges(): {
     `SELECT CAST(substr(e.from_key, 6) AS INTEGER) AS task_id, e.kind, s.key, s.url, s.source, s.type
      FROM edges e JOIN subjects s ON s.key = e.to_key
      WHERE e.from_key LIKE 'task:%'
-       AND ((e.kind IN (${HOLDS}) AND s.type IN ('pr', 'issue-or-pr'))
+       AND ((e.kind IN (${HOLDS}, '${EdgeKind.selfReviews}')
+             AND s.type IN ('pr', 'issue-or-pr'))
          OR (e.kind = '${EdgeKind.refs}' AND s.type = 'pr'))
      ORDER BY e.at, e.rowid`,
   );

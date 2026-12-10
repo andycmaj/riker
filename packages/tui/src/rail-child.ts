@@ -53,6 +53,12 @@ export const CHILD_ACTIONS: Record<ChildKind, ChildAction[]> = {
       word: "open",
       desc: "open this PR in the browser",
     },
+    {
+      key: "t,c",
+      cmd: Commands.REVIEW_PR,
+      word: "review",
+      desc: "make a Code Review task for this PR (one per PR; this task stays)",
+    },
   ],
   review: [
     {

@@ -59,7 +59,8 @@ import { notesBlock } from "./task-notes";
 import { docDraftsDir, paths } from "./paths";
 import { ONBOARD_START, onboardBrief } from "./onboard";
 import { TOOLS_NAME, toolsCommand, toolsEnv, toolsRules } from "./self";
-import { reviewedPr } from "./pr";
+import { reviewedPr, selfReviewedPr, type PrRef } from "./pr";
+import { selfReviewTarget } from "./review-from-pr";
 import { ensureReviewPlugin, RIKER_PLUGIN } from "./task-actions";
 import { capReached, capReason } from "./spend";
 import { transcript } from "./transcript";
@@ -1000,6 +1001,10 @@ export function codingBrief(config: RikerConfig, task: TaskRow): string {
 // in Plannotator, by the riker:code-review skill from Riker's plugin, and
 // the owner posts it. Riker's own guide plays no part.
 function reviewLines(task: TaskRow): string[] {
+  const own = selfReviewedPr(task);
+  if (own) {
+    return selfReviewLines(task, own);
+  }
   const pr = reviewedPr(task);
   if (!pr) {
     return [];
@@ -1012,6 +1017,21 @@ function reviewLines(task: TaskRow): string[] {
     `When the review closes, hand Riker what it printed: ${toolsCommand("move", "review_closed", ref, "--file", "<file>")}. A Post to GitHub closes this task.`,
     "Never post a review or comment to GitHub yourself, and never change the PR's code.",
     "This section and the skill are how this review is done: where the task below says to review another way (/plannotator-review, a guided review), do it this way instead.",
+  ];
+}
+
+// The owner's own PR: the same skill, on the worktree instead of the PR,
+// and nothing goes to GitHub. The notes go to the task that works on it.
+function selfReviewLines(task: TaskRow, pr: PrRef): string[] {
+  const ref = store.taskRef(task.id);
+  const target = selfReviewTarget(task);
+  return [
+    "",
+    "## The review",
+    `This task reviews the owner's own PR ${pr.url}, before others do. Do it with the ${RIKER_PLUGIN}:code-review skill, in its own-PR way: read the change, save your guide into Plannotator without --pr, open the review on this worktree against the PR's base (\`plannotator review --json --base origin/<base>\`), and post your findings into it as comments through Plannotator's live annotation API. The owner edits them there and sends their notes.`,
+    `When the review closes, hand Riker what it printed: ${toolsCommand("move", "review_closed", ref, "--file", "<file>")}. The owner's notes go to ${target ? store.taskRef(target.id) : "the task that works on the PR"}, whose agent makes the changes, and this task closes.`,
+    "Never post to GitHub, and never change the PR's code: the task that works on it does.",
+    "This section and the skill are how this review is done: where the task below says to review another way, do it this way instead.",
   ];
 }
 
@@ -1037,7 +1057,7 @@ export function codingLaunch(
     launchFile(task.id, "brief.md", brief),
   );
   argv.push("-n", store.taskRef(task.id));
-  if (!interview && reviewedPr(task)) {
+  if (!interview && (reviewedPr(task) || selfReviewedPr(task))) {
     argv.push("--plugin-dir", ensureReviewPlugin());
   }
   const note = opts.note ? ownerNote(task.id, opts.note) : null;

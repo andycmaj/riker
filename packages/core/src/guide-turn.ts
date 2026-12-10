@@ -10,7 +10,7 @@ import {
   type GuideProgress,
 } from "@riker/code-review-plannotator/progress";
 import type { RikerConfig } from "./config";
-import { reviewedPr } from "./pr";
+import { reviewedPr, selfReviewedPr } from "./pr";
 import {
   ActionOutput,
   makesCheckout,
@@ -38,7 +38,9 @@ export function guideOffer(
     : "it ";
   const opens = reviewedPr(task)
     ? "opens the pull request in Plannotator with its findings; Post to GitHub there sends your review and closes this task"
-    : "opens it in Plannotator with its findings; what you send goes to the agent, not GitHub";
+    : selfReviewedPr(task)
+      ? "opens it in Plannotator with its findings; what you send goes to the task that works on the PR, not GitHub, and this task closes"
+      : "opens it in Plannotator with its findings; what you send goes to the agent, not GitHub";
   return `A guided review is ready to run: ${key}\`.\` then "${spec.title}". ${checkout[0]!.toUpperCase()}${checkout.slice(1)}reviews the change headless and ${opens}. Start runs the review agent instead: it reviews the PR itself and opens it in Plannotator with its own guide and comments.`;
 }
 

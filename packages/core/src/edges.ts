@@ -12,6 +12,9 @@ export const EdgeKind = {
   worksOn: "works_on",
   // Someone else's PR the owner was asked to review: holds it the same way.
   reviews: "reviews",
+  // The owner's own PR, reviewed by a task of its own: routes nothing and
+  // holds nothing, since the task that works on the PR keeps it.
+  selfReviews: "self_reviews",
   // The thread or page a task was made from.
   cameFrom: "came_from",
   // A thread a task hears from besides the one it came from.
@@ -67,6 +70,12 @@ export const ROUTING: readonly EdgeKind[] = [
 export const HOLDING: readonly EdgeKind[] = [
   EdgeKind.worksOn,
   EdgeKind.reviews,
+];
+
+// What makes a task a Code Review task: a PR it reviews.
+export const REVIEWING: readonly EdgeKind[] = [
+  EdgeKind.reviews,
+  EdgeKind.selfReviews,
 ];
 
 // What a task may be given by hand (`move link --as`): what it came from is

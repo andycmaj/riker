@@ -80,6 +80,8 @@ export interface HelpCtx {
   inProject?: boolean;
   // The rail shows the PR lens (the owner's open PRs), not the tasks.
   prLens?: boolean;
+  // The rail shows the Code Reviews lens, not the tasks.
+  reviewsLens?: boolean;
 }
 
 // In tab order (g,w g,o g,k g,i g,$ g,d): Wins first.
@@ -199,7 +201,7 @@ export function filterLabel(f: { mark: string; filter: string }): string {
 }
 
 // The status filters narrow the tasks lens only.
-const tasksLens = (c: HelpCtx) => !c.prLens;
+const tasksLens = (c: HelpCtx) => !c.prLens && !c.reviewsLens;
 
 const railFilters: BindingSpec<HelpCtx>[] = [
   {
@@ -231,6 +233,12 @@ const railFilters: BindingSpec<HelpCtx>[] = [
     help: "my PRs",
     desc: "lens: my open PRs, by repo, instead of the tasks (again: back)",
   },
+  {
+    key: "f,r",
+    cmd: Commands.LENS_REVIEWS,
+    help: "code reviews",
+    desc: "lens: the Code Reviews asked of me, instead of the tasks (again: back)",
+  },
   // Each named by its pill's mark and name, since the bar shows only marks
   // and counts: the which-key popup and the ? help say which is which.
   ...RAIL_FILTERS.map((f, i) => ({
@@ -255,7 +263,9 @@ const childBindings: BindingSpec<HelpCtx>[] = (
     cmd: a.cmd,
     desc: a.desc,
     help: a.word,
-    relevant: (c: HelpCtx) => c.child === kind,
+    // A PR lens row no task has is a PR too: it can become a review.
+    relevant: (c: HelpCtx) =>
+      c.child === kind || (a.cmd === Commands.REVIEW_PR && c.item === "pr"),
   })),
 );
 

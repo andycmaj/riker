@@ -160,6 +160,7 @@ export function docLinks(parts: {
 export const LINK_GROUPS = [
   [EdgeKind.worksOn, "Works on"],
   [EdgeKind.reviews, "Reviews"],
+  [EdgeKind.selfReviews, "Reviews"],
   [EdgeKind.cameFrom, "Came from"],
   [EdgeKind.follows, "Follows"],
   [EdgeKind.refs, "Links"],
@@ -186,7 +187,8 @@ function subjectLabel(s: LinkedSubject, url: string, kind: string): string {
     const pr =
       s.subject.type === "pr" ||
       kind === EdgeKind.worksOn ||
-      kind === EdgeKind.reviews;
+      kind === EdgeKind.reviews ||
+      kind === EdgeKind.selfReviews;
     const title = s.note ?? s.subject.title;
     return `${pr ? "PR " : ""}${item}${title ? ` ${title}` : ""}`;
   }
@@ -229,6 +231,8 @@ export function storyLinks(parts: {
     (l) => !seen.has(l.url) && Boolean(seen.add(l.url)),
   );
   // Grouped again, so a source thread lands beside the other Came from.
-  const order = [...LINK_GROUPS.map(([, g]) => g as string), PROJECT_DOCS];
+  const order = [
+    ...new Set([...LINK_GROUPS.map(([, g]) => g as string), PROJECT_DOCS]),
+  ];
   return order.flatMap((g) => kept.filter((l) => l.group === g));
 }

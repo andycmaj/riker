@@ -40,7 +40,7 @@ import {
   type RailItem,
   type RailSection,
 } from "@riker/core/rail";
-import { RailLens } from "@riker/core/my-prs";
+import { lensSections, RailLens } from "@riker/core/my-prs";
 import { onChange } from "@riker/core/store";
 import { NavHistory, type Place } from "@riker/core/nav-history";
 import { LinkTracker, motionOn, type Link } from "@riker/core/link-state";
@@ -76,8 +76,9 @@ interface RikerContextValue extends ReadModel {
   rail: Accessor<RailSection[]>;
   items: Accessor<RailItem[]>;
   // What the rail shows: in the tasks lens, the status filter applied and
-  // folded projects' tasks left out; in the PR lens, the owner's open PRs
-  // by repo. The cursor and the walk move over these.
+  // folded projects' tasks left out (Code Reviews too); in the reviews
+  // lens, Code Reviews alone; in the PR lens, the owner's open PRs by repo.
+  // The cursor and the walk move over these.
   shownRail: Accessor<RailSection[]>;
   shownItems: Accessor<RailItem[]>;
   // The selected task's key (`t<id>`, never a copy's row key): what the
@@ -136,6 +137,8 @@ interface RikerContextValue extends ReadModel {
   // owner asked for another, for the session.
   lens: Accessor<RailLens>;
   setLens: (lens: RailLens) => void;
+  // Code Review tasks, which the tasks lens leaves to the reviews lens.
+  reviewCount: Accessor<number>;
   // Home: the Assistant's thread, first on the rail.
   homeId: number;
   // Selects Home in Chat and asks for its box to take focus.
@@ -303,8 +306,14 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
   const [searchShowsDone, setSearchShowsDone] = createSignal(false);
   const [startedOnly, setStartedOnly] = createSignal(false);
   // Read only while on: sessions change with every step an agent takes.
+  // Code Reviews is a lens of its own; the status filters narrow the tasks.
+  const taskRail = createMemo(() => lensSections(rail(), RailLens.tasks));
+  const reviewRail = createMemo(() => lensSections(rail(), RailLens.reviews));
+  const reviewCount = createMemo(() =>
+    reviewRail().reduce((n, s) => n + s.count, 0),
+  );
   const startedTasks = createMemo(() =>
-    startedRail(rail(), startedOnly() ? reads.startedTasks() : null),
+    startedRail(taskRail(), startedOnly() ? reads.startedTasks() : null),
   );
   const filtered = createMemo(() => filterRail(startedTasks(), railFilter()));
   const counts = createMemo(() => filterCounts(startedTasks()));
@@ -319,7 +328,9 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
   const shownRail = createMemo(() =>
     lens() === RailLens.prs
       ? prLens()
-      : foldRail(expandRail(filtered(), expanded()), folded()),
+      : lens() === RailLens.reviews
+        ? expandRail(reviewRail(), expanded())
+        : foldRail(expandRail(filtered(), expanded()), folded()),
   );
   const shownItems = createMemo(() => flattenRail(shownRail()));
   // Where the selection is on the rail. A row that just left keeps its key
@@ -410,20 +421,40 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
     if (item?.type === "task" && item.group !== null) {
       setFold(item.group, false);
     }
+    // A task the lens leaves out brings the lens that lists it: a Code
+    // Review gone to from the tasks, or a task from the reviews.
+    const base = baseKey(key);
+    const lensRail = (l: RailLens) =>
+      l === RailLens.reviews ? reviewRail() : taskRail();
+    const lists = (l: RailLens) =>
+      flattenRail(lensRail(l)).some((i) => baseKey(i.key) === base);
+    if (item?.type === "task" && lens() !== RailLens.prs && !lists(lens())) {
+      const other =
+        lens() === RailLens.reviews ? RailLens.tasks : RailLens.reviews;
+      if (lists(other)) {
+        setLensSignal(other);
+      }
+    }
     // Nor does the status filter hide it: like tilt-tui's picker, going to
     // a row the filter leaves out clears the filter.
     if (
       item &&
+      lens() === RailLens.tasks &&
       (railFilter().size > 0 || startedOnly()) &&
       !flattenRail(filtered()).some((i) => i.key === item.key)
     ) {
       setRailFilter(new Set<RailFilter>());
       setStartedOnly(false);
     }
-    const base = baseKey(key);
+    // The task's row in the lens shown: a review's row under Due, when the
+    // tasks lens has only that one.
+    const row =
+      item && lens() !== RailLens.prs
+        ? (rowFor(flattenRail(lensRail(lens())), key) ?? item)
+        : item;
     setOffRail(!item && base?.startsWith("t") ? base : null);
     setSelectedKey(base);
-    setCursorKey(item?.key ?? base);
+    setCursorKey(row?.key ?? base);
   }
 
   function selectTask(taskId: number) {
@@ -504,7 +535,7 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
     const sel = selected();
     batch(() => {
       setLensSignal(next);
-      if (next === RailLens.tasks && sel?.type === "pr") {
+      if (next !== RailLens.prs && sel?.type === "pr") {
         const first = shownItems()[0];
         select(first?.key ?? `t${homeId}`);
       }
@@ -710,6 +741,7 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
         clearFilter: () => setRailFilter(new Set<RailFilter>()),
         lens,
         setLens,
+        reviewCount,
         startedOnly,
         toggleStarted: () => {
           redraw.flush();

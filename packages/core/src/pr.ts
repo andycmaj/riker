@@ -48,13 +48,16 @@ export function taskPrs(task: TaskRow): PrRef[] {
     .filter((pr): pr is PrRef => pr !== null);
 }
 
+// A PR a task holds, or reviews though it is the owner's own.
+const HAS: readonly EdgeKind[] = [...HOLDING, EdgeKind.selfReviews];
+
 // The PR the work is about, most specific first: the latest one it holds
 // (works on or reviews), the thread it came from when that thread is a PR
 // (a review request), then the latest PR link attached by hand.
 export function taskPr(task: TaskRow): PrRef | null {
   const edges = store.edgesOfTask(task.id).reverse();
   for (const e of edges) {
-    const pr = HOLDING.includes(e.kind) ? prOf(e.subject) : null;
+    const pr = HAS.includes(e.kind) ? prOf(e.subject) : null;
     if (pr) {
       return pr;
     }
@@ -105,6 +108,12 @@ export function reviewTaskFor(prKey: string): TaskRow | null {
 // Someone else's PR the owner was asked to review.
 export function reviewedPr(task: TaskRow): PrRef | null {
   const edge = store.edgesOfTask(task.id, [EdgeKind.reviews]).pop();
+  return edge ? prOf(edge.subject) : null;
+}
+
+// The owner's own PR, reviewed by a Code Review task of its own.
+export function selfReviewedPr(task: TaskRow): PrRef | null {
+  const edge = store.edgesOfTask(task.id, [EdgeKind.selfReviews]).pop();
   return edge ? prOf(edge.subject) : null;
 }
 
@@ -310,9 +319,11 @@ export function prsByTask(): {
   const feedback = new Map<number, string>();
   for (const [task, kinds] of by) {
     const work = kinds.get(EdgeKind.worksOn) ?? [];
-    const review = kinds
-      .get(EdgeKind.reviews)
-      ?.filter((r) => !work.some((w) => w.key === r.key))
+    const review = [
+      ...(kinds.get(EdgeKind.reviews) ?? []),
+      ...(kinds.get(EdgeKind.selfReviews) ?? []),
+    ]
+      .filter((r) => !work.some((w) => w.key === r.key))
       .at(-1);
     const ref =
       work.length > 0 || review ? undefined : kinds.get(EdgeKind.refs)?.at(-1);

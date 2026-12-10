@@ -237,7 +237,8 @@ test("an urgent or important row carries a priority mark beside its title", asyn
 // "Review" wording and no task ref, and its PR's chip leading the sub line
 // in place of a child row.
 test("a Code Review task is one row: PR ref and subject, the PR's chip, no ref", async () => {
-  const { rail } = await demoRail();
+  const { rail, press } = await demoRail();
+  await press("f,r");
   const lines = rail();
   const at = lines.findIndex((l) => l.includes("web#88: Add dark mode"));
   expect(at).toBeGreaterThanOrEqual(0);

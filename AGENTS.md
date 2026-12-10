@@ -140,7 +140,8 @@ Tests live beside their package (`packages/<name>/test/`).
   own key; every spelling of a PR, Slack thread or Notion page folds into
   one). The `edges` table ties a task or project to them: `came_from`,
   `follows`, `works_on`, `reviews` (these four route a thread's
-  messages), `refs` (a link); `mentions` goes Subject to Subject, what a
+  messages), `self_reviews` (a Code Review of the owner's own PR: routes
+  and holds nothing), `refs` (a link); `mentions` goes Subject to Subject, what a
   message's text links, written by `store.insertMessage` with the messages
   that said it, and neither routes nor holds; so does `submitted_for`,
   a review on the owner's PR to that PR. Everything reads the edges:
@@ -207,7 +208,16 @@ Tests live beside their package (`packages/<name>/test/`).
   task's row (`t<id>@mine/<PR key>`, `pr` set, so its keys and Canvas are
   the task's); any other is a `pr` row (`m/<PR key>`). Enter goes back to
   the tasks on the task's PR row, or offers a coding task on the PR
-  (`desk.taskForPr`). Another lens is one more `RailLens`.
+  (`desk.taskForPr`). Another lens is one more `RailLens`: `f,r` is Code
+  Reviews (`lensSections`), which the tasks lens leaves out, its filter
+  bar counting them; going to a task the lens leaves out switches lens.
+  `t,c` on a PR row (nested under a task, or a PR lens row) makes a Code
+  Review task for that PR (`core/review-from-pr.ts`, the `review` move):
+  one per PR, made from the task, which stays. Someone else's PR is held
+  by the review (a task that worked on it keeps a link); the owner's own
+  is read through `self_reviews`, which holds nothing, so the task that
+  works on it keeps it, and the review's agent reviews on the worktree
+  and its notes go to that task (`selfReviewTarget`), closing the review.
 - **Reviews on the owner's PRs are `core/reviews.ts`** (docs/subjects-
   design.md, Code review nodes): each review submitted on a PR an open
   task works on, after Riker first read it, is a `review` Subject

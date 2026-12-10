@@ -2,7 +2,16 @@
 // headings, oldest first. Moving the cursor selects the row; the actions on
 // a row work from here as from the Canvas.
 
-import { createEffect, createMemo, For, Index, on, Show } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  For,
+  Index,
+  Match,
+  on,
+  Show,
+  Switch,
+} from "solid-js";
 import type { Renderable, ScrollBoxRenderable } from "@opentui/core";
 import {
   contrastingForeground,
@@ -219,14 +228,19 @@ export function Rail(props: { actions: TaskActions }) {
     }
   }
 
-  // The status filters narrow the tasks; in the PR lens they do nothing.
+  // The status filters narrow the tasks; in another lens they do nothing.
   const tasksLensOnly = (handlers: CommandHandlers): CommandHandlers =>
     Object.fromEntries(
       Object.entries(handlers).map(([cmd, fn]) => [
         cmd,
-        () => (riker.lens() === RailLens.prs ? false : fn?.()),
+        () => (riker.lens() !== RailLens.tasks ? false : fn?.()),
       ]),
     );
+  // A lens's key shows it, and again goes back to the tasks.
+  const flipLens = (lens: RailLens) => {
+    riker.setLens(riker.lens() === lens ? RailLens.tasks : lens);
+    landCursor();
+  };
 
   const filterHandlers = Object.fromEntries(
     RAIL_FILTERS.map((f, i) => [
@@ -298,10 +312,8 @@ export function Rail(props: { actions: TaskActions }) {
         },
         ...filterHandlers,
       }),
-      [Commands.LENS_PRS]: () =>
-        riker.setLens(
-          riker.lens() === RailLens.prs ? RailLens.tasks : RailLens.prs,
-        ),
+      [Commands.LENS_PRS]: () => flipLens(RailLens.prs),
+      [Commands.LENS_REVIEWS]: () => flipLens(RailLens.reviews),
       ...props.actions,
     },
     { target: () => pane },
@@ -314,19 +326,24 @@ export function Rail(props: { actions: TaskActions }) {
       width={RAIL_WIDTH}
       ref={(r) => (pane = r)}
     >
-      <Show
-        when={riker.lens() === RailLens.prs}
+      <Switch
         fallback={
           <FilterBar
             onToggle={(f) => {
               riker.toggleFilter(f);
               landCursor();
             }}
+            onReviews={() => flipLens(RailLens.reviews)}
           />
         }
       >
-        <LensBar />
-      </Show>
+        <Match when={riker.lens() === RailLens.prs}>
+          <PrLensBar />
+        </Match>
+        <Match when={riker.lens() === RailLens.reviews}>
+          <ReviewsLensBar />
+        </Match>
+      </Switch>
 
       <scrollbox
         ref={(r: ScrollBoxRenderable) => (scrollRef = r)}
@@ -348,7 +365,13 @@ export function Rail(props: { actions: TaskActions }) {
           <Show
             when={riker.shownRail().length > 0}
             fallback={
-              riker.lens() === RailLens.prs ? <EmptyLens /> : <EmptyRail />
+              riker.lens() === RailLens.prs ? (
+                <EmptyLens />
+              ) : riker.lens() === RailLens.reviews ? (
+                <EmptyReviews />
+              ) : (
+                <EmptyRail />
+              )
             }
           >
             {/* Index, not For: the rail is rebuilt with fresh objects on every
@@ -449,7 +472,10 @@ export function Rail(props: { actions: TaskActions }) {
 // little, so a line under them says the key that shows everything again,
 // then in words what the lit ones show. The started filter has no
 // pill: it narrows what every pill counts, and the line says it.
-function FilterBar(props: { onToggle: (filter: RailFilter) => void }) {
+function FilterBar(props: {
+  onToggle: (filter: RailFilter) => void;
+  onReviews: () => void;
+}) {
   const riker = useRiker();
   const theme = useTheme();
   const key = useKeyFor();
@@ -507,39 +533,68 @@ function FilterBar(props: { onToggle: (filter: RailFilter) => void }) {
           <text fg={theme.textMuted}>{truncate(shown(), RAIL_WIDTH - 5)}</text>
         </box>
       </Show>
+      {/* Code Reviews live in a lens of their own: the count says they
+        wait, so none goes unseen from the tasks. */}
+      <Show when={riker.reviewCount() > 0}>
+        <box paddingLeft={3} onMouseDown={onPress(props.onReviews)}>
+          <text fg={theme.textMuted}>
+            {truncate(
+              `${riker.reviewCount()} code review${riker.reviewCount() === 1 ? "" : "s"} · ${key(Commands.LENS_REVIEWS)}`,
+              RAIL_WIDTH - 5,
+            )}
+          </text>
+        </box>
+      </Show>
     </box>
   );
 }
 
-// Over the PR lens, in the filter bar's place: what the list is, how many,
-// and the key back to the tasks.
-function LensBar() {
-  const riker = useRiker();
+// Over a lens, in the filter bar's place: what the list is, how many, and
+// the key back to the tasks.
+function LensBar(props: { title: string; count: string; hint: string }) {
   const theme = useTheme();
-  const key = useKeyFor();
-  const count = () => riker.shownRail().reduce((n, s) => n + s.items.length, 0);
-  const repos = () => riker.shownRail().length;
   return (
     <box flexDirection="column" paddingTop={1} paddingBottom={1} flexShrink={0}>
       <box paddingLeft={2} flexDirection="row" gap={1}>
         <text fg={theme.accent} attributes={1}>
-          {SECTION_TITLES[Section.mine]}
+          {props.title}
         </text>
-        <text fg={theme.textMuted}>
-          {count() > 0
-            ? `${count()} in ${repos()} repo${repos() === 1 ? "" : "s"}`
-            : ""}
-        </text>
+        <text fg={theme.textMuted}>{props.count}</text>
       </box>
       <box paddingLeft={2}>
-        <text fg={theme.textMuted}>
-          {truncate(
-            `${key(Commands.LENS_PRS)} back to tasks · enter goes to its task`,
-            RAIL_WIDTH - 4,
-          )}
-        </text>
+        <text fg={theme.textMuted}>{truncate(props.hint, RAIL_WIDTH - 4)}</text>
       </box>
     </box>
+  );
+}
+
+function PrLensBar() {
+  const riker = useRiker();
+  const key = useKeyFor();
+  const count = () => riker.shownRail().reduce((n, s) => n + s.items.length, 0);
+  const repos = () => riker.shownRail().length;
+  return (
+    <LensBar
+      title={SECTION_TITLES[Section.mine]}
+      count={
+        count() > 0
+          ? `${count()} in ${repos()} repo${repos() === 1 ? "" : "s"}`
+          : ""
+      }
+      hint={`${key(Commands.LENS_PRS)} back to tasks · enter goes to its task`}
+    />
+  );
+}
+
+// Its one heading already counts the reviews.
+function ReviewsLensBar() {
+  const key = useKeyFor();
+  return (
+    <LensBar
+      title="Reviews lens"
+      count=""
+      hint={`${key(Commands.LENS_REVIEWS)} back to tasks · ${key(Commands.REVIEW_PR)} on a PR row makes one`}
+    />
   );
 }
 
@@ -549,6 +604,22 @@ function EmptyLens() {
     <box paddingLeft={1} paddingTop={1} flexDirection="column">
       <text fg={theme.textMuted}>No open PRs of yours.</text>
       <text fg={theme.textMuted}>GitHub's poll lists them here.</text>
+    </box>
+  );
+}
+
+function EmptyReviews() {
+  const theme = useTheme();
+  const key = useKeyFor();
+  return (
+    <box paddingLeft={1} paddingTop={1} flexDirection="column">
+      <text fg={theme.textMuted}>No code reviews waiting.</text>
+      <text fg={theme.textMuted}>
+        {truncate(
+          `${key(Commands.REVIEW_PR)} on a PR row makes one.`,
+          RAIL_WIDTH - 3,
+        )}
+      </text>
     </box>
   );
 }

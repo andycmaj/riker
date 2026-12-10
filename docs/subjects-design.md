@@ -173,6 +173,7 @@ They do not become Subject rows: the existing tables remain their home.
 | --- | --- | --- | --- | --- |
 | `works_on` | task → PR (also repo, branch) | yes | **yes** | `task_threads` PRs, `riker-tools pr`, `tasks.url` for PRs, `pr_status.task_id` |
 | `reviews` | task → PR | yes | **yes** | `REVIEW_LINK_TITLE` link + `branch: pr:N` |
+| `self_reviews` | task → the owner's own PR | no | no | new: a Code Review task on the owner's PR, made by hand (`t,c`, `move review`); the task that works on it keeps it |
 | `came_from` | task → subject | yes | no | `tasks.thread_key` (kept as a column for now) |
 | `follows` | task → subject | yes | no | `task_threads` non-PR rows, e.g. the Slack thread a review was asked in |
 | `refs` | task/project → subject | no | no | `task_links`, `project_links` |
@@ -540,7 +541,9 @@ is handled; the GitHub PR read writes them.
 1. **Exclusive edges**: only `works_on` and `reviews` hold a PR (one open
    task). A `refs` to a PR another task holds is allowed, routes nothing,
    and shows "held by RIKER-0xxx". A task holds a PR one way: `reviews`
-   replaces its own `works_on` and the other way round.
+   replaces its own `works_on` and the other way round. A review of the
+   owner's own PR (`self_reviews`) holds nothing: its notes go to the
+   task that works on the PR.
 2. **Merged with several PRs**: a task is merged when every `works_on` PR
    is merged, closed-unmerged ones ignored, and at least one merged.
    `tasks.merged_at` stays as the mark merge.ts writes from that.

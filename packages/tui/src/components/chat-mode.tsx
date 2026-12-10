@@ -271,6 +271,7 @@ export function ChatMode() {
     typing: isPaneFocused("input"),
     filtered: riker.railFilter().size > 0,
     prLens: riker.lens() === RailLens.prs,
+    reviewsLens: riker.lens() === RailLens.reviews,
     attached: terminals.attached() !== null,
   }));
 

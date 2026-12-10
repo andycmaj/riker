@@ -1089,6 +1089,22 @@ export function useActions(dialogs: Dialogs) {
     ));
   }
 
+  function reviewPr(url: string, from: number | null) {
+    const r = desk.reviewFromPr(url, from);
+    if ("error" in r) {
+      showToast(r.error, 5000, "error");
+      return;
+    }
+    const ref = taskRef(r.task.id);
+    showToast(
+      r.made
+        ? `${ref} made to review it${r.own ? ": your own PR, so your notes go to the task that works on it" : ""}`
+        : `${ref} already reviews it`,
+    );
+    riker.setLens(RailLens.reviews);
+    riker.select(`t${r.task.id}`);
+  }
+
   function goToProject(projectId: number) {
     riker.setMode(ViewMode.chat);
     riker.select(`p${projectId}`);
@@ -1761,6 +1777,21 @@ export function useActions(dialogs: Dialogs) {
             item?.type === "task" ? (item.pr ?? item.prReview?.pr) : undefined,
           ),
         )();
+      },
+      // A PR row (one nested under a task, or a PR lens row) becomes a
+      // Code Review task; the cursor goes to it, in the reviews lens.
+      [Commands.REVIEW_PR]: () => {
+        const item = get();
+        const pr =
+          item?.type === "pr"
+            ? { url: item.mine.url, from: null }
+            : item?.type === "task" && item.pr
+              ? { url: item.pr.url, from: item.task.id }
+              : null;
+        if (!pr) {
+          return false;
+        }
+        reviewPr(pr.url, pr.from);
       },
       [Commands.LENS_OPEN]: () => {
         const item = get();

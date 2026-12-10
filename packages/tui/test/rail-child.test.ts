@@ -61,9 +61,13 @@ test("each nested row is its kind; the task's own row is none", () => {
   expect(childActions(row({}))).toEqual([]);
 });
 
-test("a PR row offers ghdash and open; a thread open; a +N row show all", () => {
+test("a PR row offers ghdash, open and review; a thread open; a +N row show all", () => {
   const cmds = (item: RailItem) => childActions(item).map((a) => a.cmd);
-  expect(cmds(pr)).toEqual([Commands.PR_DASH, Commands.OPEN_URL]);
+  expect(cmds(pr)).toEqual([
+    Commands.PR_DASH,
+    Commands.OPEN_URL,
+    Commands.REVIEW_PR,
+  ]);
   expect(cmds(thread)).toEqual([Commands.OPEN_URL]);
   expect(cmds(more)).toEqual([Commands.FOLD]);
 });

@@ -498,13 +498,20 @@ export function useActions(dialogs: Dialogs) {
     void startAgent(task.id);
   }
 
+  function startAttach(task: TaskRow) {
+    void startAgent(task.id, { attach: true });
+  }
+
   function stop(task: TaskRow) {
     const live = terminals.forTask(task.id);
     if (live?.running) {
       terminals.close(live.id);
     }
     void desk.stopAgent(task.id).then(
-      () => showToast(`${taskRef(task.id)}: stopped; s resumes it`),
+      () =>
+        showToast(
+          `${taskRef(task.id)}: stopped; ${keyFor(Commands.START)} resumes it`,
+        ),
       (err) => showToast(`Could not stop: ${errorMessage(err)}`, 4000, "error"),
     );
   }
@@ -1602,6 +1609,7 @@ export function useActions(dialogs: Dialogs) {
       [Commands.EDIT_BRIEF]: onTask(editor.editBrief),
       [Commands.REDRAFT]: onTask(redraft),
       [Commands.START]: onTask(start, true),
+      [Commands.START_ATTACH]: onTask(startAttach),
       [Commands.STOP]: () => {
         const item = get();
         if (item?.type === "project") {

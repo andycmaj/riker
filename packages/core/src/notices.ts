@@ -6,6 +6,7 @@ import * as store from "./store";
 
 export const Notice = {
   keysSequences: "keys-sequences",
+  stopKey: "stop-key",
 } as const;
 export type Notice = (typeof Notice)[keyof typeof Notice];
 

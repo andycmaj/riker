@@ -117,3 +117,38 @@ test("a start that answers while you stay attaches the viewer", async () => {
   expect(engine.desk.isStarting(ID)).toBe(false);
   expect(viewers).toContain(ID);
 });
+
+// The footer lists the focused pane's keys; only the rail's has its filters.
+function footer(frame: string): string {
+  return frame.split("\n").find((l) => l.includes("? help")) ?? "";
+}
+
+// A focused Canvas with a live agent is attached, so a plain start hands the
+// keys back to the rail, even from the Canvas.
+test("a start leaves focus on the rail", async () => {
+  const { setup, settle, selectRow, letGo } = await mount();
+  await selectRow(4);
+  expect(footer(setup.captureCharFrame())).not.toContain("f filter");
+  pressKeys(setup.mockInput, "a,s");
+  await settle();
+  letGo();
+  await settle();
+  await settle();
+  expect(footer(setup.captureCharFrame())).toContain("f filter");
+});
+
+test("start and attach focuses the Canvas", async () => {
+  const { setup, settle, viewers, letGo } = await mount();
+  for (let k = 0; k < 4; k++) {
+    setup.mockInput.pressKey("j");
+    await settle();
+  }
+  expect(footer(setup.captureCharFrame())).toContain("f filter");
+  pressKeys(setup.mockInput, "a,S");
+  await settle();
+  letGo();
+  await settle();
+  await settle();
+  expect(viewers).toContain(ID);
+  expect(footer(setup.captureCharFrame())).not.toContain("f filter");
+});

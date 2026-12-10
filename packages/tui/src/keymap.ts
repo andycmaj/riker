@@ -288,7 +288,7 @@ const agentKeys = (
     relevant: startRelevant,
   },
   {
-    key: "a,S",
+    key: "a,q",
     cmd: Commands.STOP,
     desc: "stop the agent and save",
     help: "stop",
@@ -327,6 +327,14 @@ const agentKeys = (
 // The actions on a row, the same from the rail and from the Canvas.
 const taskActions: BindingSpec<HelpCtx>[] = [
   ...agentKeys((c) => isWork(c) && !c.live),
+  // Chat only: the Board's cards have no Canvas to attach on.
+  {
+    key: "a,S",
+    cmd: Commands.START_ATTACH,
+    desc: "start / continue the agent and attach to it",
+    help: "start+attach",
+    relevant: (c) => c.coding && !c.closed,
+  },
   {
     key: "a,i",
     cmd: Commands.TYPE,

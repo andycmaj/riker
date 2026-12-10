@@ -15,6 +15,9 @@ import type { Dialogs } from "./actions";
 import { ChoiceModal, PromptModal } from "./modals";
 import { useRepos } from "./use-repos";
 
+// attach rides the dialogs' restarts with the rest of the options.
+type Start = StartOptions & { attach?: boolean };
+
 export function useAgentStart(
   dialogs: Dialogs,
   attachViewer: (taskId: number) => Promise<boolean>,
@@ -26,13 +29,12 @@ export function useAgentStart(
   const desk = riker.desk;
   const { pathChoices } = useRepos(dialogs);
 
-  // Starting puts the task on the Canvas but leaves the keys with the rail:
-  // a focused Canvas with a live terminal is attached, and attaching stays
-  // its own move (enter).
-  function showTask(taskId: number) {
+  // A focused Canvas with a live terminal is attached, so a plain start
+  // leaves the keys with the rail and only start+attach focuses the Canvas.
+  function showTask(taskId: number, attach: boolean) {
     if (riker.mode() === ViewMode.chat) {
       riker.selectTask(taskId);
-      setActivePane("rail");
+      setActivePane(attach ? "canvas" : "rail");
     }
   }
 
@@ -43,7 +45,8 @@ export function useAgentStart(
     return `${riker.mode()}:${riker.selectedKey() ?? ""}`;
   }
 
-  async function startAgent(taskId: number, opts: StartOptions = {}) {
+  async function startAgent(taskId: number, opts: Start = {}) {
+    const { attach = false, ...start } = opts;
     const began = here();
     const task = riker.task(taskId);
     if (!task) {
@@ -51,7 +54,7 @@ export function useAgentStart(
     }
     const coding = inTmux(task);
     if (coding && terminals.forTask(taskId)?.running) {
-      return showTask(taskId);
+      return showTask(taskId, attach);
     }
     if (desk.isStarting(taskId)) {
       showToast(`${taskRef(taskId)} is already starting`);
@@ -60,7 +63,7 @@ export function useAgentStart(
     if (coding) {
       showToast(`Starting ${taskRef(taskId)}...`);
     }
-    const result = await desk.startAgent(taskId, opts);
+    const result = await desk.startAgent(taskId, start);
     switch (result.type) {
       case "needs":
         switch (result.need.what) {
@@ -96,14 +99,14 @@ export function useAgentStart(
           return;
         }
         // Shown first: a viewer of a task that is not shown is closed.
-        showTask(taskId);
+        showTask(taskId, attach);
         await attachViewer(taskId);
     }
   }
 
   // A coding task you made has no repo: pick one, then the usual questions
   // (where it is checked out, which branch) follow.
-  function askRepo(task: TaskRow, choices: string[], opts: StartOptions) {
+  function askRepo(task: TaskRow, choices: string[], opts: Start) {
     const use = (repo: string) => {
       try {
         desk.setTaskRepo(task.id, repo);
@@ -145,7 +148,7 @@ export function useAgentStart(
   // The repo's checkout will not do (none yet, gone, a worktree, another
   // repo's): say why and offer what was found on disk, a clone, a typed
   // path or scratch. Start asks again if what was picked still will not do.
-  function askRepoPath(task: TaskRow, need: PathNeed, opts: StartOptions) {
+  function askRepoPath(task: TaskRow, need: PathNeed, opts: Start) {
     const { repo, problem } = need;
     const choices = pathChoices(
       { ...need, mapped: false },
@@ -170,7 +173,7 @@ export function useAgentStart(
     ));
   }
 
-  function askBranch(task: TaskRow, suggested: string, opts: StartOptions) {
+  function askBranch(task: TaskRow, suggested: string, opts: Start) {
     dialogs.show(() => (
       <PromptModal
         title={`Branch for ${taskRef(task.id)}`}

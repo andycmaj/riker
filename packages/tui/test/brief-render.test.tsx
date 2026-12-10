@@ -62,8 +62,8 @@ test("the Canvas shows a brief's paragraphs, labels and indentation", async () =
   }
   await settle();
   await press("RETURN");
-  const end = Date.now() + 3000;
-  while (!frame().includes("indentmarker") && Date.now() < end) {
+  const end = performance.now() + 3000;
+  while (!frame().includes("indentmarker") && performance.now() < end) {
     await settle(20);
   }
 

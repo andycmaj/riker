@@ -7,6 +7,9 @@ import { heardVia, Kind, TurnRole } from "../src/types";
 import { Engine } from "../src/engine";
 import { transcript } from "../src/transcript";
 import { freshHome, withLimit, testConfig, config } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 let calls: BrainCall[];
 
@@ -54,7 +57,7 @@ describe("Home", () => {
       tasks: [work],
       pendingActions: new Set(),
       lastHeard: new Map(),
-      now: new Date(),
+      now: NOW,
     });
     expect(rail.map((s) => s.section)).toEqual(["home", "tasks"]);
   });
@@ -322,7 +325,7 @@ describe("a chat turn leaves a session the cache has lost, or Home's grown too b
       .turnsForTask(taskId)
       .findLast((t) => t.role === TurnRole.agent)!;
     store.updateTurn(answer.id, {
-      finished_at: new Date(Date.now() - minutes * 60_000).toISOString(),
+      finished_at: new Date(NOW.getTime() - minutes * 60_000).toISOString(),
     });
   }
 

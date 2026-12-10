@@ -33,6 +33,7 @@ import { localDay } from "../src/rail";
 import * as store from "../src/store";
 import { DigestBy, Kind, SessionKind, SpendRole } from "../src/types";
 import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
+import { TEST_NOW, withClock } from "./support/clock";
 
 let n = 0;
 
@@ -558,33 +559,34 @@ describe("the watcher", () => {
     expect(existsSync(journalFile(project))).toBe(false);
   });
 
-  test("past the daily cap it asks nothing", async () => {
-    const { task } = setup({ spend: { capEnabled: true, dailyUsd: 0.01 } });
-    await journalTick(config());
-    store.addSpend({
-      day: localDay(new Date()),
-      taskId: null,
-      role: SpendRole.other,
-      model: null,
-      costUsd: 1,
-      input: 0,
-      output: 0,
-      cacheRead: 0,
-      cacheWrite: 0,
-    });
-    const path = join(process.env.RIKER_HOME!, "c.jsonl");
-    writeFileSync(path, jsonl(edit("/w/x.ts")));
-    const ref = start(task.id, path);
-    const calls = fakeBrain(() => ({ did: ["x"], next: [] }));
-    sessionEnded(ref, EndReason.exited);
-    await journalTick(config());
-    expect(calls).toHaveLength(0);
-    expect(
-      readFileSync(journalFile(store.getProject(task.project_id!)!), "utf8"),
-    ).toContain(
-      "session ended; not written up: the daily spend cap is reached",
-    );
-  });
+  test("past the daily cap it asks nothing", () =>
+    withClock(TEST_NOW, async () => {
+      const { task } = setup({ spend: { capEnabled: true, dailyUsd: 0.01 } });
+      await journalTick(config());
+      store.addSpend({
+        day: localDay(TEST_NOW),
+        taskId: null,
+        role: SpendRole.other,
+        model: null,
+        costUsd: 1,
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+      });
+      const path = join(process.env.RIKER_HOME!, "c.jsonl");
+      writeFileSync(path, jsonl(edit("/w/x.ts")));
+      const ref = start(task.id, path);
+      const calls = fakeBrain(() => ({ did: ["x"], next: [] }));
+      sessionEnded(ref, EndReason.exited);
+      await journalTick(config());
+      expect(calls).toHaveLength(0);
+      expect(
+        readFileSync(journalFile(store.getProject(task.project_id!)!), "utf8"),
+      ).toContain(
+        "session ended; not written up: the daily spend cap is reached",
+      );
+    }));
 
   test("the slice is words and tool names, never tool output; a commit counts as a change", () => {
     const s = sliceText(

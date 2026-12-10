@@ -49,8 +49,8 @@ async function boot(editor: string) {
   await settle();
   const frame = () => setup.captureCharFrame();
   const until = async (done: () => boolean, ms = 5000) => {
-    const end = Date.now() + ms;
-    while (!done() && Date.now() < end) {
+    const end = performance.now() + ms;
+    while (!done() && performance.now() < end) {
       await settle(20);
     }
   };

@@ -17,6 +17,9 @@ import {
 } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 let engine: Engine;
 let fake: FakeMux;
@@ -168,7 +171,7 @@ describe("ctrl+z undoes the last move", () => {
     const t = task("old");
     const id = t.id;
     const was = store.getTask(id)!;
-    const day = localDay(new Date());
+    const day = localDay(NOW);
     const steps: [string, () => unknown, () => void][] = [
       [
         "remind",
@@ -349,7 +352,7 @@ describe("ignore and reopen (AUG-0186)", () => {
       authorName: "Sam",
       title: "DM with Sam",
       body: "can you look at this",
-      receivedAt: new Date().toISOString(),
+      receivedAt: NOW.toISOString(),
     })!;
     store.fileMessage(m.id, Verdict.task, "asks you to look", taskId);
     return m.id;

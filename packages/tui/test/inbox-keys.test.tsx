@@ -11,6 +11,9 @@ import { resetInboxTab } from "../src/components/inbox-tab";
 import { installFixture } from "@riker/fixtures/demo";
 import * as store from "@riker/core/store";
 import { TaskStatus } from "@riker/core/types";
+import { frozenClock } from "@riker/core/test/support/clock";
+
+const NOW = frozenClock();
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -82,7 +85,7 @@ test("x dismisses every message that joined a task, and the task stays", async (
       authorName: "Ruth Okafor",
       title: "#renewals",
       body,
-      receivedAt: new Date(Date.now() + i * 1000).toISOString(),
+      receivedAt: new Date(NOW.getTime() + i * 1000).toISOString(),
     })!;
     store.fileMessage(m.id, null, "joined RIKER-0002", RUTH_TASK);
     return m;

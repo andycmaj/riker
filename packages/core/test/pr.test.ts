@@ -5,6 +5,9 @@ import { EdgeKind } from "../src/edges";
 import * as store from "../src/store";
 import { Kind, TaskStatus, type PrStatusRow } from "../src/types";
 import { freshHome } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 beforeEach(() => freshHome());
 
@@ -28,7 +31,7 @@ function message(threadKey: string, type: string) {
     authorName: "erin",
     title: "t",
     body: "b",
-    receivedAt: new Date().toISOString(),
+    receivedAt: NOW.toISOString(),
     meta: { repo: "acme/ledger", type, reason: "review_requested" },
   });
 }
@@ -177,7 +180,7 @@ describe("what an open PR says at done", () => {
     expect(unmergedPr(withPr("merged"))).toBeNull();
     expect(unmergedPr(withPr("closed"))).toBeNull();
     const local = withPr("open");
-    store.updateTask(local.id, { merged_at: new Date().toISOString() });
+    store.updateTask(local.id, { merged_at: NOW.toISOString() });
     expect(unmergedPr(store.getTask(local.id)!)).toBeNull();
   });
 

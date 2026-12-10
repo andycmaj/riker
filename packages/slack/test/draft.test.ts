@@ -4,6 +4,9 @@ import * as store from "@riker/core/store";
 import { freshHome } from "@riker/core/test/support/helpers";
 import { Kind } from "@riker/core/types";
 import { slackReply } from "../src/draft";
+import { frozenClock } from "@riker/core/test/support/clock";
+
+const NOW = frozenClock();
 
 beforeEach(() => {
   freshHome();
@@ -25,7 +28,7 @@ function slackTask(meta: Record<string, unknown>) {
     authorName: "Ruth",
     title: "#renewals",
     body: "How many seats do we need?",
-    receivedAt: new Date().toISOString(),
+    receivedAt: NOW.toISOString(),
     meta,
   })!;
   store.fileMessage(m.id, "reply", "question", t.id);

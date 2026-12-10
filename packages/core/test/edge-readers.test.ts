@@ -12,6 +12,9 @@ import { applyProjectDoc, renderProjectDoc } from "../src/project-doc";
 import * as store from "../src/store";
 import { Kind, SessionKind } from "../src/types";
 import { config, freshHome, testConfig } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 let engine: Engine;
 beforeEach(() => {
@@ -49,7 +52,7 @@ function onThread(threadKey: string, body: string, at?: string) {
     authorName: "erin",
     title: threadKey,
     body,
-    receivedAt: at ?? new Date(Date.now() + seq * 1000).toISOString(),
+    receivedAt: at ?? new Date(NOW.getTime() + seq * 1000).toISOString(),
   })!;
 }
 

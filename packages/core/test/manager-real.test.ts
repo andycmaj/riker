@@ -56,8 +56,8 @@ describe.skipIf(!process.env.RIKER_REAL_CLAUDE)(
           ].join(" "),
         );
         const manager = store.managerOf(billing.id)!;
-        const start = Date.now();
-        while (Date.now() - start < 200_000) {
+        const start = performance.now();
+        while (performance.now() - start < 200_000) {
           const t = store.getTask(manager.id)!;
           const answered = store
             .turnsForTask(manager.id)

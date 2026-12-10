@@ -12,6 +12,9 @@ import { installFixture } from "@riker/fixtures/demo";
 import { localDay } from "@riker/core/rail";
 import * as store from "@riker/core/store";
 import { Kind } from "@riker/core/types";
+import { frozenClock } from "@riker/core/test/support/clock";
+
+const NOW = frozenClock();
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -45,7 +48,7 @@ async function boot() {
     other: make("Zq other"),
     both: make("Zq both"),
   };
-  const day = localDay(new Date());
+  const day = localDay(NOW);
   // Wins list in the order they were pinned (pinned_at, then task id on a
   // tie). Pin in the order the tests walk, a tick apart, so the order does
   // not hang on both pins landing in the same millisecond.

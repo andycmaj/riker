@@ -24,6 +24,9 @@ import {
   config,
   testConfig,
 } from "@riker/core/test/support/helpers";
+import { frozenClock } from "@riker/core/test/support/clock";
+
+const NOW = frozenClock();
 
 // The Subjects a task hears from: what routes a message to it.
 const heard = (taskId: number) => [
@@ -85,7 +88,7 @@ describe("triage", () => {
       authorName: "Sam",
       title: "",
       body: "x",
-      receivedAt: new Date().toISOString(),
+      receivedAt: NOW.toISOString(),
     });
     expect(again).toBeNull();
   });
@@ -206,7 +209,7 @@ describe("triage", () => {
       authorName: "me",
       title: "",
       body: "It is 42.",
-      receivedAt: new Date().toISOString(),
+      receivedAt: NOW.toISOString(),
       fromMe: true,
     })!;
     const out = await triage(own, { config: config() });
@@ -547,7 +550,7 @@ describe("triage routing", () => {
       authorName: "me",
       title: "",
       body: "5pm PT",
-      receivedAt: new Date().toISOString(),
+      receivedAt: NOW.toISOString(),
       fromMe: true,
     })!;
     const out = await triage(own, { config: config() });

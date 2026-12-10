@@ -24,6 +24,9 @@ import {
 } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 beforeEach(() => {
   freshHome();
@@ -51,7 +54,7 @@ function read(
   n: number,
   state: PrState,
   checks: PrChecks = PrChecks.pass,
-  at = new Date().toISOString(),
+  at = NOW.toISOString(),
 ) {
   const url = `https://github.com/acme/api/pull/${n}`;
   store.setPrStatus({
@@ -78,7 +81,7 @@ function rail() {
     tasks: store.listTasks(),
     pendingActions: new Set(),
     lastHeard: new Map(),
-    now: new Date(),
+    now: NOW,
     prs,
     prStates: states,
     threads: threadsByTask(),

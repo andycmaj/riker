@@ -82,8 +82,11 @@ async function mount(argv: string[]) {
     { width: 60, height: 20 },
   );
   destroy = () => setup.renderer.destroy();
-  const end = Date.now() + 3000;
-  while (!setup.captureCharFrame().includes("ready") && Date.now() < end) {
+  const end = performance.now() + 3000;
+  while (
+    !setup.captureCharFrame().includes("ready") &&
+    performance.now() < end
+  ) {
     await Bun.sleep(20);
     await setup.renderOnce();
   }
@@ -92,9 +95,9 @@ async function mount(argv: string[]) {
 }
 
 async function received(want: number): Promise<string> {
-  const end = Date.now() + 3000;
+  const end = performance.now() + 3000;
   let got = "";
-  while (Date.now() < end) {
+  while (performance.now() < end) {
     try {
       got = readFileSync(out, "latin1");
     } catch {

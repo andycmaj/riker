@@ -6,6 +6,9 @@ import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import * as store from "@riker/core/store";
+import { frozenClock } from "@riker/core/test/support/clock";
+
+const NOW = frozenClock();
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -101,7 +104,7 @@ test("a merged task whose agent still works says merged", async () => {
   const { settle, row } = await boot();
   store.updateTask(ID, {
     agent_state: "working",
-    merged_at: new Date().toISOString(),
+    merged_at: NOW.toISOString(),
   });
   await settle();
   expect(row()[1]).toContain("merged, ag");

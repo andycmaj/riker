@@ -4,6 +4,9 @@ import * as store from "@riker/core/store";
 import { Verdict } from "@riker/core/types";
 import { config, fakeBrain, freshHome } from "@riker/core/test/support/helpers";
 import { askVerdict } from "../src/triage";
+import { frozenClock } from "@riker/core/test/support/clock";
+
+const NOW = frozenClock();
 
 beforeEach(() => freshHome());
 
@@ -26,11 +29,11 @@ test("triage's model call is spent as triage", async () => {
     authorName: "Ruth",
     title: "#eng",
     body: "fyi",
-    receivedAt: new Date().toISOString(),
+    receivedAt: NOW.toISOString(),
     meta: { channel: "C1", ts: "1" },
   })!;
   await askVerdict(m, [m], null, config());
-  expect(store.spendByRole(localDay(new Date())).map((r) => r.role)).toEqual([
+  expect(store.spendByRole(localDay(NOW)).map((r) => r.role)).toEqual([
     "triage",
   ]);
 });

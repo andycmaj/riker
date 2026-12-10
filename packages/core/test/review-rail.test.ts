@@ -14,6 +14,9 @@ import {
 } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 beforeEach(() => {
   freshHome();
@@ -100,7 +103,7 @@ describe("a Code Review task on the rail", () => {
       queue: PrQueue.none,
       queue_position: null,
       queue_reason: null,
-      fetched_at: new Date().toISOString(),
+      fetched_at: NOW.toISOString(),
       error: null,
     });
     return t;
@@ -112,7 +115,7 @@ describe("a Code Review task on the rail", () => {
       tasks: store.listTasks(),
       pendingActions: new Set(),
       lastHeard: new Map(),
-      now: new Date(),
+      now: NOW,
       prs,
       prStates: states,
       reviews,

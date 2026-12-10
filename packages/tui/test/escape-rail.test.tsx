@@ -72,8 +72,8 @@ async function boot(keys?: KeysConfig, split?: { focused: boolean }) {
     await settle();
   };
   const until = async (ok: () => boolean) => {
-    const end = Date.now() + 3000;
-    while (!ok() && Date.now() < end) {
+    const end = performance.now() + 3000;
+    while (!ok() && performance.now() < end) {
       await settle(20);
     }
     return ok();

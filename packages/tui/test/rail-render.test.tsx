@@ -11,6 +11,9 @@ import * as store from "@riker/core/store";
 import { SOURCE_MARK } from "@riker/core/rail";
 import { reviewNodes } from "@riker/core/reviews";
 import { SEEN_AFTER_MS } from "../src/context/riker";
+import { frozenClock } from "@riker/core/test/support/clock";
+
+const NOW = frozenClock();
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -207,7 +210,7 @@ test("a followed Slack thread is a nested row with its source mark", async () =>
     authorName: "bob",
     title: "#infra",
     body: "certs expire friday",
-    receivedAt: new Date().toISOString(),
+    receivedAt: NOW.toISOString(),
   });
   await settle();
   const lines = rail();
@@ -286,7 +289,7 @@ test("a review waiting on a PR is a row under it, its mark the verdict", async (
           id: 7,
           state: "CHANGES_REQUESTED",
           body: "Needs a test.",
-          submittedAt: new Date(Date.now() - 2.5 * 3600_000).toISOString(),
+          submittedAt: new Date(NOW.getTime() - 2.5 * 3600_000).toISOString(),
           author: "octo",
           bot: false,
           commit: null,
@@ -309,7 +312,7 @@ test("a review waiting on a PR is a row under it, its mark the verdict", async (
         ignoreBots: new Set(),
       },
     ),
-    new Date().toISOString(),
+    NOW.toISOString(),
   );
   await settle();
   const lines = rail();

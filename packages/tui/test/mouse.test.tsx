@@ -103,8 +103,8 @@ async function boot(
     lines()[at(words, from, to).y];
   const onRail = () => /f filter · /.test(frame());
   const until = async (ok: () => boolean) => {
-    const end = Date.now() + 3000;
-    while (!ok() && Date.now() < end) {
+    const end = performance.now() + 3000;
+    while (!ok() && performance.now() < end) {
       await settle(20);
     }
     return ok();

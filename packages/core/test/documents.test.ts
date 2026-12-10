@@ -24,6 +24,9 @@ import { maybePr, parseSubject, projectNode, taskNode } from "../src/subjects";
 import * as store from "../src/store";
 import { Kind, NoteLabel, TurnRole, Verdict } from "../src/types";
 import { freshHome } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 beforeEach(() => freshHome());
 
@@ -504,7 +507,7 @@ describe("from the store", () => {
       authorName: "Sam",
       title: "t",
       body: "ticket https://msg.test/m",
-      receivedAt: new Date().toISOString(),
+      receivedAt: NOW.toISOString(),
       meta: { channel: "slack" },
     })!;
     store.fileMessage(message.id, Verdict.task, "test", task.id);

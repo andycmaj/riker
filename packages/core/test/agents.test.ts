@@ -29,6 +29,9 @@ import {
   TurnRole,
 } from "../src/types";
 import { fakeBrain, freshHome, withLimit, config } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 // A plugin's kind of draft, as core sees one: built from the last message,
 // where it goes read from that message.
@@ -63,7 +66,7 @@ function slackTask(): number {
     authorName: "Ruth",
     title: "#renewals",
     body: "How many seats do we need?",
-    receivedAt: new Date().toISOString(),
+    receivedAt: NOW.toISOString(),
     meta: { channel: "C1", ts: "111.1" },
   })!;
   store.fileMessage(m.id, "reply", "question", t.id);

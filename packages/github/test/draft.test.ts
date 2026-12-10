@@ -6,6 +6,9 @@ import { Kind } from "@riker/core/types";
 import { GithubClient } from "../src/client";
 import { githubComment } from "../src/draft";
 import { githubPlugin } from "../src/index";
+import { frozenClock } from "@riker/core/test/support/clock";
+
+const NOW = frozenClock();
 
 beforeEach(() => freshHome());
 
@@ -23,7 +26,7 @@ function issueTask(type: string) {
     authorName: "erin",
     title: "",
     body: "x",
-    receivedAt: new Date().toISOString(),
+    receivedAt: NOW.toISOString(),
     meta: { repo: "a/b", number: 3, type },
   })!;
   store.fileMessage(m.id, "general", "", t.id);

@@ -5,6 +5,9 @@ import * as store from "@riker/core/store";
 import { freshHome } from "@riker/core/test/support/helpers";
 import { Kind } from "@riker/core/types";
 import { rikerPlugins } from "../src/plugins";
+import { frozenClock } from "@riker/core/test/support/clock";
+
+const NOW = frozenClock();
 
 beforeEach(() => freshHome());
 
@@ -23,7 +26,7 @@ test("a real Riker's plugins draft a coding agent's reply on its thread", () => 
     authorName: "marcus",
     title: "",
     body: "CSV import fails on a BOM",
-    receivedAt: new Date().toISOString(),
+    receivedAt: NOW.toISOString(),
     meta: { repo: "a/b", number: 201, type: "Issue" },
   })!;
   store.fileMessage(m.id, "coding", "", t.id);

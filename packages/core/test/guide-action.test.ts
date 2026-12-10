@@ -42,6 +42,9 @@ import {
 } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 describe("the guide action", () => {
   let saved: { file: string; cwd: string; pr?: string }[];
@@ -491,7 +494,7 @@ describe("the guide action", () => {
     const look = () => {
       const turn = store.latestActionTurns().get(task.id)!;
       seen.push(
-        `${turn.status} | ${turn.progress} | ${actionRailWord(turn, new Date())!.text}`,
+        `${turn.status} | ${turn.progress} | ${actionRailWord(turn, NOW)!.text}`,
       );
     };
     setBrain(async (call): Promise<BrainResult> => {
@@ -539,13 +542,15 @@ describe("the guide action", () => {
     ]);
     const turn = store.latestActionTurns().get(task.id)!;
     expect(turn.status).toBe("done");
-    expect(actionRailWord(turn, new Date())).toEqual({
+    expect(actionRailWord(turn, NOW)).toEqual({
       text: "guide done",
       running: false,
       failed: false,
     });
     // The rail lets it go after a while.
-    expect(actionRailWord(turn, new Date(Date.now() + 3 * 60_000))).toBeNull();
+    expect(
+      actionRailWord(turn, new Date(NOW.getTime() + 3 * 60_000)),
+    ).toBeNull();
   });
 
   test("a failed guide keeps the stage it stopped at, and the rail says it failed", async () => {
@@ -581,7 +586,7 @@ describe("the guide action", () => {
     const turn = store.latestActionTurns().get(task.id)!;
     expect(turn.status).toBe("failed");
     expect(turn.progress).toBe("saving to Plannotator");
-    expect(actionRailWord(turn, new Date())).toEqual({
+    expect(actionRailWord(turn, NOW)).toEqual({
       text: "guide failed",
       running: false,
       failed: true,

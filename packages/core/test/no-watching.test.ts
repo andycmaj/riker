@@ -8,6 +8,9 @@ import { buildRail } from "../src/rail";
 import * as store from "../src/store";
 import { Kind, TaskStatus, Verdict } from "../src/types";
 import { freshHome } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 beforeEach(() => freshHome());
 
@@ -34,7 +37,7 @@ test("an old database's watched task stays, open and ordinary", () => {
     tasks: store.listTasks(),
     pendingActions: new Set(),
     lastHeard: new Map(),
-    now: new Date(),
+    now: NOW,
   });
   expect(rail.map((s) => s.section)).toEqual(["tasks"]);
   expect(rail[0].items.map((i) => i.key)).toEqual([`t${t.id}`]);

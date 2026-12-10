@@ -11,6 +11,9 @@ import { App } from "../src/app";
 import * as store from "@riker/core/store";
 import { TaskStatus } from "@riker/core/types";
 import { installFixture } from "@riker/fixtures/demo";
+import { frozenClock } from "@riker/core/test/support/clock";
+
+const NOW = frozenClock();
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -98,7 +101,7 @@ test("go to hides done work until tab shows it, and keeps the choice", async () 
     .find((t) => t.title.startsWith("Badge printer"))!;
   store.updateTask(badge.id, {
     status: TaskStatus.dropped,
-    closed_at: new Date().toISOString(),
+    closed_at: NOW.toISOString(),
     closed_by: "you",
   });
 

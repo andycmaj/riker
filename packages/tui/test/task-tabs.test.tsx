@@ -47,8 +47,8 @@ async function boot() {
     await settle();
   };
   const frameWith = async (want: string, ms = 3000) => {
-    const end = Date.now() + ms;
-    while (!frame().includes(want) && Date.now() < end) {
+    const end = performance.now() + ms;
+    while (!frame().includes(want) && performance.now() < end) {
       await settle(20);
     }
     return frame();

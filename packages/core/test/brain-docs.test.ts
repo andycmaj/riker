@@ -54,6 +54,9 @@ import { docDraftsDir } from "../src/paths";
 import { REAL_JOB } from "./support/doc-fixture";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig, config } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 // The shipped SOUL.md and COUNSEL.md before PERSONA.md.
 const OLD_SOUL = `# SOUL
@@ -287,7 +290,7 @@ describe("proposals", () => {
       tasks: store.listTasks(),
       pendingActions: new Set(),
       lastHeard: new Map(),
-      now: new Date(),
+      now: NOW,
     });
     expect(sections.map((s) => s.section)).toEqual([Section.system]);
   });
@@ -382,7 +385,7 @@ describe("the daily doc pass", () => {
         { title: "Teach CODING.md to run lint", body: "Agents skip lint." },
       ],
     }));
-    const result = await runDocPass(config(), new Date());
+    const result = await runDocPass(config(), NOW);
     expect(result.proposed).toBe(1);
     expect(result.ideas).toBe(1);
     const [task] = systemTasks();
@@ -422,7 +425,9 @@ describe("the daily doc pass", () => {
         },
       ],
     }));
-    expect((await runDocPass(config(), new Date(), true)).proposed).toBe(1);
+    // Before its Watching lines are 30 days stale, which archives them.
+    const at = new Date("2026-11-13T09:00:00Z");
+    expect((await runDocPass(config(), at, true)).proposed).toBe(1);
     const [task] = systemTasks();
 
     const engine = new Engine({ config: testConfig() });
@@ -463,7 +468,7 @@ describe("the daily doc pass", () => {
         },
       ],
     }));
-    expect((await runDocPass(config(), new Date(), true)).proposed).toBe(0);
+    expect((await runDocPass(config(), NOW, true)).proposed).toBe(0);
     fakeBrain(() => ({
       edits: [
         {
@@ -474,7 +479,7 @@ describe("the daily doc pass", () => {
         },
       ],
     }));
-    expect((await runDocPass(config(), new Date(), true)).proposed).toBe(0);
+    expect((await runDocPass(config(), NOW, true)).proposed).toBe(0);
     expect(systemTasks()).toHaveLength(0);
   });
 
@@ -512,7 +517,7 @@ describe("the daily doc pass", () => {
     fakeBrain(() => ({
       edits: [{ doc: "STYLE.md", text: "y".repeat(500), reason: "longer" }],
     }));
-    expect((await runDocPass(config(), new Date(), true)).proposed).toBe(0);
+    expect((await runDocPass(config(), NOW, true)).proposed).toBe(0);
   });
 });
 

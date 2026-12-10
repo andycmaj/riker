@@ -69,8 +69,8 @@ async function mountTerm(request: Omit<TermRequest, "id" | "title" | "kind">) {
   const frames: string[] = [];
   const frameWith = async (want: string, ms = 3000) => {
     let text = "";
-    const end = Date.now() + ms;
-    while (!text.includes(want) && Date.now() < end) {
+    const end = performance.now() + ms;
+    while (!text.includes(want) && performance.now() < end) {
       await Bun.sleep(20);
       await setup.renderOnce();
       text = setup.captureCharFrame();
@@ -132,8 +132,8 @@ test("LinkMark animates only while connecting, with motion on", async () => {
   );
   destroy = () => setup.renderer.destroy();
   const seen = new Set<string>();
-  const end = Date.now() + 1500;
-  while (seen.size < 2 && Date.now() < end) {
+  const end = performance.now() + 1500;
+  while (seen.size < 2 && performance.now() < end) {
     await Bun.sleep(50);
     await setup.renderOnce();
     const mark = Array.from(setup.captureCharFrame()).find((c) =>

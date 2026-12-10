@@ -8,6 +8,9 @@ import * as store from "../src/store";
 import { Kind, SessionKind, TaskStatus, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
+import { frozenClock } from "./support/clock";
+
+const NOW = frozenClock();
 
 let engine: Engine;
 
@@ -36,7 +39,7 @@ function laneOfTask(id: number) {
       tasks: store.listTasks(),
       pendingActions: new Set(),
       lastHeard: new Map(),
-      now: new Date(),
+      now: NOW,
       blockers: store.allBlockers(),
     }),
   ).find((i) => i.key === `t${id}`);

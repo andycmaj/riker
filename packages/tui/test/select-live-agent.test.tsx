@@ -72,8 +72,8 @@ async function boot(options: { refuse?: boolean } = {}) {
     await settle();
   };
   const until = async (ok: () => boolean) => {
-    const end = Date.now() + 3000;
-    while (!ok() && Date.now() < end) {
+    const end = performance.now() + 3000;
+    while (!ok() && performance.now() < end) {
       await settle(10);
     }
     return ok();

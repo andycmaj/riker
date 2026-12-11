@@ -10,7 +10,7 @@ import { useRiker } from "../context/riker";
 import { useTerminals } from "../context/terminals";
 import { isClosed, taskRef } from "@riker/core/rows";
 import { AgentState, Kind } from "@riker/core/types";
-import type { HelpCtx } from "../keymap";
+import { KEY_GROUP_EMPTY, type HelpCtx } from "../keymap";
 import { Canvas, showsTabs } from "./canvas";
 import { tabFor, TaskTab } from "./task-tabs";
 import { RikerFooter, WHICH_KEY_INSET } from "./footer";
@@ -21,7 +21,6 @@ import { actionsFor } from "@riker/core/task-actions";
 import { OPEN_REVIEW_TITLE } from "@riker/core/guide-turn";
 import { overseerCandidates } from "@riker/core/manager";
 import { noteRef } from "@riker/core/task-notes";
-import { LinkKeysPopup } from "./link-keys-popup";
 import { LINK_COMMANDS, linkDigit, linkLabel, rowLinks } from "../link-keys";
 
 export function ChatMode() {
@@ -310,11 +309,8 @@ export function ChatMode() {
     prLens: riker.lens() === RailLens.prs,
     reviewsLens: riker.lens() === RailLens.reviews,
     attached: terminals.attached() !== null,
-    links: linksHere()?.length ?? 0,
+    linkTitles: (linksHere() ?? []).map(linkLabel),
   }));
-  // LinkKeysPopup names l's keys by each link's title; without the links,
-  // which-key finds none of them and stays out of its way.
-  const whichKeyCtx = () => ({ ...ctx(), links: 0 });
 
   return (
     <box
@@ -334,12 +330,8 @@ export function ChatMode() {
         </box>
       </box>
       <WhichKey
-        ctx={whichKeyCtx}
-        left={canvasLeft() + WHICH_KEY_INSET}
-        bottom={3}
-      />
-      <LinkKeysPopup
-        links={linksHere}
+        ctx={ctx}
+        empty={KEY_GROUP_EMPTY}
         left={canvasLeft() + WHICH_KEY_INSET}
         bottom={3}
       />

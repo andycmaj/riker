@@ -25,7 +25,9 @@ import {
   LINK_COMMANDS,
   LINK_MORE_KEY,
   LINK_PREFIX,
+  keyLabel,
   linkDigit,
+  moreLabel,
 } from "./link-keys";
 
 // What the footer needs to know to show only the moves that apply.
@@ -90,8 +92,9 @@ export interface HelpCtx {
   prLens?: boolean;
   // The rail shows the Code Reviews lens, not the tasks.
   reviewsLens?: boolean;
-  // How many links the task or project under the keys has (l and a digit).
-  links?: number;
+  // The titles of the links on the task or project under the keys, in
+  // their digits' order (l and a digit).
+  linkTitles?: string[];
 }
 
 // In tab order (g,w g,o g,k g,i g,$ g,d): Wins first.
@@ -180,6 +183,11 @@ export const KEY_GROUPS: KeyGroups = {
   [LINK_PREFIX]: "links",
 };
 
+// What which-key says on a prefix with nothing under it for this row.
+export const KEY_GROUP_EMPTY: Record<string, string> = {
+  [LINK_PREFIX]: "no links",
+};
+
 // Movement in a list: vim's, with g,g for the top since g starts sequences.
 const listNav = (): BindingSpec<HelpCtx>[] => [
   { key: "j", cmd: Commands.NAV_DOWN, desc: "down" },
@@ -263,21 +271,28 @@ const railFilters: BindingSpec<HelpCtx>[] = [
 ];
 
 // l and a digit: the task's or project's links, numbered as they were added,
-// each key only where that many exist. Past ten, l,m picks from them all.
+// each key only where that many exist, which-key naming each by its title.
+// Past ten, l,m picks from them all.
+const linkCount = (c: HelpCtx) => c.linkTitles?.length ?? 0;
 const linkBindings: BindingSpec<HelpCtx>[] = [
   ...LINK_COMMANDS.map((cmd, i) => ({
     key: `${LINK_PREFIX},${linkDigit(i)}`,
     cmd,
     help: "open link",
     desc: "open a link on the task or project by its number (0 is the tenth; the popup names each)",
-    relevant: (c: HelpCtx) => (c.links ?? 0) > i,
+    relevant: (c: HelpCtx) => linkCount(c) > i,
+    label: (c: HelpCtx) => {
+      const title = c.linkTitles?.[i];
+      return title === undefined ? null : keyLabel(title);
+    },
   })),
   {
     key: `${LINK_PREFIX},${LINK_MORE_KEY}`,
     cmd: Commands.LINK_MORE,
     help: "all links",
     desc: `pick from every link on the task or project (past ${LINK_COMMANDS.length})`,
-    relevant: (c: HelpCtx) => (c.links ?? 0) > LINK_COMMANDS.length,
+    relevant: (c: HelpCtx) => linkCount(c) > LINK_COMMANDS.length,
+    label: (c: HelpCtx) => moreLabel(linkCount(c)),
   },
 ];
 

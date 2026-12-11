@@ -149,7 +149,7 @@ const PLACES: {
     where:
       "Chat, the rail's cursor on a chat task with two links, whose reply waits for your d y",
     scopes: ["rail", "app"],
-    ctx: { ...task, hasDraft: true, links: 2 },
+    ctx: { ...task, hasDraft: true, linkTitles: ["Design doc", "Runbook"] },
   },
   {
     id: "rail-coding",
@@ -164,7 +164,12 @@ const PLACES: {
     title: "Rail · a project",
     where: "Chat, the rail's cursor on a project heading with a link",
     scopes: ["rail", "app"],
-    ctx: { ...quiet, item: "project", inProject: true, links: 1 },
+    ctx: {
+      ...quiet,
+      item: "project",
+      inProject: true,
+      linkTitles: ["Roadmap"],
+    },
   },
   {
     id: "home",

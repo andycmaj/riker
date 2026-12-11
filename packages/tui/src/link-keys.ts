@@ -1,9 +1,8 @@
 // l then a digit opens one of the links on the row the keys act on: a
 // task's or a project's (its `refs` edges, in the order they were added).
 // The digits number them 1 to 9, then 0 for the tenth; past ten, l,m picks
-// from all of them. The keymap binds these; the popup that names each link
-// by its title is components/link-keys-popup.tsx, since which-key's own
-// popup only knows a binding's fixed words.
+// from all of them. The keymap binds these, and which-key names each digit
+// by its link's title (a binding's `label`, read from HelpCtx.linkTitles).
 
 import type { LinkRow } from "@riker/core/types";
 import type { RailItem } from "@riker/core/rail";
@@ -54,23 +53,19 @@ export function linkLabel(link: LinkRow): string {
   return link.title?.trim() || link.url.replace(/^https?:\/\//, "");
 }
 
-export interface LinkEntry {
-  key: string;
-  label: string;
+// A title past this is cut in which-key, so a long one never widens the
+// popup past the Canvas.
+const KEY_LABEL_MAX = 56;
+
+export function keyLabel(title: string): string {
+  return title.length > KEY_LABEL_MAX
+    ? `${title.slice(0, KEY_LABEL_MAX - 1)}…`
+    : title;
 }
 
-// The popup's lines: one per link a digit reaches, then how many more
-// l,m picks from.
-export function linkEntries(links: LinkRow[]): {
-  entries: LinkEntry[];
-  more: number;
-} {
-  const reached = links.slice(0, LINK_COMMANDS.length);
-  return {
-    entries: reached.map((l, i) => ({
-      key: linkDigit(i),
-      label: linkLabel(l),
-    })),
-    more: links.length - reached.length,
-  };
+// What which-key says on l,m: how many links the digits leave out, or
+// nothing (the key is hidden) while they reach every one.
+export function moreLabel(count: number): string | null {
+  const more = count - LINK_COMMANDS.length;
+  return more > 0 ? `+${more} more: pick from all` : null;
 }

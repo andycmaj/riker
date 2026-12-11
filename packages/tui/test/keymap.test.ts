@@ -15,6 +15,7 @@ import {
   actionKeys,
   buildKeymap,
   helpBindings,
+  KEY_GROUP_EMPTY,
   KEY_GROUPS,
   keyTiming,
   keymap,
@@ -169,11 +170,14 @@ test("l starts sequences only on the rail and the Canvas", () => {
   ]);
 });
 
+const titles = (n: number) =>
+  Array.from({ length: n }, (_, i) => `Doc ${i + 1}`);
+
 test("l lists a digit per link the row has, 0 for the tenth, m past it", () => {
   const links = (n: number) =>
-    [...shown(["rail", "app"], { ...quiet, links: n }).keys()].filter((k) =>
-      k.startsWith("l,"),
-    );
+    [
+      ...shown(["rail", "app"], { ...quiet, linkTitles: titles(n) }).keys(),
+    ].filter((k) => k.startsWith("l,"));
   expect(links(0)).toEqual([]);
   expect(links(2)).toEqual(["l,1", "l,2"]);
   expect(links(10)).toContain("l,0");
@@ -184,16 +188,46 @@ test("l lists a digit per link the row has, 0 for the tenth, m past it", () => {
     ...base(),
     item: "project",
     inProject: true,
-    links: 1,
+    linkTitles: titles(1),
   });
   expect(onProject.get("l,1")).toBe(Commands.LINK_1);
 });
 
-test("the footer folds the links into l, only where there are some", () => {
-  expect(footer(["rail", "app"], { ...quiet, links: 3 }).get("l")).toBe(
-    "links",
+test("which-key names each link key by its title, or says there are none", () => {
+  const reachable = ["rail", "app"].flatMap((scope) =>
+    getScopeBindings(keymap, scope),
   );
-  expect(footer(["rail", "app"], { ...quiet, links: 0 }).has("l")).toBe(false);
+  const popup = (linkTitles: string[]) =>
+    whichKeyEntries(
+      reachable,
+      "l",
+      KEY_GROUPS,
+      { ...quiet, linkTitles },
+      {
+        empty: KEY_GROUP_EMPTY,
+      },
+    ).map((e) => `${e.key} ${e.desc}`);
+  expect(popup(["Design doc", "Incident thread"])).toEqual([
+    "1 Design doc",
+    "2 Incident thread",
+  ]);
+  const twelve = popup(titles(12));
+  expect(twelve).toHaveLength(11);
+  expect(twelve[9]).toBe("0 Doc 10");
+  expect(twelve[10]).toBe("m +2 more: pick from all");
+  expect(popup([])).toEqual([" no links"]);
+  const long = popup(["x".repeat(80)])[0] ?? "";
+  expect(long.length).toBeLessThan(60);
+  expect(long.endsWith("…")).toBe(true);
+});
+
+test("the footer folds the links into l, only where there are some", () => {
+  expect(
+    footer(["rail", "app"], { ...quiet, linkTitles: titles(3) }).get("l"),
+  ).toBe("links");
+  expect(footer(["rail", "app"], { ...quiet, linkTitles: [] }).has("l")).toBe(
+    false,
+  );
 });
 
 // ctrl+j/m/i/h are the newline, Enter, Tab and Backspace bytes, ctrl+b is

@@ -609,8 +609,9 @@ Tests live beside their package (`packages/<name>/test/`).
   own sequence and `relevant` only hides it where it does nothing;
   `packages/tui/test/keymap.test.ts` checks both, and that no group starts
   with a movement key (`l` moves only on the Board, so it is the links
-  group on the rail and the Canvas: `l,1`..`l,0`, `link-keys.ts`). A key that does one thing per Board tab (Enter, `/`,
-  `h/l`, `g,t`) is one command whose handler asks the tab (`first` in
+  group on the rail and the Canvas: `l,1`..`l,0`, `link-keys.ts`, each
+  named in which-key by its binding's `label`). A key that does one thing
+  per Board tab (Enter, `/`, `h/l`, `g,t`) is one command whose handler asks the tab (`first` in
   `board-mode.tsx`). Each mode (Chat, Board) has its own `FocusProvider`.
   `TerminalsProvider` sits above both, so PTYs survive the switch. A view's
   own `KeyHints` read the key from the live table (`useKeyFor`), so an

@@ -1,7 +1,7 @@
 // l and a digit open the links on the task or project under the keys: the
 // numbering (1 to 9, then 0, then l,m), the links read for a task and for a
-// project, the popup that names each by its title, and the open itself,
-// pressed through the real keymap on the demo day.
+// project, which-key naming each by its title, and the open itself, pressed
+// through the real keymap on the demo day.
 
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -15,12 +15,12 @@ import * as store from "@riker/core/store";
 import type { LinkRow } from "@riker/core/types";
 import {
   LINK_COMMANDS,
+  keyLabel,
   linkDigit,
-  linkEntries,
   linkLabel,
+  moreLabel,
   rowLinks,
 } from "../src/link-keys";
-import { linkPopupLines } from "../src/components/link-keys-popup";
 
 const link = (n: number, title: string | null = `Doc ${n}`): LinkRow => ({
   subject_key: `url:https://example.com/${n}`,
@@ -40,21 +40,11 @@ test("a link is named by its title, else its address without the scheme", () => 
   expect(linkLabel(link(3, "  "))).toBe("example.com/3");
 });
 
-test("past ten links the popup counts the rest for l,m", () => {
-  const links = Array.from({ length: 12 }, (_, i) => link(i + 1));
-  const { entries, more } = linkEntries(links);
-  expect(entries).toHaveLength(10);
-  expect(entries[9]).toEqual({ key: "0", label: "Doc 10" });
-  expect(more).toBe(2);
-  const lines = linkPopupLines(links);
-  expect(lines.at(-1)).toEqual({ key: "m", desc: "+2 more: pick from all" });
-});
-
-test("with no links the popup says so rather than showing nothing", () => {
-  expect(linkPopupLines([])).toEqual([
-    { key: "", desc: "no links", muted: true },
-  ]);
-  expect(linkPopupLines([link(1)])).toEqual([{ key: "1", desc: "Doc 1" }]);
+test("past ten, l,m counts the rest; a long title is cut", () => {
+  expect(moreLabel(10)).toBeNull();
+  expect(moreLabel(12)).toBe("+2 more: pick from all");
+  expect(keyLabel("Doc 1")).toBe("Doc 1");
+  expect(keyLabel("x".repeat(80))).toHaveLength(56);
 });
 
 let destroy: (() => void) | undefined;

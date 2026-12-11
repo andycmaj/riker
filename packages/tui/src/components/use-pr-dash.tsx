@@ -9,6 +9,7 @@ import { useToast } from "../context/toast";
 import { useRiker, ViewMode } from "../context/riker";
 import { useTerminals } from "../context/terminals";
 import { taskPr, type PrRef } from "@riker/core/pr";
+import { baseKey } from "@riker/core/rail";
 import { taskRef } from "@riker/core/rows";
 import type { TaskRow } from "@riker/core/types";
 
@@ -50,7 +51,12 @@ export function usePrDash() {
       return;
     }
     riker.setMode(ViewMode.chat);
-    riker.selectTask(task.id);
+    // The cursor stays on the PR row it was opened from, so the key on the
+    // next PR row is one j away.
+    const cursor = riker.cursorKey();
+    riker.select(
+      cursor && baseKey(cursor) === `t${task.id}` ? cursor : `t${task.id}`,
+    );
     closeOthers(task.id);
     showing.set(task.id, pr.url);
     terminals.open({

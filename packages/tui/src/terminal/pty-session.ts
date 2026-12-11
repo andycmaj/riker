@@ -3,11 +3,22 @@
 // it, and live sessions are killed when the app exits for any reason,
 // including the terminal closing (SIGHUP), so nothing is left behind: a
 // program may start helpers off the terminal, where no hangup reaches them
-// (nvim's TUI runs its `nvim --embed` server in a session of its own).
+// (nvim's TUI runs its `nvim --embed` server in a session of its own), and
+// a helper can wedge in its own exit, where SIGTERM does nothing more (an
+// nvim plugin waiting forever on the way out), so what outlives a grace
+// gets SIGKILL.
 
 import type { Subprocess } from "bun";
 
+// How long a process asked to stop (SIGTERM) has before SIGKILL.
+export const KILL_GRACE_MS = 1500;
+// How long the app's exit waits for its programs before leaving the rest
+// to a reaper.
+const EXIT_WAIT_MS = 100;
+
 const live = new Set<PtySession>();
+// Asked to stop, not yet past their grace: the app's exit reaps these too.
+const ending = new Set<number>();
 let hooksInstalled = false;
 
 function installExitHooks(): void {
@@ -15,10 +26,31 @@ function installExitHooks(): void {
     return;
   }
   hooksInstalled = true;
+  // The app is going and its timers with it: a reaper of its own, deaf to
+  // the signals that end the app, kills what is left after the grace.
   const killAll = () => {
-    for (const session of live) {
-      session.kill();
+    const asked = [...live].flatMap((session) => {
+      const pids = session.treeSync();
+      signal(pids, "SIGTERM");
+      return pids;
+    });
+    let pids = [...new Set([...asked, ...ending])];
+    const end = performance.now() + EXIT_WAIT_MS;
+    while (pids.length > 0 && performance.now() < end) {
+      Bun.sleepSync(10);
+      pids = living(readSync(statOf(pids)));
     }
+    if (pids.length === 0) {
+      return;
+    }
+    Bun.spawn(
+      [
+        "sh",
+        "-c",
+        `trap '' HUP INT TERM; sleep ${KILL_GRACE_MS / 1000}; kill -9 ${pids.join(" ")} 2>/dev/null`,
+      ],
+      { stdio: ["ignore", "ignore", "ignore"] },
+    ).unref();
   };
   process.on("exit", killAll);
   process.on("SIGHUP", () => {
@@ -27,27 +59,68 @@ function installExitHooks(): void {
   });
 }
 
-// Every process under root, read from the process table at once: a parent
-// killed first would hand its children to init, out of reach.
-function descendants(root: number): number[] {
-  const r = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid="], {
+function signal(pids: number[], sig: NodeJS.Signals): void {
+  for (const pid of pids) {
+    try {
+      process.kill(pid, sig);
+    } catch {
+      // already gone
+    }
+  }
+}
+
+const TABLE = ["ps", "-A", "-o", "pid=,ppid="];
+const statOf = (pids: number[]) => [
+  "ps",
+  "-o",
+  "pid=,stat=",
+  "-p",
+  pids.join(","),
+];
+
+function readSync(argv: string[]): string {
+  return Bun.spawnSync(argv, {
     stdout: "pipe",
     stderr: "ignore",
-  });
+  }).stdout.toString();
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// From statOf: the ones still running. A zombie (ended, not yet reaped) is
+// not: the app's own children stay zombies while its exit blocks.
+function living(stats: string): number[] {
+  const out: number[] = [];
+  for (const line of stats.split("\n")) {
+    const [pid, stat] = line.trim().split(/\s+/);
+    if (pid && stat && !stat.startsWith("Z")) {
+      out.push(Number(pid));
+    }
+  }
+  return out;
+}
+
+// From TABLE: root and every process under it. The table is read once,
+// before any signal: a parent killed first would hand its children to
+// init, out of reach.
+function tree(root: number, table: string): number[] {
   const children = new Map<number, number[]>();
-  for (const line of r.stdout.toString().split("\n")) {
+  for (const line of table.split("\n")) {
     const [pid, ppid] = line.trim().split(/\s+/).map(Number);
     if (pid && ppid) {
       children.set(ppid, [...(children.get(ppid) ?? []), pid]);
     }
   }
-  const out: number[] = [];
-  const queue = [root];
-  for (let pid = queue.shift(); pid !== undefined; pid = queue.shift()) {
-    for (const child of children.get(pid) ?? []) {
-      out.push(child);
-      queue.push(child);
-    }
+  const out = [root];
+  for (let i = 0; i < out.length; i++) {
+    out.push(...(children.get(out[i]!) ?? []));
   }
   return out;
 }
@@ -111,18 +184,34 @@ export class PtySession {
   }
 
   kill(): void {
-    this.killed = true;
-    if (!this.running) {
+    if (this.killed) {
       return;
     }
-    const under = descendants(this.proc.pid);
-    this.proc.kill();
-    for (const pid of under) {
-      try {
-        process.kill(pid, "SIGTERM");
-      } catch {
-        // already gone
-      }
+    this.killed = true;
+    if (this.running) {
+      void this.end(this.proc.pid);
     }
+  }
+
+  // The table is read before the child is signalled, and the child is
+  // signalled at once: a client left running a moment longer (tmux attach)
+  // is still on its server when the caller moves on.
+  private async end(root: number): Promise<void> {
+    const pids = tree(root, readSync(TABLE));
+    for (const pid of pids) {
+      ending.add(pid);
+    }
+    signal(pids, "SIGTERM");
+    await Bun.sleep(KILL_GRACE_MS);
+    for (const pid of pids) {
+      ending.delete(pid);
+    }
+    // SIGKILL to a zombie does nothing, so no need to tell one apart.
+    signal(pids.filter(alive), "SIGKILL");
+  }
+
+  // The child and everything under it, read now, for the app's exit.
+  treeSync(): number[] {
+    return this.running ? tree(this.proc.pid, readSync(TABLE)) : [];
   }
 }

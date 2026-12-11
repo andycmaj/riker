@@ -70,7 +70,7 @@ other way (a new package gets a line in its `ALLOWED`).
   cell's recall by the line window and a haiku judge and its precision by a
   sonnet rater (each finding a bug, risk, nit or wrong against the code),
   and commit everything under `evals/`. The plan they follow is
-  `todos/review-evals-plan.md`.
+  `docs/todos/review-evals-plan.md`.
   From them the guide runs on sonnet at 100k by default;
   `actions.guide.model` and `actions.guide.batchChars` change them per
   deployment.

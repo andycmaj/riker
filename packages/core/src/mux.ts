@@ -348,6 +348,12 @@ const WINDOW_FORMAT = [
 ].join(SEP);
 
 export const VIEWER_PREFIX = `${CMD}-view-`;
+// What holds a viewer's first window open until the task's is linked in.
+// tmux runs a one-word command through default-shell -c, and that pane dies
+// the moment it is made: a shell can take the hangup before it is ready and
+// then wait forever reopening its terminal (zsh does), an orphan per viewer.
+// Two words, tmux execs cat itself, and cat goes with its pane.
+export const PLACEHOLDER_COMMAND = ["cat", "-"];
 // An aug from before the rename may still have a viewer session open.
 const LEGACY_VIEWER_PREFIX = `${LEGACY.cmd}-view-`;
 const WATCH_PREFIX = `${VIEWER_PREFIX}watch-`;
@@ -1004,13 +1010,12 @@ export class TmuxMux implements Mux {
       "-u",
       "TMUX",
       ...this.tmuxArgs(),
-      // cat holds the window open without starting your shell.
       "new-session",
       "-s",
       viewerName,
       "-n",
       placeholder,
-      "cat",
+      ...PLACEHOLDER_COMMAND,
       ";",
       "set-option",
       "status",

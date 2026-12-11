@@ -14,6 +14,7 @@ import { installFixture } from "@riker/fixtures/demo";
 import { EdgeKind } from "@riker/core/edges";
 import * as store from "@riker/core/store";
 import { Kind, NoteLabel, TurnRole } from "@riker/core/types";
+import { withClock } from "@riker/core/test/support/clock";
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -173,4 +174,53 @@ test("I lists the task's fields: no links, no story", async () => {
   expect(shown).not.toContain("info-link-0331");
   expect(shown).not.toContain("story-next-0331");
   expect(shown).not.toMatch(/^\s*Links\s*$/m);
+});
+
+test("Updates read as a timeline: newest first, relative times, a day's heading", async () => {
+  // Local times, so the day headings hold in any time zone.
+  const now = new Date(2026, 10, 13, 15, 0);
+  const ago = (min: number) =>
+    new Date(now.getTime() - min * 60_000).toISOString();
+  await withClock(now, async () => {
+    const { engine, frameWith, open, keep } = await boot();
+    engine.desk.newTask("Spacer 0410", Kind.task);
+    engine.desk.newTask("Spacer 0410b", Kind.task);
+    const task = engine.desk.newTask("Timeline 0410", Kind.task, "brief");
+    store.addTurn({
+      taskId: task.id,
+      role: TurnRole.you,
+      body: "older-ask-0410",
+      startedAt: ago(26 * 60),
+    });
+    store.addTurn({
+      taskId: task.id,
+      role: TurnRole.agent,
+      author: "agent",
+      body: "middle-answer-0410",
+      startedAt: ago(120),
+    });
+    store.addTurn({
+      taskId: task.id,
+      role: TurnRole.you,
+      body: "newest-line-0410",
+      startedAt: ago(3),
+    });
+    await open("Timeline 0410");
+    const shown = await frameWith("older-ask-0410");
+    keep("timeline");
+    const lines = shown.split("\n");
+    const row = (s: string) => lines.findIndex((l) => l.includes(s));
+    // Newest on top, each under its day.
+    expect(row("Today")).toBeGreaterThan(-1);
+    expect(row("Today")).toBeLessThan(row("newest-line-0410"));
+    expect(row("newest-line-0410")).toBeLessThan(row("middle-answer-0410"));
+    expect(row("middle-answer-0410")).toBeLessThan(row("Yesterday"));
+    expect(row("Yesterday")).toBeLessThan(row("older-ask-0410"));
+    // Each entry's marker and who, its time at the end of the line.
+    expect(lines[row("newest-line-0410") - 1]).toMatch(/● You\s+3m\s*/);
+    expect(lines.find((l) => l.includes("● agent"))).toMatch(/\s2h\s*/);
+    expect(lines[row("older-ask-0410") - 1]).toMatch(/● You\s+yesterday/);
+    // The rail runs beside the words.
+    expect(lines[row("newest-line-0410")]).toMatch(/│\s+newest-line-0410/);
+  });
 });

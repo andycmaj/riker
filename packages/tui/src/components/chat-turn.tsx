@@ -114,60 +114,93 @@ function IncomingTurn(props: { turn: TurnRow; width: number }) {
   );
 }
 
-function AgentTurn(props: {
+// How long a turn ran, or its live clock while it runs: spans for a
+// header line, the turn's own or the Updates timeline's.
+export function RunMeta(props: {
+  turn: TurnRow;
+  verb: string;
+  // An agent's turn counts its steps once done.
+  steps?: boolean;
+}) {
+  const theme = useTheme();
+  const riker = useRiker();
+  const key = useKeyFor();
+  const running = () => props.turn.status === "running";
+  const count = () => (props.steps ? turnSteps(props.turn).length : 0);
+  // the running clock needs the spinner's tick, not the 30s clock
+  const liveRan = () => {
+    riker.spinner();
+    return duration(props.turn.started_at, null, new Date());
+  };
+  // A turn left running by an earlier Riker has nothing here to cancel.
+  const cancellable = () =>
+    running() &&
+    props.turn.role === TurnRole.action &&
+    riker.actionRunning(props.turn.task_id);
+  return (
+    <>
+      <Show
+        when={running()}
+        fallback={
+          <span
+            style={{ fg: theme.textMuted }}
+          >{`ran ${duration(props.turn.started_at, props.turn.finished_at, riker.now())}`}</span>
+        }
+      >
+        <span
+          style={{ fg: theme.info }}
+        >{`${riker.spinner()} ${props.verb} ${liveRan()}`}</span>
+      </Show>
+      <Show when={!running() && count() > 0}>
+        <span style={{ fg: theme.textMuted }}>{` · ${count()} steps`}</span>
+      </Show>
+      <Show when={cancellable()}>
+        <span
+          style={{ fg: theme.textMuted }}
+        >{` · ${key(Commands.CANCEL_ACTION)} cancels`}</span>
+      </Show>
+    </>
+  );
+}
+
+export function AgentTurn(props: {
   turn: TurnRow;
   latest: boolean;
   width: number;
   flush?: boolean;
+  // Under a header someone else draws (the Updates timeline): no header,
+  // margin or indent of its own.
+  bare?: boolean;
 }) {
   const theme = useTheme();
   const riker = useRiker();
   const steps = createMemo(() => turnSteps(props.turn));
   const running = () => props.turn.status === "running";
   // A bubble already sets the answer off from its header.
-  const indent = () => (props.flush ? 0 : 2);
+  const indent = () => (props.flush || props.bare ? 0 : 2);
   const refusals = createMemo(() => refusalLines(steps()));
   const files = createMemo(() => parseFiles(props.turn.files));
   const action = createMemo(() =>
     props.turn.action ? (JSON.parse(props.turn.action) as DraftAction) : null,
   );
-  const ran = () =>
-    duration(props.turn.started_at, props.turn.finished_at, riker.now());
-  // the running clock needs the spinner's tick, not the 30s clock
-  const liveRan = () => {
-    riker.spinner();
-    return duration(props.turn.started_at, null, new Date());
-  };
 
   return (
     <box
       flexDirection="column"
-      marginBottom={props.flush ? 0 : 1}
-      paddingLeft={props.flush ? 0 : 1}
+      marginBottom={props.flush || props.bare ? 0 : 1}
+      paddingLeft={props.flush || props.bare ? 0 : 1}
     >
-      <text>
-        <span style={{ fg: theme.accent, attributes: 1 }}>
-          {props.turn.author || "agent"}
-        </span>
-        <span
-          style={{ fg: theme.textMuted }}
-        >{` · ${clock(props.turn.started_at)} · `}</span>
-        <Show
-          when={running()}
-          fallback={
-            <span style={{ fg: theme.textMuted }}>{`ran ${ran()}`}</span>
-          }
-        >
-          <span
-            style={{ fg: theme.info }}
-          >{`${riker.spinner()} working ${liveRan()}`}</span>
-        </Show>
-        <Show when={!running() && steps().length > 0}>
+      <Show when={!props.bare}>
+        <text>
+          <span style={{ fg: theme.accent, attributes: 1 }}>
+            {props.turn.author || "agent"}
+          </span>
           <span
             style={{ fg: theme.textMuted }}
-          >{` · ${steps().length} steps`}</span>
-        </Show>
-      </text>
+          >{` · ${clock(props.turn.started_at)} · `}</span>
+          <RunMeta turn={props.turn} verb="working" steps />
+        </text>
+      </Show>
 
       <Switch>
         <Match when={running()}>
@@ -288,55 +321,35 @@ export function ActionTurn(props: {
   turn: TurnRow;
   width: number;
   flush?: boolean;
+  // Under a header someone else draws: no header or rule of its own.
+  bare?: boolean;
 }) {
   const theme = useTheme();
-  const riker = useRiker();
   const steps = createMemo(() => turnSteps(props.turn));
   const refusals = createMemo(() => refusalLines(steps()));
   const files = createMemo(() => parseFiles(props.turn.files));
   const running = () => props.turn.status === "running";
-  const key = useKeyFor();
-  // A turn left running by an earlier Riker has nothing here to cancel.
-  const cancellable = () =>
-    running() && riker.actionRunning(props.turn.task_id);
-  const liveRan = () => {
-    riker.spinner();
-    return duration(props.turn.started_at, null, new Date());
-  };
+  const plain = () => props.flush || props.bare;
   return (
     <box
       flexDirection="column"
-      marginBottom={props.flush ? 0 : 1}
-      paddingLeft={props.flush ? 0 : 2}
-      border={props.flush ? false : ["left"]}
+      marginBottom={plain() ? 0 : 1}
+      paddingLeft={plain() ? 0 : 2}
+      border={plain() ? false : ["left"]}
       borderColor={theme.accent}
       borderStyle="single"
     >
-      <text>
-        <span style={{ fg: theme.accent, attributes: 1 }}>
-          {props.turn.about || props.turn.author}
-        </span>
-        <span
-          style={{ fg: theme.textMuted }}
-        >{` · action · ${clock(props.turn.started_at)} · `}</span>
-        <Show
-          when={running()}
-          fallback={
-            <span
-              style={{ fg: theme.textMuted }}
-            >{`ran ${duration(props.turn.started_at, props.turn.finished_at, riker.now())}`}</span>
-          }
-        >
+      <Show when={!props.bare}>
+        <text>
+          <span style={{ fg: theme.accent, attributes: 1 }}>
+            {props.turn.about || props.turn.author}
+          </span>
           <span
-            style={{ fg: theme.info }}
-          >{`${riker.spinner()} running ${liveRan()}`}</span>
-          <Show when={cancellable()}>
-            <span
-              style={{ fg: theme.textMuted }}
-            >{` · ${key(Commands.CANCEL_ACTION)} cancels`}</span>
-          </Show>
-        </Show>
-      </text>
+            style={{ fg: theme.textMuted }}
+          >{` · action · ${clock(props.turn.started_at)} · `}</span>
+          <RunMeta turn={props.turn} verb="running" />
+        </text>
+      </Show>
       {/* Where a staged run (the guide) is: above its steps, which scroll. */}
       <Show when={running() && props.turn.progress}>
         <text

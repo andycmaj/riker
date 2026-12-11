@@ -236,7 +236,12 @@ export type PrFetch = (prs: PrRef[]) => Promise<PrBatch>;
 // last event one more node per PR. The last reviews and inline threads
 // (each thread's first comment, to say which review opened it) are what a
 // batch costs: 9 points for 25 PRs (GitHub's dry run), 1 without them.
-export const PR_BATCH = 25;
+// They are also what makes a batch slow: 25 busy PRs took 6-9s and 340KB
+// (measured 2026-12-10), at GitHub's 10s GraphQL timeout, and past it the
+// whole batch fails as one (an empty answer). Ten take about 3.5s, and a
+// few batches go at once so a round costs one batch's wait, not their sum.
+export const PR_BATCH = 10;
+export const PR_PARALLEL = 4;
 
 const PR_FRAGMENT = `fragment pr on PullRequest {
   state isDraft reviewDecision mergeable mergeStateStatus baseRefName
@@ -567,8 +572,59 @@ export interface PrRefreshOptions {
   watch?: ReviewWatch;
 }
 
-// A batch at a time, and each answer says how much budget is left: under
-// the reserve, the round stops, and so does one that hit a rate limit.
+// One batch's answer into the round: each PR's read written, or why it
+// failed. A rate limit is not a failure: its PRs are left for later.
+function readBatch(
+  out: PrRefresh,
+  chunk: PrRef[],
+  answer: PromiseSettledResult<PrBatch>,
+  gate: GithubGate | undefined,
+  watched: Set<string>,
+  watch: ReviewWatch,
+): void {
+  if (answer.status === "rejected") {
+    const message = errorMessage(answer.reason);
+    log.warn("pr status failed", { prs: chunk.length, error: message });
+    if (ghTrouble(message) === GhTrouble.rateLimit) {
+      out.limited = message;
+      out.skipped += chunk.length;
+      return;
+    }
+    out.asked += chunk.length;
+    out.failed += chunk.length;
+    out.error = message;
+    for (const pr of chunk) {
+      store.markPrStale(prKey(pr), message);
+    }
+    return;
+  }
+  const batch = answer.value;
+  out.asked += chunk.length;
+  if (
+    batch.budget &&
+    (!out.budget || batch.budget.remaining < out.budget.remaining)
+  ) {
+    out.budget = batch.budget;
+  }
+  for (const pr of chunk) {
+    const got = batch.views.get(pr.url) ?? new Error("not in the answer");
+    if (got instanceof Error) {
+      log.warn("pr status failed", { pr: pr.url, error: got.message });
+      out.failed++;
+      out.error = got.message;
+      gate?.prFailed(pr.url);
+      store.markPrStale(prKey(pr), got.message);
+      continue;
+    }
+    gate?.prSucceeded(pr.url);
+    setFromView(pr, got, watched.has(prKey(pr)) ? watch : null);
+    out.ok++;
+  }
+}
+
+// A batch at a time, a wave of them side by side, and each answer says how
+// much budget is left: under the reserve, the round stops, and so does one
+// that hit a rate limit.
 export async function refreshPrStatuses(
   options: PrRefreshOptions,
 ): Promise<PrRefresh> {
@@ -606,50 +662,23 @@ export async function refreshPrStatuses(
       byKey.set(prKey(pr), { pr });
     }
   }
-  const wanted = [...byKey.values()];
+  const wanted = [...byKey.values()].map((w) => w.pr);
+  const chunks: PrRef[][] = [];
   for (let i = 0; i < wanted.length; i += PR_BATCH) {
-    const chunk = wanted.slice(i, i + PR_BATCH);
+    chunks.push(wanted.slice(i, i + PR_BATCH));
+  }
+  // A wave of batches at a time: the budget and a rate limit are read
+  // between waves, so a round overshoots the reserve by one wave at most.
+  for (let i = 0; i < chunks.length; i += PR_PARALLEL) {
+    const wave = chunks.slice(i, i + PR_PARALLEL);
     if (out.limited || (out.budget && out.budget.remaining < reserve)) {
-      out.skipped += chunk.length;
+      out.skipped += wave.flat().length;
       continue;
     }
-    out.asked += chunk.length;
-    let batch: PrBatch;
-    try {
-      batch = await fetch(chunk.map((c) => c.pr));
-    } catch (err) {
-      const message = errorMessage(err);
-      log.warn("pr status failed", { prs: chunk.length, error: message });
-      if (ghTrouble(message) === GhTrouble.rateLimit) {
-        out.limited = message;
-        out.asked -= chunk.length;
-        out.skipped += chunk.length;
-        continue;
-      }
-      out.failed += chunk.length;
-      out.error = message;
-      for (const c of chunk) {
-        store.markPrStale(prKey(c.pr), message);
-      }
-      continue;
-    }
-    if (batch.budget) {
-      out.budget = batch.budget;
-    }
-    for (const { pr } of chunk) {
-      const got = batch.views.get(pr.url) ?? new Error("not in the answer");
-      if (got instanceof Error) {
-        log.warn("pr status failed", { pr: pr.url, error: got.message });
-        out.failed++;
-        out.error = got.message;
-        gate?.prFailed(pr.url);
-        store.markPrStale(prKey(pr), got.message);
-        continue;
-      }
-      gate?.prSucceeded(pr.url);
-      setFromView(pr, got, watched.has(prKey(pr)) ? watch : null);
-      out.ok++;
-    }
+    const answers = await Promise.allSettled(wave.map((chunk) => fetch(chunk)));
+    answers.forEach((answer, j) => {
+      readBatch(out, wave[j]!, answer, gate, watched, watch);
+    });
   }
   return out;
 }

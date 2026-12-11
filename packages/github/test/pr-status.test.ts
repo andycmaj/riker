@@ -8,6 +8,7 @@ import { freshHome, prStatusOf } from "@riker/core/test/support/helpers";
 import { GithubGate, type GhRemaining } from "../src/gate";
 import {
   PR_BATCH,
+  PR_PARALLEL,
   prBatchQuery,
   prPeople,
   readPrBatch,
@@ -255,16 +256,28 @@ describe("refreshing", () => {
     expect(prStatusOf(a.id)).toBeNull();
   });
 
-  test("all of them in one call, not one call each", async () => {
-    for (let n = 1; n <= 30; n++) {
-      prTask(n);
+  test("a batch per call, not one call each, a wave of them at once", async () => {
+    const n = PR_BATCH * 2 + 5;
+    for (let i = 1; i <= n; i++) {
+      prTask(i);
     }
     const calls: string[][] = [];
+    let inFlight = 0;
+    let most = 0;
+    const read = byUrl(async () => ({ state: "OPEN" }), null, calls);
     const r = await refreshPrStatuses({
-      fetch: byUrl(async () => ({ state: "OPEN" }), null, calls),
+      fetch: async (prs) => {
+        inFlight++;
+        most = Math.max(most, inFlight);
+        await Promise.resolve();
+        const got = await read(prs);
+        inFlight--;
+        return got;
+      },
     });
-    expect(r.ok).toBe(30);
-    expect(calls.map((c) => c.length)).toEqual([PR_BATCH, 30 - PR_BATCH]);
+    expect(r.ok).toBe(n);
+    expect(calls.map((c) => c.length)).toEqual([PR_BATCH, PR_BATCH, 5]);
+    expect(most).toBe(Math.min(3, PR_PARALLEL));
   });
 
   test("a failed read says so, and marks the old read stale", async () => {
@@ -294,9 +307,10 @@ describe("refreshing", () => {
     expect(prStatusOf(t.id)!.error).toBeNull();
   });
 
-  test("a rate limit stops the round: no more calls after it", async () => {
-    for (let n = 1; n <= 30; n++) {
-      prTask(n);
+  test("a rate limit stops the round: no more calls after its wave", async () => {
+    const n = PR_BATCH * PR_PARALLEL * 2;
+    for (let i = 1; i <= n; i++) {
+      prTask(i);
     }
     let calls = 0;
     const r = await refreshPrStatuses({
@@ -307,13 +321,14 @@ describe("refreshing", () => {
         );
       },
     });
-    expect(calls).toBe(1);
+    expect(calls).toBe(PR_PARALLEL);
     expect(r.limited).toContain("rate limit");
-    expect(r).toMatchObject({ asked: 0, failed: 0, skipped: 30 });
+    expect(r).toMatchObject({ asked: 0, failed: 0, skipped: n });
   });
 
   test("under the reserve, the round leaves the rest for later", async () => {
-    for (let n = 1; n <= 30; n++) {
+    const wave = PR_BATCH * PR_PARALLEL;
+    for (let n = 1; n <= wave + 5; n++) {
       prTask(n);
     }
     const calls: string[][] = [];
@@ -322,8 +337,8 @@ describe("refreshing", () => {
       fetch: byUrl(async () => ({ state: "OPEN" }), budget, calls),
       reserve: 100,
     });
-    expect(calls).toHaveLength(1);
-    expect(r).toMatchObject({ ok: PR_BATCH, skipped: 30 - PR_BATCH, budget });
+    expect(calls).toHaveLength(PR_PARALLEL);
+    expect(r).toMatchObject({ ok: wave, skipped: 5, budget });
   });
 
   test("a PR that keeps failing backs off on its own", async () => {

@@ -322,6 +322,14 @@ describe("a secondary rate limit", () => {
 });
 
 describe("what is not a rate limit", () => {
+  test("an empty GraphQL answer says so, not a JSON parse error", async () => {
+    const gh = fakeGh(() => http(200, graphql(4000), ""));
+    const client = new GithubClient({ run: gh.run, clock: clock() });
+    expect(client.graphql("{ viewer { login } }")).rejects.toThrow(
+      "GitHub GraphQL answered empty (HTTP 200, likely a timeout)",
+    );
+  });
+
   test("a 403 for a permission is an error, and pauses nothing", async () => {
     const gh = fakeGh(() =>
       http(

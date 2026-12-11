@@ -1,0 +1,57 @@
+{
+  "title": "Grey out an agent's terminal while it is shown but not attached",
+  "intent": "An agent on the Canvas that is not attached looked live, though keys do not go to it. A translucent veil now fades its colours so that is clear, and attaching clears it.",
+  "sections": [
+    {
+      "title": "Veil over a detached terminal",
+      "overview": "`ViewportTerminalRenderable` can now fill a translucent background-coloured rect over its screen after drawing the text. `terminals.veil` builds that colour from the theme, and `TermView` turns it on when `veiled()` is true. `TerminalHost` passes `!attached()`. The closest read is the `enabled` change in `agent-terminal.tsx`, which also changes when keys are forwarded.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/terminal/viewport-terminal.ts",
+          "summary": "Adds a `setVeil` setter and fills a translucent rect over the viewport after the text is drawn.",
+          "notes": []
+        },
+        {
+          "file": "packages/tui/src/context/terminals.tsx",
+          "summary": "Adds `VEIL_ALPHA` and a `veil(id, on)` method that sets the view's veil to the theme background at half alpha, or clears it.",
+          "notes": [
+            {
+              "lineStart": 269,
+              "lineEnd": 276,
+              "text": "Nit: each call builds a new `RGBA`, so the `color === this.veil` check in `setVeil` never matches and every call requests a render. The veil colour is also fixed when it is applied, so a theme change will not recolour a veil that is already showing."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/src/components/agent-terminal.tsx",
+          "summary": "`TermView` takes a `veiled` accessor and applies or clears the veil in an effect. `TerminalHost` veils when not attached and changes the key passthrough `enabled` condition.",
+          "notes": [
+            {
+              "lineStart": 90,
+              "lineEnd": 98,
+              "text": "Bug: `takesKeys` is `running() || attached()`, but the old condition was `running() && attached()`. A running terminal that is not attached now has key passthrough enabled. Keys typed while it is only shown on the rail may go into the agent, which is the opposite of what the veil tells the user. If the aim was to cover the not-running case, use `&&`. Otherwise explain the change and add a test for typing while detached."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Test for the veil",
+      "overview": "An end-to-end test boots the demo app with a fake live agent. It compares the foreground/background contrast of the agent's text when detached, attached and detached again.",
+      "diffs": [
+        {
+          "file": "packages/tui/test/veil-detached.test.tsx",
+          "summary": "Checks that the veiled text has lower contrast than the attached text, and that detaching restores the same veiled contrast.",
+          "notes": [
+            {
+              "lineStart": 78,
+              "lineEnd": 100,
+              "text": "Test: nothing checks that typing while detached does not reach the agent. The fake agent echoes `got[...]`, so a short check that no `got[` appears after typing while detached would cover the `enabled` change."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

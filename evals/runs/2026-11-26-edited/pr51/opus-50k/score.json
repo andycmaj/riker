@@ -1,0 +1,227 @@
+{
+  "findings": 12,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 285,
+        "lineEnd": 285,
+        "text": "Bug: `row.at` is documented as \"The newest owner's: when it last came in\", and rows are sorted newest first by it. But `owner.at < row.at` keeps the oldest timestamp, so a doc linked again today stays buried at its first sighting. Use `owner.at > row.at`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 279,
+        "lineEnd": 284,
+        "text": "Risk: two removable links on the same task that fold to one key (for example `.../doc` and `.../doc/`, or a PR URL and its `/files` tab) collapse into one owner, and only the first `stored` value is kept. Unlinking from the Docs tab then removes one row, the other `task_links` row stays, and the doc never leaves the list. Keep every removable owner, or unlink all stored variants for that task."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/core/src/store.ts",
+      "note": {
+        "lineStart": 480,
+        "lineEnd": 482,
+        "text": "Nit: the notes query matches `'%file:%'`, but the messages query only matches `'%http%'`. A message that carries only a `file://` URL never reaches `urlsIn`, though `URL_IN_TEXT` handles it. Add the same `OR body LIKE '%file:%'` clause for consistency."
+      },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/core/src/read-model.ts",
+      "note": {
+        "lineStart": 133,
+        "lineEnd": 136,
+        "text": "Risk: this read depends on `T.turns` and `T.messages`, which change on almost every agent turn and incoming message. Each change re-runs `documentSources()` (full scans of several tables, `LIKE` over note and message bodies) plus a `statSync` per brain doc. Brain doc edits are not tracked by any table, so their `at` goes stale until another write. Consider computing it only while the Docs tab is open."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "file": "packages/tui/src/components/docs-tab.tsx",
+      "note": {
+        "lineStart": 60,
+        "lineEnd": 61,
+        "text": "Nit: The comparator always puts the `null` (\"No project\") group first, which goes against the comment \"Newest group first\". Other groups keep the order of their newest row, but unowned links always sit at the top. Either drop the comparator and keep the Map's order, or change the comment to say \"No project\" is pinned first."
+      },
+      "pinned": true
+    },
+    {
+      "i": 5,
+      "file": "packages/tui/test/board-docs.test.tsx",
+      "note": {
+        "lineStart": 65,
+        "lineEnd": 71,
+        "text": "Test: `toContain(\"Wins\")` also passes on the tab label, so this test does not show the Wins rows came through `ExpandList`. Assert on a demo Win's task ref or title, and on the cursor row's highlight, so the refactor is covered."
+      },
+      "pinned": true
+    },
+    {
+      "i": 6,
+      "file": "packages/tui/test/board-docs.test.tsx",
+      "note": {
+        "lineStart": 131,
+        "lineEnd": 132,
+        "text": "Nit: the 5 extra `f` presses only work if there are exactly 7 kinds. Adding or removing a kind breaks this test for no clear reason. Press `f` until the pill reads `all` (with a bound on the number of presses), or derive the count from the kind list."
+      },
+      "pinned": true
+    },
+    {
+      "i": 7,
+      "file": "packages/tui/test/board-docs.test.tsx",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 27,
+        "text": "Nit: `process.env.RIKER_HOME` is set to a temp dir that `afterEach` then deletes, and it is never restored. Later test files in the same Bun process will see a missing home. Save the old value and restore it in `afterEach`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 8,
+      "file": "packages/tui/src/components/wins-tab.tsx",
+      "note": {
+        "lineStart": 187,
+        "lineEnd": 189,
+        "text": "Bug: the old check was `d.wins.length < MAX_WINS`, and the new one is `<=`. With all 5 Wins pinned today, the heading now reads \"0 more can be pinned: z on a rail row\". Change it back to `<`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 9,
+      "file": "AGENTS.md",
+      "note": {
+        "lineStart": 233,
+        "lineEnd": 235,
+        "text": "Bug: the list says the tab gathers \"project docs and journals\", but `ownersOf` in `core/documents.ts` only reads `project_links` rows. It never reads a project's doc file or journal file. Say \"project links\" here, or add the project doc and journal as sources."
+      },
+      "pinned": true
+    },
+    {
+      "i": 10,
+      "file": "docs/architecture.html",
+      "note": {
+        "lineStart": 492,
+        "lineEnd": 492,
+        "text": "Nit: every earlier entry in this stamp has a date, but the new 3e03d5c entry does not. Add (2026-11-26) so the history stays consistent."
+      },
+      "pinned": true
+    },
+    {
+      "i": 11,
+      "file": "docs/architecture.html",
+      "note": {
+        "lineStart": 1224,
+        "lineEnd": 1224,
+        "text": "Nit: only the `task_links` row now says a link may be a file on disk. Project links go through the same `checkLink` in `moves.ts`, so they can be files too, but the `project_links` row (line 1229) still just says \"Docs on a project\". Add the same wording there."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/tui/src/components/docs-tab.tsx",
+      "line": 61,
+      "near": [
+        4
+      ],
+      "judged": [
+        4
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/core/src/documents.ts",
+      "line": 285,
+      "near": [
+        0,
+        1
+      ],
+      "judged": [
+        0
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/tui/src/components/wins-tab.tsx",
+      "line": 187,
+      "near": [
+        8
+      ],
+      "judged": [
+        8
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Known inverted comparison at line 285; newer links stay buried at their first sighting.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Twin merge keeps one stored value; a second removable spelling on the same task is dropped, so unlinking leaves it behind.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "True: a message carrying only a file:// URL never reaches urlsIn, unlike notes. Edge case, possibly intentional.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Invalidation on turns/messages reruns heavy scans; untracked brain doc mtime can go stale.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Identifies unowned group always first contrary to the comment; that is the swapped comparator defect.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "Wins test assertions are weak, but the test only guards the tab; coverage suggestion is minor.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Magic 5 presses depends on kind count; minor fragility.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "RIKER_HOME is left pointing at a deleted temp dir after tests; later files in the process are affected.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Matches the known bug: `<=` shows \"0 more can be pinned\" with all Wins pinned.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "ownersOf reads only project links, and DocSource has no project doc or journal source, so the doc overclaims.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Missing date on the new stamp entry is true but minor formatting.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "True: project_links goes through checkLink too, but the row's wording is a minor docs gap.",
+      "by": "judge"
+    }
+  ]
+}

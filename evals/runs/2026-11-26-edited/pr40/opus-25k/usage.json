@@ -1,0 +1,145 @@
+{
+  "model": "opus",
+  "models": [
+    "claude-haiku-5-5",
+    "claude-opus-5-5"
+  ],
+  "batchChars": 25000,
+  "base": "b6568face38f23fb1923583933507c18afb3d531",
+  "mergeBase": "b6568face38f23fb1923583933507c18afb3d531",
+  "batches": [
+    [
+      "AGENTS.md",
+      "docs/architecture.html"
+    ],
+    [
+      "packages/github/src/client.ts"
+    ],
+    [
+      "packages/github/src/connector.ts",
+      "packages/github/src/draft.ts",
+      "packages/github/src/gate.ts",
+      "packages/github/src/index.ts",
+      "packages/github/src/ingest.ts",
+      "packages/github/src/pr-status.ts"
+    ],
+    [
+      "packages/github/src/review-context.ts",
+      "packages/github/src/send.ts"
+    ],
+    [
+      "packages/github/test/client.test.ts",
+      "packages/github/test/draft.test.ts"
+    ]
+  ],
+  "lockfiles": [],
+  "tooLarge": [],
+  "findings": 10,
+  "gaps": [],
+  "denied": [
+    "Bash cd packages/github && bun test test/client.test.ts 2>&1 | tail -40"
+  ],
+  "total": {
+    "calls": 6,
+    "ms": 135690,
+    "costUsd": 1.0258333,
+    "inputTokens": 44,
+    "outputTokens": 13240,
+    "cacheReadTokens": 382036,
+    "cacheWriteTokens": 84982
+  },
+  "calls": [
+    {
+      "label": "batch 1/5",
+      "ms": 11653,
+      "costUsd": 0.14667309999999997,
+      "inputTokens": 8,
+      "outputTokens": 977,
+      "cacheReadTokens": 66704,
+      "cacheWriteTokens": 14104,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 3/5",
+      "ms": 29214,
+      "costUsd": 0.234755,
+      "inputTokens": 12,
+      "outputTokens": 2742,
+      "cacheReadTokens": 124683,
+      "cacheWriteTokens": 19220,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 2/5",
+      "ms": 29739,
+      "costUsd": 0.18750099999999997,
+      "inputTokens": 6,
+      "outputTokens": 2829,
+      "cacheReadTokens": 45447,
+      "cacheWriteTokens": 15124,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 4/5",
+      "ms": 15387,
+      "costUsd": 0.1134183,
+      "inputTokens": 8,
+      "outputTokens": 1378,
+      "cacheReadTokens": 50782,
+      "cacheWriteTokens": 9413,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 5/5",
+      "ms": 33640,
+      "costUsd": 0.2751671,
+      "inputTokens": 8,
+      "outputTokens": 3347,
+      "cacheReadTokens": 86471,
+      "cacheWriteTokens": 23732,
+      "denied": [
+        "Bash cd packages/github && bun test test/client.test.ts 2>&1 | tail -40"
+      ],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "chapters",
+      "ms": 16057,
+      "costUsd": 0.06831880000000001,
+      "inputTokens": 2,
+      "outputTokens": 1967,
+      "cacheReadTokens": 7949,
+      "cacheWriteTokens": 3389,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    }
+  ]
+}

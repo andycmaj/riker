@@ -1,0 +1,34 @@
+{
+  "id": "pr52",
+  "pr": 52,
+  "title": "Grey out an agent's terminal while it is shown but not attached",
+  "merge": "dc14f0e4c90dfa6428bd2b5d72bcf74f4d068964",
+  "base": "1e0333ea8a5653b52d023f6d0c3b2cbfa8229ab7",
+  "chars": 9788,
+  "files": 4,
+  "style": "edited",
+  "bugs": [
+    {
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "line": 194,
+      "what": "The veil condition is inverted, so the terminal is greyed out while attached and receiving keys, and shown at full brightness when detached, which defeats the cue that typing goes elsewhere.",
+      "text": "veiled={() => props.attached()}",
+      "was": "veiled={() => !props.attached()}"
+    },
+    {
+      "file": "packages/tui/src/context/terminals.tsx",
+      "line": 275,
+      "what": "The veil condition is inverted: the terminal is greyed out when veil is turned off (attached) and cleared when it is turned on (shown but not attached), so the visual cue shows the wrong state.",
+      "text": "term.view.setVeil(on ? null : color);",
+      "was": "term.view.setVeil(on ? color : null);"
+    },
+    {
+      "file": "packages/tui/src/terminal/viewport-terminal.ts",
+      "line": 64,
+      "what": "The early-return comparison is inverted, so setVeil returns without doing anything whenever the colour actually changes and only proceeds when it is unchanged, which means the veil is never applied or cleared.",
+      "text": "if (color !== this.veil) return;",
+      "was": "if (color === this.veil) return;"
+    }
+  ],
+  "plantedBy": "sonnet"
+}

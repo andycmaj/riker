@@ -1,0 +1,192 @@
+{
+  "findings": 10,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 285,
+        "lineEnd": 285,
+        "text": "Bug: `row.at` is documented as the newest owner's time (line 72), but this keeps the oldest. Rows then sort by when they first appeared, not by when they last came in. Use `owner.at > row.at`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/core/src/store.ts",
+      "note": {
+        "lineStart": 481,
+        "lineEnd": 481,
+        "text": "Nit: the messages filter only matches `%http%`, but `urlsIn` also extracts `file:` URLs, and the notes query matches both. A message holding only a `file://` link is never found. Add `OR body LIKE '%file:%'` for consistency."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/core/test/documents.test.ts",
+      "note": {
+        "lineStart": 261,
+        "lineEnd": 261,
+        "text": "Nit: `[...].sort().reverse()` on ISO strings only checks order when timestamps share a format. Rows made in one test with `new Date().toISOString()` and fixed dates mix fine, but equal timestamps make the order check weak. Fine for now; use distinct times if it flakes."
+      },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/tui/src/components/docs-tab.tsx",
+      "note": {
+        "lineStart": 126,
+        "lineEnd": 146,
+        "text": "Risk: `attach` calls `riker.desk.link` and always toasts \"Attached\". If the task already has that address, or `link` fails, the user still sees success. Check the return value, or check for an existing owner first, and toast accordingly."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "file": "packages/tui/src/keymap.ts",
+      "note": {
+        "lineStart": 749,
+        "lineEnd": 751,
+        "text": "Risk: `f`, `p` and `shift+p` are bound only when on Docs, but `shift+p` already maps to PR_DASH and `p` may map elsewhere. Order and the `!onDocs` guard handle PR_DASH; check that no other global `p` or `f` binding is relevant on Docs and shadows these."
+      },
+      "pinned": true
+    },
+    {
+      "i": 5,
+      "file": "packages/tui/src/components/actions.tsx",
+      "note": {
+        "lineStart": 995,
+        "lineEnd": 998,
+        "text": "Risk: a `file:` link that passes `isFile` is opened in $EDITOR, which may be a binary file such as an image or PDF attached by path. Consider opening non-text files with `openWith` instead."
+      },
+      "pinned": true
+    },
+    {
+      "i": 6,
+      "file": "packages/tui/src/components/expand-list.tsx",
+      "note": {
+        "lineStart": 126,
+        "lineEnd": 129,
+        "text": "Nit: the scroll target is the cursor row, not its group heading. When the cursor moves to the first row of a group in the grouped Docs view, the heading above it can stay scrolled out of view. Scroll to the heading when the row is the first of its group."
+      },
+      "pinned": true
+    },
+    {
+      "i": 7,
+      "file": "packages/tui/src/components/inbox-tab.tsx",
+      "note": {
+        "lineStart": 284,
+        "lineEnd": 284,
+        "text": "Nit: `props.rows.map((row) => ({ row }))` makes new wrapper objects each time `rows` changes. The keyed `For` in `ExpandList` then remounts every row, not only the changed ones. Use `mapArray` or a memo keyed by row to keep the rows mounted."
+      },
+      "pinned": true
+    },
+    {
+      "i": 8,
+      "file": "packages/tui/src/components/wins-tab.tsx",
+      "note": {
+        "lineStart": 187,
+        "lineEnd": 189,
+        "text": "Bug: the condition changed from `< MAX_WINS` to `<= MAX_WINS`. With 5 Wins pinned, today's heading now says \"0 more can be pinned: z on a rail row\". Restore `<`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 9,
+      "file": "docs/architecture.html",
+      "note": {
+        "lineStart": 492,
+        "lineEnd": 492,
+        "text": "Nit: the stamp says 'checked against main at 3e03d5c', but 3e03d5c is the base of this PR, not a commit that holds these changes. Restamp it with the real main commit after merge, or the stamp points at code that lacks the Docs tab."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/tui/src/components/docs-tab.tsx",
+      "line": 61,
+      "near": [],
+      "judged": [],
+      "found": false,
+      "pinned": false
+    },
+    {
+      "file": "packages/core/src/documents.ts",
+      "line": 285,
+      "near": [
+        0
+      ],
+      "judged": [
+        0
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/tui/src/components/wins-tab.tsx",
+      "line": 187,
+      "near": [
+        8
+      ],
+      "judged": [
+        8
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Known inverted comparison at line 285 keeps oldest owner time, contradicting the doc comment.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "True: messages filter omits file: though urlsIn extracts it; a file-only message is missed. Edge case, possibly intentional.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Minor test-strength remark; format mixing is fine for ISO Z strings and it admits it's fine now.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Toast always claims success without checking duplicates or link's result; unlink path does check its return.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Speculative 'check that' request; the PR_DASH conflict is already guarded, and other p/f bindings are in other tabs' onX-gated entries.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Plausible: file links to images/PDFs would open in $EDITOR on the Canvas; binary files are a real edge case.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Real edge case: scrolling to the row alone can leave the group heading offscreen; minor UX.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Fresh wrapper objects defeat keyed For identity, so every row remounts on any rows change; plausible churn, not clearly broken.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Matches the known bug: `<=` shows \"0 more can be pinned\" at MAX_WINS.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "Stamp hash may not match the merged commit; minor docs concern, unverifiable here, nothing functional.",
+      "by": "judge"
+    }
+  ]
+}

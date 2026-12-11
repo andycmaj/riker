@@ -1,0 +1,67 @@
+{
+  "findings": 3,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/tui/src/context/terminals.tsx",
+      "note": {
+        "lineStart": 269,
+        "lineEnd": 276,
+        "text": "Nit: each call builds a new `RGBA`, so the `color === this.veil` check in `setVeil` never matches and every call requests a render. The veil colour is also fixed when it is applied, so a theme change will not recolour a veil that is already showing."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 90,
+        "lineEnd": 98,
+        "text": "Bug: `takesKeys` is `running() || attached()`, but the old condition was `running() && attached()`. A running terminal that is not attached now has key passthrough enabled. Keys typed while it is only shown on the rail may go into the agent, which is the opposite of what the veil tells the user. If the aim was to cover the not-running case, use `&&`. Otherwise explain the change and add a test for typing while detached."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/tui/test/veil-detached.test.tsx",
+      "note": {
+        "lineStart": 78,
+        "lineEnd": 100,
+        "text": "Test: nothing checks that typing while detached does not reach the agent. The fake agent echoes `got[...]`, so a short check that no `got[` appears after typing while detached would cover the `enabled` change."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "line": 90,
+      "near": [
+        1
+      ],
+      "judged": [
+        1
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ],
+  "ratings": [
+    {
+      "rating": "nit",
+      "why": "A fresh RGBA per call defeats the identity check, so each call costs an extra render. A stale veil colour after a theme change is a minor cosmetic edge.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known `||` vs `&&` defect: passthrough enabled when running but detached.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "True: the test never types while detached, so the key-gating change in `enabled` goes unchecked. Missing coverage of a risky path.",
+      "by": "judge"
+    }
+  ]
+}

@@ -114,6 +114,9 @@ export interface ActionSpec {
   // A key of its own on the rail and table (read at start).
   key?: string;
   model?: string;
+  // The guide's numbered diff characters per call (its batches); the
+  // library's default when left out. The evals compare budgets.
+  batchChars?: number;
   on?: ActionTrigger[];
 }
 
@@ -137,6 +140,10 @@ export const BUILTIN_ACTIONS: Record<string, Omit<ActionSpec, "name">> = {
     kinds: [Kind.coding],
     needs: [ActionNeed.worktree],
     output: ActionOutput.guide,
+    // Its own, not brain.agentModel: the evals (evals/runs/2026-11-26-edited)
+    // found sonnet at half opus's cost per bug, missing 4 of 21. A deployment
+    // that wants those sets actions.guide.model to opus.
+    model: "sonnet",
   },
   quiz: {
     title: "Quiz me on the change",
@@ -259,6 +266,9 @@ export function registeredActions(
       output: merged.output ?? ActionOutput.turn,
       key: merged.key,
       model: merged.model,
+      ...(typeof merged.batchChars === "number" && merged.batchChars > 0
+        ? { batchChars: merged.batchChars }
+        : {}),
       on: triggers(name, merged.on),
     });
   }

@@ -1,0 +1,110 @@
+{
+  "findings": 5,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/tui/src/keymap.ts",
+      "note": {
+        "lineStart": 598,
+        "lineEnd": 602,
+        "text": "Bug: the terminal-scope `ctrl+[` binding uses `Commands.TERMINAL_BACK` instead of `Commands.TERMINAL_KITTY_BACK`. The `TERMINAL_KITTY_BACK` handler in agent-terminal.tsx is never reached, and in a terminal with no agent (the editor) `ctrl+[` sends `\\x0f` (ctrl+o) instead of Esc. `keymap.test.ts` expects `^[` to map to `TERMINAL_KITTY_BACK`, so it should fail. Use `TERMINAL_KITTY_BACK` here."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 122,
+        "lineEnd": 126,
+        "text": "Bug: the condition is inverted. With an agent (`onJump` set), ctrl+o is written to the agent and nothing detaches. With no agent (the editor), it detaches instead of typing ctrl+o. Every other handler here uses `if (!props.onJump)`, and the new tests expect the agent to detach and never see the key. Change it to `if (!props.onJump)`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/tui/test/keys-doc.test.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 27,
+        "text": "Test: this expects `^o / ^[` under `TERMINAL_BACK`, which only holds while the terminal `ctrl+[` binding wrongly uses `TERMINAL_BACK`. That conflicts with keymap.test.ts line 217, which expects `^[` to map to `TERMINAL_KITTY_BACK`. Once the binding is fixed, `TERMINAL_BACK` will list only `^o` unless the doc groups the two commands together. Decide which is intended and make the two tests agree."
+      },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "docs/keyboard.html",
+      "note": {
+        "lineStart": 216,
+        "lineEnd": 218,
+        "text": "Bug: in tmux mode, pressing ctrl+[ on the page now reports it as \"back\". `lookup` finds the `^o / ^[` row because it matches against the raw `r.keys`. `offHere(row)` is now false for that row, so the \"Inside tmux this key arrives as Esc\" note at line 293 never shows. In `lookup`, check whether the pressed key is `KITTY_ONLY` when `terminal === \"tmux\"`, and treat it as not found or as Esc."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "file": "AGENTS.md",
+      "note": {
+        "lineStart": 403,
+        "lineEnd": 406,
+        "text": "Nit: The new rule says every default ctrl chord must reach Riker inside tmux, but the bullet just above keeps `ctrl+[` as a default, and `ctrl+[` does not reach Riker there. The test comment at `keymap.test.ts:243-244` states the exception: `ctrl+[` is allowed only next to `ctrl+o` and only where the kitty protocol tells it apart from Esc. Add that exception here so the rule and the keymap agree."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/tui/src/keymap.ts",
+      "line": 600,
+      "near": [
+        0
+      ],
+      "judged": [
+        0,
+        2
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "line": 123,
+      "near": [
+        1
+      ],
+      "judged": [
+        1
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Matches known bug: ctrl+[ terminal binding uses TERMINAL_BACK, so editor gets ctrl+o byte; test expects KITTY_BACK.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Inverted condition at line 123 matches known bug; agents get ctrl+o written instead of detaching.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known wrong ctrl+[ terminal binding; this expectation only passes because of it and conflicts with keymap.test.ts.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Plausible: lookup matches raw keys, so tmux ctrl+[ hits the merged row and skips the Esc note. Lookup isn't shown, and impact is small.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "True wording gap: ctrl+[ is a default yet doesn't reach Riker in tmux; the prior bullet already explains it. Minor doc clarification.",
+      "by": "judge"
+    }
+  ]
+}

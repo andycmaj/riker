@@ -1,0 +1,50 @@
+{
+  "model": "sonnet",
+  "models": [
+    "claude-haiku-5-5",
+    "claude-sonnet-5-5"
+  ],
+  "batchChars": 25000,
+  "base": "69b01d3a57f31380897cc0b463b6af0c8851a564",
+  "mergeBase": "69b01d3a57f31380897cc0b463b6af0c8851a564",
+  "batches": [
+    [
+      "README.md",
+      "docs/architecture.html",
+      "package.json",
+      "packages/tui/src/site.ts",
+      "packages/tui/test/site.test.ts"
+    ]
+  ],
+  "lockfiles": [],
+  "tooLarge": [],
+  "findings": 1,
+  "gaps": [],
+  "denied": [],
+  "total": {
+    "calls": 1,
+    "ms": 9927,
+    "costUsd": 0.0405887,
+    "inputTokens": 6,
+    "outputTokens": 1384,
+    "cacheReadTokens": 33886,
+    "cacheWriteTokens": 5733
+  },
+  "calls": [
+    {
+      "label": "guide",
+      "ms": 9927,
+      "costUsd": 0.0405887,
+      "inputTokens": 6,
+      "outputTokens": 1384,
+      "cacheReadTokens": 33886,
+      "cacheWriteTokens": 5733,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    }
+  ]
+}

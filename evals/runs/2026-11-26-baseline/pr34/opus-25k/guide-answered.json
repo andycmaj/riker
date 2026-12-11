@@ -1,0 +1,50 @@
+{
+  "title": "Rewrite the Riker tagline as \"your first officer\" and link the docs site from the README",
+  "intent": "Riker now does more than turn GitHub and Slack into tasks: it also runs Claude agents and tracks tasks, projects and worktrees. The change rewrites the one-line pitch to say so, keeps the index page, README and architecture page in sync through one `TAGLINE` constant, and links the published docs from the README.",
+  "sections": [
+    {
+      "title": "One shared tagline, checked by a test",
+      "overview": "`site.ts` now exports `TAGLINE`, and the docs index page renders it instead of a hard-coded string. A new test checks that the index, `docs/architecture.html` and the README all contain the same words, and that the README links the architecture page. The README wraps its tagline over several lines, so the test collapses whitespace before comparing. The working tree also adds an unused `nextPage` helper that is not part of the tagline change and has edge-case bugs. Read this chapter most closely. `packages/tui/src/cli.ts:194` (the CLI's own description) still has the old \"work manager\" wording, and so does `AGENTS.md`.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/site.ts",
+          "summary": "Adds an exported `TAGLINE` constant that the index page uses in its body, and updates the meta description. It also adds an unused `nextPage(current)` helper.",
+          "notes": [
+            {
+              "lineStart": 68,
+              "lineEnd": 72,
+              "text": "Risk: `nextPage` has no callers and nothing tests it. It returns `undefined` for the last page even though its return type is `SitePage`, and for an unknown `current` it returns `SITE_PAGES[0]` because `findIndex` gives -1. Drop it from this PR, or have it return `SitePage | undefined` and check for `i === -1`."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/test/site.test.ts",
+          "summary": "New test: the index, architecture page and README all contain `TAGLINE` (whitespace collapsed for the README), and the README links the published architecture page.",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "The new tagline in the README, architecture page and package metadata",
+      "overview": "These are text-only edits that carry the new wording. The README also gains links to the published architecture and keyboard pages. The `package.json` description is a shorter version that keeps \"Nothing goes out until you approve it\", which the new tagline no longer says.",
+      "diffs": [
+        {
+          "file": "README.md",
+          "summary": "Replaces the opening pitch with the first-officer tagline and adds links to the architecture and keyboard docs on GitHub Pages.",
+          "notes": []
+        },
+        {
+          "file": "docs/architecture.html",
+          "summary": "Replaces the header tagline with the same `TAGLINE` text.",
+          "notes": []
+        },
+        {
+          "file": "package.json",
+          "summary": "Rewrites the root package description in the new wording.",
+          "notes": []
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

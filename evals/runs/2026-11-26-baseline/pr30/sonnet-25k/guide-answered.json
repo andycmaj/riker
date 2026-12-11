@@ -1,0 +1,84 @@
+{
+  "title": "ctrl+o goes back from anywhere, also inside tmux",
+  "intent": "Esc and ctrl+[ collide with terminal and tmux byte handling, so back was unreliable inside tmux with extended-keys off. ctrl+o becomes the main back chord and works in both kitty and legacy modes.",
+  "sections": [
+    {
+      "title": "ctrl+o as the main back chord",
+      "overview": "The keymap makes ctrl+o the primary back chord and keeps ctrl+[ as a second, kitty-only chord. On an attached terminal each chord has its own command, so the terminal can forward ctrl+o or Esc to a terminal with no agent. This is the heart of the change; read the keymap and the terminal handler closely, since they decide which bytes reach the agent and which detach.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/keymap.ts",
+          "summary": "Makes ctrl+o the main back chord and keeps ctrl+[ as a second, kitty-only chord. On an attached terminal each chord maps to its own command."
+        },
+        {
+          "file": "packages/tui/src/commands.ts",
+          "summary": "Adds `TERMINAL_BACK` and `TERMINAL_KITTY_BACK` so each back chord has its own command on an attached terminal."
+        },
+        {
+          "file": "packages/tui/src/components/agent-terminal.tsx",
+          "summary": "Splits the terminal back handler into one per chord, sending ctrl+o or Esc to a terminal with no agent. Adds an `isAgent` helper for the ctrl+e handler.",
+          "notes": [
+            {
+              "lineStart": 81,
+              "lineEnd": 81,
+              "text": "Bug: `isAgent` is inverted. An agent is the terminal that has `onJump` (the other handlers treat `!props.onJump` as the non-agent terminal). Use `props.onJump !== undefined`."
+            },
+            {
+              "lineStart": 150,
+              "lineEnd": 150,
+              "text": "Bug: because `isAgent` is inverted, `!isAgent()` is now true for the agent. ctrl+e is written to the agent instead of toggling the rail, and in the editor ctrl+e toggles the sidebar. This breaks the existing terminal-jump ctrl+e behavior. Fix `isAgent`, or restore `!props.onJump`."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/src/components/shell.tsx",
+          "summary": "Comment-only update naming ctrl+o as a back chord."
+        }
+      ]
+    },
+    {
+      "title": "Tests for back chords",
+      "overview": "Tests cover ctrl+o back from the rail, chat box, dialog, Board and an attached agent, in kitty and legacy modes. A keymap test checks that no binding uses a chord that tmux or the terminal keeps.",
+      "diffs": [
+        {
+          "file": "packages/tui/test/go-back-anywhere.test.tsx",
+          "summary": "Adds ctrl+o back tests for kitty and legacy modes: from the rail, chat box, dialog, Board and an attached agent."
+        },
+        {
+          "file": "packages/tui/test/keymap.test.ts",
+          "summary": "Updates the keymap tests for the two back chords and adds a test that no binding uses a chord tmux or the terminal keeps.",
+          "notes": [
+            {
+              "lineStart": 232,
+              "lineEnd": 233,
+              "text": "Nit: the test title still says only ctrl+[ is back. Mention ctrl+o."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/test/terminal-jump.test.tsx",
+          "summary": "Adds ctrl+o to the table of chords that detach an agent."
+        },
+        {
+          "file": "packages/tui/test/keys-doc.test.ts",
+          "summary": "Expects the key docs to list `^o / ^[` for the back rows."
+        }
+      ]
+    },
+    {
+      "title": "Docs and generated keyboard page",
+      "overview": "AGENTS.md and the generated keyboard page describe the new back chords and the tmux rule. The tmux toggle now strips only `^[` from a row's keys instead of hiding the whole back row.",
+      "diffs": [
+        {
+          "file": "AGENTS.md",
+          "summary": "Documents `ctrl+o` as a go-back key that works from anywhere, both with and without kitty keys. Adds a rule that default ctrl chords must reach Riker inside tmux with `extended-keys` off, and names the byte-colliding keys to avoid."
+        },
+        {
+          "file": "docs/keyboard.html",
+          "summary": "Regenerated keyboard page. Back is now listed as `^o / ^[` (the attached terminal's row uses a new `terminal.back` command). The tmux toggle now strips only `^[` from a row's keys instead of hiding the whole back row."
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

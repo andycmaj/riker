@@ -1,0 +1,143 @@
+{
+  "by": "haiku",
+  "groups": [
+    [
+      "sonnet-25k#0",
+      "sonnet-25k#1",
+      "opus-25k#0",
+      "sonnet-100k#0",
+      "sonnet-100k#1",
+      "opus-100k#1",
+      "opus-100k#2"
+    ],
+    [
+      "sonnet-25k#2"
+    ],
+    [
+      "opus-25k#1"
+    ],
+    [
+      "opus-100k#0"
+    ]
+  ],
+  "overlap": {
+    "sonnet-25k": {
+      "issues": 2,
+      "unique": 1
+    },
+    "opus-25k": {
+      "issues": 2,
+      "unique": 1
+    },
+    "sonnet-100k": {
+      "issues": 1,
+      "unique": 0
+    },
+    "opus-100k": {
+      "issues": 2,
+      "unique": 1
+    }
+  },
+  "findings": [
+    {
+      "id": "sonnet-25k#0",
+      "cell": "sonnet-25k",
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 81,
+        "lineEnd": 81,
+        "text": "Bug: `isAgent` is inverted. An agent is the terminal that has `onJump` (the other handlers treat `!props.onJump` as the non-agent terminal). Use `props.onJump !== undefined`."
+      }
+    },
+    {
+      "id": "sonnet-25k#1",
+      "cell": "sonnet-25k",
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 150,
+        "lineEnd": 150,
+        "text": "Bug: because `isAgent` is inverted, `!isAgent()` is now true for the agent. ctrl+e is written to the agent instead of toggling the rail, and in the editor ctrl+e toggles the sidebar. This breaks the existing terminal-jump ctrl+e behavior. Fix `isAgent`, or restore `!props.onJump`."
+      }
+    },
+    {
+      "id": "sonnet-25k#2",
+      "cell": "sonnet-25k",
+      "file": "packages/tui/test/keymap.test.ts",
+      "note": {
+        "lineStart": 232,
+        "lineEnd": 233,
+        "text": "Nit: the test title still says only ctrl+[ is back. Mention ctrl+o."
+      }
+    },
+    {
+      "id": "opus-25k#0",
+      "cell": "opus-25k",
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 81,
+        "lineEnd": 81,
+        "text": "Bug: `isAgent` is inverted. An agent is the terminal that has `onJump` (see line 146 and the `!props.onJump` checks at lines 127-142), so this should be `props.onJump !== undefined`. As written, `ctrl+e` on an attached agent sends `\\x05` to the agent instead of toggling the rail. In the editor, `ctrl+e` toggles the rail instead of reaching the program. `terminal-jump.test.tsx` (\"ctrl+e in a terminal with no window of its own goes to it as typed\") should catch this."
+      }
+    },
+    {
+      "id": "opus-25k#1",
+      "cell": "opus-25k",
+      "file": "docs/keyboard.html",
+      "note": {
+        "lineStart": 217,
+        "lineEnd": 218,
+        "text": "Bug: no back row is ever `offHere` now, because each one keeps `^o` after `^[` is filtered out. `lookup` still matches a pressed `^[` against the unfiltered `r.keys`, so in tmux mode pressing ctrl+[ reports \"back from anywhere\" and drops the old \"Inside tmux this key arrives as Esc\" note. Fix: in tmux mode, check `keysHere(r.keys)` inside `lookup`, or add the Esc note whenever the pressed key is `KITTY_ONLY`."
+      }
+    },
+    {
+      "id": "sonnet-100k#0",
+      "cell": "sonnet-100k",
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 78,
+        "lineEnd": 81,
+        "text": "Bug: `isAgent` is inverted. Every other check in this file treats a terminal with no `onJump` as the non-agent (see `TERMINAL_BACK`: `!props.onJump` writes the key through). Here `props.onJump === undefined` returns true for the editor and false for an agent. Use `props.onJump !== undefined`."
+      }
+    },
+    {
+      "id": "sonnet-100k#1",
+      "cell": "sonnet-100k",
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 150,
+        "lineEnd": 150,
+        "text": "Bug: because of the inverted `isAgent`, `!isAgent()` is true for a real agent. ctrl+e is then written to the agent and the rail toggle never runs. The editor takes the toggle path instead. This reverses the behavior the old `!props.onJump` check had. The existing ctrl+e tests in `terminal-jump.test.tsx` should catch it."
+      }
+    },
+    {
+      "id": "opus-100k#0",
+      "cell": "opus-100k",
+      "file": "packages/tui/src/keymap.ts",
+      "note": {
+        "lineStart": 406,
+        "lineEnd": 406,
+        "text": "Risk: `withNavKeys` swaps a configured `goTo`, `back` or `forward` key in without checking for clashes, so a user whose config already sets one of them to `ctrl+o` (the example `keymap.test.ts` uses for `goTo`) now has two bindings on `ctrl+o` in the app and terminal scopes. Consider rejecting or warning when a configured nav key equals `BACK_CHORD`, `KITTY_BACK_CHORD` or `HOME_CHORD`, and mention this in release notes."
+      }
+    },
+    {
+      "id": "opus-100k#1",
+      "cell": "opus-100k",
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 78,
+        "lineEnd": 81,
+        "text": "Bug: `isAgent` is inverted. An agent is the terminal that has a window of its own, so it has `onJump`. `props.onJump === undefined` is therefore true for the editor and false for an agent. Use `props.onJump !== undefined` instead. The comment's claim that the check uses \"the same onJump the jump chord uses\" only holds once the comparison is flipped."
+      }
+    },
+    {
+      "id": "opus-100k#2",
+      "cell": "opus-100k",
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 150,
+        "lineEnd": 150,
+        "text": "Bug: because `isAgent()` is inverted, this line now sends ctrl+e to an attached agent instead of toggling the rail, and the editor toggles the rail instead of receiving ctrl+e. Before this change, `!props.onJump` did the right thing. `terminal-jump.test.tsx` (\"ctrl+e in a terminal with no window of its own goes to it as typed\") should fail on this. Fix `isAgent` or go back to the old condition."
+      }
+    }
+  ]
+}

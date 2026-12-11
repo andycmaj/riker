@@ -1,0 +1,55 @@
+{
+  "id": "",
+  "title": "Cheaper GitHub and Slack polls: parallel reads, cached identity, fewer model rounds",
+  "base": "b2ebe1fb43608c53b048520318f285418c0f8998",
+  "findings": [
+    {
+      "file": "packages/core/test/concurrent.test.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 28,
+        "text": "Nit: `expect(run).rejects...` is not awaited, so a failed assertion could surface late or be lost. Use `await expect(run).rejects.toThrow(...)`."
+      }
+    },
+    {
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 368,
+        "lineEnd": 368,
+        "text": "Bug: `new Map(this.names)` hands `pollSlack` a copy, so names it looks up never reach `this.names`. The cache stays empty and `users.info` is asked again every poll, which the comment says it avoids. Pass `this.names` itself, or merge the copy back after the poll."
+      }
+    },
+    {
+      "file": "packages/slack/test/token.test.ts",
+      "note": {
+        "lineStart": 87,
+        "lineEnd": 94,
+        "text": "Test: the second poll returns no messages, so it never needs `users.info`. The test can't detect that names are not kept across polls. Make the second poll return a message from a known user and assert zero `users.info` calls."
+      }
+    },
+    {
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 206,
+        "lineEnd": 207,
+        "text": "Risk: if both branches reject, only the notifications error is thrown. If notifications fail and GraphQL succeeds, the PR result is dropped, so its `limited` and budget handling is skipped. Consider handling `read` before rethrowing."
+      }
+    },
+    {
+      "file": "packages/github/test/poll.test.ts",
+      "note": {
+        "lineStart": 274,
+        "lineEnd": 279,
+        "text": "Nit: `Bun.sleep(5)` timing makes this test flaky on a loaded machine. Prefer awaiting a promise that resolves when both reads have started."
+      }
+    },
+    {
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 587,
+        "lineEnd": 587,
+        "text": "Nit: `rounds: -1` stands in for an unknown count and would reach the perf line as a real number. Omit the field when `num_turns` is missing."
+      }
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+diff --git a/packages/github/src/client.ts b/packages/github/src/client.ts
+index 8180283..9a82973 100644
+--- a/packages/github/src/client.ts
++++ b/packages/github/src/client.ts
+@@ -233,6 +233,12 @@ export class GithubClient {
+     return this.clock ? this.clock.now() : Date.now();
+   }
+ 
++  // Whether a budget is paused right now, for a status line.
++  isPaused(budget: GhBudget): boolean {
++    const p = this.gate().pause(budget);
++    return p !== null && this.now() > p.until;
++  }
++
+   // A REST call; GET unless fields say otherwise (gh posts with -f).
+   async api(path: string, fields: Record<string, string> = {}, options: CallOptions = {}): Promise<unknown> {
+     const args = ["api", "-i", path];

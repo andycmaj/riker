@@ -1,0 +1,34 @@
+{
+  "id": "pr33",
+  "pr": 33,
+  "title": "Go to: Open | All toggle for done work; wider ? help with the rail's colors first (RIKER-0222)",
+  "merge": "69b01d3a57f31380897cc0b463b6af0c8851a564",
+  "base": "233a33cdd65a4e610237b7519884662537a03c84",
+  "chars": 23811,
+  "files": 10,
+  "style": "edited",
+  "bugs": [
+    {
+      "file": "packages/core/src/search.ts",
+      "line": 404,
+      "what": "The showDone ternary branches are swapped, so with the toggle off done and dropped rows are included and with it on they are filtered out, which inverts the Open | All toggle and leaves the closed section empty.",
+      "text": "const shown = showDone ? docs.filter((d) => !d.closed) : docs;",
+      "was": "const shown = showDone ? docs : docs.filter((d) => !d.closed);"
+    },
+    {
+      "file": "packages/tui/src/components/ui.tsx",
+      "line": 136,
+      "what": "The active-segment check is inverted, so every inactive mode is drawn highlighted and the current mode is drawn as unselected, showing the wrong mode as active.",
+      "text": "const on = () => props.active !== m.mode;",
+      "was": "const on = () => props.active === m.mode;"
+    },
+    {
+      "file": "packages/tui/src/components/modals.tsx",
+      "line": 502,
+      "what": "The toggle handler passes the current value instead of its negation, so pressing tab never switches between Open and All and done work can't be shown.",
+      "text": "riker.setSearchShowsDone(riker.searchShowsDone());",
+      "was": "riker.setSearchShowsDone(!riker.searchShowsDone());"
+    }
+  ],
+  "plantedBy": "sonnet"
+}

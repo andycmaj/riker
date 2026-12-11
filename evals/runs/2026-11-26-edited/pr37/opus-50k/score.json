@@ -1,0 +1,405 @@
+{
+  "findings": 24,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/github/src/review-context.ts",
+      "note": {
+        "lineStart": 70,
+        "lineEnd": 73,
+        "text": "Bug: GraphQL `reviews(last: 50)` returns nodes oldest first, so `mine[0]` is your first review, not your latest. The whole-PR guide then diffs from a stale commit, and the test expecting `ccc3333` should fail (this code yields `aaa1111`). Use `mine.at(-1)`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/github/src/review-context.ts",
+      "note": {
+        "lineStart": 61,
+        "lineEnd": 64,
+        "text": "Nit: The URL regex keeps trailing sentence punctuation. For example, `see https://notion.so/x.` lists `https://notion.so/x.` with the period. Strip trailing `.,;:` from each match."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/core/src/run-action.ts",
+      "note": {
+        "lineStart": 433,
+        "lineEnd": 433,
+        "text": "Bug: the `whole` check is inverted. `whole` means review the entire PR, but `!review.whole` returns the full plan when `whole` is false, the default. So a repeat review never narrows to what changed since the last review, and asking for the whole PR is what narrows it. The test `asked again: only the commits since their last review` expects the opposite and should fail. Use `if (review.whole || !since)`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/core/src/guide-turn.ts",
+      "note": {
+        "lineStart": 172,
+        "lineEnd": 173,
+        "text": "Risk: `decision !== \"approved\"` stops any record with decision `approved` from counting as posted. The comment above lists \"Approved on GitHub\" as a posted line. If Plannotator reports a GitHub Approve with decision `approved`, the task is not closed and the toast says \"Not posted to GitHub\". Check the record Plannotator prints for a posted Approve and add a test for it. Only the `annotated` case is tested."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "file": "packages/tui/src/components/actions.tsx",
+      "note": {
+        "lineStart": 620,
+        "lineEnd": 625,
+        "text": "Nit: `desk.finishReview` also closes the task when the review was posted to GitHub. A rejection there still shows \"Review notes not sent\", which misleads when there were no notes. Use a neutral error message, for example \"Finishing the review failed\"."
+      },
+      "pinned": true
+    },
+    {
+      "i": 5,
+      "file": "packages/core/test/guide-checkout.test.ts",
+      "note": {
+        "lineStart": 382,
+        "lineEnd": 382,
+        "text": "Test: there is no case for a posted GitHub Approve (\"Approved on GitHub\"). That is the path most likely to get decision `approved`, which `reviewExit` turns away from `posted`. Add one using the record Plannotator actually prints."
+      },
+      "pinned": true
+    },
+    {
+      "i": 6,
+      "file": "packages/github/test/review-context.test.ts",
+      "note": {
+        "lineStart": 45,
+        "lineEnd": 47,
+        "text": "Test: This expects `ccc3333`, but `readReviewContext` takes the first matching review, `aaa1111`. Either the test fails today or it was never run against this code. Fix the code to take the last review, and keep this assertion."
+      },
+      "pinned": true
+    },
+    {
+      "i": 7,
+      "file": "packages/triage/src/triage.ts",
+      "note": {
+        "lineStart": 987,
+        "lineEnd": 990,
+        "text": "Risk: when `triage.reviewTeams` is empty, every team review request with `me: false` is now filed as fyi and the model never sees it. Before this change the model judged these, so a user who has not set `reviewTeams` silently loses team review asks. Consider returning null when `watched` is empty, or confirm this is intended and document it."
+      },
+      "pinned": true
+    },
+    {
+      "i": 8,
+      "file": "packages/triage/src/triage.ts",
+      "note": {
+        "lineStart": 1035,
+        "lineEnd": 1038,
+        "text": "Risk: `openTaskForThread`/`lastTaskForThread` also match tasks linked through `task_threads`, for example the owner's own coding task linked to its PR by branch. A Slack ask, or a model answer that sets `review_pr`, can then attach to a task that is not a review task, with no review link and no guide offer. Check that `existing` carries the review link (`REVIEW_LINK_TITLE`) before joining it, and create a review task otherwise."
+      },
+      "pinned": true
+    },
+    {
+      "i": 9,
+      "file": "packages/triage/src/triage.ts",
+      "note": {
+        "lineStart": 1011,
+        "lineEnd": 1017,
+        "text": "Nit: `attach` and the `linkThread`/`addTaskLink` calls run in two separate `store.batch` calls, so a failure between them leaves the message joined but the Slack thread not linked. Wrap all of it in one batch."
+      },
+      "pinned": true
+    },
+    {
+      "i": 10,
+      "file": "packages/triage/test/triage.test.ts",
+      "note": {
+        "lineStart": 798,
+        "lineEnd": 823,
+        "text": "Test: no test covers a PR thread already linked to a task that is not a review task, for example the owner's own task linked by branch. Add a case that pins whether a Slack review ask joins that task or makes a new review task."
+      },
+      "pinned": true
+    },
+    {
+      "i": 11,
+      "file": "packages/fixtures/src/gen/plan.ts",
+      "note": {
+        "lineStart": 94,
+        "lineEnd": 96,
+        "text": "Nit: the hours window assumes `from < to`. An overnight range like `[22, 6]` never opens a PR, because no hour is both `>= 22` and `< 6`. Either support wrap-around (`from > to` means `hour >= from || hour < to`) or reject such ranges where they are parsed."
+      },
+      "pinned": true
+    },
+    {
+      "i": 12,
+      "file": "packages/fixtures/src/gen/run.ts",
+      "note": {
+        "lineStart": 84,
+        "lineEnd": 91,
+        "text": "Risk: `changes.next` moves the cursor forward, and with `--plant` makes a paid haiku call, before `target.open` runs. When `open` fails, `lastOpened` is not set, so the next tick (within 5 minutes) tries again and uses up another donor commit or another haiku call. A persistent API error keeps draining both. Only advance the cursor after a successful open, or back off after a failure."
+      },
+      "pinned": true
+    },
+    {
+      "i": 13,
+      "file": "packages/fixtures/src/gen/run.ts",
+      "note": {
+        "lineStart": 99,
+        "lineEnd": 106,
+        "text": "Bug: a follow-up also takes its change from `changes.next`. In a `--plant` stream, that means a second haiku call that plants a new bug in some other file. That bug is pushed onto the PR, but `next.planted` is dropped here, so it never reaches `state.planted` and the evals corpus misses a real bug. Use a source without planting for follow-ups (as `once tick` does with `changes(false)`), or record the planted bug."
+      },
+      "pinned": true
+    },
+    {
+      "i": 14,
+      "file": "packages/fixtures/src/gen/github-target.ts",
+      "note": {
+        "lineStart": 103,
+        "lineEnd": 105,
+        "text": "Nit: every tree entry is written with mode `100644`. Replayed commits that touch executable scripts or symlinks turn them into plain files, which adds mode-change noise to the PR diff. Carry the mode over from the donor (`git ls-tree`) in `Change.files`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 15,
+      "file": "packages/fixtures/src/gen/github-target.ts",
+      "note": {
+        "lineStart": 153,
+        "lineEnd": 154,
+        "text": "Risk: a new PR branches from the lab's current `main`, but the donor change is a set of whole files taken at the donor commit. Earlier replayed PRs that were closed, or are still open, are not on `main`, so their edits to the same files show up in this PR's diff. The diff then no longer \"reads like the commit it was\". The squash merges at line 183 will also tend to conflict and fail on every tick until the stale-close fires."
+      },
+      "pinned": true
+    },
+    {
+      "i": 16,
+      "file": "packages/fixtures/src/gen/github-target.ts",
+      "note": {
+        "lineStart": 182,
+        "lineEnd": 184,
+        "text": "Nit: `merge` leaves the `riker-gen/` branch in place, while `close` deletes it. Merged branches pile up in the lab repo. Delete the head ref after a successful merge too."
+      },
+      "pinned": true
+    },
+    {
+      "i": 17,
+      "file": "packages/fixtures/src/gen/cli.ts",
+      "note": {
+        "lineStart": 74,
+        "lineEnd": 85,
+        "text": "Risk: `--plant` reads the file as it was at `seed`, not as it is on the lab's current `main`. `open` then commits the whole file over `main`. Any change that merged PRs made to that file is silently reverted in the planted PR, so the diff holds more than the one planted change and the recorded `bugLine` sits among unrelated hunks. Read the file from the base branch's head instead."
+      },
+      "pinned": true
+    },
+    {
+      "i": 18,
+      "file": "packages/fixtures/src/gen/cli.ts",
+      "note": {
+        "lineStart": 83,
+        "lineEnd": 91,
+        "text": "Nit: plant mode and donor replay share `state.cursor`. A planted PR moves the donor replay ahead one commit, and the donor index also changes which files plant mode picks. Switching between `--plant` and plain runs skips donor commits. Keep a separate cursor for each mode."
+      },
+      "pinned": true
+    },
+    {
+      "i": 19,
+      "file": "packages/fixtures/src/gen/cli.ts",
+      "note": {
+        "lineStart": 197,
+        "lineEnd": 198,
+        "text": "Risk: `--hours` and `--max` are not validated. A bad `--max` gives `NaN`, and `open >= NaN` is always false, so the stream has no open-PR cap at all. A bad `--hours`, or an overnight range like `22-6`, either removes the hours window or never opens anything. Reject values that do not parse, and handle or reject `from > to`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 20,
+      "file": "packages/fixtures/src/gen/cli.ts",
+      "note": {
+        "lineStart": 204,
+        "lineEnd": 210,
+        "text": "Risk: `tick` calls `target.list()` outside its per-move try/catch, so one network or API error throws out of this loop and ends the background stream. The pid file is then left behind, and `gen state` keeps reporting `stream: running`. Catch errors per iteration, log them and keep looping, and remove the pid file in a `finally`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 21,
+      "file": "packages/fixtures/src/gen/cli.ts",
+      "note": {
+        "lineStart": 219,
+        "lineEnd": 230,
+        "text": "Nit: `start` does not check for an existing pid file, so running it twice starts two streams on the same state file. They overwrite each other's state and can open twice as many PRs. Refuse to start when the recorded pid is still alive."
+      },
+      "pinned": true
+    },
+    {
+      "i": 22,
+      "file": "packages/fixtures/src/sim/events.ts",
+      "note": {
+        "lineStart": 291,
+        "lineEnd": 298,
+        "text": "Nit: `close` clears `p.teams`, but the existing `merge` handler (line 304) clears only `requested`. A merged sim PR still reports the team in `requested_teams`. Clear `teams` in `merge` too."
+      },
+      "pinned": true
+    },
+    {
+      "i": 23,
+      "file": "docs/code-reviews-design.md",
+      "note": {
+        "lineStart": 57,
+        "lineEnd": 59,
+        "text": "Risk: This says a closed review task reopens on \"new commits after I asked for changes\". Triage has no rule for that: `after close` only attaches a message that arrives on the thread, and GitHub does not send a reviewer a notification for a push. Either remove that case from the doc or name the signal that reopens the task."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/github/src/review-context.ts",
+      "line": 73,
+      "near": [
+        0
+      ],
+      "judged": [
+        0,
+        6
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/core/src/guide-turn.ts",
+      "line": 172,
+      "near": [
+        3
+      ],
+      "judged": [],
+      "found": false,
+      "pinned": false
+    },
+    {
+      "file": "packages/core/src/run-action.ts",
+      "line": 433,
+      "near": [
+        2
+      ],
+      "judged": [
+        2
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "mine[0] yields the first review, so the guide diffs from a stale commit.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "URL regex keeps trailing sentence punctuation; cosmetic.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Correctly identifies the inverted `whole` check and the contradicted test.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "`decision !== \"approved\"` could leave the task open after a posted approve. Depends on Plannotator output; untested.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Same wording point: rejection toast says notes not sent; cosmetic message issue.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "A posted GitHub Approve is a real path where decision 'approved' may misroute away from posted; untested, and the known bug is nearby.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Correctly identifies that the code takes the first review (aaa1111), not ccc3333, so this test fails; the source needs the fix.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Empty reviewTeams sends team review requests to FYI, skipping the model; real behavior change.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Thread lookups can match non-review tasks, which then lack the review link and guide offer.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Non-atomic attach and link is a minor failure-window concern.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Real untested path: a PR thread linked to a non-review task, such as the owner's own, has no pinned behavior.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Overnight [22,6] range never matches; valid edge case for configurable hours, not a current defect.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Failed open leaves lastOpened unset, so the next tick retries and may drain commits or haiku calls.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Follow-up pushes a possibly planted change but drops next.planted, so the corpus misses a real bug.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Mode loss on executables/symlinks is true but cosmetic for fixture PRs.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Whole files over current main do carry unmerged earlier replays' differences; diff fidelity and merge conflicts plausible.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "True: merge leaves branch behind; minor cleanup.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Same as seed-vs-main concern: whole-file planted PR can revert merged changes and muddy the diff.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Shared cursor between modes is true but a minor dev-tool quirk.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "NaN --max disables the open cap, and --hours like 22-6 never opens; real misbehavior from bad input.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Valid: tick errors end the stream and leave a stale pid file.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Valid: a second start spawns a second stream on the same state file.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "merge clears requested but not teams, which is true. A merged sim PR keeps its team request, an inconsistency with close.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Plausible: no shown triage rule or signal reopens a closed task on a push; doc may promise unbuilt behavior.",
+      "by": "judge"
+    }
+  ]
+}

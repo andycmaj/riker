@@ -1,0 +1,103 @@
+{
+  "id": "",
+  "title": "Board tab 6, Docs: every link and doc in one list, plus file links and a shared list view",
+  "base": "3e03d5c8e45132949ea5febfce689b0fcd8c88e3",
+  "findings": [
+    {
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 285,
+        "lineEnd": 285,
+        "text": "Bug: `row.at` keeps the oldest owner's time (`<`), but the `DocRow.at` comment says the newest, and the list sorts newest first. The test at `documents.test.ts:103` expects `2026-11-06`, but this code gives `2026-11-04`. Use `owner.at > row.at`."
+      }
+    },
+    {
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 279,
+        "lineEnd": 284,
+        "text": "Risk: two attached links on the same task that resolve to one key (for example `.../pull/7` and `.../pull/7/files`, or different casing) become one owner, and the second stored spelling is dropped. Removing from Docs then unlinks only one `stored` value, so the row stays and the user can't see why. Keep every removable owner, or have remove take off every stored spelling for that task."
+      }
+    },
+    {
+      "file": "packages/core/src/store.ts",
+      "note": {
+        "lineStart": 480,
+        "lineEnd": 482,
+        "text": "Nit: notes are prefiltered on `%http%` or `%file:%`, but messages only on `%http%`. A `file://` URL in a message filed to a task never reaches `urlsIn`. Use the same filter for both."
+      }
+    },
+    {
+      "file": "packages/core/src/read-model.ts",
+      "note": {
+        "lineStart": 133,
+        "lineEnd": 136,
+        "text": "Risk: `T.turns` and `T.messages` change on every agent turn update and every incoming message. Each change reruns all eight queries, two `LIKE` scans over notes and messages, and a `statSync` per brain doc. That happens even when the Docs tab is not shown. Make sure this read is computed only while subscribed, or narrow what invalidates it."
+      }
+    },
+    {
+      "file": "packages/core/test/documents.test.ts",
+      "note": {
+        "lineStart": 103,
+        "lineEnd": 103,
+        "text": "Test: this expects the newest owner's time. With `<` at `documents.ts:285`, the row gets `2026-11-04`, so this assertion should fail as the code stands. Fix the comparison and leave this test as it is."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/docs-tab.tsx",
+      "note": {
+        "lineStart": 150,
+        "lineEnd": 150,
+        "text": "Bug: `o` sends every row through `openLink`, which opens any file in $EDITOR. A row whose owner is `DocSource.made` (an image or PDF an agent made) therefore opens in a text editor. The rail opens the same files with the desktop opener (`openWith`). Use `openWith` when the row's file comes from a `made` owner, or by file type."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/docs-tab.tsx",
+      "note": {
+        "lineStart": 60,
+        "lineEnd": 61,
+        "text": "Nit: the comment says newest group first, but the sort always puts the `null` (No project) group first, even when its rows are the oldest. Either keep insertion order or fix the comment."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/actions.tsx",
+      "note": {
+        "lineStart": 985,
+        "lineEnd": 990,
+        "text": "Risk: `open` is also used for inbox message URLs (line 824) and a task's thread URL. These used to go straight to `openTarget`. Now any address that is not http(s) or a file is refused with a toast, so a stored non-http deep link (for example `slack://`) that used to open no longer does. Check that no source stores such URLs, or let those fall back to `openWith`."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/board-mode.tsx",
+      "note": {
+        "lineStart": 207,
+        "lineEnd": 209,
+        "text": "Nit: the comment still names only the Inbox and Wins, but the condition now also passes Enter on for Docs (`DOCUMENTS_EXPAND`). Add Docs to the comment."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/expand-list.tsx",
+      "note": {
+        "lineStart": 140,
+        "lineEnd": 153,
+        "text": "Risk: `For` keys entries by object identity. Every caller builds new `{ row }` and heading objects each time its rows change (the Inbox does it inline in JSX), so any store update unmounts and remounts every row and any open detail. The old Inbox `For` ran over the row objects themselves. Use `Index`, or key by `rowKey` and the heading `key` (which is currently unused), so lists with many rows do not rebuild on every change."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/wins-tab.tsx",
+      "note": {
+        "lineStart": 187,
+        "lineEnd": 189,
+        "text": "Bug: the old check was `d.wins.length < MAX_WINS`; it is now `<=`. A day with all Wins pinned now shows \"0 more can be pinned: z on a rail row\". Change it back to `<`."
+      }
+    },
+    {
+      "file": "docs/architecture.html",
+      "note": {
+        "lineStart": 492,
+        "lineEnd": 492,
+        "text": "Nit: The new stamp says it was checked against main at `3e03d5c`, but that is this PR's base, which does not contain the Docs tab. Unlike the earlier entries, it also has no date. Use the merge commit (or leave the hash out until merge) and add the date (2026-11-26)."
+      }
+    }
+  ]
+}

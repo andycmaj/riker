@@ -1,0 +1,31 @@
+{
+  "id": "",
+  "title": "ctrl+o goes back from anywhere, also inside tmux",
+  "base": "e8fceb101d0157b6eb1a4c887b8b2be1a59a9224",
+  "findings": [
+    {
+      "file": "packages/tui/src/keymap.ts",
+      "note": {
+        "lineStart": 406,
+        "lineEnd": 406,
+        "text": "Risk: `withNavKeys` swaps a configured `goTo`, `back` or `forward` key in without checking for clashes, so a user whose config already sets one of them to `ctrl+o` (the example `keymap.test.ts` uses for `goTo`) now has two bindings on `ctrl+o` in the app and terminal scopes. Consider rejecting or warning when a configured nav key equals `BACK_CHORD`, `KITTY_BACK_CHORD` or `HOME_CHORD`, and mention this in release notes."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 78,
+        "lineEnd": 81,
+        "text": "Bug: `isAgent` is inverted. An agent is the terminal that has a window of its own, so it has `onJump`. `props.onJump === undefined` is therefore true for the editor and false for an agent. Use `props.onJump !== undefined` instead. The comment's claim that the check uses \"the same onJump the jump chord uses\" only holds once the comparison is flipped."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 150,
+        "lineEnd": 150,
+        "text": "Bug: because `isAgent()` is inverted, this line now sends ctrl+e to an attached agent instead of toggling the rail, and the editor toggles the rail instead of receiving ctrl+e. Before this change, `!props.onJump` did the right thing. `terminal-jump.test.tsx` (\"ctrl+e in a terminal with no window of its own goes to it as typed\") should fail on this. Fix `isAgent` or go back to the old condition."
+      }
+    }
+  ]
+}

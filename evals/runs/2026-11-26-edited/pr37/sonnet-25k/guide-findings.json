@@ -1,0 +1,231 @@
+{
+  "id": "",
+  "title": "Code reviews: asks, guide context, review outcome and an activity generator",
+  "base": "3d18241c4afe160b24fadc59f69dd922db0e152c",
+  "findings": [
+    {
+      "file": "packages/core/src/guide-turn.ts",
+      "note": {
+        "lineStart": 172,
+        "lineEnd": 173,
+        "text": "Risk: a PR-mode review that ends with decision `approved` is never treated as posted, although the comment above lists \"Approved on GitHub\" as a posted status. If Plannotator reports `approved` for a GitHub approval, the task stays open and the toast says \"Not posted\". Confirm which decision Post to GitHub emits, and add a test for it."
+      }
+    },
+    {
+      "file": "packages/core/src/guide-turn.ts",
+      "note": {
+        "lineStart": 121,
+        "lineEnd": 134,
+        "text": "Test: `decisionOf` has several branches: a JSON record, an older plain message, a multi-line record, and a trailing non-record `{` line. Cover them directly in tests."
+      }
+    },
+    {
+      "file": "packages/core/src/desk.ts",
+      "note": {
+        "lineStart": 427,
+        "lineEnd": 427,
+        "text": "Nit: the toast text reads \"on ${ref}: s starts its agent with them\". The \": s\" looks like a broken key hint or typo. Reword it."
+      }
+    },
+    {
+      "file": "packages/core/src/desk.ts",
+      "note": {
+        "lineStart": 414,
+        "lineEnd": 414,
+        "text": "Risk: `status!` assumes `reviewExit` always gives a status when `end` is `approved`. That holds today, but nothing in the types enforces it. A discriminated return type would make it safe."
+      }
+    },
+    {
+      "file": "packages/core/src/run-action.ts",
+      "note": {
+        "lineStart": 433,
+        "lineEnd": 433,
+        "text": "Bug: `whole` looks inverted. `GuideReviewInput.whole` is documented as 'review all of it', but `!review.whole` returns the full plan and `whole: true` computes the since-last-review delta. The fallback messages also say 'whole PR' when they give up on the delta. Check how callers set `whole`. Either rename the field or flip the condition."
+      }
+    },
+    {
+      "file": "packages/core/src/run-action.ts",
+      "note": {
+        "lineStart": 435,
+        "lineEnd": 435,
+        "text": "Risk: `patchFor` runs outside the try/catch that guards `source.context`. If it throws, for example because `since` is not in the local clone, the whole guide fails. This contradicts the comment that context never stops the review. Wrap it and fall back to the full plan."
+      }
+    },
+    {
+      "file": "packages/core/src/run-action.ts",
+      "note": {
+        "lineStart": 437,
+        "lineEnd": 441,
+        "text": "Test: the new branching has several outcomes: no `lastReviewed`, a delta, nothing new, and a rewritten history. I see no test for them in this batch. Add tests for `reviewScope`."
+      }
+    },
+    {
+      "file": "packages/github/src/review-context.ts",
+      "note": {
+        "lineStart": 73,
+        "lineEnd": 73,
+        "text": "Bug: `reviews(last: 50)` returns nodes oldest first, so `mine[0]` is the owner's earliest review, not the last. Use `mine[mine.length - 1]`. The test at `review-context.test.ts:47` expects `ccc3333`, but the fixture order makes this code return `aaa1111`, so that test should fail."
+      }
+    },
+    {
+      "file": "packages/github/src/review-context.ts",
+      "note": {
+        "lineStart": 41,
+        "lineEnd": 43,
+        "text": "Risk: the query is capped at 50 reviews, 50 threads and 10 comments per thread, with no pagination. On a large PR the owner's last review can fall outside the window, giving a null or stale `lastReviewed`. Fine as a limit, but worth knowing."
+      }
+    },
+    {
+      "file": "packages/core/test/guide-checkout.test.ts",
+      "note": {
+        "lineStart": 299,
+        "lineEnd": 313,
+        "text": "Test: the 'since last review' test commits `mul.ts` in the shared `checkout` and relies on `beforeEach` to reset it. If the checkout is not recreated per test, later tests see an extra commit and the 'nothing new' case changes meaning. Confirm the fixture is rebuilt for each test."
+      }
+    },
+    {
+      "file": "packages/core/test/guide-checkout.test.ts",
+      "note": {
+        "lineStart": 309,
+        "lineEnd": 309,
+        "text": "Nit: the expected step text `1 files` is ungrammatical and now pinned by a test. Fix the message to pluralize correctly and update this assertion."
+      }
+    },
+    {
+      "file": "packages/triage/src/triage.ts",
+      "note": {
+        "lineStart": 1032,
+        "lineEnd": 1038,
+        "text": "Risk: a done task for the PR is reused whenever any later ask arrives, because `attach` brings it back. A fresh review request after a merge or a long gap reopens old work and keeps the old project and branch. Check that `attach` really reopens done tasks and that this is wanted for every later message on the PR."
+      }
+    },
+    {
+      "file": "packages/triage/src/triage.ts",
+      "note": {
+        "lineStart": 1012,
+        "lineEnd": 1017,
+        "text": "Nit: `attach` runs outside the `store.batch` that links the thread and URL, so a failure in the batch leaves the task attached but unlinked. Also check that `addTaskLink` does not add a duplicate link when the same message URL is joined twice."
+      }
+    },
+    {
+      "file": "packages/core/src/store.ts",
+      "note": {
+        "lineStart": 868,
+        "lineEnd": 868,
+        "text": "Risk: with no `markedBy`, the query binds `''` and matches any `task_links` row whose `added_by` is empty. That adds unrelated tasks to the result. Build the UNION only when `markedBy` is set."
+      }
+    },
+    {
+      "file": "packages/core/src/store.ts",
+      "note": {
+        "lineStart": 859,
+        "lineEnd": 862,
+        "text": "Nit: the old one-line comment stayed above the new comment, so the function has two overlapping headers. Delete the old one."
+      }
+    },
+    {
+      "file": "packages/core/src/read-model.ts",
+      "note": {
+        "lineStart": 37,
+        "lineEnd": 40,
+        "text": "Risk: this loads and reverses every message of every review task each time the rail is built. Its inputs are the `T.messages` and `T.taskLinks` tables, so the cost lands on each message write. A query for the last non-self message per task would be cheaper."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/gen/run.ts",
+      "note": {
+        "lineStart": 84,
+        "lineEnd": 92,
+        "text": "Risk: `changes.next(state)` may advance `state.cursor` before `target.open` runs. If `open` throws, the catch only logs it and the donor commit is skipped for good. Advance the cursor only after the open succeeds, or document that skipping is intended."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/gen/github-target.ts",
+      "note": {
+        "lineStart": 170,
+        "lineEnd": 171,
+        "text": "Risk: `followUp` makes three calls in a row: move the ref, comment, re-request the review. If the comment or the re-request fails after the ref moved, `pushedAt` is newer than the owner's review. `answer` then never retries, so the PR waits for nothing until it goes stale. Do the comment and the re-request first, or make the failure visible."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/gen/github-target.ts",
+      "note": {
+        "lineStart": 182,
+        "lineEnd": 184,
+        "text": "Nit: `merge` leaves the `riker-gen/` branch behind, while `close` deletes it. Merged PRs pile up stale branches in the lab repo. Delete the ref after a successful merge, as `close` does."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/gen/donor.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 33,
+        "text": "Bug: `--name-status` is parsed without `-z`, so git quotes paths with non-ASCII or special characters. The quoted path is then passed to `git show sha:path`, which throws. The throw escapes `nextChange` and aborts the tick instead of skipping the commit. Use `-z` parsing, or catch and return `null` for that commit. Submodule entries and type changes fail the same way."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/gen/plant.ts",
+      "note": {
+        "lineStart": 54,
+        "lineEnd": 58,
+        "text": "Risk: `bugLine` comes from the model with no check. It can be out of range or point at an unchanged line, and `content` can be truncated or rewritten wholesale. That makes the eval's ground truth unreliable. Check that `bugLine` is within the new file and sits in a changed line (diff against `content`), and reject the answer otherwise."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/gen/plant.ts",
+      "note": {
+        "lineStart": 63,
+        "lineEnd": 63,
+        "text": "Nit: the `test|spec|fixture` regex runs on the whole path, so any file under a directory like `fixtures/` or `latest/` is excluded. Match the basename or path segments instead."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/gen/cli.ts",
+      "note": {
+        "lineStart": 204,
+        "lineEnd": 210,
+        "text": "Risk: `tick` is not wrapped in try/catch. One transient GitHub error, a rate limit, or a throw from `changeOf` ends the whole stream. The process dies and leaves a stale pid file, so `gen state` then says \"running\". Catch per tick, log the error, and keep looping."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/gen/cli.ts",
+      "note": {
+        "lineStart": 219,
+        "lineEnd": 230,
+        "text": "Risk: `start` never checks the existing pid file. Running it twice spawns two streams on the same state file, and each opens PRs and overwrites the other's state. Check whether the recorded pid is alive and refuse if it is."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/gen/cli.ts",
+      "note": {
+        "lineStart": 69,
+        "lineEnd": 70,
+        "text": "Nit: if the checkout has fewer than 150 commits, `git rev-parse HEAD~150` prints nothing and `seed` is empty. `donorCommits` then runs `rev-list ..HEAD` and fails with an unclear git error. Check for an empty seed and say so."
+      }
+    },
+    {
+      "file": "packages/fixtures/src/sim/events.ts",
+      "note": {
+        "lineStart": 291,
+        "lineEnd": 298,
+        "text": "Nit: `close` does not check the PR's current state, so closing a merged PR flips it to closed and clears `mergedAt` semantics. Return early or throw if the PR is not open."
+      }
+    },
+    {
+      "file": "packages/fixtures/test/gen.test.ts",
+      "note": {
+        "lineStart": 63,
+        "lineEnd": 63,
+        "text": "Nit: `Bun.sleep(5)` is there so the review's timestamp is later than the push. If the sim and plan compare at millisecond resolution this can flake on a slow machine. Set the timestamps explicitly instead of sleeping."
+      }
+    },
+    {
+      "file": "docs/code-reviews-design.md",
+      "note": {
+        "lineStart": 32,
+        "lineEnd": 34,
+        "text": "Nit: the doc says a Slack message that tags the owner and points at a PR is an ask, but AGENTS.md and architecture.html only describe GitHub asks and tags. Add the Slack rule there, or drop it here if it is not built."
+      }
+    }
+  ]
+}

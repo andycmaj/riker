@@ -1,0 +1,55 @@
+{
+  "model": "sonnet",
+  "models": [
+    "claude-haiku-5-5",
+    "claude-sonnet-5-5"
+  ],
+  "batchChars": 50000,
+  "base": "233a33cdd65a4e610237b7519884662537a03c84",
+  "mergeBase": "233a33cdd65a4e610237b7519884662537a03c84",
+  "batches": [
+    [
+      "packages/core/src/search.ts",
+      "packages/core/src/store.ts",
+      "packages/core/test/search.test.ts",
+      "packages/tui/src/components/focus-help.tsx",
+      "packages/tui/src/components/modals.tsx",
+      "packages/tui/src/components/shell.tsx",
+      "packages/tui/src/components/ui.tsx",
+      "packages/tui/src/context/riker.tsx",
+      "packages/tui/test/help-modal.test.tsx",
+      "packages/tui/test/reopen-dropped.test.tsx"
+    ]
+  ],
+  "lockfiles": [],
+  "tooLarge": [],
+  "findings": 1,
+  "gaps": [],
+  "denied": [],
+  "total": {
+    "calls": 1,
+    "ms": 15368,
+    "costUsd": 0.08142110000000001,
+    "inputTokens": 2,
+    "outputTokens": 2109,
+    "cacheReadTokens": 7873,
+    "cacheWriteTokens": 14539
+  },
+  "calls": [
+    {
+      "label": "guide",
+      "ms": 15368,
+      "costUsd": 0.08142110000000001,
+      "inputTokens": 2,
+      "outputTokens": 2109,
+      "cacheReadTokens": 7873,
+      "cacheWriteTokens": 14539,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    }
+  ]
+}

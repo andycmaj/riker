@@ -1,0 +1,15 @@
+{
+  "id": "",
+  "title": "Reframe Riker as a first officer that runs a crew of agents",
+  "base": "69b01d3a57f31380897cc0b463b6af0c8851a564",
+  "findings": [
+    {
+      "file": "packages/tui/src/site.ts",
+      "note": {
+        "lineStart": 116,
+        "lineEnd": 116,
+        "text": "Bug: this uses `SITE_PAGES[0].blurb`, which is the architecture card text (\"How Riker is built: ...\"). It is not the tagline, and `TAGLINE` is never used. The index page now shows the wrong paragraph, and the new test fails on `<p>${TAGLINE}</p>`. Use `${TAGLINE}` here."
+      }
+    }
+  ]
+}

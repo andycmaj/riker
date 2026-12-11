@@ -1,0 +1,182 @@
+{
+  "title": "Board Docs tab: one list of every link and doc, with file links and a shared list view",
+  "intent": "Riker holds links and docs in many places. This change lists them in one Docs tab, one row per address, lets file paths be attached as links, and moves Inbox and Wins onto the same list component.",
+  "sections": [
+    {
+      "title": "Documents read model",
+      "overview": "A new `documents` module folds every link, thread, PR, made file, note, message URL and brain doc into one row per normalized address with all its owners. `store.documentSources` gathers the raw sources in one pass and the read model exposes the result. This is the core logic, so read `documents.ts` most closely, mainly the address normalization and folding.",
+      "diffs": [
+        {
+          "file": "packages/core/src/documents.ts",
+          "summary": "New module that builds the Documents list. It collects every link, thread, PR, made file, note and message URL, and brain docs, folds them into one row per normalized address with all owners, and adds kind, project and search filters.",
+          "notes": [
+            {
+              "lineStart": 285,
+              "lineEnd": 285,
+              "text": "Bug: this keeps the oldest owner time (`owner.at < row.at`), but `DocRow.at` is documented as the newest owner's and rows are sorted newest first. Flip it to `>`. As written, the first test in `documents.test.ts` expects `2026-11-06` and would get `2026-11-04`."
+            },
+            {
+              "lineStart": 279,
+              "lineEnd": 284,
+              "text": "Risk: when one task holds two links to the same address with different spellings, the second is dropped as a twin. Removing the first leaves the second stored link in the database, and it then shows up as a new row. Keep one owner per stored link, or merge only when the stored values match."
+            },
+            {
+              "lineStart": 226,
+              "lineEnd": 228,
+              "text": "Risk: file: URLs in an inbound message become Docs rows that `o` opens in $EDITOR. The store query for messages only matches `%http%`, so most are filtered out, but `https://x/?u=file:///...` style text still passes. Consider reading only http(s) from messages, which anyone can send, and keeping file: for notes and links."
+            }
+          ]
+        },
+        {
+          "file": "packages/core/src/store.ts",
+          "summary": "Adds `documentSources`, which reads every place a link can live in one pass, with Home tasks excluded.",
+          "notes": [
+            {
+              "lineStart": 481,
+              "lineEnd": 481,
+              "text": "Nit: the notes query matches `file:` but the messages query does not, while `urlsIn` extracts file: links from both. Make them agree."
+            }
+          ]
+        },
+        {
+          "file": "packages/core/src/read-model.ts",
+          "summary": "Adds a `documents` read that depends on the link, project, task, thread, turn, note and message tables.",
+          "notes": [
+            {
+              "lineStart": 133,
+              "lineEnd": 136,
+              "text": "Risk: the read also stats the brain docs, which no table tracks. An edited brain doc's mtime and its row order stay stale until one of the listed tables changes."
+            }
+          ]
+        },
+        {
+          "file": "packages/core/test/documents.test.ts",
+          "summary": "Tests for kinds, URL extraction, folding by address, titles, filters, and an end-to-end build from the store."
+        },
+        {
+          "file": "packages/core/test/read-model.test.ts",
+          "summary": "Adds `documents` to the read-model coverage table."
+        }
+      ]
+    },
+    {
+      "title": "Links may be files on disk",
+      "overview": "Links now accept absolute file paths and `file:` URLs beside http(s). `checkLink` validates on attach, requiring files to exist as regular files, and `link` and `project_link` use it. Also adds `unlinkProject` for removing a project link. Check that the validation and the rejected schemes behave as the tests claim.",
+      "diffs": [
+        {
+          "file": "packages/core/src/links.ts",
+          "summary": "New helper that classifies a stored link as web or file (absolute path or file: URL) and validates a link on attach, with files required to exist as regular files."
+        },
+        {
+          "file": "packages/core/src/moves.ts",
+          "summary": "`checkUrl` now uses `checkLink`, so link and project_link accept file paths as well as http(s) URLs. Help text updated."
+        },
+        {
+          "file": "packages/core/src/desk.ts",
+          "summary": "Adds `unlinkProject`, which removes a project link by URL through the store."
+        },
+        {
+          "file": "packages/core/src/agents.ts",
+          "summary": "The agent's `link` move help now says a file's absolute path may be attached."
+        },
+        {
+          "file": "packages/core/test/moves.test.ts",
+          "summary": "Link tests rewritten for http(s) casing, file paths and file: URLs, rejected schemes, and project_link and project_unlink."
+        },
+        {
+          "file": "packages/core/test/project-goals.test.ts",
+          "summary": "The bad-link case now uses a javascript: URL, since file: URLs can be valid."
+        }
+      ]
+    },
+    {
+      "title": "Docs tab in the Board",
+      "overview": "The new Docs tab (key 6) lists every link and doc with kind and project filters, grouping, search and an expandable detail. It can open, copy, go to, attach and remove links. Actions route http(s) to the system opener and files to $EDITOR. Read `docs-tab.tsx` and the `open` routing in `actions.tsx` closely.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/components/docs-tab.tsx",
+          "summary": "New Docs tab. It lists every link and doc, one row per address, with filters for kind and project, grouping, search and an expandable detail. It can open, copy, go to, attach and remove a link."
+        },
+        {
+          "file": "packages/tui/src/components/actions.tsx",
+          "summary": "Adds `goToProject`, `copyText` and `openLink`. `open` now routes http(s) links to the system opener and files to $EDITOR, and refuses anything else. Agent-made files still use the renamed `openWith`."
+        },
+        {
+          "file": "packages/tui/src/components/board-mode.tsx",
+          "summary": "Adds tab 6 (Docs) to the Board: its tab entry, key command, movement, top jump, subject, help context and view. Enter on the Docs tab is left to the tab's own handler."
+        },
+        {
+          "file": "packages/tui/src/keymap.ts",
+          "summary": "Adds the Docs board tab (key 6) and its bindings: expand, open, go to, copy, attach, remove, kind, project, group and search. Search, open and PR dash are made not to apply on Docs."
+        },
+        {
+          "file": "packages/tui/src/commands.ts",
+          "summary": "Adds command ids for board tab 6 and the Documents actions."
+        },
+        {
+          "file": "packages/tui/src/keys-doc.ts",
+          "summary": "Adds a Board · Docs place to the generated keys doc."
+        },
+        {
+          "file": "packages/tui/test/board-docs.test.tsx",
+          "summary": "End-to-end tests of the Docs tab on the demo day: listing, one row per address, expand, attach, remove and kind cycling. Also checks that Wins still renders."
+        },
+        {
+          "file": "packages/tui/test/keymap.test.ts",
+          "summary": "Tests the Docs tab's footer keys for owned, unowned and empty states, and that Docs is tab 6."
+        }
+      ]
+    },
+    {
+      "title": "Shared expandable list for Inbox, Wins and Docs",
+      "overview": "A new `expand-list` component holds the cursor, scroll-into-view, filter pills, search prompt and open-row layout. Inbox and Wins are rewritten on it, and Wins now uses one flat entry list instead of per-day components. This is a refactor of existing tabs, so check for regressions in cursor and scrolling behavior.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/components/expand-list.tsx",
+          "summary": "New shared list for the Board's Inbox, Wins and Docs tabs. It holds the cursor, scroll-into-view, filter pills, search prompt and the open-row layout."
+        },
+        {
+          "file": "packages/tui/src/components/inbox-tab.tsx",
+          "summary": "Moves the Inbox onto the shared list, cursor, pills and search prompt. The row ref helper is now a plain function."
+        },
+        {
+          "file": "packages/tui/src/components/wins-tab.tsx",
+          "summary": "Moves Wins onto the shared list. Days, headings and rows become one flat entry list, and the per-day components are removed.",
+          "notes": [
+            {
+              "lineStart": 187,
+              "lineEnd": 187,
+              "text": "Bug: the old check was `wins.length < MAX_WINS` and is now `<=`. With a full set of Wins pinned today it shows \"0 more can be pinned: z on a rail row\". Restore `<`."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Docs and generated pages",
+      "overview": "Documentation for the new tab and the regenerated keyboard and architecture pages. No behavior here.",
+      "diffs": [
+        {
+          "file": "AGENTS.md",
+          "summary": "Adds a bullet describing the Board's Docs tab (tab 6), what it lists, how links open, and that the Inbox, Wins and Docs tabs share one list component."
+        },
+        {
+          "file": "docs/architecture.html",
+          "summary": "Updates the footer stamp, the task_links table description, and the file lists to cover documents.ts, links.ts, docs-tab.tsx and expand-list.tsx.",
+          "notes": [
+            {
+              "lineStart": 492,
+              "lineEnd": 492,
+              "text": "Nit: the stamp says it was checked against main at 3e03d5c, but that is the base of this PR, not the commit with these changes. The hash will be stale once merged; stamp it at the merge or leave the hash out."
+            }
+          ]
+        },
+        {
+          "file": "docs/keyboard.html",
+          "summary": "Regenerated keyboard page data: adds the Board tab 6 (Docs) key row to every Board place, a new Board · Docs place, and the Docs rows in the Board scope."
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

@@ -1,0 +1,147 @@
+{
+  "title": "Faster GitHub and Slack polls: reads side by side, identity asked once a process",
+  "intent": "Quiet polls were slow because every network read waited for the one before it, and each poll asked again who the user is. This change runs independent reads side by side through a small bounded `mapLimit` helper, keeps login and identity for the life of the process, and makes the Slack MCP reader report how many rounds and calls a poll took.",
+  "sections": [
+    {
+      "title": "A bounded parallel map for poll reads",
+      "overview": "The new `mapLimit` in `core/concurrent.ts` runs an async function over a list with at most `limit` calls in flight. Results come back in input order, and the first error rejects the run once the calls already in flight finish. Both pollers use it, so its order and error rules decide whether messages and cursors come out the same as before.",
+      "diffs": [
+        {
+          "file": "packages/core/src/concurrent.ts",
+          "summary": "Adds `mapLimit`: a worker pool that keeps the input's order, stops taking new items after the first error, and rethrows that error.",
+          "notes": []
+        },
+        {
+          "file": "packages/core/test/concurrent.test.ts",
+          "summary": "Tests order, the concurrency cap, stopping after the first error, and the empty list.",
+          "notes": [
+            {
+              "lineStart": 27,
+              "lineEnd": 27,
+              "text": "Test: `expect(run).rejects.toThrow(...)` is not awaited, so the assertion can settle after the test finishes and may never be checked. Use `await expect(run).rejects.toThrow(\"rate limited\")` and drop the separate `run.catch`."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Slack token poll: parallel reads and cached identity",
+      "overview": "`pollSlack` now sends the conversation list with its history reads, the mention search, and the tracked-thread replies all at once, six at a time per group. It then walks the results in the old order so messages and cursors match the sequential version. `TokenTransport` keeps `auth.test` and the user-name lookups across polls, and quiet DMs no longer look up a name. Read this chapter most closely: the names cache does not work as written.",
+      "diffs": [
+        {
+          "file": "packages/slack/src/token.ts",
+          "summary": "Splits the poll into three groups of reads that run at the same time, then builds messages from the results in the original order. Adds `whoAmI` and lets the transport pass in a cached `who` and `names` and an injectable `api`.",
+          "notes": [
+            {
+              "lineStart": 363,
+              "lineEnd": 369,
+              "text": "Bug: `names: new Map(this.names)` passes a copy, so names found during a poll are written to the copy and never reach `this.names`. The cache stays empty and every poll calls `users.info` again for each active DM. The 5000-entry clear on line 362 also never fires. Pass `this.names` itself, or copy the poll's map back after it returns."
+            },
+            {
+              "lineStart": 247,
+              "lineEnd": 251,
+              "text": "Risk: if `users.conversations` throws, `Promise.all` rejects right away while the mention search and thread reads keep running in the background, and their results are thrown away. The cost is a few wasted calls on a failing poll. Use `Promise.allSettled` if those calls should finish before the poll reports its error."
+            }
+          ]
+        },
+        {
+          "file": "packages/slack/test/token.test.ts",
+          "summary": "Uses a fake Slack with 40 DMs, 5 channels and 10 threads to count calls by method, check the concurrency bound and message order, and check that identity is asked once across two polls.",
+          "notes": [
+            {
+              "lineStart": 85,
+              "lineEnd": 94,
+              "text": "Test: the second poll finds no new messages, so it never needs a name, and the test cannot tell whether names are cached. That is why it misses the copied-map bug in `TokenTransport.poll`. Give the second poll a new line from `U1` and assert `users.info` is not called again."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "GitHub poll: notifications and PR status side by side",
+      "overview": "The connector now reads notifications (REST) and PR status (GraphQL) at the same time with `Promise.allSettled` and waits for both before the poll ends. Login is asked once per process through the new `ghLogin`. In `pollGithub`, notification detail reads go four at a time through `mapLimit` and keep the oldest-first order. One behavior shift: when the notifications read fails, PR status has still been read, but its rate-limit and budget handling is skipped.",
+      "diffs": [
+        {
+          "file": "packages/github/src/connector.ts",
+          "summary": "Moves the notifications step into `notifications()`, which caches `login`. Runs it alongside `refreshPrStatuses` and rethrows the first rejection.",
+          "notes": [
+            {
+              "lineStart": 206,
+              "lineEnd": 209,
+              "text": "Risk: when notifications reject, the throw skips the `prs.limited` and GraphQL reserve checks below, even though the GraphQL read went out and may have hit its limit. A REST failure can then hide a GraphQL limit until the next poll. Handle a fulfilled `read` before rethrowing `notified.reason`."
+            },
+            {
+              "lineStart": 167,
+              "lineEnd": 167,
+              "text": "Nit: `this.login` is kept for the whole process, so after `gh auth switch` the poll keeps the old login for review-request and self-filtering checks until restart. If that matters, clear it when a poll gets an auth error."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/src/ingest.ts",
+          "summary": "Adds `ghLogin` and an optional `login` parameter to `pollGithub`. Moves the per-notification detail and PR reads into `notificationMessage`, which runs four at a time through `mapLimit`.",
+          "notes": []
+        },
+        {
+          "file": "packages/github/test/ingest.test.ts",
+          "summary": "Tests that 12 notifications read with at most 4 details at a time, skip the `user` call when a login is given, and come out oldest first.",
+          "notes": []
+        },
+        {
+          "file": "packages/github/test/poll.test.ts",
+          "summary": "Counts the calls in a quiet poll over 60 PRs (login only on the first poll) and checks that notifications and GraphQL run at the same time and that the poll waits for both.",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "Slack MCP reader: fewer rounds, and a cost on the perf line",
+      "overview": "The `claude -p` reader now counts each turn's Slack tool calls (leaving out `StructuredOutput`) and model rounds (`num_turns`). It returns them as `stats` on the poll result, and the connector adds them to the perf line. The system prompt now asks for every lookup in one parallel step and drops the search by display name.",
+      "diffs": [
+        {
+          "file": "packages/slack/src/claude-mcp.ts",
+          "summary": "Adds `rounds` and `calls` to `TurnResult`, counted from `assistant` tool_use events. Returns them as `stats` and rewrites the read instructions to ask for one parallel round of lookups.",
+          "notes": [
+            {
+              "lineStart": 410,
+              "lineEnd": 410,
+              "text": "Risk: the mention search no longer includes the user's display name, so a message that names the user in plain text, without an `<@ID>` mention, is no longer found. Confirm this is intended."
+            },
+            {
+              "lineStart": 587,
+              "lineEnd": 587,
+              "text": "Nit: a missing `num_turns` is recorded as `rounds: -1`, which drags down any sum or average taken over perf counters. Leave `rounds` out when it is unknown."
+            }
+          ]
+        },
+        {
+          "file": "packages/slack/src/shared.ts",
+          "summary": "Adds an optional `stats` record to `SlackPollResult`.",
+          "notes": []
+        },
+        {
+          "file": "packages/slack/src/connector.ts",
+          "summary": "Adds a poll's `stats` to the perf `done` call.",
+          "notes": []
+        },
+        {
+          "file": "packages/slack/test/transport.test.ts",
+          "summary": "Extends the fake `claude` process to script tool calls for each round. Tests the reported `rounds` and `calls` and the new prompt wording.",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "Architecture doc",
+      "overview": "The architecture page's footer and file table now list `core/concurrent.ts`. This is a doc change only.",
+      "diffs": [
+        {
+          "file": "docs/architecture.html",
+          "summary": "Adds `concurrent.ts` to the core file list and mentions the side-by-side poll reads in the footer stamp.",
+          "notes": []
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

@@ -1,0 +1,37 @@
+{
+  "findings": 1,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/tui/src/site.ts",
+      "note": {
+        "lineStart": 116,
+        "lineEnd": 116,
+        "text": "Bug: this uses `SITE_PAGES[0].blurb`, which is the architecture card text (\"How Riker is built: ...\"). It is not the tagline, and `TAGLINE` is never used. The index page now shows the wrong paragraph, and the new test fails on `<p>${TAGLINE}</p>`. Use `${TAGLINE}` here."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/tui/src/site.ts",
+      "line": 116,
+      "near": [
+        0
+      ],
+      "judged": [
+        0
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Matches the known bug: line 116 uses SITE_PAGES[0].blurb instead of TAGLINE, which goes unused and duplicates the card.",
+      "by": "planted"
+    }
+  ]
+}

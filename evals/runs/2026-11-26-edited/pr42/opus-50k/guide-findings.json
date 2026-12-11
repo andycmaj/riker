@@ -1,0 +1,103 @@
+{
+  "id": "",
+  "title": "Cheaper quiet Slack and GitHub polls: bounded parallel reads, cached identity, poll cost stats",
+  "base": "b2ebe1fb43608c53b048520318f285418c0f8998",
+  "findings": [
+    {
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 299,
+        "lineEnd": 299,
+        "text": "Bug: the reply filter changed from `msg.ts <= oldest` to `msg.ts < oldest`. `conversations.replies` always returns the parent message, and its ts equals `threadTs`, which is the starting `oldest`. So a tracked thread with no replies yet emits its parent as a new reply on every poll. The cursor is set to `threadTs` and never moves past it. Restore `<=`, and add a test case where the fake `replies` includes the parent."
+      }
+    },
+    {
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 340,
+        "lineEnd": 341,
+        "text": "Nit: the `names` cache now lives as long as the process, so renamed users keep their old names until restart, and the map is never pruned. That is probably fine, but the comment should say so."
+      }
+    },
+    {
+      "file": "packages/slack/test/token.test.ts",
+      "note": {
+        "lineStart": 36,
+        "lineEnd": 36,
+        "text": "Test: the fake `conversations.replies` returns only the replies and leaves out the parent message, which real Slack always includes. Because of that, the `<` vs `<=` change in `pollSlack` goes untested. Include the parent (ts equal to the thread ts) and assert that it is not emitted."
+      }
+    },
+    {
+      "file": "packages/core/test/concurrent.test.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 28,
+        "text": "Test: `expect(run).rejects.toThrow(...)` is not awaited. The `run.catch(() => {})` on the next line swallows the rejection, so this assertion may never be checked and the test would pass even if `mapLimit` resolved. Use `await expect(run).rejects.toThrow(\"rate limited\")` instead."
+      }
+    },
+    {
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 163,
+        "lineEnd": 171,
+        "text": "Bug: `startedAt` is computed but never used. The cursor is now set with `now()` after the reads finish, so notifications updated while the poll was running fall before the new `since` and are missed. Restore `store.kvSet(\"github.since\", startedAt)`."
+      }
+    },
+    {
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 167,
+        "lineEnd": 167,
+        "text": "Risk: the login is cached for the whole process, so if the owner runs `gh auth switch` or logs in again, review requests and self-authored filtering keep using the old login until a restart. If that case matters, clear `this.login` when a call fails with an auth error."
+      }
+    },
+    {
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 206,
+        "lineEnd": 209,
+        "text": "Bug: if notifications rejects but the GraphQL read succeeded, the PR result is thrown away. Its `limited` flag and the reserve check never run, and the catch block always pauses `GhBudget.rest`. A GraphQL budget that hit its limit or dropped below the reserve is then not held, and the next poll spends it again. Apply the `prs` handling before rethrowing the notifications error."
+      }
+    },
+    {
+      "file": "packages/github/src/ingest.ts",
+      "note": {
+        "lineStart": 192,
+        "lineEnd": 196,
+        "text": "Bug: the condition is inverted from the old `detail === n.subject.url && item`. A PR whose detail read was the PR itself is now fetched a second time. A PR whose detail was its latest comment uses the comment as the pull, so `head` is lost and `requested` is wrong. This also breaks the existing test at `ingest.test.ts:87`, which expects one `repos/` call. Change `!==` back to `===`."
+      }
+    },
+    {
+      "file": "packages/github/test/ingest.test.ts",
+      "note": {
+        "lineStart": 92,
+        "lineEnd": 104,
+        "text": "Test: every notification here is an `Issue` with no `latest_comment_url`, so the PR branch of `notificationMessage` is never exercised under the new code. Add a case with a `PullRequest` subject and a `latest_comment_url` that checks `head` and `requested` come from the pull, not the comment. That case would catch the inverted condition in `ingest.ts:193`."
+      }
+    },
+    {
+      "file": "packages/github/test/poll.test.ts",
+      "note": {
+        "lineStart": 251,
+        "lineEnd": 284,
+        "text": "Test: no test covers one side failing while the other succeeds, for example notifications rate limited while GraphQL returns `limited` or a low budget. That is the path where the `allSettled` handling drops the GraphQL result. Add a case that checks the GraphQL hold is still applied."
+      }
+    },
+    {
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 587,
+        "lineEnd": 587,
+        "text": "Nit: when `num_turns` is missing, `rounds` falls back to `-1`, and the perf line then logs `rounds: -1` as if it were a count. Leave `rounds` out of `stats` when it is null instead."
+      }
+    },
+    {
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 410,
+        "lineEnd": 410,
+        "text": "Risk: the mention lookup no longer searches for the user's display name, so mentions that spell out the name without `<@ID>` are no longer found. If dropping them is intended to save a call, say so in the PR. Otherwise keep the display-name search in the same parallel round, since it costs no extra round."
+      }
+    }
+  ]
+}

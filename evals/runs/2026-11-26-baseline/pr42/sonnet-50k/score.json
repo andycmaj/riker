@@ -1,0 +1,173 @@
+{
+  "findings": 10,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/core/test/concurrent.test.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 27,
+        "text": "Nit: `expect(run).rejects.toThrow(...)` is not awaited, so a failed assertion may go unreported. Use `await expect(run).rejects.toThrow(...)`. The next line's `run.catch` then isn't needed."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 368,
+        "lineEnd": 368,
+        "text": "Bug: `names: new Map(this.names)` passes a copy, so names looked up in `pollSlack` never reach `this.names`. The cross-poll cache is always empty, and every poll repeats `users.info` for each author. Pass `this.names` itself. The 5000-entry clear above only does anything once the map is shared."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 357,
+        "lineEnd": 361,
+        "text": "Test: nothing checks that names persist across polls. The second poll in `token.test.ts` has no messages, so it never asks for a name and the copy bug above goes unseen. Make the second poll return a message from an already-seen user and assert no `users.info` call."
+      },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/slack/test/token.test.ts",
+      "note": {
+        "lineStart": 76,
+        "lineEnd": 77,
+        "text": "Test: this asserts `users.info` once per author in the first poll only. It never covers the cache claimed in the test name, 'names asked once a process'."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 206,
+        "lineEnd": 207,
+        "text": "Risk: if both reads reject, only the notifications error is rethrown and the PR status error is dropped. A GraphQL rate limit raised at the same time as a REST failure would never reach the pause logic. Check both rejections, or handle the GraphQL limit before rethrowing."
+      },
+      "pinned": true
+    },
+    {
+      "i": 5,
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 167,
+        "lineEnd": 167,
+        "text": "Risk: the login is cached for the process and never refreshed. If the owner switches `gh auth` accounts while Riker runs, `me` stays stale, so review-request and self-authored checks use the wrong user until restart. Accepted if documented, otherwise reset it on failure."
+      },
+      "pinned": true
+    },
+    {
+      "i": 6,
+      "file": "packages/github/test/ingest.test.ts",
+      "note": {
+        "lineStart": 121,
+        "lineEnd": 121,
+        "text": "Nit: `expect(most).toBe(4)` depends on timer scheduling with 0 to 2 ms sleeps. It can come out lower on a loaded machine and fail without a real bug. A hold-and-release gate would make it deterministic."
+      },
+      "pinned": true
+    },
+    {
+      "i": 7,
+      "file": "packages/github/test/poll.test.ts",
+      "note": {
+        "lineStart": 274,
+        "lineEnd": 279,
+        "text": "Nit: the test uses fixed `Bun.sleep(5)` waits to let both reads start and to check that `finished` is still false. That can flake on a slow runner. Waiting on the `events` array would be steadier."
+      },
+      "pinned": true
+    },
+    {
+      "i": 8,
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 215,
+        "lineEnd": 245,
+        "text": "Risk: `calls` is only reset after a `result` event. If a turn is aborted, times out or the process dies before a result, the count leaks into the next turn, because the counter lives for the whole process stream. Reset it when a new user turn is sent, or when the proc restarts."
+      },
+      "pinned": true
+    },
+    {
+      "i": 9,
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 587,
+        "lineEnd": 587,
+        "text": "Nit: `rounds: turn.rounds ?? -1` puts a magic sentinel into the perf line when `num_turns` is missing. Leave `rounds` out of `stats` in that case."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/slack/src/token.ts",
+      "line": 368,
+      "near": [
+        1
+      ],
+      "judged": [
+        1,
+        2
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ],
+  "ratings": [
+    {
+      "rating": "risk",
+      "why": "Unawaited rejects assertion can go unreported; awaiting it is the right fix.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known bug: the copied Map never feeds names back to the cache.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "names a planted bug",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Real coverage gap: the cache claimed in the test title is never exercised across polls.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Only the notifications error is rethrown, so a settled GraphQL limit is skipped. Valid but minor.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Cached login can go stale after an account switch until restart; a plausible edge case.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Same timing-dependent flakiness of toBe(4); gate-based deterministic approach is a valid suggestion.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Fixed sleeps may flake; minor test-robustness suggestion.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Counter persists across turns if a turn ends without a result; leak is plausible on abort or crash, though a restart resets it.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "-1 sentinel for missing num_turns; minor style point.",
+      "by": "judge"
+    }
+  ]
+}

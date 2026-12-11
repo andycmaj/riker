@@ -1,0 +1,39 @@
+diff --git a/packages/github/src/connector.ts b/packages/github/src/connector.ts
+index eb5a6df..db4a8ea 100644
+--- a/packages/github/src/connector.ts
++++ b/packages/github/src/connector.ts
+@@ -168,7 +168,7 @@ export class GithubConnector implements Connector {
+     const fresh = this.ctx.ingest(
+       await pollGithub(since, api, store.hasBranchTasks, this.login),
+     );
+-    store.kvSet("github.since", startedAt);
++    store.kvSet("github.since", now());
+     return fresh;
+   }
+ 
+diff --git a/packages/github/src/ingest.ts b/packages/github/src/ingest.ts
+index 3c49f9f..6a5172f 100644
+--- a/packages/github/src/ingest.ts
++++ b/packages/github/src/ingest.ts
+@@ -190,7 +190,7 @@ async function notificationMessage(
+   ) {
+     try {
+       const pull = (
+-        detail === n.subject.url && item
++        detail !== n.subject.url && item
+           ? item
+           : await api(n.subject.url.replace("https://api.github.com/", ""))
+       ) as GhPull;
+diff --git a/packages/slack/src/token.ts b/packages/slack/src/token.ts
+index 86789f3..356370f 100644
+--- a/packages/slack/src/token.ts
++++ b/packages/slack/src/token.ts
+@@ -296,7 +296,7 @@ export async function pollSlack(
+     if (!read) continue;
+     const { channel, threadTs, key, oldest } = read;
+     for (const msg of read.messages) {
+-      if (msg.ts <= oldest) continue;
++      if (msg.ts < oldest) continue;
+       const m = await toMessage(
+         { ...msg, thread_ts: threadTs },
+         channel,

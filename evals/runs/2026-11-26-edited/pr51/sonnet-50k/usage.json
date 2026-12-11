@@ -1,0 +1,170 @@
+{
+  "model": "sonnet",
+  "models": [
+    "claude-haiku-5-5",
+    "claude-sonnet-5-5"
+  ],
+  "batchChars": 50000,
+  "base": "3e03d5c8e45132949ea5febfce689b0fcd8c88e3",
+  "mergeBase": "3e03d5c8e45132949ea5febfce689b0fcd8c88e3",
+  "batches": [
+    [
+      "AGENTS.md",
+      "docs/architecture.html"
+    ],
+    [
+      "docs/keyboard.html"
+    ],
+    [
+      "packages/core/src/agents.ts",
+      "packages/core/src/desk.ts",
+      "packages/core/src/documents.ts",
+      "packages/core/src/links.ts",
+      "packages/core/src/moves.ts",
+      "packages/core/src/read-model.ts",
+      "packages/core/src/store.ts"
+    ],
+    [
+      "packages/core/test/documents.test.ts",
+      "packages/core/test/moves.test.ts",
+      "packages/core/test/project-goals.test.ts",
+      "packages/core/test/read-model.test.ts",
+      "packages/tui/src/commands.ts",
+      "packages/tui/src/keymap.ts",
+      "packages/tui/src/keys-doc.ts",
+      "packages/tui/src/components/actions.tsx",
+      "packages/tui/src/components/board-mode.tsx"
+    ],
+    [
+      "packages/tui/src/components/docs-tab.tsx",
+      "packages/tui/src/components/expand-list.tsx",
+      "packages/tui/src/components/inbox-tab.tsx"
+    ],
+    [
+      "packages/tui/src/components/wins-tab.tsx",
+      "packages/tui/test/board-docs.test.tsx",
+      "packages/tui/test/keymap.test.ts"
+    ]
+  ],
+  "lockfiles": [],
+  "tooLarge": [],
+  "findings": 10,
+  "gaps": [],
+  "denied": [],
+  "total": {
+    "calls": 7,
+    "ms": 72669,
+    "costUsd": 0.6357648,
+    "inputTokens": 16,
+    "outputTokens": 8985,
+    "cacheReadTokens": 81770,
+    "cacheWriteTokens": 131318
+  },
+  "calls": [
+    {
+      "label": "batch 2/6",
+      "ms": 3908,
+      "costUsd": 0.1927111,
+      "inputTokens": 2,
+      "outputTokens": 103,
+      "cacheReadTokens": 7873,
+      "cacheWriteTokens": 46576,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    },
+    {
+      "label": "batch 1/6",
+      "ms": 4014,
+      "costUsd": 0.0533804,
+      "inputTokens": 2,
+      "outputTokens": 336,
+      "cacheReadTokens": 7873,
+      "cacheWriteTokens": 12025,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    },
+    {
+      "label": "batch 3/6",
+      "ms": 14686,
+      "costUsd": 0.07760320000000001,
+      "inputTokens": 2,
+      "outputTokens": 1780,
+      "cacheReadTokens": 7873,
+      "cacheWriteTokens": 14411,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    },
+    {
+      "label": "batch 6/6",
+      "ms": 6237,
+      "costUsd": 0.0629207,
+      "inputTokens": 2,
+      "outputTokens": 725,
+      "cacheReadTokens": 7873,
+      "cacheWriteTokens": 13403,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    },
+    {
+      "label": "batch 4/6",
+      "ms": 9537,
+      "costUsd": 0.0953919,
+      "inputTokens": 2,
+      "outputTokens": 1144,
+      "cacheReadTokens": 7873,
+      "cacheWriteTokens": 20301,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    },
+    {
+      "label": "batch 5/6",
+      "ms": 21414,
+      "costUsd": 0.11452520000000001,
+      "inputTokens": 4,
+      "outputTokens": 2661,
+      "cacheReadTokens": 34532,
+      "cacheWriteTokens": 20662,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    },
+    {
+      "label": "chapters",
+      "ms": 12873,
+      "costUsd": 0.039232300000000005,
+      "inputTokens": 2,
+      "outputTokens": 2236,
+      "cacheReadTokens": 7873,
+      "cacheWriteTokens": 3940,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    }
+  ]
+}

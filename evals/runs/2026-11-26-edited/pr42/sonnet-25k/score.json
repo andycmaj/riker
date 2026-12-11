@@ -1,0 +1,166 @@
+{
+  "findings": 8,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/core/test/concurrent.test.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 27,
+        "text": "Nit: `expect(run).rejects...` is not awaited, so its result is never checked. Use `await expect(run).rejects.toThrow(...)`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 299,
+        "lineEnd": 299,
+        "text": "Bug: the filter changed from `msg.ts <= oldest` to `msg.ts < oldest`. `conversations.replies` always returns the root, and the reply at the cursor ts is already ingested. Both now pass the filter, so the root (first poll, `oldest` is `threadTs`) and the last-seen reply are re-emitted every poll. That can inflate `fresh` and cause duplicates if ingest does not dedupe. Restore `<=` unless this was intended."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/github/src/ingest.ts",
+      "note": {
+        "lineStart": 193,
+        "lineEnd": 193,
+        "text": "Bug: the condition flipped from `detail === n.subject.url && item` to `detail !== n.subject.url && item`. Now when the detail is a latest comment, the comment is treated as the PR, so `head` is null and `reviewRequested` reads a comment. When the detail is the PR, an extra call is made. Restore `===`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 163,
+        "lineEnd": 171,
+        "text": "Bug: `startedAt` is captured but never used, and the cursor is now set with `now()` after the poll finishes. A notification that arrives during the poll, which can take seconds, falls before the new `since` and is never fetched. The old code stored the start time. Use `startedAt` in `kvSet`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 206,
+        "lineEnd": 207,
+        "text": "Risk: if notifications reject, the PR status result is dropped even when it succeeded and carries budget or limited info. If both reject, the second error is lost, so a GraphQL rate limit can go unnoticed. Handle each result separately before rethrowing."
+      },
+      "pinned": true
+    },
+    {
+      "i": 5,
+      "file": "packages/github/test/ingest.test.ts",
+      "note": {
+        "lineStart": 113,
+        "lineEnd": 114,
+        "text": "Nit: the comment says later issues answer first, but the delay is `i % 3`, so the delay does not grow with the index. The delays are only a small mix of 0 to 2 ms. Reword the comment, or use a delay that falls as the index rises (for example `(11 - i)`), so the ordering assertion really tests list order."
+      },
+      "pinned": true
+    },
+    {
+      "i": 6,
+      "file": "packages/github/test/poll.test.ts",
+      "note": {
+        "lineStart": 274,
+        "lineEnd": 279,
+        "text": "Nit: the `Bun.sleep(5)` calls make the assertions depend on timing. The `finished` check can pass for the wrong reason on a slow machine. Awaiting a few microtask ticks, or polling `events` until it has the expected length, would be more stable."
+      },
+      "pinned": true
+    },
+    {
+      "i": 7,
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 587,
+        "lineEnd": 587,
+        "text": "Nit: `rounds: turn.rounds ?? -1` puts a sentinel into the perf line when `num_turns` is missing. Omit the key instead so the log does not show a fake `-1`."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/slack/src/token.ts",
+      "line": 299,
+      "near": [
+        1
+      ],
+      "judged": [
+        1
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/github/src/ingest.ts",
+      "line": 193,
+      "near": [
+        2
+      ],
+      "judged": [
+        2
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/github/src/connector.ts",
+      "line": 171,
+      "near": [
+        3
+      ],
+      "judged": [
+        3
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ],
+  "ratings": [
+    {
+      "rating": "risk",
+      "why": "The un-awaited `rejects` assertion is a real fragility: a failure becomes an unhandled rejection instead of a clean test failure.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known `<=` to `<` regression at line 299; boundary message re-emitted each poll.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known inverted `!==` reuse condition at line 193; correct.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Matches known bug: cursor saved with post-poll now() instead of startedAt, missing notifications arriving mid-poll.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Real: rejected notifications drops successful GraphQL limited/budget signal; second error lost when both reject.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Accurate: `i % 3` delay isn't monotonic, so the comment overstates it. Only wording or test strength, not a defect.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Sleep-based timing is a mild flakiness concern; the assertions mostly hold deterministically with 5ms, so it's minor style.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "The -1 sentinel for a missing num_turns is a minor logging cosmetic. It has no correctness effect.",
+      "by": "judge"
+    }
+  ]
+}

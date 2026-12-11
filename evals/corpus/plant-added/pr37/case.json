@@ -1,0 +1,16 @@
+{
+  "id": "pr37",
+  "pr": 37,
+  "title": "Code reviews: one-pager, one task per PR, close on Post, guide context, review activity generator (RIKER-0229)",
+  "merge": "6dba91570fbbe9e96db658aec3a1dc4c78894d73",
+  "base": "3d18241c4afe160b24fadc59f69dd922db0e152c",
+  "chars": 150895,
+  "files": 37,
+  "bug": {
+    "file": "packages/github/src/review-context.ts",
+    "line": 97,
+    "what": "The THREADS_MAX cap is applied before filtering out threads with no comments, so empty threads consume cap slots and fewer threads with comments are shown than the cap allows.",
+    "text": ".slice(0, THREADS_MAX)"
+  },
+  "plantedBy": "haiku"
+}

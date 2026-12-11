@@ -1,0 +1,273 @@
+{
+  "title": "Code reviews one-pager: PRs asked of you, one task per PR, guide that closes on post, and a review activity generator",
+  "intent": "Make review requests first-class on the desk: one task per PR, ordered oldest ask first, with a guide that reads the PR and re-reviews only what changed. Add a generator that simulates colleagues asking for reviews on the sim or a lab repo.",
+  "sections": [
+    {
+      "title": "Triage: one task per PR, others' reviews as FYI",
+      "overview": "Triage now files a PR asked only of unwatched teams as FYI with no model call. Review tasks are one per PR, so a later ask joins the existing task and reopens a finished one. `store.ts` lets the read model find tasks marked by triage's PR link. Read the reopen and join logic in `triage.ts` closely.",
+      "diffs": [
+        {
+          "file": "packages/triage/src/triage.ts",
+          "summary": "Adds an \"others' review\" rule that files a PR asked of, or tagging, only unwatched teams as FYI without asking the model. Review tasks are now one per PR: a later ask joins the existing task and reopens a finished one.",
+          "notes": [
+            {
+              "lineStart": 1011,
+              "lineEnd": 1017,
+              "text": "Risk: `attach` runs first and the thread link and task link run in a separate `store.batch`. If the batch throws, the message is attached but the new thread is never linked, so later messages in that thread will not route to the task. Put both steps in one batch, or link first."
+            }
+          ]
+        },
+        {
+          "file": "packages/triage/test/triage.test.ts",
+          "summary": "Updates the unwatched-team tests to expect an FYI with no model call. Adds tests for unknown askers, Slack ask handling, and one task per PR across Slack and GitHub, including reopening a closed task."
+        },
+        {
+          "file": "packages/triage/test/triage-runs.test.ts",
+          "summary": "Adds the new \"others' review\" rule to the expected recorded chain."
+        },
+        {
+          "file": "packages/core/src/store.ts",
+          "summary": "`tasksFromReviewRequests` takes an optional link marker and unions in tasks whose `task_links` row was added by it.",
+          "notes": [
+            {
+              "lineStart": 859,
+              "lineEnd": 860,
+              "text": "Nit: the old one-line comment is still above the new comment, so the function has two overlapping descriptions. Delete line 859."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Guide reads the PR and re-reviews what changed",
+      "overview": "The guide on a PR asked of the owner now reads the PR context (description, issues, threads, verdicts) through one GraphQL call. When asked again it narrows the plan to commits since the owner's last review, falling back to the whole PR. Plannotator runs with `--json` so the exit can be read. This is the chapter that deserves the closest read.",
+      "diffs": [
+        {
+          "file": "packages/github/src/review-context.ts",
+          "summary": "Reads a PR's description, closing issues, review threads, verdicts and the owner's last reviewed commit with one GraphQL call. It formats them as text for the guide and lists non-GitHub links it could not read.",
+          "notes": [
+            {
+              "lineStart": 96,
+              "lineEnd": 98,
+              "text": "Risk: `reviewThreads(first: 50)` takes the oldest threads, and resolved ones fill the 30-thread cap before open ones. On a long PR the open threads the guide is meant not to repeat may be cut. Sort open threads first before slicing, or filter out resolved ones."
+            },
+            {
+              "lineStart": 71,
+              "lineEnd": 74,
+              "text": "Risk: `lastReviewed` counts comment-only reviews. After a drive-by comment, the guide's \"changes since your last review\" will skip everything pushed before that comment, including changes never actually reviewed. Check this is the intent; the test pins it."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/test/review-context.test.ts",
+          "summary": "Tests the context reader: the text it builds, the last reviewed commit (never a pending review), and the single GraphQL call with its error path."
+        },
+        {
+          "file": "packages/github/src/index.ts",
+          "summary": "Registers `githubReviews` as the plugin's review source. Accepts an injectable `graphql` runner for tests."
+        },
+        {
+          "file": "packages/core/src/plugins.ts",
+          "summary": "Adds the `ReviewContext` and `ReviewSource` types and an optional `reviews` field on `RikerPlugin`."
+        },
+        {
+          "file": "packages/core/src/engine.ts",
+          "summary": "Passes the first plugin's `reviews` source to the Desk."
+        },
+        {
+          "file": "packages/core/src/run-action.ts",
+          "summary": "The guide on a PR asked of the owner now reads the PR context and adds it to every prompt. When asked again it narrows the plan to commits since the owner's last review, and falls back to the whole PR when that is impossible. Plannotator now runs with `--json`."
+        },
+        {
+          "file": "packages/core/test/guide-checkout.test.ts",
+          "summary": "Adds tests for PR context and since-last-review scoping, including the whole-PR fallbacks and a context read that fails. Adds tests for the new `reviewExit` result shapes and for `finishReview` (post closes the task, approve, notes resume the agent)."
+        },
+        {
+          "file": "packages/core/test/guide-action.test.ts",
+          "summary": "Updates the expected plannotator argv to include `--json`."
+        }
+      ]
+    },
+    {
+      "title": "Review exit: posted closes the task, notes resume the agent",
+      "overview": "The guide ends by Plannotator's decision. `reviewExit` parses the `--json` record, and `Desk.finishReview` closes the task when a review was posted, records a bare self-approval, or sends notes to the agent. The TUI hands this off and adds a \"whole PR\" menu entry.",
+      "diffs": [
+        {
+          "file": "packages/core/src/guide-turn.ts",
+          "summary": "`reviewExit` now reads the `--json` decision record and returns an `end` kind (posted, approved, notes, none). A bare self-approval is detected, and a post to GitHub is recognised by its status line. The guide offer text now says Post to GitHub closes the task."
+        },
+        {
+          "file": "packages/core/src/desk.ts",
+          "summary": "Adds `reviews` to `DeskOptions`, a `whole` flag on `runAction`, `askedReview`, and `finishReview`. `finishReview` closes the task when a review was posted to GitHub, records a bare self-approval, and sends notes to the agent, resuming it if needed.",
+          "notes": [
+            {
+              "lineStart": 427,
+              "lineEnd": 427,
+              "text": "Nit: the toast text reads `${ref}: s starts its agent with them`. The stray `s` makes it garbled. Reword it, for example `Your review notes are on ${ref}; it starts its agent with them`."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/src/components/actions.tsx",
+          "summary": "Passes a `whole` option through `runAction` and adds a \"whole PR\" entry to the actions menu for guide actions. Review-exit handling moves into `desk.finishReview`."
+        }
+      ]
+    },
+    {
+      "title": "Code Reviews rail: oldest ask first",
+      "overview": "The rail lists reviews marked by triage's PR link, and each review's time is when it was last asked, clamped to the rail's clock. The oldest ask leads Code Reviews.",
+      "diffs": [
+        {
+          "file": "packages/core/src/rail.ts",
+          "summary": "Adds an `asked` map to `RailInput`. A review's `at` becomes when it was last asked, clamped to the rail's clock, so the oldest ask leads Code Reviews."
+        },
+        {
+          "file": "packages/core/src/read-model.ts",
+          "summary": "The rail now includes reviews marked by triage's PR link. It computes each review's last-asked time from the latest inbound message, and the rail read also depends on task links."
+        },
+        {
+          "file": "packages/core/test/rail.test.ts",
+          "summary": "Tests that Code Reviews holds triage-marked reviews, orders them oldest ask first, and clamps an ask newer than the rail's clock."
+        },
+        {
+          "file": "packages/core/src/types.ts",
+          "summary": "Adds a `gen` spend role for the fixtures generator."
+        }
+      ]
+    },
+    {
+      "title": "Review activity generator",
+      "overview": "A new `gen` tool plays a colleague asking for reviews, on the sim or a GitHub lab repo through a GitHub App. Pure planning decides how to answer each PR and when to open a new one. Changes come from donor commits or from planted bugs. The sim gains team-asked PRs, `rerequest` and `close` events.",
+      "diffs": [
+        {
+          "file": "packages/fixtures/src/gen/target.ts",
+          "summary": "Defines the `GenTarget` interface and the `Change` and `Opened` types. The sim and the real GitHub App both implement it."
+        },
+        {
+          "file": "packages/fixtures/src/gen/plan.ts",
+          "summary": "Holds the generator's pure decision logic. It decides how to answer each PR by the owner's latest review, and whether a new PR is due given hours, cap and spacing."
+        },
+        {
+          "file": "packages/fixtures/src/gen/run.ts",
+          "summary": "Runs one generator tick. It reads the PRs, plans or takes given moves, performs them on the target, and persists the state file.",
+          "notes": [
+            {
+              "lineStart": 99,
+              "lineEnd": 106,
+              "text": "Bug: with `--plant`, `changes.next` in the follow-up case calls haiku and pushes a planted change, but `next.planted` is dropped and never added to `state.planted`. The spend is wasted, and the bug is missing from the known-answer list. Record `next.planted` here with the PR number, or use a non-planting source for follow-ups."
+            }
+          ]
+        },
+        {
+          "file": "packages/fixtures/src/gen/cli.ts",
+          "summary": "Adds the `gen` CLI with once, stream, start, stop, state, setup and check commands, over either the sim or the GitHub lab target. It also builds the change source from donor commits or planted bugs.",
+          "notes": [
+            {
+              "lineStart": 206,
+              "lineEnd": 206,
+              "text": "Risk: `tick` catches errors per move, but `target.list()` runs outside that guard. One network or rate-limit error there rejects `tick` and ends the whole `stream` loop, and the background process dies with only a log line. Wrap the tick in try/catch, log the error and keep looping."
+            }
+          ]
+        },
+        {
+          "file": "packages/fixtures/src/gen/github-target.ts",
+          "summary": "Implements `GenTarget` against the GitHub REST API as a GitHub App. It signs a JWT, caches the installation token, and builds commits, branches, PRs, review requests and merges through the git data API.",
+          "notes": [
+            {
+              "lineStart": 103,
+              "lineEnd": 103,
+              "text": "Risk: a deletion entry (`sha: null`) for a path that is not in `base_tree` makes the trees API return 422. The lab `main` drifts from the donor as PRs merge, so replayed deletions can hit this, and `open` fails every time that commit is picked. Skip deletions of paths absent from the base tree."
+            }
+          ]
+        },
+        {
+          "file": "packages/fixtures/src/gen/sim-target.ts",
+          "summary": "Implements the generator's target on the sim's state file. Each move is a sim event, so the running sim picks it up like a `sim:do` command."
+        },
+        {
+          "file": "packages/fixtures/src/gen/donor.ts",
+          "summary": "Reads the donor repo's commits after the seed and turns each into a replayable `Change`. It skips commits that are too big, binary or empty.",
+          "notes": [
+            {
+              "lineStart": 27,
+              "lineEnd": 33,
+              "text": "Risk: `--name-status` output is C-quoted for non-ASCII paths under the default `core.quotePath`. The quoted `path` then breaks `git show sha:path` and would be sent to GitHub as a literal path with quotes. Pass `-z` or `-c core.quotePath=false`, or skip such commits."
+            }
+          ]
+        },
+        {
+          "file": "packages/fixtures/src/gen/plant.ts",
+          "summary": "Asks haiku to rewrite one file with a single planted bug and to report where. It also filters which files are suitable to plant in.",
+          "notes": [
+            {
+              "lineStart": 56,
+              "lineEnd": 57,
+              "text": "Risk: `bugLine` is the model's own claim and nothing checks it against `content`. A wrong line makes the known-answer corpus wrong, which defeats the point of planting. Check that the line is in range and that the content differs from the original, or compute the line from a diff."
+            }
+          ]
+        },
+        {
+          "file": "packages/fixtures/src/sim/events.ts",
+          "summary": "Adds `rerequest` and `close` events and team-asked PRs. A team PR has no requested person, a `teams` list, and still notifies the owner.",
+          "notes": [
+            {
+              "lineStart": 291,
+              "lineEnd": 298,
+              "text": "Nit: `close` does not check the PR's state. Running it on a merged PR (for example `sim:do close`) flips `merged` to `closed`, and `rerequest` likewise reopens the ask on a closed or merged PR. Return early, or say so in the log line, when the PR is not open."
+            }
+          ]
+        },
+        {
+          "file": "packages/fixtures/src/sim/github.ts",
+          "summary": "Adds the `SIM_TEAM` constant and an optional `teams` field on `SimPull`. `toPull` now reports `requested_teams` from it."
+        },
+        {
+          "file": "packages/fixtures/src/sim/do.ts",
+          "summary": "Adds a `--team` option to `pr-open` and new `rerequest` and `close` commands to the sim CLI."
+        },
+        {
+          "file": "packages/fixtures/src/sim/index.ts",
+          "summary": "Sets the sim's triage config to watch the `<org>/reviewers` team, so team-asked PRs count as the owner's."
+        },
+        {
+          "file": "packages/fixtures/test/gen-plan.test.ts",
+          "summary": "Unit tests for the generator's planning: how it answers each kind of review, and when it opens a new PR (hours, spacing, open cap, team turn)."
+        },
+        {
+          "file": "packages/fixtures/test/gen.test.ts",
+          "summary": "End-to-end tests of the generator on the sim, read through `pollGithub`. Also tests the GitHub App target against a fake API, and the donor's commit replay.",
+          "notes": [
+            {
+              "lineStart": 63,
+              "lineEnd": 63,
+              "text": "Nit: these tests order events with `Bun.sleep(5)` and timestamps. If the sim's clock or the `updatedAt` precision is coarse, they can flake. A fixed injected clock would be steadier."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Docs and wiring",
+      "overview": "Documentation for the new behavior, the design doc, and the `gen` script.",
+      "diffs": [
+        {
+          "file": "docs/code-reviews-design.md",
+          "summary": "Adds a design doc for self-reviews, requested reviews (one task per PR, re-review since the last commit, closing on post) and the review activity generator."
+        },
+        {
+          "file": "AGENTS.md",
+          "summary": "Documents the new `reviews` plugin field, one task per PR, the others' review FYI rule, the posted-review close and `--json` exit handling, and the `gen` generator."
+        },
+        {
+          "file": "docs/architecture.html",
+          "summary": "Updates the architecture page for the `reviews` plugin field, the `review-context.ts` module, the new `others' review` triage gate, the Feedback step and the `gen` generator, and restamps the footer."
+        },
+        {
+          "file": "package.json",
+          "summary": "Adds the `gen` script that runs the review activity generator CLI."
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

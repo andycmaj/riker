@@ -1,0 +1,16 @@
+{
+  "id": "pr33",
+  "pr": 33,
+  "title": "Go to: Open | All toggle for done work; wider ? help with the rail's colors first (RIKER-0222)",
+  "merge": "69b01d3a57f31380897cc0b463b6af0c8851a564",
+  "base": "233a33cdd65a4e610237b7519884662537a03c84",
+  "chars": 23811,
+  "files": 10,
+  "bug": {
+    "file": "packages/tui/src/components/ui.tsx",
+    "line": 164,
+    "what": "The wrap check compares `i` to `modes.length` instead of `modes.length - 1`, so when `active` is the last mode it falls through to `modes[i + 1]`, which is `undefined`, instead of wrapping to the first mode.",
+    "text": "return i === modes.length ? modes[0] : modes[i + 1];"
+  },
+  "plantedBy": "haiku"
+}

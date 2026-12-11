@@ -1,0 +1,39 @@
+{
+  "id": "",
+  "title": "Go to hides done work by default, with an Open | All toggle",
+  "base": "233a33cdd65a4e610237b7519884662537a03c84",
+  "findings": [
+    {
+      "file": "packages/tui/src/components/ui.tsx",
+      "note": {
+        "lineStart": 162,
+        "lineEnd": 165,
+        "text": "Bug: `i === modes.length` is never true, since indexOf returns at most length-1. From the last mode, `modes[i + 1]` is `undefined` instead of wrapping to the first. Use `i === modes.length - 1`. A missing mode (-1) also falls through to `modes[0]`, which is fine. Add a test."
+      }
+    },
+    {
+      "file": "packages/tui/test/reopen-dropped.test.tsx",
+      "note": {
+        "lineStart": 94,
+        "lineEnd": 97,
+        "text": "Nit: the \"Nothing matches\" assertion also holds if the query typed as \"badge printer d\" simply matches nothing for other reasons, such as the trailing `d`. It does not prove the task is hidden because it is done. The next step, which finds it with the toggle on, covers that, so this is acceptable."
+      }
+    },
+    {
+      "file": "packages/tui/test/help-modal.test.tsx",
+      "note": {
+        "lineStart": 39,
+        "lineEnd": 39,
+        "text": "Risk: the width is measured from the first `▏` to the last `▕` on the \"Keys here\" line. If other content on that row contains these glyphs, or the row is wrapped, the number is wrong. Pin the border characters to the card edge if this turns flaky."
+      }
+    },
+    {
+      "file": "packages/tui/test/help-modal.test.tsx",
+      "note": {
+        "lineStart": 20,
+        "lineEnd": 21,
+        "text": "Nit: `process.env.RIKER_HOME` is set and never restored. Later tests in the same process inherit a deleted temp dir. Save the old value and restore it in `afterEach`."
+      }
+    }
+  ]
+}

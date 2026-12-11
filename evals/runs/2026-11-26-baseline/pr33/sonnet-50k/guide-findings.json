@@ -1,0 +1,15 @@
+{
+  "id": "",
+  "title": "Go to hides done work until tab shows it; wider ? help",
+  "base": "233a33cdd65a4e610237b7519884662537a03c84",
+  "findings": [
+    {
+      "file": "packages/tui/src/components/ui.tsx",
+      "note": {
+        "lineStart": 162,
+        "lineEnd": 165,
+        "text": "Bug: `nextMode` wraps on `i === modes.length`, which `indexOf` never returns. At the last mode it returns `modes[length]`, which is `undefined`. It should compare against `modes.length - 1`. The helper is also unused and untested, so fix it or drop it."
+      }
+    }
+  ]
+}

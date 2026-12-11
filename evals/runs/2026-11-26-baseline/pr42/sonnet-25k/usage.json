@@ -1,0 +1,124 @@
+{
+  "model": "sonnet",
+  "models": [
+    "claude-haiku-5-5",
+    "claude-sonnet-5-5"
+  ],
+  "batchChars": 25000,
+  "base": "b2ebe1fb43608c53b048520318f285418c0f8998",
+  "mergeBase": "b2ebe1fb43608c53b048520318f285418c0f8998",
+  "batches": [
+    [
+      "docs/architecture.html",
+      "packages/core/src/concurrent.ts",
+      "packages/core/test/concurrent.test.ts",
+      "packages/github/src/connector.ts",
+      "packages/github/src/ingest.ts"
+    ],
+    [
+      "packages/github/test/ingest.test.ts",
+      "packages/github/test/poll.test.ts"
+    ],
+    [
+      "packages/slack/src/claude-mcp.ts",
+      "packages/slack/src/connector.ts",
+      "packages/slack/src/shared.ts",
+      "packages/slack/src/token.ts"
+    ],
+    [
+      "packages/slack/test/token.test.ts",
+      "packages/slack/test/transport.test.ts"
+    ]
+  ],
+  "lockfiles": [],
+  "tooLarge": [],
+  "findings": 6,
+  "gaps": [],
+  "denied": [],
+  "total": {
+    "calls": 5,
+    "ms": 42190,
+    "costUsd": 0.21079789999999998,
+    "inputTokens": 12,
+    "outputTokens": 5229,
+    "cacheReadTokens": 59710,
+    "cacheWriteTokens": 37300
+  },
+  "calls": [
+    {
+      "label": "batch 2/4",
+      "ms": 6873,
+      "costUsd": 0.027317799999999996,
+      "inputTokens": 2,
+      "outputTokens": 731,
+      "cacheReadTokens": 7873,
+      "cacheWriteTokens": 4703,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    },
+    {
+      "label": "batch 3/4",
+      "ms": 7705,
+      "costUsd": 0.0520045,
+      "inputTokens": 2,
+      "outputTokens": 898,
+      "cacheReadTokens": 7873,
+      "cacheWriteTokens": 10318,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    },
+    {
+      "label": "batch 1/4",
+      "ms": 13092,
+      "costUsd": 0.0716709,
+      "inputTokens": 4,
+      "outputTokens": 1492,
+      "cacheReadTokens": 28218,
+      "cacheWriteTokens": 13186,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    },
+    {
+      "label": "batch 4/4",
+      "ms": 5057,
+      "costUsd": 0.0304315,
+      "inputTokens": 2,
+      "outputTokens": 512,
+      "cacheReadTokens": 7873,
+      "cacheWriteTokens": 5998,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    },
+    {
+      "label": "chapters",
+      "ms": 9463,
+      "costUsd": 0.0293732,
+      "inputTokens": 2,
+      "outputTokens": 1596,
+      "cacheReadTokens": 7873,
+      "cacheWriteTokens": 3095,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    }
+  ]
+}

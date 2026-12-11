@@ -1,0 +1,67 @@
+{
+  "findings": 3,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/tui/src/components/modals.tsx",
+      "note": {
+        "lineStart": 424,
+        "lineEnd": 424,
+        "text": "Risk: `ModeToggle` takes two rows (`paddingTop={1}` plus its text line), but `SEARCH_CHROME_ROWS` only grew by one. The removed `paddingBottom` was inside `maxHeight={listRows}`, so it gave no row back. On a short terminal the frame can still run one row off the bottom. Use 12, or drop the toggle's top padding."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/tui/src/components/ui.tsx",
+      "note": {
+        "lineStart": 162,
+        "lineEnd": 165,
+        "text": "Bug: `i === modes.length` is never true, because `indexOf` returns at most `length - 1`. From the last mode, `nextMode` returns `undefined` instead of wrapping. Use `modes[(i + 1) % modes.length]`. Nothing calls it yet, so either fix it and add a test, or drop it."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/tui/src/components/focus-help.tsx",
+      "note": {
+        "lineStart": 84,
+        "lineEnd": 84,
+        "text": "Risk: with no lower bound, an 80-column terminal gets a 64-column card, and a 60-column terminal gets 48 columns. Both are narrower than the old fixed 66, so descriptions wrap more on the small screens this change meant to help. Use `Math.max(66, ...)`, capped at the terminal width."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/tui/src/components/ui.tsx",
+      "line": 164,
+      "near": [
+        1
+      ],
+      "judged": [
+        1
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ],
+  "ratings": [
+    {
+      "rating": "risk",
+      "why": "Same row accounting: the toggle adds two rows, chrome grew by one, and a short terminal overflows by one row.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Correctly identifies that i === modes.length never matches, so the last mode returns undefined.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Real concern: 80% of narrow terminals falls below old 66 columns; arithmetic (80→64, 60→48) is correct.",
+      "by": "judge"
+    }
+  ]
+}

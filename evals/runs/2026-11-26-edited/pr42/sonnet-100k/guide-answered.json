@@ -1,0 +1,125 @@
+{
+  "title": "Cheaper, parallel GitHub and Slack polls",
+  "intent": "Polls spent seconds on serial network calls and repeated identity and name lookups. This change reads in parallel with a small limit, caches who-am-I and names for the process, and adds cost stats to the Slack MCP poll.",
+  "sections": [
+    {
+      "title": "Bounded concurrency helper",
+      "overview": "`mapLimit` runs async reads a few at a time, keeps results in input order, and rejects on the first error after stopping new starts. Both pollers build on it, so its error and ordering behavior matters.",
+      "diffs": [
+        {
+          "file": "packages/core/src/concurrent.ts",
+          "summary": "Adds `mapLimit`, an order-preserving concurrent map with a worker limit and fail-fast behavior.",
+          "notes": []
+        },
+        {
+          "file": "packages/core/test/concurrent.test.ts",
+          "summary": "Tests ordering, the concurrency cap, fail-fast, and empty input.",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "GitHub poll: parallel detail reads, cached login, side-by-side REST and GraphQL",
+      "overview": "Notification details are read four at a time, the login is fetched once per process, and notifications and PR status now run together. This chapter has two real bugs: the PR-reuse condition in `ingest.ts` was inverted, and the `github.since` cursor now advances to the end of the poll. Read those closely.",
+      "diffs": [
+        {
+          "file": "packages/github/src/ingest.ts",
+          "summary": "Splits per-notification work into `notificationMessage`, runs it through `mapLimit`, and exposes `ghLogin` so the login can be passed in.",
+          "notes": [
+            {
+              "lineStart": 193,
+              "lineEnd": 193,
+              "text": "Bug: the condition was inverted. The old code reused `item` when `detail === n.subject.url`, because only then is the detail the PR itself. Now `detail !== ...` reuses a comment payload as the `GhPull`, so `head` and the review-request data come out wrong. It also makes a redundant fetch when the detail is the PR. Restore `===`."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/src/connector.ts",
+          "summary": "Moves the notification step into `notifications()`, caches the login, and runs notifications and PR status together with `Promise.allSettled`.",
+          "notes": [
+            {
+              "lineStart": 163,
+              "lineEnd": 171,
+              "text": "Bug: `startedAt` is computed but unused. The cursor is now set to `now()` after the poll, where it used to be the poll's start time. Notifications that arrive while the poll runs fall before the new `since` and are never read. Use `startedAt`."
+            },
+            {
+              "lineStart": 206,
+              "lineEnd": 207,
+              "text": "Risk: if notifications reject, the PR result is dropped. A limit hit by GraphQL (`prs.limited`) is then never recorded as a hold. Handle both outcomes before rethrowing."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/test/ingest.test.ts",
+          "summary": "Tests that 12 notifications are read four at a time, in oldest-first order, with no `user` call.",
+          "notes": []
+        },
+        {
+          "file": "packages/github/test/poll.test.ts",
+          "summary": "Tests the call counts of a quiet poll and that notifications and GraphQL run together, with the poll waiting for both.",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "Slack token poll: parallel reads, cached identity and names",
+      "overview": "History, mention search and thread reads now go out together through `mapLimit`, and the results are then processed in the old order. `who` and the name cache persist on the transport. The thread filter changed from `<=` to `<`, which looks like a regression.",
+      "diffs": [
+        {
+          "file": "packages/slack/src/token.ts",
+          "summary": "Runs the conversation, search and thread reads concurrently and processes them in order. It adds `whoAmI`, a persistent name cache, and an injectable `api` on `TokenTransport`.",
+          "notes": [
+            {
+              "lineStart": 299,
+              "lineEnd": 299,
+              "text": "Bug: the old filter skipped `msg.ts <= oldest`. This `<` now lets the boundary message through. For an untracked cursor, `oldest` is `threadTs`, so the thread's parent is ingested as a reply. Already-seen replies are also re-ingested each poll. Restore `<=`."
+            }
+          ]
+        },
+        {
+          "file": "packages/slack/test/token.test.ts",
+          "summary": "New test of call counts and concurrency for a large workspace, and of the cached who and names on a second poll.",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "Slack MCP poll stats and one-round prompt",
+      "overview": "The Claude MCP transport counts model rounds and Slack tool calls per turn and passes them to the perf line. The read prompt now asks for parallel lookups in a single step.",
+      "diffs": [
+        {
+          "file": "packages/slack/src/claude-mcp.ts",
+          "summary": "Counts `tool_use` blocks and `num_turns` per turn, returns them as `stats`, and rewrites the read prompt for batched lookups.",
+          "notes": []
+        },
+        {
+          "file": "packages/slack/src/shared.ts",
+          "summary": "Adds an optional `stats` field to `SlackPollResult`.",
+          "notes": []
+        },
+        {
+          "file": "packages/slack/src/connector.ts",
+          "summary": "Spreads the poll's stats into the perf `done` call.",
+          "notes": []
+        },
+        {
+          "file": "packages/slack/test/transport.test.ts",
+          "summary": "Tests the rounds and calls stats and the new prompt wording.",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "Docs",
+      "overview": "The architecture page lists the new `concurrent.ts` and updates its footer.",
+      "diffs": [
+        {
+          "file": "docs/architecture.html",
+          "summary": "Adds `concurrent.ts` to the core file table and the footer stamp.",
+          "notes": []
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

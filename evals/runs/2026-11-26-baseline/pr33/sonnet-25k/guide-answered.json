@@ -1,0 +1,91 @@
+{
+  "title": "Go to hides done work by default, with an Open | All toggle",
+  "intent": "Go to search was cluttered with finished work. It now hides done and dropped docs unless the user presses tab, and the choice lasts for the session. The ? help also gets wider and shows the rail's colors first.",
+  "sections": [
+    {
+      "title": "Search hides closed work unless asked",
+      "overview": "`goToList` now filters out done and dropped docs unless `showDone` is set. With `showDone` and an empty query, up to 50 closed rows are appended after the rail, last closed first. This is the core behavior change, so read it most closely. The tests cover the default, the toggle and de-duplication.",
+      "diffs": [
+        {
+          "file": "packages/core/src/search.ts",
+          "summary": "goToList now hides done and dropped docs unless showDone is set. With showDone and nothing typed, it appends up to 50 closed rows after the rail, and recent rows still come first."
+        },
+        {
+          "file": "packages/core/src/store.ts",
+          "summary": "Only the comment on closedTasks changed, to match the new toggle behavior."
+        },
+        {
+          "file": "packages/core/test/search.test.ts",
+          "summary": "Tests that closed work is hidden by default, including when it is recent. They also cover showing it with the toggle, and that a bare list ends with closed work, last closed first, with no duplicates."
+        }
+      ]
+    },
+    {
+      "title": "Go to modal toggle and session state",
+      "overview": "The go-to modal binds tab to flip a session-scoped show-done flag and draws an Open | All switch built from a new `ModeToggle` component. The flag lives in the Riker context so it persists across opens. The tests check the default, the tab flip and the persistence.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/components/modals.tsx",
+          "summary": "The go-to modal gets a tab binding that flips the session's show-done flag, resets the selection, and draws an Open | All toggle. The tag column is widened to 10 and the chrome row count goes up by one."
+        },
+        {
+          "file": "packages/tui/src/components/ui.tsx",
+          "summary": "Adds a ModeToggle segment switch component and a nextMode helper for cycling modes.",
+          "notes": [
+            {
+              "lineStart": 162,
+              "lineEnd": 165,
+              "text": "Bug: `i === modes.length` is never true, since indexOf returns at most length-1. From the last mode, `modes[i + 1]` is `undefined` instead of wrapping to the first. Use `i === modes.length - 1`. A missing mode (-1) also falls through to `modes[0]`, which is fine. Add a test."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/src/context/riker.tsx",
+          "summary": "Adds a session-scoped `searchShowsDone` signal and setter to the Riker context."
+        },
+        {
+          "file": "packages/tui/test/reopen-dropped.test.tsx",
+          "summary": "Updates the reopen test to press tab so go to shows done work, and adds a test that done work is hidden by default, shown after tab, and that the choice persists across opens in the session.",
+          "notes": [
+            {
+              "lineStart": 94,
+              "lineEnd": 97,
+              "text": "Nit: the \"Nothing matches\" assertion also holds if the query typed as \"badge printer d\" simply matches nothing for other reasons, such as the trailing `d`. It does not prove the task is hidden because it is done. The next step, which finds it with the toggle on, covers that, so this is acceptable."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Help modal: wider card, rail colors first",
+      "overview": "The ? help takes 80% of the terminal width and gains a `header` slot. The rail legend moves from the footer into that header, so the colors come before the keys. This is a layout change with little behavior risk.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/components/focus-help.tsx",
+          "summary": "The help modal takes 80% of the terminal width and gets a `header` slot above the key groups."
+        },
+        {
+          "file": "packages/tui/src/components/shell.tsx",
+          "summary": "The rail legend moves from the help modal's footer to its new header. The footer keeps only the closing note."
+        },
+        {
+          "file": "packages/tui/test/help-modal.test.tsx",
+          "summary": "New test that opens the ? help at 160 columns, checks the card is at least 80% wide, and checks the rail's colors section comes before the keys.",
+          "notes": [
+            {
+              "lineStart": 39,
+              "lineEnd": 39,
+              "text": "Risk: the width is measured from the first `▏` to the last `▕` on the \"Keys here\" line. If other content on that row contains these glyphs, or the row is wrapped, the number is wrong. Pin the border characters to the card edge if this turns flaky."
+            },
+            {
+              "lineStart": 20,
+              "lineEnd": 21,
+              "text": "Nit: `process.env.RIKER_HOME` is set and never restored. Later tests in the same process inherit a deleted temp dir. Save the old value and restore it in `afterEach`."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

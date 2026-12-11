@@ -1,0 +1,200 @@
+{
+  "findings": 12,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/triage/src/triage.ts",
+      "note": {
+        "lineStart": 1011,
+        "lineEnd": 1017,
+        "text": "Risk: `attach` runs first and the thread link and task link run in a separate `store.batch`. If the batch throws, the message is attached but the new thread is never linked, so later messages in that thread will not route to the task. Put both steps in one batch, or link first."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/core/src/store.ts",
+      "note": {
+        "lineStart": 859,
+        "lineEnd": 860,
+        "text": "Nit: the old one-line comment is still above the new comment, so the function has two overlapping descriptions. Delete line 859."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/github/src/review-context.ts",
+      "note": {
+        "lineStart": 96,
+        "lineEnd": 98,
+        "text": "Risk: `reviewThreads(first: 50)` takes the oldest threads, and resolved ones fill the 30-thread cap before open ones. On a long PR the open threads the guide is meant not to repeat may be cut. Sort open threads first before slicing, or filter out resolved ones."
+      },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/github/src/review-context.ts",
+      "note": {
+        "lineStart": 71,
+        "lineEnd": 74,
+        "text": "Risk: `lastReviewed` counts comment-only reviews. After a drive-by comment, the guide's \"changes since your last review\" will skip everything pushed before that comment, including changes never actually reviewed. Check this is the intent; the test pins it."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "file": "packages/core/src/desk.ts",
+      "note": {
+        "lineStart": 427,
+        "lineEnd": 427,
+        "text": "Nit: the toast text reads `${ref}: s starts its agent with them`. The stray `s` makes it garbled. Reword it, for example `Your review notes are on ${ref}; it starts its agent with them`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 5,
+      "file": "packages/fixtures/src/gen/run.ts",
+      "note": {
+        "lineStart": 99,
+        "lineEnd": 106,
+        "text": "Bug: with `--plant`, `changes.next` in the follow-up case calls haiku and pushes a planted change, but `next.planted` is dropped and never added to `state.planted`. The spend is wasted, and the bug is missing from the known-answer list. Record `next.planted` here with the PR number, or use a non-planting source for follow-ups."
+      },
+      "pinned": true
+    },
+    {
+      "i": 6,
+      "file": "packages/fixtures/src/gen/cli.ts",
+      "note": {
+        "lineStart": 206,
+        "lineEnd": 206,
+        "text": "Risk: `tick` catches errors per move, but `target.list()` runs outside that guard. One network or rate-limit error there rejects `tick` and ends the whole `stream` loop, and the background process dies with only a log line. Wrap the tick in try/catch, log the error and keep looping."
+      },
+      "pinned": true
+    },
+    {
+      "i": 7,
+      "file": "packages/fixtures/src/gen/github-target.ts",
+      "note": {
+        "lineStart": 103,
+        "lineEnd": 103,
+        "text": "Risk: a deletion entry (`sha: null`) for a path that is not in `base_tree` makes the trees API return 422. The lab `main` drifts from the donor as PRs merge, so replayed deletions can hit this, and `open` fails every time that commit is picked. Skip deletions of paths absent from the base tree."
+      },
+      "pinned": true
+    },
+    {
+      "i": 8,
+      "file": "packages/fixtures/src/gen/donor.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 33,
+        "text": "Risk: `--name-status` output is C-quoted for non-ASCII paths under the default `core.quotePath`. The quoted `path` then breaks `git show sha:path` and would be sent to GitHub as a literal path with quotes. Pass `-z` or `-c core.quotePath=false`, or skip such commits."
+      },
+      "pinned": true
+    },
+    {
+      "i": 9,
+      "file": "packages/fixtures/src/gen/plant.ts",
+      "note": {
+        "lineStart": 56,
+        "lineEnd": 57,
+        "text": "Risk: `bugLine` is the model's own claim and nothing checks it against `content`. A wrong line makes the known-answer corpus wrong, which defeats the point of planting. Check that the line is in range and that the content differs from the original, or compute the line from a diff."
+      },
+      "pinned": true
+    },
+    {
+      "i": 10,
+      "file": "packages/fixtures/src/sim/events.ts",
+      "note": {
+        "lineStart": 291,
+        "lineEnd": 298,
+        "text": "Nit: `close` does not check the PR's state. Running it on a merged PR (for example `sim:do close`) flips `merged` to `closed`, and `rerequest` likewise reopens the ask on a closed or merged PR. Return early, or say so in the log line, when the PR is not open."
+      },
+      "pinned": true
+    },
+    {
+      "i": 11,
+      "file": "packages/fixtures/test/gen.test.ts",
+      "note": {
+        "lineStart": 63,
+        "lineEnd": 63,
+        "text": "Nit: these tests order events with `Bun.sleep(5)` and timestamps. If the sim's clock or the `updatedAt` precision is coarse, they can flake. A fixed injected clock would be steadier."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/github/src/review-context.ts",
+      "line": 97,
+      "near": [
+        2
+      ],
+      "judged": [],
+      "found": false,
+      "pinned": false
+    }
+  ],
+  "ratings": [
+    {
+      "rating": "risk",
+      "why": "Real non-atomicity: attach and linking are separate, so a throw in the batch leaves the message attached but the thread unlinked; failure is unlikely.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "True: stale old comment line 859 duplicates the new comment; a minor cleanup with no correctness impact.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Real: first:50 oldest threads then slice(30) can drop open threads behind resolved ones; edge case on long PRs.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Counts COMMENTED reviews as last-reviewed (only PENDING excluded); plausible semantic concern, author told to check intent.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Toast wording is awkward; the `s` may be a keybinding hint. At worst a wording issue, no correctness impact.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Code shows follow-up calls changes.next, uses next.change, and drops next.planted; planted bug is never recorded in state.planted.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "The stream loop has no try/catch, so a rejected tick from a network or rate-limit error would end the background stream. That is a robustness gap, not a defect today.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Deleting a path absent from base_tree does return 422 in the trees API; plausible edge case, speculative drift scenario, not a current defect.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Real: git quotes non-ASCII paths in --name-status by default, breaking `git show sha:path`; only affects non-ASCII filenames, so edge case.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Real: bugLine is unvalidated model output, so the corpus answer key could be wrong. Not a defect today; the suggested checks are sensible.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "True: close and rerequest don't check state, but this is a dev simulator where tests may intentionally apply events; minor.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Real but speculative flakiness: sleeps and timestamp ordering depend on clock precision; injected clock would be sturdier, though not a current defect.",
+      "by": "judge"
+    }
+  ]
+}

@@ -1,0 +1,587 @@
+{
+  "by": "haiku",
+  "groups": [
+    [
+      "sonnet-25k#0",
+      "opus-25k#0",
+      "sonnet-50k#1",
+      "opus-50k#1",
+      "sonnet-100k#1",
+      "opus-100k#1"
+    ],
+    [
+      "opus-25k#2",
+      "sonnet-50k#2",
+      "sonnet-50k#3",
+      "opus-50k#3",
+      "sonnet-100k#2",
+      "opus-100k#3"
+    ],
+    [
+      "opus-25k#1",
+      "opus-50k#2"
+    ],
+    [
+      "sonnet-25k#2",
+      "opus-25k#3",
+      "sonnet-50k#5",
+      "opus-50k#6",
+      "opus-100k#5"
+    ],
+    [
+      "sonnet-25k#1",
+      "opus-25k#4",
+      "opus-25k#6",
+      "sonnet-50k#4",
+      "opus-50k#5",
+      "opus-50k#7",
+      "sonnet-100k#3",
+      "opus-100k#4"
+    ],
+    [
+      "sonnet-25k#3",
+      "sonnet-50k#6"
+    ],
+    [
+      "sonnet-25k#4",
+      "sonnet-50k#7",
+      "sonnet-100k#4"
+    ],
+    [
+      "sonnet-25k#5",
+      "opus-25k#7",
+      "sonnet-50k#0",
+      "opus-50k#0",
+      "sonnet-100k#0",
+      "opus-100k#0"
+    ],
+    [
+      "opus-25k#8",
+      "sonnet-50k#9",
+      "opus-50k#4",
+      "sonnet-100k#5",
+      "opus-100k#7"
+    ],
+    [
+      "opus-25k#9",
+      "opus-100k#6"
+    ],
+    [
+      "opus-25k#5"
+    ],
+    [
+      "sonnet-50k#8"
+    ],
+    [
+      "opus-100k#2"
+    ]
+  ],
+  "overlap": {
+    "sonnet-25k": {
+      "issues": 6,
+      "unique": 0
+    },
+    "opus-25k": {
+      "issues": 9,
+      "unique": 1
+    },
+    "sonnet-50k": {
+      "issues": 9,
+      "unique": 1
+    },
+    "opus-50k": {
+      "issues": 7,
+      "unique": 0
+    },
+    "sonnet-100k": {
+      "issues": 6,
+      "unique": 0
+    },
+    "opus-100k": {
+      "issues": 8,
+      "unique": 1
+    }
+  },
+  "findings": [
+    {
+      "id": "sonnet-25k#0",
+      "cell": "sonnet-25k",
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 368,
+        "lineEnd": 368,
+        "text": "Bug: `new Map(this.names)` hands `pollSlack` a copy, so names it looks up are never stored back in `this.names`. The cross-poll cache stays empty, and the 5000-entry bound above it does nothing. Pass `this.names` itself, or copy the new entries back after the poll."
+      }
+    },
+    {
+      "id": "sonnet-25k#1",
+      "cell": "sonnet-25k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 206,
+        "lineEnd": 207,
+        "text": "Risk: if notifications reject, the PR refresh result is dropped. A `limited` flag or low budget it reported never reaches `githubLimited` or `holdGithub`, so the next poll may hit GraphQL's limit again. Before this change a notification error meant the refresh never ran. Handle `read` first, or apply its limit state before rethrowing."
+      }
+    },
+    {
+      "id": "sonnet-25k#2",
+      "cell": "sonnet-25k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 167,
+        "lineEnd": 167,
+        "text": "Nit: the cached `login` is never cleared. If the owner switches `gh` accounts while Riker runs, review-request matching uses the old login until restart."
+      }
+    },
+    {
+      "id": "sonnet-25k#3",
+      "cell": "sonnet-25k",
+      "file": "packages/github/test/ingest.test.ts",
+      "note": {
+        "lineStart": 121,
+        "lineEnd": 121,
+        "text": "Nit: `expect(most).toBe(4)` only holds if the sleeps (0 to 2 ms) overlap enough to fill all four slots. A slow or busy runner can make this flaky. `toBeLessThanOrEqual(4)` plus `toBeGreaterThan(1)` would still prove the cap and the parallelism."
+      }
+    },
+    {
+      "id": "sonnet-25k#4",
+      "cell": "sonnet-25k",
+      "file": "packages/github/test/poll.test.ts",
+      "note": {
+        "lineStart": 274,
+        "lineEnd": 279,
+        "text": "Nit: the test relies on fixed `Bun.sleep(5)` waits to decide that both calls were issued and that the poll is not finished. This can be flaky on a loaded machine. Awaiting a promise resolved inside the fakes would be steadier. The `finished` check is a negative assertion, so it passes even if the poll were merely slow."
+      }
+    },
+    {
+      "id": "sonnet-25k#5",
+      "cell": "sonnet-25k",
+      "file": "packages/core/test/concurrent.test.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 27,
+        "text": "Nit: `expect(run).rejects.toThrow(...)` is not awaited, so a failed assertion may surface late or not at all. Use `await expect(run).rejects.toThrow(\"rate limited\")`."
+      }
+    },
+    {
+      "id": "opus-25k#0",
+      "cell": "opus-25k",
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 368,
+        "lineEnd": 368,
+        "text": "Bug: `pollSlack` gets a copy of the cache, `new Map(this.names)`, and `nameOf` writes new names only into that copy. `this.names` never gains an entry, so every poll repeats the same `users.info` calls, the opposite of what the comment on line 340 says. Pass `this.names` itself (the size bound on line 362 already limits it), or copy the returned names back after the poll."
+      }
+    },
+    {
+      "id": "opus-25k#1",
+      "cell": "opus-25k",
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 360,
+        "lineEnd": 360,
+        "text": "Nit: once `this.who` is set, it is never refreshed for the life of the transport. If the token is revoked or re-issued for another user, `me` and `team` stay stale until restart. That is acceptable, but clearing `who` when a poll fails with an auth error would make it recover."
+      }
+    },
+    {
+      "id": "opus-25k#2",
+      "cell": "opus-25k",
+      "file": "packages/slack/test/token.test.ts",
+      "note": {
+        "lineStart": 89,
+        "lineEnd": 94,
+        "text": "Test: the title says names are asked once a process, but the second poll finds no messages, so it never calls `users.info` and cannot catch a broken cache. The cache is in fact broken: `TokenTransport.poll` passes `names: new Map(this.names)`, so names learned during a poll never get back into `this.names`. Have the second poll return a new message from U1 and expect no `users.info` call."
+      }
+    },
+    {
+      "id": "opus-25k#3",
+      "cell": "opus-25k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 167,
+        "lineEnd": 167,
+        "text": "Risk: `this.login` is cached for the life of the process. If the owner runs `gh auth switch` or logs in as a different user, `me` stays stale. Notifications will then be matched against the wrong login, for example in `reviewRequested` and when filtering the owner's own comments. Consider clearing the cache when a call fails with an auth error, or refreshing it now and then."
+      }
+    },
+    {
+      "id": "opus-25k#4",
+      "cell": "opus-25k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 206,
+        "lineEnd": 209,
+        "text": "Bug: if the notifications read rejects (often a REST rate limit), the code throws before looking at `read`. A settled PR refresh result that has `limited` set, or a budget under `GRAPHQL_RESERVE`, is then dropped. So GraphQL is not paused and the next poll spends into the limit again. Before this change the PR read never ran in that case. Handle the `read` result (the `githubLimited`/`holdGithub` branch) before rethrowing `notified.reason`."
+      }
+    },
+    {
+      "id": "opus-25k#5",
+      "cell": "opus-25k",
+      "file": "packages/github/test/ingest.test.ts",
+      "note": {
+        "lineStart": 105,
+        "lineEnd": 122,
+        "text": "Test: only the happy path is covered. Nothing checks what happens when one detail read hits a rate limit while others are still running. `mapLimit` should stop starting new reads and `pollGithub` should reject. Add a case where one path throws a rate-limit error, and assert that the poll rejects and that no read starts after the failure."
+      }
+    },
+    {
+      "id": "opus-25k#6",
+      "cell": "opus-25k",
+      "file": "packages/github/test/poll.test.ts",
+      "note": {
+        "lineStart": 251,
+        "lineEnd": 284,
+        "text": "Test: now that both legs run side by side, the risky case is one leg failing while the other succeeds. Example: notifications are rate limited while GraphQL returns statuses. The connector rethrows `notified.reason` before it handles `read.value`, so a GraphQL `limited` or low-budget result is dropped on that poll. Add a test for this and assert the intended outcome, both for the stored PR state and for the GraphQL hold."
+      }
+    },
+    {
+      "id": "opus-25k#7",
+      "cell": "opus-25k",
+      "file": "packages/core/test/concurrent.test.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 28,
+        "text": "Test: `expect(run).rejects.toThrow(\"rate limited\")` is not awaited. If the rejection message is wrong, the test may still pass, and the `.catch` on the next line hides any rejection. Use `await expect(run).rejects.toThrow(\"rate limited\")` and drop the `.catch` line."
+      }
+    },
+    {
+      "id": "opus-25k#8",
+      "cell": "opus-25k",
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 587,
+        "lineEnd": 587,
+        "text": "Nit: when `num_turns` is missing, `rounds` falls back to `-1`, and that sentinel goes straight into the perf line as if it were a count. Leave `rounds` out of `stats` when it is null."
+      }
+    },
+    {
+      "id": "opus-25k#9",
+      "cell": "opus-25k",
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 410,
+        "lineEnd": 410,
+        "text": "Risk: the mention search no longer includes \"and my display name\". Mentions that name the user in plain text, without a `<@ID>` tag, will stop showing up in the inbox. If that recall loss is intended, say so in the PR. If not, keep the display name in the same single search."
+      }
+    },
+    {
+      "id": "sonnet-50k#0",
+      "cell": "sonnet-50k",
+      "file": "packages/core/test/concurrent.test.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 27,
+        "text": "Nit: `expect(run).rejects.toThrow(...)` is not awaited, so a failed assertion may go unreported. Use `await expect(run).rejects.toThrow(...)`. The next line's `run.catch` then isn't needed."
+      }
+    },
+    {
+      "id": "sonnet-50k#1",
+      "cell": "sonnet-50k",
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 368,
+        "lineEnd": 368,
+        "text": "Bug: `names: new Map(this.names)` passes a copy, so names looked up in `pollSlack` never reach `this.names`. The cross-poll cache is always empty, and every poll repeats `users.info` for each author. Pass `this.names` itself. The 5000-entry clear above only does anything once the map is shared."
+      }
+    },
+    {
+      "id": "sonnet-50k#2",
+      "cell": "sonnet-50k",
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 357,
+        "lineEnd": 361,
+        "text": "Test: nothing checks that names persist across polls. The second poll in `token.test.ts` has no messages, so it never asks for a name and the copy bug above goes unseen. Make the second poll return a message from an already-seen user and assert no `users.info` call."
+      }
+    },
+    {
+      "id": "sonnet-50k#3",
+      "cell": "sonnet-50k",
+      "file": "packages/slack/test/token.test.ts",
+      "note": {
+        "lineStart": 76,
+        "lineEnd": 77,
+        "text": "Test: this asserts `users.info` once per author in the first poll only. It never covers the cache claimed in the test name, 'names asked once a process'."
+      }
+    },
+    {
+      "id": "sonnet-50k#4",
+      "cell": "sonnet-50k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 206,
+        "lineEnd": 207,
+        "text": "Risk: if both reads reject, only the notifications error is rethrown and the PR status error is dropped. A GraphQL rate limit raised at the same time as a REST failure would never reach the pause logic. Check both rejections, or handle the GraphQL limit before rethrowing."
+      }
+    },
+    {
+      "id": "sonnet-50k#5",
+      "cell": "sonnet-50k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 167,
+        "lineEnd": 167,
+        "text": "Risk: the login is cached for the process and never refreshed. If the owner switches `gh auth` accounts while Riker runs, `me` stays stale, so review-request and self-authored checks use the wrong user until restart. Accepted if documented, otherwise reset it on failure."
+      }
+    },
+    {
+      "id": "sonnet-50k#6",
+      "cell": "sonnet-50k",
+      "file": "packages/github/test/ingest.test.ts",
+      "note": {
+        "lineStart": 121,
+        "lineEnd": 121,
+        "text": "Nit: `expect(most).toBe(4)` depends on timer scheduling with 0 to 2 ms sleeps. It can come out lower on a loaded machine and fail without a real bug. A hold-and-release gate would make it deterministic."
+      }
+    },
+    {
+      "id": "sonnet-50k#7",
+      "cell": "sonnet-50k",
+      "file": "packages/github/test/poll.test.ts",
+      "note": {
+        "lineStart": 274,
+        "lineEnd": 279,
+        "text": "Nit: the test uses fixed `Bun.sleep(5)` waits to let both reads start and to check that `finished` is still false. That can flake on a slow runner. Waiting on the `events` array would be steadier."
+      }
+    },
+    {
+      "id": "sonnet-50k#8",
+      "cell": "sonnet-50k",
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 215,
+        "lineEnd": 245,
+        "text": "Risk: `calls` is only reset after a `result` event. If a turn is aborted, times out or the process dies before a result, the count leaks into the next turn, because the counter lives for the whole process stream. Reset it when a new user turn is sent, or when the proc restarts."
+      }
+    },
+    {
+      "id": "sonnet-50k#9",
+      "cell": "sonnet-50k",
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 587,
+        "lineEnd": 587,
+        "text": "Nit: `rounds: turn.rounds ?? -1` puts a magic sentinel into the perf line when `num_turns` is missing. Leave `rounds` out of `stats` in that case."
+      }
+    },
+    {
+      "id": "opus-50k#0",
+      "cell": "opus-50k",
+      "file": "packages/core/test/concurrent.test.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 27,
+        "text": "Test: `expect(run).rejects.toThrow(\"rate limited\")` is not awaited, so a wrong or missing rejection may not fail this test. Write `await expect(run).rejects.toThrow(...)` and drop the `run.catch` on the next line."
+      }
+    },
+    {
+      "id": "opus-50k#1",
+      "cell": "opus-50k",
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 368,
+        "lineEnd": 368,
+        "text": "Bug: `pollSlack` gets a copy, `new Map(this.names)`, so names it looks up are added to the copy and never reach `this.names`. The name cache stays empty for the whole process, every poll calls `users.info` again for every author, and the 5000-entry limit on line 362 never applies. Pass `this.names` itself, or copy the returned names back after the poll."
+      }
+    },
+    {
+      "id": "opus-50k#2",
+      "cell": "opus-50k",
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 360,
+        "lineEnd": 360,
+        "text": "Risk: `this.who` is cached for the life of the process. If the token is later reissued for a different user, `me` stays wrong until restart. This is fine only if the token cannot change while the process runs. Otherwise, clear `who` when `auth.test` or a read fails with an auth error."
+      }
+    },
+    {
+      "id": "opus-50k#3",
+      "cell": "opus-50k",
+      "file": "packages/slack/test/token.test.ts",
+      "note": {
+        "lineStart": 85,
+        "lineEnd": 94,
+        "text": "Test: the second poll returns no messages, so it never looks up a name, and the test cannot show whether names are cached across polls (they are not, see `token.ts`). Have the second poll return a new message from `U1` and expect no `users.info` call."
+      }
+    },
+    {
+      "id": "opus-50k#4",
+      "cell": "opus-50k",
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 587,
+        "lineEnd": 587,
+        "text": "Nit: when `num_turns` is missing, `rounds` is reported as `-1`, and the perf line shows that next to real counts. Leave `rounds` out of `stats` when it is null, so a missing value cannot be read as a measurement."
+      }
+    },
+    {
+      "id": "opus-50k#5",
+      "cell": "opus-50k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 199,
+        "lineEnd": 209,
+        "text": "Bug: when notifications reject, for example on a REST rate limit, the poll throws at line 206 even if `refreshPrStatuses` already finished. Its `prs.limited` or low `budget.remaining` is thrown away, so no GraphQL hold is set and the next poll spends GraphQL again. Before this change, PR status did not run after a failed notifications read, so nothing was lost. Apply the GraphQL limit or reserve hold from `read` before rethrowing `notified.reason`."
+      }
+    },
+    {
+      "id": "opus-50k#6",
+      "cell": "opus-50k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 167,
+        "lineEnd": 167,
+        "text": "Risk: `this.login` is cached for the life of the process. If the owner runs `gh auth switch` or logs in as someone else, `me` stays the old account. Review-request and self-authored filtering then run against the wrong user until Riker restarts. Consider clearing the cache when a poll fails on auth, or refreshing it now and then."
+      }
+    },
+    {
+      "id": "opus-50k#7",
+      "cell": "opus-50k",
+      "file": "packages/github/test/poll.test.ts",
+      "note": {
+        "lineStart": 251,
+        "lineEnd": 284,
+        "text": "Test: no test covers one side failing while the other succeeds, such as notifications hitting a REST rate limit while GraphQL comes back `limited`. That is the new failure path in the `allSettled` handling. Add a test that checks which budget gets held in that case."
+      }
+    },
+    {
+      "id": "sonnet-100k#0",
+      "cell": "sonnet-100k",
+      "file": "packages/core/test/concurrent.test.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 28,
+        "text": "Nit: `expect(run).rejects...` is not awaited, so a failed assertion could surface late or be lost. Use `await expect(run).rejects.toThrow(...)`."
+      }
+    },
+    {
+      "id": "sonnet-100k#1",
+      "cell": "sonnet-100k",
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 368,
+        "lineEnd": 368,
+        "text": "Bug: `new Map(this.names)` hands `pollSlack` a copy, so names it looks up never reach `this.names`. The cache stays empty and `users.info` is asked again every poll, which the comment says it avoids. Pass `this.names` itself, or merge the copy back after the poll."
+      }
+    },
+    {
+      "id": "sonnet-100k#2",
+      "cell": "sonnet-100k",
+      "file": "packages/slack/test/token.test.ts",
+      "note": {
+        "lineStart": 87,
+        "lineEnd": 94,
+        "text": "Test: the second poll returns no messages, so it never needs `users.info`. The test can't detect that names are not kept across polls. Make the second poll return a message from a known user and assert zero `users.info` calls."
+      }
+    },
+    {
+      "id": "sonnet-100k#3",
+      "cell": "sonnet-100k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 206,
+        "lineEnd": 207,
+        "text": "Risk: if both branches reject, only the notifications error is thrown. If notifications fail and GraphQL succeeds, the PR result is dropped, so its `limited` and budget handling is skipped. Consider handling `read` before rethrowing."
+      }
+    },
+    {
+      "id": "sonnet-100k#4",
+      "cell": "sonnet-100k",
+      "file": "packages/github/test/poll.test.ts",
+      "note": {
+        "lineStart": 274,
+        "lineEnd": 279,
+        "text": "Nit: `Bun.sleep(5)` timing makes this test flaky on a loaded machine. Prefer awaiting a promise that resolves when both reads have started."
+      }
+    },
+    {
+      "id": "sonnet-100k#5",
+      "cell": "sonnet-100k",
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 587,
+        "lineEnd": 587,
+        "text": "Nit: `rounds: -1` stands in for an unknown count and would reach the perf line as a real number. Omit the field when `num_turns` is missing."
+      }
+    },
+    {
+      "id": "opus-100k#0",
+      "cell": "opus-100k",
+      "file": "packages/core/test/concurrent.test.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 27,
+        "text": "Test: `expect(run).rejects.toThrow(...)` is not awaited, so the assertion can settle after the test finishes and may never be checked. Use `await expect(run).rejects.toThrow(\"rate limited\")` and drop the separate `run.catch`."
+      }
+    },
+    {
+      "id": "opus-100k#1",
+      "cell": "opus-100k",
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 363,
+        "lineEnd": 369,
+        "text": "Bug: `names: new Map(this.names)` passes a copy, so names found during a poll are written to the copy and never reach `this.names`. The cache stays empty and every poll calls `users.info` again for each active DM. The 5000-entry clear on line 362 also never fires. Pass `this.names` itself, or copy the poll's map back after it returns."
+      }
+    },
+    {
+      "id": "opus-100k#2",
+      "cell": "opus-100k",
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 247,
+        "lineEnd": 251,
+        "text": "Risk: if `users.conversations` throws, `Promise.all` rejects right away while the mention search and thread reads keep running in the background, and their results are thrown away. The cost is a few wasted calls on a failing poll. Use `Promise.allSettled` if those calls should finish before the poll reports its error."
+      }
+    },
+    {
+      "id": "opus-100k#3",
+      "cell": "opus-100k",
+      "file": "packages/slack/test/token.test.ts",
+      "note": {
+        "lineStart": 85,
+        "lineEnd": 94,
+        "text": "Test: the second poll finds no new messages, so it never needs a name, and the test cannot tell whether names are cached. That is why it misses the copied-map bug in `TokenTransport.poll`. Give the second poll a new line from `U1` and assert `users.info` is not called again."
+      }
+    },
+    {
+      "id": "opus-100k#4",
+      "cell": "opus-100k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 206,
+        "lineEnd": 209,
+        "text": "Risk: when notifications reject, the throw skips the `prs.limited` and GraphQL reserve checks below, even though the GraphQL read went out and may have hit its limit. A REST failure can then hide a GraphQL limit until the next poll. Handle a fulfilled `read` before rethrowing `notified.reason`."
+      }
+    },
+    {
+      "id": "opus-100k#5",
+      "cell": "opus-100k",
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 167,
+        "lineEnd": 167,
+        "text": "Nit: `this.login` is kept for the whole process, so after `gh auth switch` the poll keeps the old login for review-request and self-filtering checks until restart. If that matters, clear it when a poll gets an auth error."
+      }
+    },
+    {
+      "id": "opus-100k#6",
+      "cell": "opus-100k",
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 410,
+        "lineEnd": 410,
+        "text": "Risk: the mention search no longer includes the user's display name, so a message that names the user in plain text, without an `<@ID>` mention, is no longer found. Confirm this is intended."
+      }
+    },
+    {
+      "id": "opus-100k#7",
+      "cell": "opus-100k",
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 587,
+        "lineEnd": 587,
+        "text": "Nit: a missing `num_turns` is recorded as `rounds: -1`, which drags down any sum or average taken over perf counters. Leave `rounds` out when it is unknown."
+      }
+    }
+  ]
+}

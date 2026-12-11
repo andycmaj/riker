@@ -1,0 +1,256 @@
+{
+  "findings": 14,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/github/src/review-context.ts",
+      "note": {
+        "lineStart": 73,
+        "lineEnd": 73,
+        "text": "Bug: `reviews(last: 50)` returns nodes oldest first, so `mine[0]` is the owner's first review, not their latest. The guide would review since the wrong commit, and the test expecting `ccc3333` fails because this returns `aaa1111`. Use `mine[mine.length - 1]` (or `mine.at(-1)`), as the committed version did."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/core/src/run-action.ts",
+      "note": {
+        "lineStart": 433,
+        "lineEnd": 433,
+        "text": "Bug: the condition is inverted (an uncommitted edit changed `review.whole` to `!review.whole`). The default re-review (`whole: false`) now reviews the whole PR, and the picker's \"whole PR\" choice reviews only the delta. The test at guide-checkout.test.ts:299 expects the reverse. Restore `if (review.whole || !since)`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/core/src/guide-turn.ts",
+      "note": {
+        "lineStart": 172,
+        "lineEnd": 173,
+        "text": "Risk: with `lines.length >= 1` (an uncommitted edit, was `=== 1`), the check always passes, so any PR-mode message whose first line mentions \"on GitHub\" counts as posted and closes the task, even multi-line notes the owner meant for the agent. Restore `=== 1` or match the exact status lines."
+      },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/core/src/guide-turn.ts",
+      "note": {
+        "lineStart": 146,
+        "lineEnd": 149,
+        "text": "Risk: the comment lists \"Approved on GitHub\" as a posted line, but line 172 rules out `decision === \"approved\"`. If Plannotator reports an approval posted to GitHub with decision `approved`, the task stays open. Check what 0.29.1 prints for a posted Approve and add that case to the tests."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "file": "packages/core/test/guide-checkout.test.ts",
+      "note": {
+        "lineStart": 395,
+        "lineEnd": 403,
+        "text": "Test: the title says the worktree goes, but the test checks only `status`. Assert that the worktree directory was removed too, or drop that claim from the title."
+      },
+      "pinned": true
+    },
+    {
+      "i": 5,
+      "file": "packages/triage/src/triage.ts",
+      "note": {
+        "lineStart": 1035,
+        "lineEnd": 1038,
+        "text": "Risk: `existing` is whatever task last sat on the PR thread, not only a review task. Two cases follow. A Slack ask to review a PR whose last task was some other closed task reopens that task. That task has no `REVIEW_LINK_TITLE` link, so `askedReview` is false and the guide will not open in PR mode. Either check for the review link before you reuse the task, or add the link in `joinReview` when it is missing."
+      },
+      "pinned": true
+    },
+    {
+      "i": 6,
+      "file": "packages/triage/test/triage.test.ts",
+      "note": {
+        "lineStart": 816,
+        "lineEnd": 823,
+        "text": "Test: the reopen case checks only the task id and its status. It does not check that the Slack thread and the ask's URL were linked, or what happens when the last task on the PR thread is not a review task. Assert the thread link here, and add a case for the second one."
+      },
+      "pinned": true
+    },
+    {
+      "i": 7,
+      "file": "packages/fixtures/src/gen/run.ts",
+      "note": {
+        "lineStart": 98,
+        "lineEnd": 107,
+        "text": "Bug: with `--plant`, `changes.next` returns a planted change for follow-ups too, but `next.planted` is ignored here. The follow-up pushes a second bug that `state.planted` never records, which breaks the known-answer corpus. Record it, or use a non-planting source for follow-ups."
+      },
+      "pinned": true
+    },
+    {
+      "i": 8,
+      "file": "packages/fixtures/src/gen/github-target.ts",
+      "note": {
+        "lineStart": 152,
+        "lineEnd": 156,
+        "text": "Risk: each replayed commit's whole files are committed over the current `main`, but earlier replayed commits may still be in open or closed PRs that never merged. The new PR's diff then also carries those earlier, unmerged changes and no longer reads like the one donor commit. This happens often with `maxOpen` set to 5."
+      },
+      "pinned": true
+    },
+    {
+      "i": 9,
+      "file": "packages/fixtures/src/gen/github-target.ts",
+      "note": {
+        "lineStart": 182,
+        "lineEnd": 184,
+        "text": "Nit: `merge` leaves the `riker-gen/` branch in place, while `close` deletes it. Merged PRs pile up branches in the lab repo."
+      },
+      "pinned": true
+    },
+    {
+      "i": 10,
+      "file": "packages/fixtures/src/gen/cli.ts",
+      "note": {
+        "lineStart": 204,
+        "lineEnd": 210,
+        "text": "Risk: `tick` calls `target.list()` outside its per-move try, so one network or API error on GitHub throws out of this loop. The background stream dies and leaves its pid file behind, so `gen state` keeps reporting it as running. Catch and log per iteration, or remove the pid file in a `finally`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 11,
+      "file": "packages/fixtures/src/gen/cli.ts",
+      "note": {
+        "lineStart": 74,
+        "lineEnd": 86,
+        "text": "Risk: planted files are read from `seed`, but `githubTarget.open` writes whole files over the lab's current `main`. Once earlier PRs are merged, a planted PR also reverts those changes to the file, so the diff holds more than the one planted change. Read the file from the lab's base branch instead."
+      },
+      "pinned": true
+    },
+    {
+      "i": 12,
+      "file": "packages/fixtures/src/gen/cli.ts",
+      "note": {
+        "lineStart": 216,
+        "lineEnd": 231,
+        "text": "Nit: `start` does not check for an existing pid file. A second `start` runs two streams against the same state file, and `stop` stops both while only one pid is recorded."
+      },
+      "pinned": true
+    },
+    {
+      "i": 13,
+      "file": "packages/fixtures/test/gen.test.ts",
+      "note": {
+        "lineStart": 93,
+        "lineEnd": 184,
+        "text": "Test: the GitHub target's `list()` is not covered. That includes the `riker-gen/` branch filter, picking the owner's latest review, and `pushedAt` from the head commit, which `answer` depends on."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/github/src/review-context.ts",
+      "line": 73,
+      "near": [
+        0
+      ],
+      "judged": [
+        0
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/core/src/guide-turn.ts",
+      "line": 172,
+      "near": [
+        2
+      ],
+      "judged": [
+        2
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/core/src/run-action.ts",
+      "line": 433,
+      "near": [
+        1
+      ],
+      "judged": [
+        1
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "mine[0] returns the first review rather than the latest; test fails.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Correctly identifies the inverted `whole` condition and the proper fix.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "`lines.length >= 1` lets multi-line notes whose first line mentions \"on GitHub\" count as posted and close the task. Known defect.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Comment's \"Approved on GitHub\" conflicts with the `decision !== \"approved\"` exclusion. A real posted approve could leave the task open.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Title promises worktree removal but only status is asserted; same missing coverage of cleanup.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "existing may be a non-review task lacking the review link, so the guide won't open in PR mode.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "The attach test already asserts the thread and URL links. The non-review-task case duplicates opus-50k#10, and the reopen test needs little more.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Follow-up ignores next.planted, so the second planted bug never reaches state.planted.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Replay over current main carries unmerged earlier changes; diff no longer matches the donor commit.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "True: merge leaves branch behind; minor cleanup.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Valid: uncaught tick error kills the stream and leaves a stale pid file.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Planted whole file from seed can revert merged changes on the lab's main.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Valid: start has no pid check, so duplicate streams can run and stop only clears one.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "list() with its branch filter, latest-review pick and pushedAt is untested; same real coverage gap.",
+      "by": "judge"
+    }
+  ]
+}

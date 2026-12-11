@@ -1,0 +1,37 @@
+{
+  "findings": 1,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/tui/src/site.ts",
+      "note": {
+        "lineStart": 116,
+        "lineEnd": 116,
+        "text": "Bug: `SITE_PAGES[0].blurb` is the architecture card's blurb (\"How Riker is built: ...\"), not the tagline. The index intro duplicates the first card, and the new test's `toContain(`<p>${TAGLINE}</p>`)` fails. Use `${TAGLINE}` here."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/tui/src/site.ts",
+      "line": 116,
+      "near": [
+        0
+      ],
+      "judged": [
+        0
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Matches the known bug: index intro uses the architecture blurb, not TAGLINE, so it duplicates the first card.",
+      "by": "planted"
+    }
+  ]
+}

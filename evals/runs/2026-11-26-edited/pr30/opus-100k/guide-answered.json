@@ -1,0 +1,105 @@
+{
+  "title": "ctrl+o goes back from anywhere, also inside tmux",
+  "intent": "`ctrl+[` alone cannot be the back chord, because inside tmux it arrives as a bare Escape. This change makes `ctrl+o` the main back chord everywhere, including on an attached terminal, and keeps `ctrl+[` as a second binding when kitty keys are on.",
+  "sections": [
+    {
+      "title": "ctrl+o as the back chord, with split terminal commands",
+      "overview": "The keymap now binds `ctrl+o` (`BACK_CHORD`) to back in the app layer and the terminal layer. `ctrl+[` (`KITTY_BACK_CHORD`) stays as a second binding that shows only when kitty keys are on. On an attached terminal, back no longer goes through `GO_BACK`. It goes through two new commands, `TERMINAL_BACK` and `TERMINAL_KITTY_BACK`, so a terminal with no agent can be sent the byte of the key that was actually pressed. With an agent, both commands detach and decline the key. Read this chapter closest, `agent-terminal.tsx` above all: it decides which bytes reach the pty.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/keymap.ts",
+          "summary": "Makes `ctrl+o` the back chord (`BACK_CHORD`) and adds `KITTY_BACK_CHORD` (`ctrl+[`) as a second binding, shown only when kitty keys are on, in both the app layer and the terminal layer. Terminal back now uses its own commands instead of `GO_BACK`.",
+          "notes": [
+            {
+              "lineStart": 598,
+              "lineEnd": 602,
+              "text": "Bug: the `ctrl+[` binding on the terminal layer points to `Commands.TERMINAL_BACK`, not `Commands.TERMINAL_KITTY_BACK`. So the `TERMINAL_KITTY_BACK` handler in `agent-terminal.tsx` never runs, and a terminal with no agent gets the wrong byte. This contradicts the comment above it and `keymap.test.ts:217,232`, which expect `^[` to map to `TERMINAL_KITTY_BACK`. Point it at `TERMINAL_KITTY_BACK`, then regenerate `docs/keyboard.html` and update `keys-doc.test.ts:27`, which currently expects both keys on one row."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/src/commands.ts",
+          "summary": "Adds `TERMINAL_BACK` and `TERMINAL_KITTY_BACK`, one command per back chord on an attached terminal. With two commands, a terminal with no agent can be sent the byte of the key that was pressed."
+        },
+        {
+          "file": "packages/tui/src/components/agent-terminal.tsx",
+          "summary": "Splits the attached-terminal back handler into `TERMINAL_BACK` (ctrl+o) and `TERMINAL_KITTY_BACK` (ctrl+[). On an agent, each one detaches and declines the key. On a terminal with no agent, each one writes its own byte.",
+          "notes": [
+            {
+              "lineStart": 123,
+              "lineEnd": 123,
+              "text": "Bug: the condition is inverted. It should be `if (!props.onJump)` like every sibling handler. As written, ctrl+o on an attached agent is sent to the agent as `\\x0f` and never detaches, while the editor or ghdash (no `onJump`) detaches and never gets the byte. This breaks the new ctrl+o cases in `go-back-anywhere.test.tsx` and `terminal-jump.test.tsx`."
+            },
+            {
+              "lineStart": 127,
+              "lineEnd": 131,
+              "text": "Bug: this handler can never run. In `keymap.ts`, the terminal scope binds `KITTY_BACK_CHORD` to `Commands.TERMINAL_BACK`, not `TERMINAL_KITTY_BACK`. So ctrl+[ in the editor goes to the ctrl+o handler and writes `\\x0f` instead of Esc, and `keymap.test.ts` fails where it expects `^[` to map to `TERMINAL_KITTY_BACK`. Bind ctrl+[ to `TERMINAL_KITTY_BACK` in the keymap."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/src/components/shell.tsx",
+          "summary": "Updates the comment on the shell's target-less layer so it names ctrl+o as well as ctrl+[ for back.",
+          "notes": [
+            {
+              "lineStart": 137,
+              "lineEnd": 139,
+              "text": "Nit: the rewrap leaves `It` alone at the end of line 139, and the sentence continues on the old next line. Reflow the paragraph."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Tests for back from anywhere and tmux-safe chords",
+      "overview": "Covers the new chord end to end. `ctrl+o` goes back from the rail, the chat box (keeping the draft), a dialog, the Board and an attached agent, in both kitty and legacy terminals. An agent never receives the byte, and a terminal with no agent gets `\\017` as typed. A new guard in `keymap.test.ts` fails if any default binding uses a chord that tmux or the terminal keeps for itself.",
+      "diffs": [
+        {
+          "file": "packages/tui/test/go-back-anywhere.test.tsx",
+          "summary": "Adds ctrl+o back tests for both kitty and legacy terminals: from the rail, the chat box (draft kept), a dialog, the Board, and an attached agent (which must not receive the byte)."
+        },
+        {
+          "file": "packages/tui/test/keymap.test.ts",
+          "summary": "Expects ctrl+o and ctrl+[ to map to separate terminal commands. Checks that ctrl+o is offered when typing, in legacy terminals and when attached. Adds a guard that no default binding uses a chord that tmux or the terminal keeps.",
+          "notes": [
+            {
+              "lineStart": 206,
+              "lineEnd": 217,
+              "text": "Test: these lines (and line 232) expect `^[` to map to `TERMINAL_KITTY_BACK`, but the keymap binds both chords to `TERMINAL_BACK`. `keys-doc.test.ts` line 27 expects the opposite, one command listed as `^o / ^[`. At least one of the two tests fails as the code stands. Decide which shape is intended and make the keymap and both tests agree."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/test/terminal-jump.test.tsx",
+          "summary": "Adds ctrl+o to the reserved-chord cases: an agent detaches and never sees the key, and a terminal with no agent gets `\\017` as typed."
+        }
+      ]
+    },
+    {
+      "title": "Docs: keyboard page and agent rules",
+      "overview": "Brings the docs in line with the new chord. The keyboard page shows back as `^o / ^[`. Inside tmux, the page now removes only `^[` from a row and greys out a row only when it has no key left. `AGENTS.md` adds a rule that default ctrl chords must reach Riker inside tmux. The keys-doc test pins the new labels.",
+      "diffs": [
+        {
+          "file": "docs/keyboard.html",
+          "summary": "Regenerates the key data so back reads `^o / ^[`, with the attached row on `terminal.back`. The chord card now shows `^o`. Inside tmux, the page now removes only `^[` from a row's keys and greys out a row only when no key is left."
+        },
+        {
+          "file": "packages/tui/test/keys-doc.test.ts",
+          "summary": "Expects the attached and dialog places in the keys doc to list back as `^o / ^[`.",
+          "notes": [
+            {
+              "lineStart": 27,
+              "lineEnd": 27,
+              "text": "Test: this only passes if both back chords share `TERMINAL_BACK`, which contradicts `keymap.test.ts` (ctrl+[ mapped to `TERMINAL_KITTY_BACK`). Once ctrl+[ is bound to its own command, this row will read `^o`, and ctrl+[ will be listed under `TERMINAL_KITTY_BACK`. Update this expectation to match."
+            }
+          ]
+        },
+        {
+          "file": "AGENTS.md",
+          "summary": "Documents `ctrl+o` as the main back chord next to `ctrl+[`, and adds a rule that default ctrl chords must reach Riker inside tmux: no `ctrl+j/m/i/h`, no `ctrl+b`, and no vim-tmux-navigator keys."
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

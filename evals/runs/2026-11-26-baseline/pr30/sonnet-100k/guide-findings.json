@@ -1,0 +1,23 @@
+{
+  "id": "",
+  "title": "ctrl+o as the default back chord, safe inside tmux",
+  "base": "e8fceb101d0157b6eb1a4c887b8b2be1a59a9224",
+  "findings": [
+    {
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 78,
+        "lineEnd": 81,
+        "text": "Bug: `isAgent` is inverted. Every other check in this file treats a terminal with no `onJump` as the non-agent (see `TERMINAL_BACK`: `!props.onJump` writes the key through). Here `props.onJump === undefined` returns true for the editor and false for an agent. Use `props.onJump !== undefined`."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 150,
+        "lineEnd": 150,
+        "text": "Bug: because of the inverted `isAgent`, `!isAgent()` is true for a real agent. ctrl+e is then written to the agent and the rail toggle never runs. The editor takes the toggle path instead. This reverses the behavior the old `!props.onJump` check had. The existing ctrl+e tests in `terminal-jump.test.tsx` should catch it."
+      }
+    }
+  ]
+}

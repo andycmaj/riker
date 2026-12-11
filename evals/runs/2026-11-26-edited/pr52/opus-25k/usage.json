@@ -1,0 +1,49 @@
+{
+  "model": "opus",
+  "models": [
+    "claude-haiku-5-5",
+    "claude-opus-5-5"
+  ],
+  "batchChars": 25000,
+  "base": "1e0333ea8a5653b52d023f6d0c3b2cbfa8229ab7",
+  "mergeBase": "1e0333ea8a5653b52d023f6d0c3b2cbfa8229ab7",
+  "batches": [
+    [
+      "packages/tui/src/components/agent-terminal.tsx",
+      "packages/tui/src/context/terminals.tsx",
+      "packages/tui/src/terminal/viewport-terminal.ts",
+      "packages/tui/test/veil-detached.test.tsx"
+    ]
+  ],
+  "lockfiles": [],
+  "tooLarge": [],
+  "findings": 6,
+  "gaps": [],
+  "denied": [],
+  "total": {
+    "calls": 1,
+    "ms": 30343,
+    "costUsd": 0.1430095,
+    "inputTokens": 6,
+    "outputTokens": 3139,
+    "cacheReadTokens": 39517,
+    "cacheWriteTokens": 8957
+  },
+  "calls": [
+    {
+      "label": "guide",
+      "ms": 30343,
+      "costUsd": 0.1430095,
+      "inputTokens": 6,
+      "outputTokens": 3139,
+      "cacheReadTokens": 39517,
+      "cacheWriteTokens": 8957,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    }
+  ]
+}

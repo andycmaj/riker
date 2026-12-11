@@ -1,0 +1,102 @@
+{
+  "by": "haiku",
+  "groups": [
+    [
+      "sonnet-25k#0",
+      "opus-25k#0"
+    ],
+    [
+      "sonnet-25k#1",
+      "opus-25k#1"
+    ],
+    [
+      "sonnet-25k#2",
+      "opus-25k#3"
+    ],
+    [
+      "opus-25k#2"
+    ]
+  ],
+  "overlap": {
+    "sonnet-25k": {
+      "issues": 3,
+      "unique": 0
+    },
+    "opus-25k": {
+      "issues": 4,
+      "unique": 1
+    }
+  },
+  "findings": [
+    {
+      "id": "sonnet-25k#0",
+      "cell": "sonnet-25k",
+      "file": "packages/tui/src/context/terminals.tsx",
+      "note": {
+        "lineStart": 269,
+        "lineEnd": 276,
+        "text": "Nit: each call builds a new `RGBA`, so the `color === this.veil` check in `setVeil` never matches and every call requests a render. The veil colour is also fixed when it is applied, so a theme change will not recolour a veil that is already showing."
+      }
+    },
+    {
+      "id": "sonnet-25k#1",
+      "cell": "sonnet-25k",
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 90,
+        "lineEnd": 98,
+        "text": "Bug: `takesKeys` is `running() || attached()`, but the old condition was `running() && attached()`. A running terminal that is not attached now has key passthrough enabled. Keys typed while it is only shown on the rail may go into the agent, which is the opposite of what the veil tells the user. If the aim was to cover the not-running case, use `&&`. Otherwise explain the change and add a test for typing while detached."
+      }
+    },
+    {
+      "id": "sonnet-25k#2",
+      "cell": "sonnet-25k",
+      "file": "packages/tui/test/veil-detached.test.tsx",
+      "note": {
+        "lineStart": 78,
+        "lineEnd": 100,
+        "text": "Test: nothing checks that typing while detached does not reach the agent. The fake agent echoes `got[...]`, so a short check that no `got[` appears after typing while detached would cover the `enabled` change."
+      }
+    },
+    {
+      "id": "opus-25k#0",
+      "cell": "opus-25k",
+      "file": "packages/tui/src/terminal/viewport-terminal.ts",
+      "note": {
+        "lineStart": 63,
+        "lineEnd": 67,
+        "text": "Nit: `terminals.veil` builds a new `RGBA` on every call, so the `color === this.veil` check never short-circuits for a veil that is on. Each re-run of the effect requests a render. Compare by value, or cache the colour in the provider."
+      }
+    },
+    {
+      "id": "opus-25k#1",
+      "cell": "opus-25k",
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 90,
+        "lineEnd": 90,
+        "text": "Bug: `running() || props.attached()` turns on key passthrough for any running session in the focused pane, attached or not. A detached agent then gets every keystroke, including the Enter meant to attach it. That contradicts the veil, which says typing goes elsewhere. The claim effect (line 102) and the paste handler (line 111) still use `&&`. Restore `running() && props.attached()`."
+      }
+    },
+    {
+      "id": "opus-25k#2",
+      "cell": "opus-25k",
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 44,
+        "lineEnd": 49,
+        "text": "Risk: the cleanup always clears the veil by id. If two `TermView`s ever show the same session, one unmounting or re-running clears the veil the other still wants. The other view's effect does not re-run, so its veil stays off. This holds only while each session has a single view."
+      }
+    },
+    {
+      "id": "opus-25k#3",
+      "cell": "opus-25k",
+      "file": "packages/tui/test/veil-detached.test.tsx",
+      "note": {
+        "lineStart": 88,
+        "lineEnd": 90,
+        "text": "Test: the test checks colours only. Nothing asserts that keys typed while detached do not reach the agent. The `AGENT` script echoes `got[...]`, so add a check that typing while detached produces no `got[` output. That would catch the `||` gate change in `agent-terminal.tsx`."
+      }
+    }
+  ]
+}

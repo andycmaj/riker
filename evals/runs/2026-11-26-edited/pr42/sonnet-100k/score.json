@@ -1,0 +1,106 @@
+{
+  "findings": 4,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/github/src/ingest.ts",
+      "note": {
+        "lineStart": 193,
+        "lineEnd": 193,
+        "text": "Bug: the condition was inverted. The old code reused `item` when `detail === n.subject.url`, because only then is the detail the PR itself. Now `detail !== ...` reuses a comment payload as the `GhPull`, so `head` and the review-request data come out wrong. It also makes a redundant fetch when the detail is the PR. Restore `===`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 163,
+        "lineEnd": 171,
+        "text": "Bug: `startedAt` is computed but unused. The cursor is now set to `now()` after the poll, where it used to be the poll's start time. Notifications that arrive while the poll runs fall before the new `since` and are never read. Use `startedAt`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 206,
+        "lineEnd": 207,
+        "text": "Risk: if notifications reject, the PR result is dropped. A limit hit by GraphQL (`prs.limited`) is then never recorded as a hold. Handle both outcomes before rethrowing."
+      },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 299,
+        "lineEnd": 299,
+        "text": "Bug: the old filter skipped `msg.ts <= oldest`. This `<` now lets the boundary message through. For an untracked cursor, `oldest` is `threadTs`, so the thread's parent is ingested as a reply. Already-seen replies are also re-ingested each poll. Restore `<=`."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/slack/src/token.ts",
+      "line": 299,
+      "near": [
+        3
+      ],
+      "judged": [
+        3
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/github/src/ingest.ts",
+      "line": 193,
+      "near": [
+        0
+      ],
+      "judged": [
+        0
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/github/src/connector.ts",
+      "line": 171,
+      "near": [
+        1
+      ],
+      "judged": [
+        1
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Correctly names inverted reuse condition and its wrong head/review data.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Matches known bug: cursor uses post-poll now() instead of startedAt.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "GraphQL limit not recorded as hold when notifications reject; real concern.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known `<` filter regression at line 299.",
+      "by": "planted"
+    }
+  ]
+}

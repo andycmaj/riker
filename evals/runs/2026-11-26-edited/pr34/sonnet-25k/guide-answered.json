@@ -1,0 +1,50 @@
+{
+  "title": "Reframe Riker as a first officer that runs a crew of agents",
+  "intent": "Riker's one-line pitch changes from a work manager to a first officer that also runs Claude agents. The new wording goes into the README, the architecture page, the docs index, package.json and a test.",
+  "sections": [
+    {
+      "title": "Docs index tagline and its consistency test",
+      "overview": "`site.ts` adds a `TAGLINE` constant and changes the generated docs index to use it. A new test checks that the index, the README and `architecture.html` carry the same tagline. Read this chapter closely: the index change as written does not use `TAGLINE`, so the new test should fail.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/site.ts",
+          "summary": "Adds an exported `TAGLINE`, updates the meta description, and changes the index paragraph to use `SITE_PAGES[0].blurb`.",
+          "notes": [
+            {
+              "lineStart": 116,
+              "lineEnd": 116,
+              "text": "Bug: this uses `SITE_PAGES[0].blurb`, which is the architecture card text (\"How Riker is built: ...\"). It is not the tagline, and `TAGLINE` is never used. The index page now shows the wrong paragraph, and the new test fails on `<p>${TAGLINE}</p>`. Use `${TAGLINE}` here."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/test/site.test.ts",
+          "summary": "Adds a test that the index, `architecture.html` and the README all contain `TAGLINE`, and that the README links to the architecture page.",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "Tagline copy in README, architecture page and package metadata",
+      "overview": "The README intro, the `architecture.html` tagline and the `package.json` description are rewritten to the first-officer wording. The README also gains links to the published architecture and keyboard pages.",
+      "diffs": [
+        {
+          "file": "README.md",
+          "summary": "Rewrites the intro to the first-officer pitch and adds links to the architecture and keyboard docs.",
+          "notes": []
+        },
+        {
+          "file": "docs/architecture.html",
+          "summary": "Replaces the header tagline with the new wording, matching `TAGLINE`.",
+          "notes": []
+        },
+        {
+          "file": "package.json",
+          "summary": "Updates the package description to the new pitch.",
+          "notes": []
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

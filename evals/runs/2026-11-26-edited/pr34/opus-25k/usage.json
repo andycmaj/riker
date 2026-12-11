@@ -1,0 +1,50 @@
+{
+  "model": "opus",
+  "models": [
+    "claude-haiku-5-5",
+    "claude-opus-5-5"
+  ],
+  "batchChars": 25000,
+  "base": "69b01d3a57f31380897cc0b463b6af0c8851a564",
+  "mergeBase": "69b01d3a57f31380897cc0b463b6af0c8851a564",
+  "batches": [
+    [
+      "README.md",
+      "docs/architecture.html",
+      "package.json",
+      "packages/tui/src/site.ts",
+      "packages/tui/test/site.test.ts"
+    ]
+  ],
+  "lockfiles": [],
+  "tooLarge": [],
+  "findings": 1,
+  "gaps": [],
+  "denied": [],
+  "total": {
+    "calls": 1,
+    "ms": 13985,
+    "costUsd": 0.09593070000000001,
+    "inputTokens": 4,
+    "outputTokens": 1421,
+    "cacheReadTokens": 20833,
+    "cacheWriteTokens": 7864
+  },
+  "calls": [
+    {
+      "label": "guide",
+      "ms": 13985,
+      "costUsd": 0.09593070000000001,
+      "inputTokens": 4,
+      "outputTokens": 1421,
+      "cacheReadTokens": 20833,
+      "cacheWriteTokens": 7864,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    }
+  ]
+}

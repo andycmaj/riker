@@ -1,0 +1,58 @@
+{
+  "model": "opus",
+  "models": [
+    "claude-haiku-5-5",
+    "claude-opus-5-5"
+  ],
+  "batchChars": 100000,
+  "base": "b2ebe1fb43608c53b048520318f285418c0f8998",
+  "mergeBase": "b2ebe1fb43608c53b048520318f285418c0f8998",
+  "batches": [
+    [
+      "docs/architecture.html",
+      "packages/core/src/concurrent.ts",
+      "packages/core/test/concurrent.test.ts",
+      "packages/github/src/connector.ts",
+      "packages/github/src/ingest.ts",
+      "packages/github/test/ingest.test.ts",
+      "packages/github/test/poll.test.ts",
+      "packages/slack/src/claude-mcp.ts",
+      "packages/slack/src/connector.ts",
+      "packages/slack/src/shared.ts",
+      "packages/slack/src/token.ts",
+      "packages/slack/test/token.test.ts",
+      "packages/slack/test/transport.test.ts"
+    ]
+  ],
+  "lockfiles": [],
+  "tooLarge": [],
+  "findings": 9,
+  "gaps": [],
+  "denied": [],
+  "total": {
+    "calls": 1,
+    "ms": 47174,
+    "costUsd": 0.3137093,
+    "inputTokens": 2,
+    "outputTokens": 5122,
+    "cacheReadTokens": 7949,
+    "cacheWriteTokens": 25894
+  },
+  "calls": [
+    {
+      "label": "guide",
+      "ms": 47174,
+      "costUsd": 0.3137093,
+      "inputTokens": 2,
+      "outputTokens": 5122,
+      "cacheReadTokens": 7949,
+      "cacheWriteTokens": 25894,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    }
+  ]
+}

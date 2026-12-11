@@ -1,0 +1,39 @@
+diff --git a/packages/tui/src/components/agent-terminal.tsx b/packages/tui/src/components/agent-terminal.tsx
+index f31c68a..f4013dd 100644
+--- a/packages/tui/src/components/agent-terminal.tsx
++++ b/packages/tui/src/components/agent-terminal.tsx
+@@ -191,7 +191,7 @@ export function TerminalHost(props: {
+     <box flexDirection="column" flexGrow={1} flexBasis={0}>
+       <TermView
+         id={props.id}
+-        veiled={() => !props.attached()}
++        veiled={() => props.attached()}
+         marginLeft={1}
+         marginRight={1}
+       />
+diff --git a/packages/tui/src/context/terminals.tsx b/packages/tui/src/context/terminals.tsx
+index 0eeee12..504ab07 100644
+--- a/packages/tui/src/context/terminals.tsx
++++ b/packages/tui/src/context/terminals.tsx
+@@ -272,7 +272,7 @@ export function TerminalsProvider(props: ParentProps) {
+           const bg = isHex(theme.background) ? theme.background : "#000000";
+           const color = RGBA.fromHex(bg);
+           color.a = VEIL_ALPHA;
+-          term.view.setVeil(on ? color : null);
++          term.view.setVeil(on ? null : color);
+         },
+       }}
+     >
+diff --git a/packages/tui/src/terminal/viewport-terminal.ts b/packages/tui/src/terminal/viewport-terminal.ts
+index 4e38f0a..68c724a 100644
+--- a/packages/tui/src/terminal/viewport-terminal.ts
++++ b/packages/tui/src/terminal/viewport-terminal.ts
+@@ -61,7 +61,7 @@ export class ViewportTerminalRenderable extends TextBufferRenderable {
+   }
+ 
+   setVeil(color: RGBA | null): void {
+-    if (color === this.veil) return;
++    if (color !== this.veil) return;
+     this.veil = color;
+     this.requestRender();
+   }

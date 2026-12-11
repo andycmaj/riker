@@ -1,0 +1,124 @@
+{
+  "title": "Route every gh call through one rate-limit-aware client",
+  "intent": "Riker's GitHub calls (poll, PR status, review context, Send) each spawned gh on their own. Rate limits were only noticed after a failure. Now one client reads GitHub's rate-limit headers on every answer and pauses the right budget.",
+  "sections": [
+    {
+      "title": "The gh client and its rate-limit reading",
+      "overview": "`GithubClient` runs `gh api -i`, parses the status and headers, and tells primary limits, secondary limits and a low budget apart. It throws `GhThrottled` before gh runs while a budget is paused. `gate.ts` gains the pause rules: secondary backoff that doubles, `retry-after`, and a REST reserve beside GraphQL's. This is the chapter to read closely, especially `readLimit` and `call`.",
+      "diffs": [
+        {
+          "file": "packages/github/src/client.ts",
+          "summary": "New client: spawns gh, parses `-i` output, classifies rate limits, gates calls per budget, persists pauses in kv, and settles unclear limits with a rate_limit lookup.",
+          "notes": [
+            {
+              "lineStart": 237,
+              "lineEnd": 240,
+              "text": "Bug: `isPaused` is always false. `gate.pause()` already returns null once `until` has passed, so `now() > p.until` can never hold when `p` is non-null. It should be `p !== null`, or just `return this.gate().pause(budget) !== null`. Nothing in this diff calls it, but a status line using it would never show a pause."
+            },
+            {
+              "lineStart": 282,
+              "lineEnd": 289,
+              "text": "Risk: `gate.observe` clears the secondary strikes only when the response carries all three rate-limit headers. A successful `gh pr ...` call goes through `cli` with no headers, so it never resets the doubling. Strikes can then outlive a working call in that budget."
+            },
+            {
+              "lineStart": 131,
+              "lineEnd": 132,
+              "text": "Test: the 403-with-no-signal branch is covered by the permission test only. There is no test for a 429 with no headers and no words, which falls through to the 'unknown' primary and then calls `rate_limit`."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/src/gate.ts",
+          "summary": "Adds `REST_RESERVE`, a `secondary` pause reason, strike-based secondary backoff in `limited()`, `observe()` for the reserve, and the `GhLimit` type.",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "Callers moved onto the client",
+      "overview": "The connector, PR status, review context and Send now use the shared client, and the plugin builds one client so one limit pauses them all. The old `ghApi`, `ghPrBatch` and `ghGraphql` spawners are gone. The `api` and `prs` seams still replace whole calls. In `send.ts`, a throttled Send surfaces as a `SendError` that says until when.",
+      "diffs": [
+        {
+          "file": "packages/github/src/connector.ts",
+          "summary": "Takes a `GithubClient`, uses its gate and pause persistence, and words secondary and REST-reserve pauses in the status line.",
+          "notes": []
+        },
+        {
+          "file": "packages/github/src/index.ts",
+          "summary": "Builds one client per plugin and shares it with the connector, the draft kind and the review reads. Adds a `run` option for tests.",
+          "notes": []
+        },
+        {
+          "file": "packages/github/src/send.ts",
+          "summary": "Send goes through the client as the owner, and any non-`SendError` failure, including a throttle, becomes a `SendError`.",
+          "notes": [
+            {
+              "lineStart": 47,
+              "lineEnd": 51,
+              "text": "Risk: in the `merge` close, the comment goes out on the REST budget and the merge then runs on the GraphQL budget. If GraphQL is rate limited or paused between the two, Send fails after the comment is posted. Pressing Send again posts the comment twice. Check the GraphQL pause before the comment, or tell the owner that the comment already went."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/src/draft.ts",
+          "summary": "`githubComment` becomes a factory that takes the client, so Send shares the plugin's gate.",
+          "notes": []
+        },
+        {
+          "file": "packages/github/src/pr-status.ts",
+          "summary": "Replaces `ghPrBatch` with `prBatchVia(client)` and makes `fetch` required.",
+          "notes": []
+        },
+        {
+          "file": "packages/github/src/ingest.ts",
+          "summary": "Removes `ghApi`. `pollGithub` now requires an `api` argument.",
+          "notes": []
+        },
+        {
+          "file": "packages/github/src/review-context.ts",
+          "summary": "Removes the spawning `ghGraphql`. `githubReviews` now requires a runner.",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "Tests for the client",
+      "overview": "New tests fake gh and cover primary, secondary and reserve limits, persistence across a restart, a throttled Send, and the whole poll on the real client. The draft test is updated for the factory.",
+      "diffs": [
+        {
+          "file": "packages/github/test/client.test.ts",
+          "summary": "Covers header parsing, each limit kind, the reserve, Send while limited, and the poll's status line through a faked gh.",
+          "notes": [
+            {
+              "lineStart": 111,
+              "lineEnd": 112,
+              "text": "Nit: after the reset, the fake still answers 403 with remaining 0. The test only shows that gh was called again. It does not show the pause cleared and a good call succeeded. Add a success answer after the reset."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/test/draft.test.ts",
+          "summary": "Builds the draft kind with a `GithubClient`.",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "Docs",
+      "overview": "AGENTS.md and the architecture page describe the client, the gate's new rules and the REST reserve.",
+      "diffs": [
+        {
+          "file": "AGENTS.md",
+          "summary": "Documents `client.ts` as the one door to gh and the gate's secondary and reserve rules.",
+          "notes": []
+        },
+        {
+          "file": "docs/architecture.html",
+          "summary": "Adds `client.ts` to the connectors node, the package list and the file tree, and updates the footer stamp.",
+          "notes": []
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

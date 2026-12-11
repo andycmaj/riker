@@ -1,0 +1,62 @@
+{
+  "kind": "plannotator-guided-review",
+  "version": 4,
+  "exportedAt": "2026-11-26T09:04:01.995Z",
+  "guide": {
+    "title": "Reframe Riker as a first officer that runs a crew of agents",
+    "intent": "Riker's one-line pitch changes from a work manager to a first officer that also runs Claude agents. The new wording goes into the README, the architecture page, the docs index, package.json and a test.",
+    "sections": [
+      {
+        "title": "Docs index tagline and its consistency test",
+        "overview": "`site.ts` adds a `TAGLINE` constant and changes the generated docs index to use it. A new test checks that the index, the README and `architecture.html` carry the same tagline. Read this chapter closely: the index change as written does not use `TAGLINE`, so the new test should fail.",
+        "diffs": [
+          {
+            "file": "packages/tui/src/site.ts",
+            "summary": "Adds an exported `TAGLINE`, updates the meta description, and changes the index paragraph to use `SITE_PAGES[0].blurb`.",
+            "notes": [
+              {
+                "lineStart": 116,
+                "lineEnd": 116,
+                "text": "Bug: this uses `SITE_PAGES[0].blurb`, which is the architecture card text (\"How Riker is built: ...\"). It is not the tagline, and `TAGLINE` is never used. The index page now shows the wrong paragraph, and the new test fails on `<p>${TAGLINE}</p>`. Use `${TAGLINE}` here."
+              }
+            ]
+          },
+          {
+            "file": "packages/tui/test/site.test.ts",
+            "summary": "Adds a test that the index, `architecture.html` and the README all contain `TAGLINE`, and that the README links to the architecture page."
+          }
+        ]
+      },
+      {
+        "title": "Tagline copy in README, architecture page and package metadata",
+        "overview": "The README intro, the `architecture.html` tagline and the `package.json` description are rewritten to the first-officer wording. The README also gains links to the published architecture and keyboard pages.",
+        "diffs": [
+          {
+            "file": "README.md",
+            "summary": "Rewrites the intro to the first-officer pitch and adds links to the architecture and keyboard docs."
+          },
+          {
+            "file": "docs/architecture.html",
+            "summary": "Replaces the header tagline with the new wording, matching `TAGLINE`."
+          },
+          {
+            "file": "package.json",
+            "summary": "Updates the package description to the new pitch."
+          }
+        ]
+      }
+    ],
+    "unplacedFiles": [],
+    "reviewed": [
+      false,
+      false
+    ]
+  },
+  "review": {
+    "rawPatch": "diff --git a/README.md b/README.md\nindex a146d7f..2541be9 100644\n--- a/README.md\n+++ b/README.md\n@@ -1,7 +1,12 @@\n # Riker\n \n-Your work manager in a terminal. GitHub and Slack become tasks, Claude does the\n-work, and nothing goes out until you approve it.\n+Your first officer, in a terminal. It triages GitHub and Slack and drafts your\n+replies, but that is only part of the job: it also runs your crew of Claude\n+agents, starting and stopping them, tracking tasks, projects and worktrees, and\n+keeping the work moving.\n+\n+Docs: [how Riker is built](https://andycmaj.github.io/riker/architecture.html)\n+(the architecture walkthrough) and [every key](https://andycmaj.github.io/riker/keyboard.html).\n \n ## Try it\n \ndiff --git a/docs/architecture.html b/docs/architecture.html\nindex d11ab27..b2b85d9 100644\n--- a/docs/architecture.html\n+++ b/docs/architecture.html\n@@ -285,7 +285,7 @@ footer.stamp { font-family: var(--f-code); font-size: 0.75rem; color: var(--mute\n   <header>\n     <div class=\"eyebrow\">architecture walkthrough · andycmaj/riker</div>\n     <div class=\"title-row\"><h1>Riker<span class=\"cursor\" aria-hidden=\"true\"></span></h1></div>\n-    <p class=\"tagline\">Your work manager in a terminal. GitHub and Slack become tasks, Claude does the work, and nothing goes out until you approve it.</p>\n+    <p class=\"tagline\">Your first officer, in a terminal. It triages GitHub and Slack and drafts your replies, but that is only part of the job: it also runs your crew of Claude agents, starting and stopping them, tracking tasks, projects and worktrees, and keeping the work moving.</p>\n     <div class=\"loop\" aria-label=\"The loop\">\n       <div><span class=\"k\">1 · plugin connectors</span><span class=\"v\">Something arrives</span><span class=\"d\">GitHub and Slack connectors write messages to the inbox.</span></div>\n       <div><span class=\"k\">2 · @riker/triage</span><span class=\"v\">It gets routed</span><span class=\"d\">Rules first, at most one model call. Work waits in the Inbox unless an escalation rule names it.</span></div>\ndiff --git a/package.json b/package.json\nindex 4dca243..299eab4 100644\n--- a/package.json\n+++ b/package.json\n@@ -1,7 +1,7 @@\n {\n   \"name\": \"@riker/root\",\n   \"version\": \"0.0.1\",\n-  \"description\": \"A local work manager TUI: GitHub and Slack become tasks, Claude does the work, nothing goes out until you approve. Built on OpenTUI Solid.\",\n+  \"description\": \"Your first officer, in a terminal: triages GitHub and Slack, drafts your replies, and runs your crew of Claude agents, their tasks, projects and worktrees. Nothing goes out until you approve it. Built on OpenTUI Solid.\",\n   \"type\": \"module\",\n   \"private\": true,\n   \"workspaces\": [\ndiff --git a/packages/tui/src/site.ts b/packages/tui/src/site.ts\nindex a0b21f2..6ae405d 100644\n--- a/packages/tui/src/site.ts\n+++ b/packages/tui/src/site.ts\n@@ -12,6 +12,10 @@ export const DOCS_DIR = join(import.meta.dir, \"../../../docs\");\n \n const REPO = \"https://github.com/andycmaj/riker\";\n \n+// The README and architecture.html open with these same words.\n+export const TAGLINE =\n+  \"Your first officer, in a terminal. It triages GitHub and Slack and drafts your replies, but that is only part of the job: it also runs your crew of Claude agents, starting and stopping them, tracking tasks, projects and worktrees, and keeping the work moving.\";\n+\n export interface SitePage {\n   file: string;\n   label: string;\n@@ -85,7 +89,7 @@ function indexPage(): string {\n <meta charset=\"utf-8\">\n <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n <title>Riker Docs</title>\n-<meta name=\"description\" content=\"Riker, a work manager in a terminal: its architecture and its keys.\">\n+<meta name=\"description\" content=\"Riker, your first officer in a terminal: its architecture and its keys.\">\n <link rel=\"preconnect\" href=\"https://fonts.googleapis.com\">\n <link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>\n ${fonts?.[0] ?? \"\"}\n@@ -109,7 +113,7 @@ ${siteNav(\"\")}\n <div class=\"wrap\">\n   <div class=\"eyebrow\">docs · andycmaj/riker</div>\n   <h1>Riker</h1>\n-  <p>Your work manager in a terminal. GitHub and Slack become tasks, Claude does the work, and nothing goes out until you approve it.</p>\n+  <p>${SITE_PAGES[0].blurb}</p>\n   <div class=\"cards\">\n     ${cards}\n   </div>\ndiff --git a/packages/tui/test/site.test.ts b/packages/tui/test/site.test.ts\nindex b4b1896..16be8df 100644\n--- a/packages/tui/test/site.test.ts\n+++ b/packages/tui/test/site.test.ts\n@@ -5,7 +5,7 @@ import { expect, test } from \"bun:test\";\n import { readFileSync } from \"node:fs\";\n import { join } from \"node:path\";\n import { keysDoc } from \"../src/keys-doc\";\n-import { buildSite, DOCS_DIR, SITE_PAGES } from \"../src/site\";\n+import { buildSite, DOCS_DIR, SITE_PAGES, TAGLINE } from \"../src/site\";\n \n const site = buildSite();\n \n@@ -40,6 +40,19 @@ test(\"the pages differ from docs/ only by the nav\", () => {\n   }\n });\n \n+test(\"the index, the README and the architecture page share one tagline\", () => {\n+  const flat = (s: string) => s.replace(/\\s+/g, \" \");\n+  const readme = readFileSync(join(DOCS_DIR, \"../README.md\"), \"utf8\");\n+  expect(site[\"index.html\"]).toContain(`<p>${TAGLINE}</p>`);\n+  expect(site[\"architecture.html\"]).toContain(\n+    `<p class=\"tagline\">${TAGLINE}</p>`,\n+  );\n+  expect(flat(readme)).toContain(TAGLINE);\n+  expect(readme).toContain(\n+    \"https://andycmaj.github.io/riker/architecture.html\",\n+  );\n+});\n+\n // Anything that reads like a credential, a home path, an email or a Slack\n // id stays off the public site.\n const PRIVATE: [string, RegExp][] = [\n",
+    "gitRef": "69b01d3a57f31380897cc0b463b6af0c8851a564...HEAD"
+  },
+  "source": {
+    "kind": "local"
+  }
+}

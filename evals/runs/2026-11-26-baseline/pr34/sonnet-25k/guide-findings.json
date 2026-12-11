@@ -1,0 +1,15 @@
+{
+  "id": "",
+  "title": "Reword Riker's tagline as a first officer that runs Claude agents",
+  "base": "69b01d3a57f31380897cc0b463b6af0c8851a564",
+  "findings": [
+    {
+      "file": "packages/tui/src/site.ts",
+      "note": {
+        "lineStart": 68,
+        "lineEnd": 72,
+        "text": "Risk: `nextPage` has no caller or test in this change and is not part of the tagline work. It returns `undefined` for the last page, though the type says `SitePage`. An unknown `current` gives `i = -1`, so it returns the first page. Remove it, or handle both cases and test it."
+      }
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "id": "pr37",
+  "pr": 37,
+  "title": "Code reviews: one-pager, one task per PR, close on Post, guide context, review activity generator (RIKER-0229)",
+  "merge": "6dba91570fbbe9e96db658aec3a1dc4c78894d73",
+  "base": "3d18241c4afe160b24fadc59f69dd922db0e152c",
+  "chars": 150895,
+  "files": 37,
+  "style": "edited",
+  "bugs": [
+    {
+      "file": "packages/github/src/review-context.ts",
+      "line": 73,
+      "what": "lastReviewed now takes the owner's first review commit instead of the most recent one, so the guide treats an outdated commit as the last one reviewed and shows the wrong \"changes since last review\" range.",
+      "text": "const lastReviewed = mine.length ? mine[0]!.commit!.oid : null;",
+      "was": "const lastReviewed = mine.length ? mine[mine.length - 1]!.commit!.oid : null;"
+    },
+    {
+      "file": "packages/core/src/guide-turn.ts",
+      "line": 172,
+      "what": "The check now accepts multi-line output as a post when only the first line mentions \"on GitHub\", so feedback text whose first line happens to contain that phrase is treated as posted, closing the task and discarding the notes instead of reporting \"Not posted to GitHub\".",
+      "text": "if (decision !== \"approved\" && lines.length >= 1 && POSTED.test(lines[0]!))",
+      "was": "if (decision !== \"approved\" && lines.length === 1 && POSTED.test(lines[0]!))"
+    },
+    {
+      "file": "packages/core/src/run-action.ts",
+      "line": 433,
+      "what": "The `whole` check is inverted, so a review the owner asked to cover the whole PR is narrowed to the commits since their last review, and a normal re-review always reviews the whole PR instead of only what changed.",
+      "text": "if (!review.whole || !since) return { plan, context: read.text };",
+      "was": "if (review.whole || !since) return { plan, context: read.text };"
+    }
+  ],
+  "plantedBy": "sonnet"
+}

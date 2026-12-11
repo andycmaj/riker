@@ -1,0 +1,36 @@
+diff --git a/packages/tui/src/components/docs-tab.tsx b/packages/tui/src/components/docs-tab.tsx
+index 4e87818..b5c649d 100644
+--- a/packages/tui/src/components/docs-tab.tsx
++++ b/packages/tui/src/components/docs-tab.tsx
+@@ -360,16 +360,20 @@ function stamp(iso: string): string {
+   return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })} ${d.toTimeString().slice(0, 5)}`;
+ }
+ 
++const MAX_OWNERS_SHOWN = 3;
++
+ // The open row: the whole address, then each owner with how it got there.
++// Past MAX_OWNERS_SHOWN the rest are counted, not listed.
+ function Detail(props: { row: DocRow; ownerWords: (o: DocOwner) => string; width: number }) {
+   const theme = useTheme();
+   const width = () => Math.max(20, props.width - 8);
++  const hidden = () => props.row.owners.length - MAX_OWNERS_SHOWN;
+   return (
+     <box flexDirection="column" paddingLeft={2} paddingTop={1} paddingBottom={1} backgroundColor={theme.contentPane}>
+       <text fg={theme.text} wrapMode="char">
+         {props.row.url}
+       </text>
+-      <For each={props.row.owners}>
++      <For each={props.row.owners.slice(0, MAX_OWNERS_SHOWN)}>
+         {(o) => (
+           <text fg={theme.textMuted}>
+             {truncate(
+@@ -388,6 +392,9 @@ function Detail(props: { row: DocRow; ownerWords: (o: DocOwner) => string; width
+           </text>
+         )}
+       </For>
++      <Show when={hidden() > 0}>
++        <text fg={theme.textMuted}>{`+${hidden() + 1} more`}</text>
++      </Show>
+     </box>
+   );
+ }

@@ -1,0 +1,24 @@
+diff --git a/packages/tui/src/components/agent-terminal.tsx b/packages/tui/src/components/agent-terminal.tsx
+index 40266a6..bb6b0e7 100644
+--- a/packages/tui/src/components/agent-terminal.tsx
++++ b/packages/tui/src/components/agent-terminal.tsx
+@@ -75,6 +75,10 @@ export function TerminalHost(props: {
+   const theme = useTheme();
+   const state = () => terminals.get(props.id);
+   const running = () => state()?.running ?? false;
++  // An agent (it has a window of its own) keeps ctrl+e for the rail; any
++  // other terminal, like the editor, gets the key itself. The check is by
++  // the same onJump the jump chord uses.
++  const isAgent = () => props.onJump === undefined;
+ 
+   useKeyPassthrough(
+     "terminal",
+@@ -143,7 +147,7 @@ export function TerminalHost(props: {
+       // Showing the rail focuses it, which would detach: put focus back in
+       // the same batch, so the agent never loses the keys in between.
+       [Commands.SIDEBAR_TOGGLE]: () => {
+-        if (!props.onJump) return terminals.write(props.id, CTRL_E);
++        if (!isAgent()) return terminals.write(props.id, CTRL_E);
+         const pane = focus.activePane;
+         batch(() => {
+           toggleSidebar();

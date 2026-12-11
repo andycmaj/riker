@@ -1,0 +1,41 @@
+{
+  "by": "haiku",
+  "groups": [
+    [
+      "sonnet-25k#0",
+      "opus-25k#0"
+    ]
+  ],
+  "overlap": {
+    "sonnet-25k": {
+      "issues": 1,
+      "unique": 0
+    },
+    "opus-25k": {
+      "issues": 1,
+      "unique": 0
+    }
+  },
+  "findings": [
+    {
+      "id": "sonnet-25k#0",
+      "cell": "sonnet-25k",
+      "file": "packages/tui/src/site.ts",
+      "note": {
+        "lineStart": 68,
+        "lineEnd": 72,
+        "text": "Risk: `nextPage` has no caller or test in this change and is not part of the tagline work. It returns `undefined` for the last page, though the type says `SitePage`. An unknown `current` gives `i = -1`, so it returns the first page. Remove it, or handle both cases and test it."
+      }
+    },
+    {
+      "id": "opus-25k#0",
+      "cell": "opus-25k",
+      "file": "packages/tui/src/site.ts",
+      "note": {
+        "lineStart": 68,
+        "lineEnd": 72,
+        "text": "Risk: `nextPage` has no callers and nothing tests it. It returns `undefined` for the last page even though its return type is `SitePage`, and for an unknown `current` it returns `SITE_PAGES[0]` because `findIndex` gives -1. Drop it from this PR, or have it return `SitePage | undefined` and check for `i === -1`."
+      }
+    }
+  ]
+}

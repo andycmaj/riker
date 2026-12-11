@@ -1,0 +1,182 @@
+{
+  "by": "haiku",
+  "groups": [
+    [
+      "sonnet-25k#0",
+      "opus-25k#1",
+      "sonnet-50k#0",
+      "opus-50k#1"
+    ],
+    [
+      "opus-25k#0",
+      "opus-50k#0"
+    ],
+    [
+      "sonnet-25k#1",
+      "opus-25k#2"
+    ],
+    [
+      "sonnet-25k#2"
+    ],
+    [
+      "sonnet-25k#3"
+    ],
+    [
+      "opus-25k#3",
+      "opus-50k#2"
+    ],
+    [
+      "opus-25k#4"
+    ]
+  ],
+  "overlap": {
+    "sonnet-25k": {
+      "issues": 4,
+      "unique": 2
+    },
+    "opus-25k": {
+      "issues": 5,
+      "unique": 1
+    },
+    "sonnet-50k": {
+      "issues": 1,
+      "unique": 0
+    },
+    "opus-50k": {
+      "issues": 3,
+      "unique": 0
+    }
+  },
+  "findings": [
+    {
+      "id": "sonnet-25k#0",
+      "cell": "sonnet-25k",
+      "file": "packages/tui/src/components/ui.tsx",
+      "note": {
+        "lineStart": 162,
+        "lineEnd": 165,
+        "text": "Bug: `i === modes.length` is never true, since indexOf returns at most length-1. From the last mode, `modes[i + 1]` is `undefined` instead of wrapping to the first. Use `i === modes.length - 1`. A missing mode (-1) also falls through to `modes[0]`, which is fine. Add a test."
+      }
+    },
+    {
+      "id": "sonnet-25k#1",
+      "cell": "sonnet-25k",
+      "file": "packages/tui/test/reopen-dropped.test.tsx",
+      "note": {
+        "lineStart": 94,
+        "lineEnd": 97,
+        "text": "Nit: the \"Nothing matches\" assertion also holds if the query typed as \"badge printer d\" simply matches nothing for other reasons, such as the trailing `d`. It does not prove the task is hidden because it is done. The next step, which finds it with the toggle on, covers that, so this is acceptable."
+      }
+    },
+    {
+      "id": "sonnet-25k#2",
+      "cell": "sonnet-25k",
+      "file": "packages/tui/test/help-modal.test.tsx",
+      "note": {
+        "lineStart": 39,
+        "lineEnd": 39,
+        "text": "Risk: the width is measured from the first `▏` to the last `▕` on the \"Keys here\" line. If other content on that row contains these glyphs, or the row is wrapped, the number is wrong. Pin the border characters to the card edge if this turns flaky."
+      }
+    },
+    {
+      "id": "sonnet-25k#3",
+      "cell": "sonnet-25k",
+      "file": "packages/tui/test/help-modal.test.tsx",
+      "note": {
+        "lineStart": 20,
+        "lineEnd": 21,
+        "text": "Nit: `process.env.RIKER_HOME` is set and never restored. Later tests in the same process inherit a deleted temp dir. Save the old value and restore it in `afterEach`."
+      }
+    },
+    {
+      "id": "opus-25k#0",
+      "cell": "opus-25k",
+      "file": "packages/tui/src/components/modals.tsx",
+      "note": {
+        "lineStart": 422,
+        "lineEnd": 424,
+        "text": "Risk: `ModeToggle` adds two rows below the list (its `paddingTop={1}` plus its text line). The scrollbox's removed `paddingBottom` was inside `maxHeight`, so it gave none of that back. Chrome grew by only one, so on a short terminal the frame can run one row past the bottom. Bump `SEARCH_CHROME_ROWS` to 12, or drop the toggle's top padding."
+      }
+    },
+    {
+      "id": "opus-25k#1",
+      "cell": "opus-25k",
+      "file": "packages/tui/src/components/ui.tsx",
+      "note": {
+        "lineStart": 162,
+        "lineEnd": 165,
+        "text": "Bug: `nextMode` never wraps. `indexOf` returns at most `length - 1`, so `i === modes.length` is never true, and from the last mode `modes[i + 1]` is `undefined`. An unknown `active` (index -1) returns `modes[0]` only by accident. Use `modes[(i + 1) % modes.length]`. Nothing calls it yet, so either fix it and add a test, or remove it."
+      }
+    },
+    {
+      "id": "opus-25k#2",
+      "cell": "opus-25k",
+      "file": "packages/tui/test/reopen-dropped.test.tsx",
+      "note": {
+        "lineStart": 94,
+        "lineEnd": 97,
+        "text": "Test: the query `badge printer d` also has the extra word `d`, so `Nothing matches` may come from that word failing to match, not from the Open filter hiding the dropped task. Assert the hidden case with `badge printer` alone, then type ` d` separately and check that the toggle still reads Open."
+      }
+    },
+    {
+      "id": "opus-25k#3",
+      "cell": "opus-25k",
+      "file": "packages/tui/src/components/focus-help.tsx",
+      "note": {
+        "lineStart": 84,
+        "lineEnd": 84,
+        "text": "Risk: the width has no floor and no cap. On a narrow terminal it drops well below the old 66 columns, and the 4-column left and right padding take up more of it, so long descriptions wrap more than before. On a very wide terminal the lines stretch. Consider `Math.max(66, ...)` limited to the terminal width, plus an upper cap."
+      }
+    },
+    {
+      "id": "opus-25k#4",
+      "cell": "opus-25k",
+      "file": "packages/tui/test/help-modal.test.tsx",
+      "note": {
+        "lineStart": 42,
+        "lineEnd": 45,
+        "text": "Test: the width is only checked at 160 columns. A narrow terminal, where 80% may fall below the card's minimum or the text may wrap, is not covered. Add a second width, such as 80, if the help is meant to scale down too."
+      }
+    },
+    {
+      "id": "sonnet-50k#0",
+      "cell": "sonnet-50k",
+      "file": "packages/tui/src/components/ui.tsx",
+      "note": {
+        "lineStart": 162,
+        "lineEnd": 165,
+        "text": "Bug: `nextMode` wraps on `i === modes.length`, which `indexOf` never returns. At the last mode it returns `modes[length]`, which is `undefined`. It should compare against `modes.length - 1`. The helper is also unused and untested, so fix it or drop it."
+      }
+    },
+    {
+      "id": "opus-50k#0",
+      "cell": "opus-50k",
+      "file": "packages/tui/src/components/modals.tsx",
+      "note": {
+        "lineStart": 424,
+        "lineEnd": 424,
+        "text": "Risk: `ModeToggle` takes two rows (`paddingTop={1}` plus its text line), but `SEARCH_CHROME_ROWS` only grew by one. The removed `paddingBottom` was inside `maxHeight={listRows}`, so it gave no row back. On a short terminal the frame can still run one row off the bottom. Use 12, or drop the toggle's top padding."
+      }
+    },
+    {
+      "id": "opus-50k#1",
+      "cell": "opus-50k",
+      "file": "packages/tui/src/components/ui.tsx",
+      "note": {
+        "lineStart": 162,
+        "lineEnd": 165,
+        "text": "Bug: `i === modes.length` is never true, because `indexOf` returns at most `length - 1`. From the last mode, `nextMode` returns `undefined` instead of wrapping. Use `modes[(i + 1) % modes.length]`. Nothing calls it yet, so either fix it and add a test, or drop it."
+      }
+    },
+    {
+      "id": "opus-50k#2",
+      "cell": "opus-50k",
+      "file": "packages/tui/src/components/focus-help.tsx",
+      "note": {
+        "lineStart": 84,
+        "lineEnd": 84,
+        "text": "Risk: with no lower bound, an 80-column terminal gets a 64-column card, and a 60-column terminal gets 48 columns. Both are narrower than the old fixed 66, so descriptions wrap more on the small screens this change meant to help. Use `Math.max(66, ...)`, capped at the terminal width."
+      }
+    }
+  ]
+}

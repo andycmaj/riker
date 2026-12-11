@@ -1,0 +1,79 @@
+{
+  "title": "ctrl+o goes back from anywhere, including inside tmux",
+  "intent": "Inside tmux, `ctrl+[` arrives as a plain Esc, so the old back chord could not leave an attached terminal. This change makes `ctrl+o` the main back chord everywhere and keeps `ctrl+[` as a kitty-only alternative.",
+  "sections": [
+    {
+      "title": "Two back chords, each with its own terminal command",
+      "overview": "`ctrl+o` becomes `BACK_CHORD`, bound to `GO_BACK` in the app scope and to the new `TERMINAL_BACK` in the terminal scope. `ctrl+[` stays as `KITTY_BACK_CHORD`, shown only when kitty keys are on, and now maps to `TERMINAL_KITTY_BACK`. Each chord gets its own terminal command so that a terminal with no agent receives the byte of the key the user actually pressed: `\\x0f` for `ctrl+o`, Esc for `ctrl+[`. This chapter deserves the closest read. Check `agent-terminal.tsx` closely: the new `isAgent()` helper decides whether a chord detaches or passes through, and it now also controls the `ctrl+e` sidebar toggle.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/keymap.ts",
+          "summary": "Makes `ctrl+o` the main back chord (`BACK_CHORD`) and keeps `ctrl+[` as `KITTY_BACK_CHORD`, shown only when kitty keys are on. Each chord is bound in the app scope (to `GO_BACK`) and in the terminal scope (to its own terminal command)."
+        },
+        {
+          "file": "packages/tui/src/commands.ts",
+          "summary": "Adds `TERMINAL_BACK` and `TERMINAL_KITTY_BACK` so each back chord on an attached terminal has its own command. When no agent is running, the terminal can then write the byte of the key that was actually pressed."
+        },
+        {
+          "file": "packages/tui/src/components/agent-terminal.tsx",
+          "summary": "Splits the terminal's back handler into `TERMINAL_BACK` (sends `\\x0f` to a terminal with no agent) and `TERMINAL_KITTY_BACK` (sends Esc). It also adds an `isAgent()` helper and uses it in the `ctrl+e` sidebar toggle.",
+          "notes": [
+            {
+              "lineStart": 81,
+              "lineEnd": 81,
+              "text": "Bug: `isAgent` is inverted. An agent is the terminal that has `onJump` (see line 146 and the `!props.onJump` checks at lines 127-142), so this should be `props.onJump !== undefined`. As written, `ctrl+e` on an attached agent sends `\\x05` to the agent instead of toggling the rail. In the editor, `ctrl+e` toggles the rail instead of reaching the program. `terminal-jump.test.tsx` (\"ctrl+e in a terminal with no window of its own goes to it as typed\") should catch this."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/src/components/shell.tsx",
+          "summary": "Comment-only change: the shell's anywhere layer now names both back chords next to Home."
+        }
+      ]
+    },
+    {
+      "title": "Tests for ctrl+o and the reserved-chord rule",
+      "overview": "These tests check that `ctrl+o` goes back from the rail, the chat box (the draft is kept), a dialog, the Board and an attached agent, in both kitty and legacy keyboard modes. An attached agent detaches and never receives the byte. A new keymap test fails if any default binding uses a chord that tmux or a legacy terminal keeps for itself. The terminal-jump table now also checks that `ctrl+o` reaches a terminal with no agent unchanged.",
+      "diffs": [
+        {
+          "file": "packages/tui/test/go-back-anywhere.test.tsx",
+          "summary": "Adds `ctrl+o` back tests for the kitty and legacy keyboard modes. They cover the rail, the chat box (draft kept), a dialog, the Board, and an attached agent (detaches, and the agent never gets the byte)."
+        },
+        {
+          "file": "packages/tui/test/keymap.test.ts",
+          "summary": "Updates the terminal-scope expectations to the two new commands and checks that `ctrl+o` is listed in legacy mode and when attached. It also adds a test that no default binding uses a chord that tmux or a legacy terminal keeps for itself."
+        },
+        {
+          "file": "packages/tui/test/terminal-jump.test.tsx",
+          "summary": "Adds `ctrl+o` (octal `017`) to the table of chords that detach an agent and reach a terminal with no agent as typed."
+        }
+      ]
+    },
+    {
+      "title": "Keys page and contributor docs",
+      "overview": "The generated keys page now shows `^o / ^[` for back everywhere. The two rows merge because the bindings share a `desc`. In tmux mode the page removes `^[` from a row and only dims the row when no key is left. `AGENTS.md` documents the new chord and adds a rule, enforced by `keymap.test.ts`, that default ctrl chords must avoid the reserved keys.",
+      "diffs": [
+        {
+          "file": "docs/keyboard.html",
+          "summary": "Regenerates the key data so the back command shows `^o / ^[` everywhere, with the attached row now on `terminal.back`. Rewrites the back chord card and the terminal notes around ctrl+o. In tmux mode, the page now removes `^[` from a row's keys and only dims a row when no key is left.",
+          "notes": [
+            {
+              "lineStart": 217,
+              "lineEnd": 218,
+              "text": "Bug: no back row is ever `offHere` now, because each one keeps `^o` after `^[` is filtered out. `lookup` still matches a pressed `^[` against the unfiltered `r.keys`, so in tmux mode pressing ctrl+[ reports \"back from anywhere\" and drops the old \"Inside tmux this key arrives as Esc\" note. Fix: in tmux mode, check `keysHere(r.keys)` inside `lookup`, or add the Esc note whenever the pressed key is `KITTY_ONLY`."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/test/keys-doc.test.ts",
+          "summary": "Expects the keys page to show `^o / ^[` for back, both when attached and in a dialog. The two rows merge because the bindings share a `desc`."
+        },
+        {
+          "file": "AGENTS.md",
+          "summary": "Adds `ctrl+o` as the back chord that works everywhere, including inside tmux where `ctrl+[` turns into Esc. Adds a rule that default ctrl chords must avoid `ctrl+j/m/i/h`, `ctrl+b` and `ctrl+h/j/k/l`, and says `keymap.test.ts` enforces it."
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

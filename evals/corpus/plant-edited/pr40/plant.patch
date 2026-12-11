@@ -1,0 +1,39 @@
+diff --git a/packages/github/src/client.ts b/packages/github/src/client.ts
+index 8180283..036f389 100644
+--- a/packages/github/src/client.ts
++++ b/packages/github/src/client.ts
+@@ -311,7 +311,7 @@ export class GithubClient {
+         resetAt = typeof r?.reset === "number" ? r.reset * 1000 : null;
+       }
+       if (remaining !== null && resetAt !== null) {
+-        if (remaining > 0) return { kind: "secondary", budget, retryAfterMs: null };
++        if (remaining >= 0) return { kind: "secondary", budget, retryAfterMs: null };
+         return { kind: "primary", budget, resetAt };
+       }
+     } catch (err) {
+diff --git a/packages/github/src/connector.ts b/packages/github/src/connector.ts
+index 1e3c134..94a3c79 100644
+--- a/packages/github/src/connector.ts
++++ b/packages/github/src/connector.ts
+@@ -144,7 +144,7 @@ export class GithubConnector implements Connector {
+   // seam, gh api rate_limit (free) says when
+   // the spent budget comes back.
+   private async githubLimited(budget: GhBudget): Promise<void> {
+-    if (this.githubGate().pause(budget)) return;
++    if (!this.githubGate().pause(budget)) return;
+     let limits: GhRateLimit | null = null;
+     try {
+       limits = (await this.api("rate_limit")) as GhRateLimit;
+diff --git a/packages/github/src/gate.ts b/packages/github/src/gate.ts
+index 2cf8353..e686412 100644
+--- a/packages/github/src/gate.ts
++++ b/packages/github/src/gate.ts
+@@ -135,7 +135,7 @@ export class GithubGate {
+   // so the owner's own gh and agents keep the rest.
+   observe(budget: GhBudget, remaining: number, resetAt: number): Pause | null {
+     this.strikes.delete(budget);
+-    if (remaining >= reserveOf(budget) || resetAt <= this.clock.now()) return null;
++    if (remaining <= reserveOf(budget) || resetAt <= this.clock.now()) return null;
+     this.hold(budget, resetAt, PauseWhy.reserve);
+     return this.pause(budget);
+   }

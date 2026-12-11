@@ -1,0 +1,41 @@
+{
+  "by": "haiku",
+  "groups": [
+    [
+      "sonnet-25k#0",
+      "opus-25k#0"
+    ]
+  ],
+  "overlap": {
+    "sonnet-25k": {
+      "issues": 1,
+      "unique": 0
+    },
+    "opus-25k": {
+      "issues": 1,
+      "unique": 0
+    }
+  },
+  "findings": [
+    {
+      "id": "sonnet-25k#0",
+      "cell": "sonnet-25k",
+      "file": "packages/tui/src/site.ts",
+      "note": {
+        "lineStart": 116,
+        "lineEnd": 116,
+        "text": "Bug: this uses `SITE_PAGES[0].blurb`, which is the architecture card text (\"How Riker is built: ...\"). It is not the tagline, and `TAGLINE` is never used. The index page now shows the wrong paragraph, and the new test fails on `<p>${TAGLINE}</p>`. Use `${TAGLINE}` here."
+      }
+    },
+    {
+      "id": "opus-25k#0",
+      "cell": "opus-25k",
+      "file": "packages/tui/src/site.ts",
+      "note": {
+        "lineStart": 116,
+        "lineEnd": 116,
+        "text": "Bug: `SITE_PAGES[0].blurb` is the architecture card's blurb (\"How Riker is built: ...\"), not the tagline. The index intro duplicates the first card, and the new test's `toContain(`<p>${TAGLINE}</p>`)` fails. Use `${TAGLINE}` here."
+      }
+    }
+  ]
+}

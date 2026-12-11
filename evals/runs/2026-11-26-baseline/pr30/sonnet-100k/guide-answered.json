@@ -1,0 +1,77 @@
+{
+  "title": "ctrl+o as the default back chord, safe inside tmux",
+  "intent": "ctrl+[ is the same byte as Esc, so it only works on kitty-protocol terminals and tmux with extended-keys breaks it. This change makes ctrl+o the main back chord everywhere, and keeps ctrl+[ as a kitty-only extra.",
+  "sections": [
+    {
+      "title": "Back chord split: ctrl+o main, ctrl+[ kitty-only",
+      "overview": "`keymap.ts` now has one binding per chord, and only the ctrl+[ binding is gated on `kittyKeys`. The attached-terminal scope gets a separate command per chord, so each one can be bound on its own. This is the heart of the change, so read `keymap.ts` and `agent-terminal.tsx` most closely. Check that the ctrl+o binding is active in every scope where back should work.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/keymap.ts",
+          "summary": "Sets `BACK_CHORD` to ctrl+o and adds `KITTY_BACK_CHORD` (ctrl+[). The app and terminal scopes get one binding per chord. Only the ctrl+[ binding is gated on `kittyKeys`. The terminal scope uses new per-chord commands."
+        },
+        {
+          "file": "packages/tui/src/commands.ts",
+          "summary": "Adds `TERMINAL_BACK` and `TERMINAL_KITTY_BACK` commands, so each back chord has its own command on an attached terminal."
+        },
+        {
+          "file": "packages/tui/src/components/agent-terminal.tsx",
+          "summary": "Adds ctrl+o as back, split from the kitty-only ctrl+[ binding, for attached terminals. Also adds an `isAgent` helper for the ctrl+e check.",
+          "notes": [
+            {
+              "lineStart": 78,
+              "lineEnd": 81,
+              "text": "Bug: `isAgent` is inverted. Every other check in this file treats a terminal with no `onJump` as the non-agent (see `TERMINAL_BACK`: `!props.onJump` writes the key through). Here `props.onJump === undefined` returns true for the editor and false for an agent. Use `props.onJump !== undefined`."
+            },
+            {
+              "lineStart": 150,
+              "lineEnd": 150,
+              "text": "Bug: because of the inverted `isAgent`, `!isAgent()` is true for a real agent. ctrl+e is then written to the agent and the rail toggle never runs. The editor takes the toggle path instead. This reverses the behavior the old `!props.onJump` check had. The existing ctrl+e tests in `terminal-jump.test.tsx` should catch it."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/src/components/shell.tsx",
+          "summary": "Comment-only update: the app-wide layer now covers ctrl+o for back as well as ctrl+[."
+        }
+      ]
+    },
+    {
+      "title": "Tests for the new chord",
+      "overview": "The tests cover ctrl+o on kitty and legacy terminals from the rail, chat box, dialog, Board and an attached agent. A new keymap test checks that no default binding uses a chord tmux or the terminal keeps. Read this to confirm the tmux rule is enforced.",
+      "diffs": [
+        {
+          "file": "packages/tui/test/go-back-anywhere.test.tsx",
+          "summary": "Adds ctrl+o back tests for both kitty and legacy terminals: from the rail, the chat box, a dialog, the Board and an attached agent."
+        },
+        {
+          "file": "packages/tui/test/keymap.test.ts",
+          "summary": "Updates the keymap tests for the new ctrl+o bindings and the split terminal back commands. Adds a test that no default binding uses a chord tmux or the terminal keeps."
+        },
+        {
+          "file": "packages/tui/test/terminal-jump.test.tsx",
+          "summary": "Adds ctrl+o (octal 017) to the table of chords that detach an agent, and that an editor terminal receives as typed."
+        },
+        {
+          "file": "packages/tui/test/keys-doc.test.ts",
+          "summary": "Updates the expected key labels in the docs to `^o / ^[`."
+        }
+      ]
+    },
+    {
+      "title": "Docs and contributor rules",
+      "overview": "The docs now name ctrl+o as the back chord and describe ctrl+[ as the kitty-only extra. AGENTS.md adds a rule that default ctrl chords must survive tmux with extended-keys off. The tmux filter in `keyboard.html` now strips only ^[ from a row and hides the row only when no keys remain.",
+      "diffs": [
+        {
+          "file": "AGENTS.md",
+          "summary": "Names ctrl+o as the main back chord, with ctrl+[ as the kitty-only extra. Adds a rule that default ctrl chords must survive tmux with extended-keys off, and says a keymap test enforces it."
+        },
+        {
+          "file": "docs/keyboard.html",
+          "summary": "The generated key data now lists ^o / ^[ for back. The hand-written chord card and the tmux notes are updated. The tmux filter now removes only ^[ from a row's keys, and hides a row only when nothing is left."
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

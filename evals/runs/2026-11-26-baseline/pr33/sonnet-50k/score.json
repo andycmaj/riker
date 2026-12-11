@@ -1,0 +1,37 @@
+{
+  "findings": 1,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/tui/src/components/ui.tsx",
+      "note": {
+        "lineStart": 162,
+        "lineEnd": 165,
+        "text": "Bug: `nextMode` wraps on `i === modes.length`, which `indexOf` never returns. At the last mode it returns `modes[length]`, which is `undefined`. It should compare against `modes.length - 1`. The helper is also unused and untested, so fix it or drop it."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/tui/src/components/ui.tsx",
+      "line": 164,
+      "near": [
+        0
+      ],
+      "judged": [
+        0
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Correctly identifies the wrap comparison bug returning undefined from the last mode.",
+      "by": "planted"
+    }
+  ]
+}

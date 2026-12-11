@@ -1,0 +1,47 @@
+{
+  "id": "",
+  "title": "Every gh call goes through one client that reads GitHub's rate-limit headers",
+  "base": "b6568face38f23fb1923583933507c18afb3d531",
+  "findings": [
+    {
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 313,
+        "lineEnd": 315,
+        "text": "Bug: `remaining >= 0` is always true for a real count, so `settle` never returns a primary limit. A spent budget (remaining 0) gets a one-minute secondary pause instead of a pause until the reset. The test at `client.test.ts:138` expects primary. Use `remaining > 0`."
+      }
+    },
+    {
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 308,
+        "lineEnd": 312,
+        "text": "Risk: the fallback reads `.resources[budget]`, which only `gh api rate_limit` returns. For GraphQL, `settle` sends `{ rateLimit { remaining resetAt } }`, whose body is `data.rateLimit`. When GraphQL's headers are missing, the fallback finds nothing and the call always gets the 15-minute unknown pause. Read `data.rateLimit` for GraphQL, or drop the fallback for that budget."
+      }
+    },
+    {
+      "file": "packages/github/src/gate.ts",
+      "note": {
+        "lineStart": 138,
+        "lineEnd": 139,
+        "text": "Bug: the reserve check is reversed. It returns null when `remaining` is at or under the reserve, and holds the budget until reset when plenty is left. Every successful background call with a healthy budget pauses that budget until the reset, and a budget that really is low never pauses. Use `remaining > reserveOf(budget)` as the early return. The tests at `client.test.ts:259` and `:272` expect this."
+      }
+    },
+    {
+      "file": "packages/github/test/client.test.ts",
+      "note": {
+        "lineStart": 258,
+        "lineEnd": 278,
+        "text": "Test: these reserve tests, the settle test at line 138 and the poll tests at lines 337 and 356 expect the opposite of what `gate.ts:138`, `client.ts:314` and `connector.ts:147` do. As written, they should fail. Run the suite before merging. Nothing tests the seam path (`opts.api`/`opts.prs`) hitting a limit; add a test for it."
+      }
+    },
+    {
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 147,
+        "lineEnd": 150,
+        "text": "Bug: the guard is reversed. For calls through a seam (sim, older tests), nothing is paused yet, so `githubLimited` returns early and the limit is never held. For calls through the client, the pause already exists, so it calls `this.api(\"rate_limit\")` and holds a `rateLimit` pause from that body's reset (or the 15-minute fallback). That can turn a 2-minute GraphQL secondary pause into a long primary one (the test at `client.test.ts:337` expects the secondary pause to stay). Use `if (this.githubGate().pause(budget)) return;`."
+      }
+    }
+  ]
+}

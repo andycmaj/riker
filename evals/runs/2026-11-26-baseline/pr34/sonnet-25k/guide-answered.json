@@ -1,0 +1,50 @@
+{
+  "title": "Reword Riker's tagline as a first officer that runs Claude agents",
+  "intent": "Riker does more than triage GitHub and Slack. The README, package description, architecture page and docs index now describe it as a first officer that also runs a crew of Claude agents.",
+  "sections": [
+    {
+      "title": "One shared tagline, kept in sync by a test",
+      "overview": "`TAGLINE` in `site.ts` is now the text for the docs index. A new test checks that the index, `architecture.html` and the README all carry the same words. The architecture page and README hold their own copies, so the test is what keeps them from drifting. `site.ts` also gains an unrelated `nextPage` helper that nothing uses yet. Read that file closest.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/site.ts",
+          "summary": "Adds an exported `TAGLINE` and uses it in the index page. Updates the index meta description. Adds a `nextPage` helper.",
+          "notes": [
+            {
+              "lineStart": 68,
+              "lineEnd": 72,
+              "text": "Risk: `nextPage` has no caller or test in this change and is not part of the tagline work. It returns `undefined` for the last page, though the type says `SitePage`. An unknown `current` gives `i = -1`, so it returns the first page. Remove it, or handle both cases and test it."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/test/site.test.ts",
+          "summary": "Adds a test that the built index, the architecture page and the README all contain `TAGLINE`, and that the README links to the architecture page.",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "Copy updates in README, architecture page and package description",
+      "overview": "These files carry the same wording change as plain copy. The README also gains links to the architecture and keyboard docs. The hosted URLs are hard-coded, and the test only checks the architecture link.",
+      "diffs": [
+        {
+          "file": "README.md",
+          "summary": "Rewrites the opening paragraph to the new tagline and adds links to the hosted architecture and keyboard docs.",
+          "notes": []
+        },
+        {
+          "file": "docs/architecture.html",
+          "summary": "Replaces the tagline paragraph with the new text.",
+          "notes": []
+        },
+        {
+          "file": "package.json",
+          "summary": "Updates the package description to match the new positioning.",
+          "notes": []
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

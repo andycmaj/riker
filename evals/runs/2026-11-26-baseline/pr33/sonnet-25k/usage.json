@@ -1,0 +1,87 @@
+{
+  "model": "sonnet",
+  "models": [
+    "claude-haiku-5-5",
+    "claude-sonnet-5-5"
+  ],
+  "batchChars": 25000,
+  "base": "233a33cdd65a4e610237b7519884662537a03c84",
+  "mergeBase": "233a33cdd65a4e610237b7519884662537a03c84",
+  "batches": [
+    [
+      "packages/core/src/search.ts",
+      "packages/core/src/store.ts",
+      "packages/core/test/search.test.ts",
+      "packages/tui/src/components/focus-help.tsx",
+      "packages/tui/src/components/modals.tsx",
+      "packages/tui/src/components/shell.tsx",
+      "packages/tui/src/components/ui.tsx",
+      "packages/tui/src/context/riker.tsx"
+    ],
+    [
+      "packages/tui/test/help-modal.test.tsx",
+      "packages/tui/test/reopen-dropped.test.tsx"
+    ]
+  ],
+  "lockfiles": [],
+  "tooLarge": [],
+  "findings": 4,
+  "gaps": [],
+  "denied": [],
+  "total": {
+    "calls": 3,
+    "ms": 23441,
+    "costUsd": 0.1147162,
+    "inputTokens": 6,
+    "outputTokens": 3115,
+    "cacheReadTokens": 23619,
+    "cacheWriteTokens": 19854
+  },
+  "calls": [
+    {
+      "label": "batch 2/2",
+      "ms": 5435,
+      "costUsd": 0.0277839,
+      "inputTokens": 2,
+      "outputTokens": 578,
+      "cacheReadTokens": 7873,
+      "cacheWriteTokens": 5191,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    },
+    {
+      "label": "batch 1/2",
+      "ms": 10142,
+      "costUsd": 0.0621592,
+      "inputTokens": 2,
+      "outputTokens": 1298,
+      "cacheReadTokens": 7873,
+      "cacheWriteTokens": 11819,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    },
+    {
+      "label": "chapters",
+      "ms": 7864,
+      "costUsd": 0.024773100000000003,
+      "inputTokens": 2,
+      "outputTokens": 1239,
+      "cacheReadTokens": 7873,
+      "cacheWriteTokens": 2844,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-sonnet-5-5"
+      ]
+    }
+  ]
+}

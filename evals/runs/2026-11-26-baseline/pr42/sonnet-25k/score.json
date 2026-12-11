@@ -1,0 +1,112 @@
+{
+  "findings": 6,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 368,
+        "lineEnd": 368,
+        "text": "Bug: `new Map(this.names)` hands `pollSlack` a copy, so names it looks up are never stored back in `this.names`. The cross-poll cache stays empty, and the 5000-entry bound above it does nothing. Pass `this.names` itself, or copy the new entries back after the poll."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 206,
+        "lineEnd": 207,
+        "text": "Risk: if notifications reject, the PR refresh result is dropped. A `limited` flag or low budget it reported never reaches `githubLimited` or `holdGithub`, so the next poll may hit GraphQL's limit again. Before this change a notification error meant the refresh never ran. Handle `read` first, or apply its limit state before rethrowing."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 167,
+        "lineEnd": 167,
+        "text": "Nit: the cached `login` is never cleared. If the owner switches `gh` accounts while Riker runs, review-request matching uses the old login until restart."
+      },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/github/test/ingest.test.ts",
+      "note": {
+        "lineStart": 121,
+        "lineEnd": 121,
+        "text": "Nit: `expect(most).toBe(4)` only holds if the sleeps (0 to 2 ms) overlap enough to fill all four slots. A slow or busy runner can make this flaky. `toBeLessThanOrEqual(4)` plus `toBeGreaterThan(1)` would still prove the cap and the parallelism."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "file": "packages/github/test/poll.test.ts",
+      "note": {
+        "lineStart": 274,
+        "lineEnd": 279,
+        "text": "Nit: the test relies on fixed `Bun.sleep(5)` waits to decide that both calls were issued and that the poll is not finished. This can be flaky on a loaded machine. Awaiting a promise resolved inside the fakes would be steadier. The `finished` check is a negative assertion, so it passes even if the poll were merely slow."
+      },
+      "pinned": true
+    },
+    {
+      "i": 5,
+      "file": "packages/core/test/concurrent.test.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 27,
+        "text": "Nit: `expect(run).rejects.toThrow(...)` is not awaited, so a failed assertion may surface late or not at all. Use `await expect(run).rejects.toThrow(\"rate limited\")`."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/slack/src/token.ts",
+      "line": 368,
+      "near": [
+        0
+      ],
+      "judged": [
+        0
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Names the known bug: new Map(this.names) copy means cache never grows.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Real: a rejected notifications read drops the settled GraphQL limit state; costs a repeat call, not wrong results.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "True but rare: gh account switch mid-process leaves a stale login until restart.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Exact equality on timer-dependent concurrency with 0–2ms sleeps can flake on loaded runners; real fragility, though likely passes usually.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Fixed 5ms sleeps could flake on slow machines; minor test-robustness point, not a defect today.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Real: unawaited rejects assertion may not fail the test; await is the correct fix.",
+      "by": "judge"
+    }
+  ]
+}

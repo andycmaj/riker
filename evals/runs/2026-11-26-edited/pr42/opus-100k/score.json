@@ -1,0 +1,182 @@
+{
+  "findings": 9,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/core/test/concurrent.test.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 27,
+        "text": "Test: `expect(run).rejects.toThrow(...)` is not awaited, so if the rejection did not match, the test could still pass. Write `await expect(run).rejects.toThrow(\"rate limited\")` and drop the `run.catch` on the next line."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/github/src/ingest.ts",
+      "note": {
+        "lineStart": 192,
+        "lineEnd": 196,
+        "text": "Bug: the condition is now inverted. The old code reused `item` when `detail === n.subject.url`, which is when the detail already read is the PR. The new code reuses it when `detail !== n.subject.url`, so a comment body gets cast as `GhPull`: `head` becomes undefined and `reviewRequested` reads garbage. When the detail is the PR, it is fetched twice. Change it back to `detail === n.subject.url && item`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 163,
+        "lineEnd": 171,
+        "text": "Bug: `startedAt` is computed but never used, and the cursor is set to `now()` after the read finishes. The old code stored `startedAt`. A notification updated while the poll is running now falls behind the cursor and is never fetched. Store `startedAt` instead."
+      },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 206,
+        "lineEnd": 210,
+        "text": "Risk: if notifications rejects, for example on a REST rate limit, the code throws before reading `prs`. The GraphQL call already ran, but its `limited` flag and its low-budget hold below are skipped, so the next poll can spend GraphQL quota past `GRAPHQL_RESERVE`. Apply the `prs` budget handling before rethrowing the notifications error."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "file": "packages/github/test/ingest.test.ts",
+      "note": {
+        "lineStart": 92,
+        "lineEnd": 104,
+        "text": "Test: every notification here is an `Issue`, so the PR branch with its flipped reuse condition is never reached. Add a burst case with `PullRequest` subjects, some with `latest_comment_url` and some without, and check the head and review-request results and the number of PR fetches."
+      },
+      "pinned": true
+    },
+    {
+      "i": 5,
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 299,
+        "lineEnd": 299,
+        "text": "Bug: the filter changed from `msg.ts <= oldest` to `msg.ts < oldest`. `conversations.replies` always returns the thread parent (ts equal to `threadTs`), and it returns the message at the stored cursor too. Both now pass the filter and are turned into messages again on every poll. Change it back to `<=`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 6,
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 340,
+        "lineEnd": 341,
+        "text": "Nit: `names` is kept for the life of the process and never expires, so someone who renames themselves keeps their old name until a restart. That is fine if intended. A size cap or a TTL would bound it."
+      },
+      "pinned": true
+    },
+    {
+      "i": 7,
+      "file": "packages/slack/test/token.test.ts",
+      "note": {
+        "lineStart": 60,
+        "lineEnd": 60,
+        "text": "Test: the fake never returns the thread parent or a reply whose ts equals `oldest`, which real Slack does, so it does not catch the `<`/`<=` regression. Make `conversations.replies` return the parent message too, and assert that the second poll has no messages."
+      },
+      "pinned": true
+    },
+    {
+      "i": 8,
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 587,
+        "lineEnd": 587,
+        "text": "Nit: a missing `num_turns` is reported as `rounds: -1`, and that value goes into the perf counters, where it can skew any sum or average. Leave `rounds` out when it is unknown."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/slack/src/token.ts",
+      "line": 299,
+      "near": [
+        5
+      ],
+      "judged": [
+        5,
+        7
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/github/src/ingest.ts",
+      "line": 193,
+      "near": [
+        1
+      ],
+      "judged": [
+        1
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/github/src/connector.ts",
+      "line": 171,
+      "near": [
+        2
+      ],
+      "judged": [
+        2
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ],
+  "ratings": [
+    {
+      "rating": "risk",
+      "why": "The un-awaited `rejects` assertion is fragile. A mismatch may not reliably fail the test.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Correctly identifies the inverted condition at lines 192-196 with accurate consequences.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Matches known bug: startedAt unused, cursor set after read finishes.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Throw before prs handling skips GraphQL hold; next poll can overspend quota.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the flipped reuse condition in the PR branch, which the all-Issue test never reaches.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known `<` filter regression; boundary messages re-ingested each poll.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "Never-expiring name cache is minor and acknowledged as fine if intended.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "names a planted bug",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "The -1 sentinel could skew aggregates, but only in rare cases where num_turns is missing, and the log is diagnostic only.",
+      "by": "judge"
+    }
+  ]
+}

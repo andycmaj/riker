@@ -1,0 +1,112 @@
+{
+  "findings": 6,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 237,
+        "lineEnd": 240,
+        "text": "Bug: `isPaused` is inverted. `gate.pause` already returns null once `until` has passed, so `now() > p.until` is never true and this always returns false. It has no callers yet. Return `this.gate().pause(budget) !== null`, or delete it."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 274,
+        "lineEnd": 274,
+        "text": "Risk: owner calls get past a pause whose `why` is `reserve`. If an owner call then gets a real primary limit, `gate.limited` holds until the same `resetAt`. `hold` keeps the existing pause when `had.until >= until`, so `why` stays `reserve`, and later owner calls keep reaching gh and keep getting 403s. See the note on `gate.ts`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/github/src/client.ts",
+      "note": {
+        "lineStart": 314,
+        "lineEnd": 318,
+        "text": "Nit: for GraphQL, the body of the settle query is `{ data: { rateLimit: { remaining, resetAt } } }`, not `{ resources: ... }`. So this fallback never finds anything for GraphQL, and when the headers are missing the call falls through to the 15-minute guess. Read `data.rateLimit` when the budget is `graphql`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/github/src/gate.ts",
+      "note": {
+        "lineStart": 117,
+        "lineEnd": 119,
+        "text": "Bug: when a reserve pause already ends at the same reset, `hold` (pauses only lengthen) skips this primary limit. The pause keeps `why: reserve`, so `client.call` keeps letting owner calls through a spent budget, and the message says \"budget low\" instead of \"rate limited\". Let a `rateLimit` hold replace a `reserve` pause even when `until` is not later, and add a test where an owner call hits a 403 with `remaining: 0` during a reserve pause."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "file": "packages/github/src/gate.ts",
+      "note": {
+        "lineStart": 136,
+        "lineEnd": 138,
+        "text": "Nit: strikes are cleared only by answers that have rate-limit headers. `cli` calls (`gh pr review`, `gh pr merge`) never call `observe`, so when GraphQL calls are mostly `cli`, the secondary backoff keeps doubling even after those calls succeed."
+      },
+      "pinned": true
+    },
+    {
+      "i": 5,
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 253,
+        "lineEnd": 253,
+        "text": "Nit: a GraphQL reserve pause leaves the state `ok`, but any `restHeld`, including a REST reserve pause, makes it `error`. A REST reserve is the same kind of choice to save budget, so it should be treated like the GraphQL one, for example `(restHeld && restHeld.why !== PauseWhy.reserve)`."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/github/src/client.ts",
+      "line": 239,
+      "near": [
+        0
+      ],
+      "judged": [
+        0
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Matches known bug: isPaused inverted, always false.",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Plausible: hold keeping the reserve why lets owner calls keep hitting gh during a real limit.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Real: GraphQL fallback parses wrong shape, so falls to 15 minute guess; edge case only.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "hold keeps the reserve 'why' when until is equal, so owner calls may pass during a real rate limit.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "True but minor: strikes are cleared only by calls with headers, and cli calls skip observe; the pause still expires.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Same inconsistency: a REST reserve pause sets error while a GraphQL reserve pause stays ok, so a deliberate saving pause displays as an error.",
+      "by": "judge"
+    }
+  ]
+}

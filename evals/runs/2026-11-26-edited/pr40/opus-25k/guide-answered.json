@@ -1,0 +1,137 @@
+{
+  "title": "GitHub calls go through one client that reads rate-limit headers",
+  "intent": "Every `gh` call in `@riker/github` now goes through one `GithubClient`. It reads the status and rate-limit headers from `gh api -i`, so the gate can pause a budget before a primary or secondary limit is hit, and keeps a reserve for the owner's Send.",
+  "sections": [
+    {
+      "title": "The shared GitHub client and the gate's new limits",
+      "overview": "`GithubClient` is now the only thing that runs `gh`. It runs `gh api -i`, parses the status line and headers, and tells primary limits apart from secondary ones. When it only has gh's error text to go on, it checks `rate_limit` to decide. It records pauses through the gate and the kv store, so they last across a restart. The gate gets a REST reserve beside the GraphQL one, a `secondary` pause reason with a backoff that doubles while the limit keeps coming back, and an `observe` hook that pauses a budget once the headers show it below the reserve. Calls marked `owner: true` may spend the reserve. This chapter deserves the closest read: header parsing, how a limit is classified, and the backoff math decide when riker stops calling GitHub.",
+      "diffs": [
+        {
+          "file": "packages/github/src/client.ts",
+          "summary": "New `GithubClient`, the single wrapper around `gh`. It runs `gh api -i`, parses the status and headers, works out primary and secondary rate limits, stores pauses through the gate and the kv store, and throws `GhThrottled` for refused calls. Exposes `api`, `graphql` and `cli`.",
+          "notes": [
+            {
+              "lineStart": 313,
+              "lineEnd": 315,
+              "text": "Bug: `remaining >= 0` is always true for a real count, so `settle` always returns a secondary limit, even when the budget is spent. The pause then lasts about a minute instead of lasting until `resetAt`, and Riker keeps hitting a spent budget. Use `remaining > 0`, which matches `limitedUntil` in gate.ts. The tests at client.test.ts lines 142 and 155 expect a primary pause and should fail as the code stands."
+            },
+            {
+              "lineStart": 308,
+              "lineEnd": 312,
+              "text": "Risk: for GraphQL, the fallback reads `resources.graphql` from the body. The `{ rateLimit { remaining resetAt } }` query answers in `data.rateLimit`, with `resetAt` as an ISO string, so the fallback never finds anything. When the headers are missing, a words-only GraphQL limit always becomes the 15-minute unknown pause. Parse `data.rateLimit` when `budget` is GraphQL, or use `gh api rate_limit` for both budgets."
+            },
+            {
+              "lineStart": 191,
+              "lineEnd": 206,
+              "text": "Risk: if `gate()` is first called before the store is open, every `kvGet` throws and is swallowed. The empty gate is then cached for good, so a saved pause never loads. `saved()` calls `kvSet` without a guard, so the same timing can throw out of `call()` after a successful response. Either build the gate only after the store is open, or leave `theGate` unset when the load fails."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/src/gate.ts",
+          "summary": "Adds a REST reserve, a `secondary` pause reason, the `GhLimit` type, and two gate methods: `limited` (the pause a refused call earns, with doubling backoff for secondary limits) and `observe` (pauses a budget once headers show it below the reserve).",
+          "notes": [
+            {
+              "lineStart": 136,
+              "lineEnd": 140,
+              "text": "Bug: the reserve check is inverted. It returns `null` when `remaining <= reserveOf(budget)` and holds the budget until reset when plenty is left. So every healthy call (say 4985 remaining) pauses REST or GraphQL for up to an hour, and a nearly spent budget is never saved. It should be `remaining > reserveOf(budget) || resetAt <= now` returning null. Add a test where a 200 with high remaining leaves the next call unpaused."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/test/client.test.ts",
+          "summary": "New tests for `GithubClient` that use a fake `gh`. They cover parsing `gh api -i` output, primary and secondary rate limits (from headers or from gh's words only, settled by a `rate_limit` lookup), pauses that survive a restart, the REST reserve with the owner bypass, a Send while limited, and a full poll through `githubPlugin`.",
+          "notes": [
+            {
+              "lineStart": 258,
+              "lineEnd": 277,
+              "text": "Test: only the REST side of the reserve is tested for a low budget. GraphQL has its own threshold (`GRAPHQL_RESERVE`, 1000) and only gets a 'plenty left' case. Add a `graphql(GRAPHQL_RESERVE - 1)` case that checks `pause(GhBudget.graphql)` returns `PauseWhy.reserve`."
+            },
+            {
+              "lineStart": 190,
+              "lineEnd": 212,
+              "text": "Test: `GithubGate.limited` treats retry-after one way on the first strike (`n === 1 && asked`) and another way after that (`Math.max(asked, backoff)`). Only the first-strike retry-after path is tested. Add a repeat strike with a short `Retry-After` and check that the doubled backoff wins."
+            },
+            {
+              "lineStart": 356,
+              "lineEnd": 364,
+              "text": "Test: this test checks only the status-line text. It never checks that notifications stopped reaching gh after the reserve paused REST, which is the behavior its name promises. Record `gh.calls.length` after the first poll and expect no new non-`user` calls after the second. The wrapper is also unnecessary, since `gh` already answers `user` with the same low headers."
+            },
+            {
+              "lineStart": 77,
+              "lineEnd": 90,
+              "text": "Test: `parseIncluded` loops over repeated `HTTP/...` heads (a redirect or an interim response printed before the final one) and keeps the last status and headers. No case covers more than one head. Add one so the loop's `headers.clear()` and body slicing are tested."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Callers move onto the client",
+      "overview": "Each place that used to spawn `gh` itself now takes the shared client or a function built on it. The direct spawners `ghApi`, `ghPrBatch` and `ghGraphql` are gone, and their defaults are removed, so callers must pass a runner. The plugin builds one client in `index.ts` and hands it to the connector, the comment draft and the review guide. Send uses `owner: true` so it can spend the reserve, and wraps `GhThrottled` in a `SendError`. Check that no path still falls back to a spawn of its own.",
+      "diffs": [
+        {
+          "file": "packages/github/src/index.ts",
+          "summary": "The plugin builds one `GithubClient` (with an optional `run` seam) and shares it with the connector, the comment draft and the review guide's GraphQL reads, and exports the client."
+        },
+        {
+          "file": "packages/github/src/connector.ts",
+          "summary": "The connector now shares one `GithubClient` and its gate instead of building and saving its own, and holds `api`/`prs` seams built on that client. Status words now cover secondary limits and a low REST budget.",
+          "notes": [
+            {
+              "lineStart": 146,
+              "lineEnd": 147,
+              "text": "Bug: this guard is inverted from its comment. Through a seam (`opts.api`/`opts.prs`) nothing is paused yet, so it returns and a rate limit never pauses. Through the client the budget is already paused, so it calls `rate_limit` anyway (on REST this throws `GhThrottled` against a held budget) and then `holdGithub` replaces the client's pause, including a secondary backoff, with `limitedUntil`'s guess. It should return when the pause already exists, and ask `rate_limit` only when it does not."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/src/send.ts",
+          "summary": "Replaces the local `gh` spawn helper with calls through `GithubClient` marked `owner: true`, so a Send may spend the reserve. `githubSend` now takes the client and wraps any error, including `GhThrottled`, in a `SendError` that carries its message.",
+          "notes": [
+            {
+              "lineStart": 50,
+              "lineEnd": 59,
+              "text": "Risk: in the merge case the comment goes through `client.api`, which uses the REST budget, and the merge goes through `client.cli`, which uses the GraphQL budget. If GraphQL is held by a primary or secondary limit, the gate rejects the merge without calling GitHub, after the comment has already posted. The owner then sees a failed Send, and a retry posts the comment a second time. Check `client.gate().pause(GhBudget.graphql)` before posting the comment, or put the merge first."
+            }
+          ]
+        },
+        {
+          "file": "packages/github/src/pr-status.ts",
+          "summary": "Replaces the spawning `ghPrBatch` with `prBatchVia(client)`, which runs the batch query through the client. `fetch` is now required in `refreshPrStatus` and `refreshPrStatuses`."
+        },
+        {
+          "file": "packages/github/src/ingest.ts",
+          "summary": "Removes the direct `gh api` spawner `ghApi`; `pollGithub` now needs a `GhApi`."
+        },
+        {
+          "file": "packages/github/src/review-context.ts",
+          "summary": "Removes the private `ghGraphql` spawn helper and the default for `githubReviews`, so the caller must now pass a GraphQL runner. In practice that is `client.graphql`, wired up in `index.ts`."
+        },
+        {
+          "file": "packages/github/src/draft.ts",
+          "summary": "`githubComment` becomes a factory that takes the plugin's `GithubClient`, so a Send goes through the shared gate."
+        },
+        {
+          "file": "packages/github/test/draft.test.ts",
+          "summary": "Builds the draft kind through the new `githubComment(client)` factory, using a default `GithubClient`."
+        }
+      ]
+    },
+    {
+      "title": "Docs: package map and gate rules",
+      "overview": "Adds `client.ts` to the agent rules and the architecture page, and rewrites the `gate.ts` rules to cover secondary limits and both reserves. No behavior change.",
+      "diffs": [
+        {
+          "file": "AGENTS.md",
+          "summary": "Adds `client.ts` to the `@riker/github` package map and a new rule saying every gh call goes through it with `gh api -i` and throws `GhThrottled` while a budget is paused. Rewrites the `gate.ts` rule to cover secondary limits (`retry-after`, then a minute that doubles while the limit recurs) and the new `REST_RESERVE` beside `GRAPHQL_RESERVE`."
+        },
+        {
+          "file": "docs/architecture.html",
+          "summary": "Updates the architecture page's footer stamp to the throttling change. Adds `client.ts` to the Connectors node, the package table and the file tree, and rewords the `gate.ts` rules to name primary and secondary limits and both reserves."
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

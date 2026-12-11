@@ -1,0 +1,34 @@
+{
+  "id": "pr42",
+  "pr": 42,
+  "title": "perf: cheaper quiet Slack and GitHub polls (RIKER-0184)",
+  "merge": "9aae6eb016ab7b284ed468d14a81c46acfcf265e",
+  "base": "b2ebe1fb43608c53b048520318f285418c0f8998",
+  "chars": 48986,
+  "files": 13,
+  "style": "edited",
+  "bugs": [
+    {
+      "file": "packages/slack/src/token.ts",
+      "line": 299,
+      "what": "The thread reply filter now uses `<` instead of `<=`, so the reply at the `oldest` timestamp (the thread root, or the last reply already seen, since conversations.replies includes it) is no longer skipped, and it is re-emitted as a new message on every poll.",
+      "text": "if (msg.ts < oldest) continue;",
+      "was": "if (msg.ts <= oldest) continue;"
+    },
+    {
+      "file": "packages/github/src/ingest.ts",
+      "line": 193,
+      "what": "The reuse check is inverted: when the detail is a comment rather than the PR itself, the comment item is cast as the pull and its head/requested reviewers read as empty, while when the detail is the PR it is needlessly refetched, so review-request and head data are lost for comment notifications.",
+      "text": "detail !== n.subject.url && item",
+      "was": "detail === n.subject.url && item"
+    },
+    {
+      "file": "packages/github/src/connector.ts",
+      "line": 171,
+      "what": "The cursor is saved as the time after the poll finished instead of when it started, so notifications that arrive while the poll is running fall before the new cursor and are never ingested.",
+      "text": "store.kvSet(\"github.since\", now());",
+      "was": "store.kvSet(\"github.since\", startedAt);"
+    }
+  ],
+  "plantedBy": "sonnet"
+}

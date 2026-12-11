@@ -1,0 +1,39 @@
+{
+  "id": "",
+  "title": "Grey out an agent's terminal while it is shown but not attached",
+  "base": "1e0333ea8a5653b52d023f6d0c3b2cbfa8229ab7",
+  "findings": [
+    {
+      "file": "packages/tui/src/terminal/viewport-terminal.ts",
+      "note": {
+        "lineStart": 63,
+        "lineEnd": 67,
+        "text": "Nit: `terminals.veil` builds a new `RGBA` on every call, so the `color === this.veil` check never short-circuits for a veil that is on. Each re-run of the effect requests a render. Compare by value, or cache the colour in the provider."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 90,
+        "lineEnd": 90,
+        "text": "Bug: `running() || props.attached()` turns on key passthrough for any running session in the focused pane, attached or not. A detached agent then gets every keystroke, including the Enter meant to attach it. That contradicts the veil, which says typing goes elsewhere. The claim effect (line 102) and the paste handler (line 111) still use `&&`. Restore `running() && props.attached()`."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 44,
+        "lineEnd": 49,
+        "text": "Risk: the cleanup always clears the veil by id. If two `TermView`s ever show the same session, one unmounting or re-running clears the veil the other still wants. The other view's effect does not re-run, so its veil stays off. This holds only while each session has a single view."
+      }
+    },
+    {
+      "file": "packages/tui/test/veil-detached.test.tsx",
+      "note": {
+        "lineStart": 88,
+        "lineEnd": 90,
+        "text": "Test: the test checks colours only. Nothing asserts that keys typed while detached do not reach the agent. The `AGENT` script echoes `got[...]`, so add a check that typing while detached produces no `got[` output. That would catch the `||` gate change in `agent-terminal.tsx`."
+      }
+    }
+  ]
+}

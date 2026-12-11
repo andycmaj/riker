@@ -1,0 +1,87 @@
+{
+  "model": "opus",
+  "models": [
+    "claude-haiku-5-5",
+    "claude-opus-5-5"
+  ],
+  "batchChars": 25000,
+  "base": "233a33cdd65a4e610237b7519884662537a03c84",
+  "mergeBase": "233a33cdd65a4e610237b7519884662537a03c84",
+  "batches": [
+    [
+      "packages/core/src/search.ts",
+      "packages/core/src/store.ts",
+      "packages/core/test/search.test.ts",
+      "packages/tui/src/components/focus-help.tsx",
+      "packages/tui/src/components/modals.tsx",
+      "packages/tui/src/components/shell.tsx",
+      "packages/tui/src/components/ui.tsx",
+      "packages/tui/src/context/riker.tsx"
+    ],
+    [
+      "packages/tui/test/help-modal.test.tsx",
+      "packages/tui/test/reopen-dropped.test.tsx"
+    ]
+  ],
+  "lockfiles": [],
+  "tooLarge": [],
+  "findings": 5,
+  "gaps": [],
+  "denied": [],
+  "total": {
+    "calls": 3,
+    "ms": 61830,
+    "costUsd": 0.4222903,
+    "inputTokens": 22,
+    "outputTokens": 6195,
+    "cacheReadTokens": 202256,
+    "cacheWriteTokens": 32006
+  },
+  "calls": [
+    {
+      "label": "batch 2/2",
+      "ms": 15938,
+      "costUsd": 0.1001985,
+      "inputTokens": 6,
+      "outputTokens": 1368,
+      "cacheReadTokens": 35707,
+      "cacheWriteTokens": 8153,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "batch 1/2",
+      "ms": 33437,
+      "costUsd": 0.2657519,
+      "inputTokens": 14,
+      "outputTokens": 3342,
+      "cacheReadTokens": 158600,
+      "cacheWriteTokens": 20753,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    },
+    {
+      "label": "chapters",
+      "ms": 12455,
+      "costUsd": 0.056339900000000005,
+      "inputTokens": 2,
+      "outputTokens": 1485,
+      "cacheReadTokens": 7949,
+      "cacheWriteTokens": 3100,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    }
+  ]
+}

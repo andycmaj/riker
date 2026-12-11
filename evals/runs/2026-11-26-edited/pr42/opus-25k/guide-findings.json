@@ -1,0 +1,103 @@
+{
+  "id": "",
+  "title": "Cheaper quiet polls: concurrent reads and caching for Slack and GitHub",
+  "base": "b2ebe1fb43608c53b048520318f285418c0f8998",
+  "findings": [
+    {
+      "file": "packages/core/test/concurrent.test.ts",
+      "note": {
+        "lineStart": 27,
+        "lineEnd": 28,
+        "text": "Test: `expect(run).rejects.toThrow(...)` is not awaited, so the test can pass even if `run` resolves. The next line also swallows the rejection. Use `await expect(run).rejects.toThrow(\"rate limited\")` and drop the `.catch`."
+      }
+    },
+    {
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 299,
+        "lineEnd": 299,
+        "text": "Bug: the filter changed from `msg.ts <= oldest` to `msg.ts < oldest`. Slack's `conversations.replies` always returns the thread's parent message, and on a thread's first poll `oldest` equals `threadTs`. So the parent now gets through and is ingested as a `thread` reply. Change it back to `<=`, or say why the change was made and add a test for the parent case."
+      }
+    },
+    {
+      "file": "packages/slack/src/token.ts",
+      "note": {
+        "lineStart": 340,
+        "lineEnd": 341,
+        "text": "Risk: `names` is kept for the life of the transport and never refreshed. A user who changes their display name keeps the old name until restart, and the map grows with every sender seen. This is fine if that is intended, but the cache could be cleared now and then, for example once a day."
+      }
+    },
+    {
+      "file": "packages/slack/test/token.test.ts",
+      "note": {
+        "lineStart": 88,
+        "lineEnd": 88,
+        "text": "Bug: `token.ts:299` now filters thread replies with `msg.ts < oldest`, where the old code used `<=`. On the second poll, `oldest` is the cursor `2000000000.000200`, and the fake still returns that reply, so it passes the filter and shows up again. This assertion should fail. Restore `<=` in `token.ts`, which is the real bug: a reply already seen comes back on every poll."
+      }
+    },
+    {
+      "file": "packages/slack/test/token.test.ts",
+      "note": {
+        "lineStart": 60,
+        "lineEnd": 60,
+        "text": "Test: Slack's `conversations.replies` always returns the thread parent first, with `ts === threadTs`, and the first poll uses `oldest = threadTs`. Because this fake leaves the parent out, it cannot catch the `<` vs `<=` change, which emits the parent as a new message. Return the parent in the fake and assert it is skipped."
+      }
+    },
+    {
+      "file": "packages/slack/test/token.test.ts",
+      "note": {
+        "lineStart": 79,
+        "lineEnd": 80,
+        "text": "Nit: The bound of 13 is two pools of 6 plus the search. It does not check that each `mapLimit` stays at `READ_CONCURRENCY`, so a pool running 7 with the other idle would still pass. Track in-flight counts per method if the per-pool cap matters."
+      }
+    },
+    {
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 163,
+        "lineEnd": 171,
+        "text": "Bug: the cursor is now set to `now()` after the poll finishes, not to `startedAt`. Notifications that arrive while the poll runs fall before the new `since` and are never fetched. `startedAt` is computed and then left unused. Store `startedAt` as the code did before."
+      }
+    },
+    {
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 167,
+        "lineEnd": 167,
+        "text": "Risk: `this.login` is cached for the life of the process. If the owner switches `gh auth` accounts, `me` stays the old login. Then `toMessage` and `reviewRequested` decide authorship and review requests for the wrong user until Riker restarts."
+      }
+    },
+    {
+      "file": "packages/github/src/connector.ts",
+      "note": {
+        "lineStart": 206,
+        "lineEnd": 209,
+        "text": "Risk: when the notifications read rejects, the settled PR status result is thrown away. Before this change, a failed REST read meant GraphQL never ran. Now GraphQL runs and spends budget, but its `limited` or low-`budget` signal is dropped, so no GraphQL hold is set. Apply the `prs` handling before rethrowing `notified.reason`."
+      }
+    },
+    {
+      "file": "packages/github/src/ingest.ts",
+      "note": {
+        "lineStart": 192,
+        "lineEnd": 196,
+        "text": "Bug: the reuse condition is inverted (`detail !== n.subject.url` where the old code had `===`). When the detail read is a comment (`latest_comment_url`), the comment gets cast as `GhPull`, so `head` is null and `reviewRequested` reads a comment. When the detail already is the PR, it is fetched a second time. Restore `detail === n.subject.url && item`."
+      }
+    },
+    {
+      "file": "packages/github/test/poll.test.ts",
+      "note": {
+        "lineStart": 251,
+        "lineEnd": 284,
+        "text": "Test: only the path where both reads succeed is covered. The new `Promise.allSettled` branch in `poll()` rethrows whichever side rejected. Add a case where `notifications` throws while GraphQL succeeds (and the reverse). It should check that the poll still waits for both, reports the error, and does not advance `github.since`."
+      }
+    },
+    {
+      "file": "packages/slack/src/claude-mcp.ts",
+      "note": {
+        "lineStart": 587,
+        "lineEnd": 587,
+        "text": "Nit: when `num_turns` is missing, `rounds` becomes `-1` and that value goes into the perf line as if it were a count. Leave `rounds` out of `stats` when it is null so nobody reads `-1` as real data."
+      }
+    }
+  ]
+}

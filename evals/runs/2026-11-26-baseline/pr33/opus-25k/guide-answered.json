@@ -1,0 +1,100 @@
+{
+  "title": "Go to hides done and dropped work behind an Open | All toggle; ? help puts the rail legend first",
+  "intent": "Closed tasks cluttered the go-to list, so they are now hidden by default and shown on request with tab. The ? help card is also wider and shows the rail's color legend before the keys.",
+  "sections": [
+    {
+      "title": "Go-to search filters closed work by a show-done flag",
+      "overview": "`goToList` now takes a `showDone` flag. When it is off, closed docs are dropped before the search runs and before recents are built, so typing or recent visits can no longer bring done work back. When it is on, a bare list ends with up to `CLOSED_SHOWN` closed rows, most recently closed first, with duplicates of recent rows removed. This is the core behavior change and deserves the closest read: check the ordering, the dedupe against recents, and the cap.",
+      "diffs": [
+        {
+          "file": "packages/core/src/search.ts",
+          "summary": "`goToList` takes a `showDone` flag. When it is off, closed docs are filtered out before searching and before recents are built, so a recently visited done task stays hidden too. When it is on, a bare list ends with up to `CLOSED_SHOWN` closed rows, last closed first, and duplicates of recent rows are dropped. A small `hitOf` helper builds the hit rows."
+        },
+        {
+          "file": "packages/core/src/store.ts",
+          "summary": "Comment-only update to `closedTasks`: the go-to list now shows closed work on request, not only when it matches what is typed."
+        },
+        {
+          "file": "packages/core/test/search.test.ts",
+          "summary": "Rewrites the closed-work test for the toggle: hidden by default even when typed or recent, found by typing when shown. Adds a test that a bare list with done shown ends with closed rows, last closed first, and lists a recent closed row once."
+        }
+      ]
+    },
+    {
+      "title": "Open | All toggle in the go-to modal",
+      "overview": "The go-to modal binds `tab` to flip a session-scoped `searchShowsDone` signal and resets the selection. It shows the state with a new `ModeToggle` segmented switch under the list. The choice is held in the Riker context, so it lasts across opens within a session but is not saved. The modal also loses its scrollbox bottom padding and gets a wider tag column. `ui.tsx` also adds a `nextMode` helper that nothing uses.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/components/modals.tsx",
+          "summary": "The go-to modal gets a `tab` binding that flips the session's `searchShowsDone` and resets the selection, an Open | All `ModeToggle` under the list, and a wider tag column for task refs. The scrollbox's bottom padding is removed, so the list now uses all `listRows`.",
+          "notes": [
+            {
+              "lineStart": 422,
+              "lineEnd": 424,
+              "text": "Risk: `ModeToggle` adds two rows below the list (its `paddingTop={1}` plus its text line). The scrollbox's removed `paddingBottom` was inside `maxHeight`, so it gave none of that back. Chrome grew by only one, so on a short terminal the frame can run one row past the bottom. Bump `SEARCH_CHROME_ROWS` to 12, or drop the toggle's top padding."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/src/context/riker.tsx",
+          "summary": "Adds a session-scoped `searchShowsDone` signal and its setter to the Riker context, off by default."
+        },
+        {
+          "file": "packages/tui/src/components/ui.tsx",
+          "summary": "Adds `ModeToggle`, a segmented mode switch styled like the palette footer that shows the active segment on the accent color and the key that switches modes. Also adds an unused `nextMode` helper.",
+          "notes": [
+            {
+              "lineStart": 162,
+              "lineEnd": 165,
+              "text": "Bug: `nextMode` never wraps. `indexOf` returns at most `length - 1`, so `i === modes.length` is never true, and from the last mode `modes[i + 1]` is `undefined`. An unknown `active` (index -1) returns `modes[0]` only by accident. Use `modes[(i + 1) % modes.length]`. Nothing calls it yet, so either fix it and add a test, or remove it."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/test/reopen-dropped.test.tsx",
+          "summary": "The go-to helper can now press tab before typing, so the existing reopen test turns on the done toggle to find the dropped task. A new test covers the Open | All toggle: done work is hidden by default, a typed `d` does not flip the toggle, and the choice lasts across opens in the same session.",
+          "notes": [
+            {
+              "lineStart": 94,
+              "lineEnd": 97,
+              "text": "Test: the query `badge printer d` also has the extra word `d`, so `Nothing matches` may come from that word failing to match, not from the Open filter hiding the dropped task. Assert the hidden case with `badge printer` alone, then type ` d` separately and check that the toggle still reads Open."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Wider ? help with the rail legend first",
+      "overview": "The `?` help card now takes 80% of the terminal width instead of a fixed 66 columns. It gains an optional `header`, drawn inside the scrollbox above the key groups. In chat mode the shell passes `RailLegend` as that header, and the footer is cut down to the 'Nothing goes out' line.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/components/focus-help.tsx",
+          "summary": "The `?` help modal is now 80% of the terminal width instead of a fixed 66 columns. It also takes an optional `header` that is drawn above the key groups inside the scrollbox.",
+          "notes": [
+            {
+              "lineStart": 84,
+              "lineEnd": 84,
+              "text": "Risk: the width has no floor and no cap. On a narrow terminal it drops well below the old 66 columns, and the 4-column left and right padding take up more of it, so long descriptions wrap more than before. On a very wide terminal the lines stretch. Consider `Math.max(66, ...)` limited to the terminal width, plus an upper cap."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/src/components/shell.tsx",
+          "summary": "The help modal passes `RailLegend` as the new `header` in chat mode, so the rail's colors come before the keys. The footer is reduced to the 'Nothing goes out' line."
+        },
+        {
+          "file": "packages/tui/test/help-modal.test.tsx",
+          "summary": "New test file for the ? help card. It checks that the card spans at least 80% of a 160-column terminal and that the rail's color legend comes before the key list.",
+          "notes": [
+            {
+              "lineStart": 42,
+              "lineEnd": 45,
+              "text": "Test: the width is only checked at 160 columns. A narrow terminal, where 80% may fall below the card's minimum or the text may wrap, is not covered. Add a second width, such as 80, if the help is meant to scale down too."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

@@ -1,0 +1,91 @@
+{
+  "findings": 3,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/core/src/search.ts",
+      "note": {
+        "lineStart": 404,
+        "lineEnd": 404,
+        "text": "Bug: the filter is inverted. With `showDone` true it drops closed docs, and with false it keeps them. So done work shows by default and never shows when the toggle is on. The `closed` list below it is then always empty. It should be `showDone ? docs : docs.filter((d) => !d.closed)`. The new tests fail as written."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/tui/src/components/ui.tsx",
+      "note": {
+        "lineStart": 136,
+        "lineEnd": 136,
+        "text": "Bug: `on` is inverted (`!==`), so the inactive mode gets the accent highlight. It should be `props.active === m.mode`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/tui/src/components/modals.tsx",
+      "note": {
+        "lineStart": 501,
+        "lineEnd": 504,
+        "text": "Bug: this passes the current value back to the setter, so tab never changes anything. Use `riker.setSearchShowsDone(!riker.searchShowsDone())`."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/core/src/search.ts",
+      "line": 404,
+      "near": [
+        0
+      ],
+      "judged": [
+        0
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/tui/src/components/ui.tsx",
+      "line": 136,
+      "near": [
+        1
+      ],
+      "judged": [
+        1
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/tui/src/components/modals.tsx",
+      "line": 502,
+      "near": [
+        2
+      ],
+      "judged": [
+        2
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ],
+  "ratings": [
+    {
+      "rating": "bug",
+      "why": "Names the known inverted showDone filter at line 404, with correct fix.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known inverted active check at line 136 and gives the correct fix.",
+      "by": "planted"
+    },
+    {
+      "rating": "bug",
+      "why": "Names the known defect: handler writes back the current value, so tab never toggles.",
+      "by": "planted"
+    }
+  ]
+}

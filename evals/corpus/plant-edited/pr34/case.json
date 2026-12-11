@@ -1,0 +1,20 @@
+{
+  "id": "pr34",
+  "pr": 34,
+  "title": "README and Pages: first-officer tagline, link the architecture walkthrough (RIKER-0236)",
+  "merge": "5a6f43d546f0614ece57dd83dabf3286bf9b19ea",
+  "base": "69b01d3a57f31380897cc0b463b6af0c8851a564",
+  "chars": 5534,
+  "files": 5,
+  "style": "edited",
+  "bugs": [
+    {
+      "file": "packages/tui/src/site.ts",
+      "line": 116,
+      "what": "The index page's intro paragraph now renders the architecture page's blurb instead of the shared TAGLINE, so the first-officer tagline the PR adds never appears on the Pages index and the architecture blurb shows twice.",
+      "text": "<p>${SITE_PAGES[0].blurb}</p>",
+      "was": "<p>${TAGLINE}</p>"
+    }
+  ],
+  "plantedBy": "sonnet"
+}

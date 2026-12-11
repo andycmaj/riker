@@ -1,0 +1,86 @@
+{
+  "title": "Go to hides done work by default; tab toggles it",
+  "intent": "The go-to modal was cluttered with done and dropped work. It now shows open work by default and lets the user reveal closed work with tab, and the ? help leads with the rail's color legend.",
+  "sections": [
+    {
+      "title": "Go to hides done and dropped work",
+      "overview": "`goToList` filters out done and dropped docs unless `showDone` is set. With nothing typed and the toggle on, it appends up to 50 closed rows, last closed first. This is the core behavior change, so read the filter and the dedupe against the recent list most closely. Tests cover the default, the toggle, and ordering.",
+      "diffs": [
+        {
+          "file": "packages/core/src/search.ts",
+          "summary": "goToList now hides done and dropped docs unless showDone is set. With nothing typed and showDone on, it ends the list with up to 50 closed rows, last closed first.",
+          "notes": [
+            {
+              "lineStart": 404,
+              "lineEnd": 404,
+              "text": "Bug: the filter is inverted. With `showDone` true it drops closed docs, and with false it keeps them. So done work shows by default and never shows when the toggle is on. The `closed` list below it is then always empty. It should be `showDone ? docs : docs.filter((d) => !d.closed)`. The new tests fail as written."
+            }
+          ]
+        },
+        {
+          "file": "packages/core/src/store.ts",
+          "summary": "Comment-only update for closedTasks, which now feeds the go-to list's done toggle."
+        },
+        {
+          "file": "packages/core/test/search.test.ts",
+          "summary": "Tests that done work is hidden by default, including when it was visited lately. They also test that with the toggle on, typing finds it and a bare list ends with closed rows, last closed first, with no duplicates."
+        }
+      ]
+    },
+    {
+      "title": "Go to modal toggle (tab, Open | All switch)",
+      "overview": "The go-to modal binds tab to a session-long `searchShowsDone` signal and shows an Open | All switch via a new generic `ModeToggle`. The choice persists across opens in a session. The reopen test now presses tab first, and a new test covers hide, show, persist and hide again.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/context/riker.tsx",
+          "summary": "Adds a session-long `searchShowsDone` signal and its setter to the Riker context."
+        },
+        {
+          "file": "packages/tui/src/components/ui.tsx",
+          "summary": "Adds a generic `ModeToggle` component that draws segmented modes with the active one highlighted, plus the key that switches.",
+          "notes": [
+            {
+              "lineStart": 136,
+              "lineEnd": 136,
+              "text": "Bug: `on` is inverted (`!==`), so the inactive mode gets the accent highlight. It should be `props.active === m.mode`."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/src/components/modals.tsx",
+          "summary": "The go-to modal gets a tab binding that toggles done work, an Open | All switch at the bottom, a wider tag column, and list sizing tweaks.",
+          "notes": [
+            {
+              "lineStart": 501,
+              "lineEnd": 504,
+              "text": "Bug: this passes the current value back to the setter, so tab never changes anything. Use `riker.setSearchShowsDone(!riker.searchShowsDone())`."
+            }
+          ]
+        },
+        {
+          "file": "packages/tui/test/reopen-dropped.test.tsx",
+          "summary": "Updates the reopen test so go to presses tab to show done work, and adds a test that go to hides done work by default, shows it after tab, keeps that choice for the session, and hides it again on a second tab."
+        }
+      ]
+    },
+    {
+      "title": "Help modal: wider card and rail legend first",
+      "overview": "The ? help card takes 80% of the terminal width and gets a `header` slot. The rail color legend moves from the footer into that header so it reads before the key list. The footer keeps only the confirm note.",
+      "diffs": [
+        {
+          "file": "packages/tui/src/components/focus-help.tsx",
+          "summary": "The help modal takes 80% of the terminal width and gains a `header` slot above the key groups."
+        },
+        {
+          "file": "packages/tui/src/components/shell.tsx",
+          "summary": "The rail legend moves from the help modal's footer to its new header slot. The footer keeps only the confirm note."
+        },
+        {
+          "file": "packages/tui/test/help-modal.test.tsx",
+          "summary": "Adds tests that the ? help card is at least 80% of the terminal width and that the rail's colors legend appears before the key list."
+        }
+      ]
+    }
+  ],
+  "unplacedFiles": []
+}

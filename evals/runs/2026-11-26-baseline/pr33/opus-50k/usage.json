@@ -1,0 +1,55 @@
+{
+  "model": "opus",
+  "models": [
+    "claude-haiku-5-5",
+    "claude-opus-5-5"
+  ],
+  "batchChars": 50000,
+  "base": "233a33cdd65a4e610237b7519884662537a03c84",
+  "mergeBase": "233a33cdd65a4e610237b7519884662537a03c84",
+  "batches": [
+    [
+      "packages/core/src/search.ts",
+      "packages/core/src/store.ts",
+      "packages/core/test/search.test.ts",
+      "packages/tui/src/components/focus-help.tsx",
+      "packages/tui/src/components/modals.tsx",
+      "packages/tui/src/components/shell.tsx",
+      "packages/tui/src/components/ui.tsx",
+      "packages/tui/src/context/riker.tsx",
+      "packages/tui/test/help-modal.test.tsx",
+      "packages/tui/test/reopen-dropped.test.tsx"
+    ]
+  ],
+  "lockfiles": [],
+  "tooLarge": [],
+  "findings": 3,
+  "gaps": [],
+  "denied": [],
+  "total": {
+    "calls": 1,
+    "ms": 32630,
+    "costUsd": 0.2425532,
+    "inputTokens": 10,
+    "outputTokens": 3604,
+    "cacheReadTokens": 107767,
+    "cacheWriteTokens": 18437
+  },
+  "calls": [
+    {
+      "label": "guide",
+      "ms": 32630,
+      "costUsd": 0.2425532,
+      "inputTokens": 10,
+      "outputTokens": 3604,
+      "cacheReadTokens": 107767,
+      "cacheWriteTokens": 18437,
+      "denied": [],
+      "isError": false,
+      "models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ]
+    }
+  ]
+}

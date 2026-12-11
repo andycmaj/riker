@@ -1,0 +1,111 @@
+{
+  "id": "",
+  "title": "Board tab 6, Docs: every link and doc Riker holds in one list, with file links beside web links",
+  "base": "3e03d5c8e45132949ea5febfce689b0fcd8c88e3",
+  "findings": [
+    {
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 285,
+        "lineEnd": 285,
+        "text": "Bug: `if (owner.at < row.at)` keeps the oldest owner's time. The `DocRow.at` comment and the newest-first sort both mean the newest. With the fixture in `documents.test.ts:90-103` (owners from 05, 06 and 04) this sets `row.at` to the 04 time, while the test expects 06. Change the comparison to `owner.at > row.at`."
+      }
+    },
+    {
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 84,
+        "lineEnd": 86,
+        "text": "Nit: The pattern excludes `(` and `)`, so URLs with parentheses get cut short. For example `https://en.wikipedia.org/wiki/Foo_(bar)` becomes `.../wiki/Foo` once the trailing `_` is also stripped. Separately, the comment describes Markdown as `(label)[url]`; Markdown is `[label](url)`."
+      }
+    },
+    {
+      "file": "packages/core/src/documents.ts",
+      "note": {
+        "lineStart": 280,
+        "lineEnd": 282,
+        "text": "Nit: When a removable link replaces a non-removable twin, only `note` is carried over. If the link has no title and the twin had one (an agent-made file's `f.name`), that title is lost. Use `title: owner.title ?? had.title` as well."
+      }
+    },
+    {
+      "file": "packages/core/src/store.ts",
+      "note": {
+        "lineStart": 480,
+        "lineEnd": 482,
+        "text": "Bug: the messages filter only keeps bodies matching `%http%`. `urlsIn` in `documents.ts` also extracts `file://` URLs, and the notes query above checks `%file:%`, so a `file://` link in a message never reaches the view. Add `OR body LIKE '%file:%'` here to match notes."
+      }
+    },
+    {
+      "file": "packages/core/src/read-model.ts",
+      "note": {
+        "lineStart": 133,
+        "lineEnd": 136,
+        "text": "Risk: this read depends on `T.messages` and `T.turns`, and both change on almost every agent turn and incoming message. Each bump re-reads every link, thread, note, message with a URL and turn with files in the whole history, then rebuilds the view, and that cost grows without bound. Consider keying it more narrowly or computing it only while the Docs tab is open."
+      }
+    },
+    {
+      "file": "packages/core/test/moves.test.ts",
+      "note": {
+        "lineStart": 802,
+        "lineEnd": 807,
+        "text": "Nit: the loop only checks `ok` is false for each bad input, and the error text is checked for `javascript:` alone. The empty string takes its own path (`url is not ...`), so assert its message as well to pin that branch."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/docs-tab.tsx",
+      "note": {
+        "lineStart": 60,
+        "lineEnd": 61,
+        "text": "Nit: The comment says \"Newest group first\", but the comparator always puts the `null` (No project) group on top, whatever its age. The other groups keep their insertion order, which is newest first. Either drop the sort and rely on insertion order, or change the comment to say No project always comes first."
+      }
+    },
+    {
+      "file": "packages/core/src/desk.ts",
+      "note": {
+        "lineStart": 666,
+        "lineEnd": 668,
+        "text": "Risk: `unlinkProject` calls the store directly and is not wrapped in `undos.track`. Task `unlink` goes through `onTask` and so can be undone. After a project unlink in the Docs tab, ctrl+z skips past it and undoes an older move without saying so, which is the case the `cannot` helper exists to stop. Wrap the call in `this.cannot(\"unlink\", ...)`, or record an undo that adds the link back."
+      }
+    },
+    {
+      "file": "packages/tui/test/board-docs.test.tsx",
+      "note": {
+        "lineStart": 19,
+        "lineEnd": 23,
+        "text": "Risk: `docs-tab.tsx` keeps `kind`, `project` and the query in module-level signals. `afterEach` resets only the board tab, and `find` only handles the search. If the f-cycling test fails partway, every later test starts on a filtered list and fails for an unrelated reason. Reset the kind and project filters here too, or export a reset helper from `docs-tab.tsx`."
+      }
+    },
+    {
+      "file": "packages/tui/test/board-docs.test.tsx",
+      "note": {
+        "lineStart": 131,
+        "lineEnd": 132,
+        "text": "Nit: The `5` depends on `KIND_PILLS` having exactly 7 entries. Adding a kind breaks this test, and the failure won't point at the cause. Get the count from the kinds list, or press f until the all pill shows again."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/expand-list.tsx",
+      "note": {
+        "lineStart": 14,
+        "lineEnd": 38,
+        "text": "Test: `listCursor` now holds the clamp and close-on-move rules for three views, and no test covers it. Its `index(0)` returns -1, and callers rely on `rows()[-1] ?? null` to get null. Add a small unit test for `move` at both ends, `index` on a shrunk or empty list, and `toggle` and `open`, so a later change cannot break all three tabs at once."
+      }
+    },
+    {
+      "file": "packages/tui/src/components/wins-tab.tsx",
+      "note": {
+        "lineStart": 187,
+        "lineEnd": 189,
+        "text": "Bug: the check changed from `d.wins.length < MAX_WINS` to `<=`. When today already has `MAX_WINS` pinned, the heading now says \"0 more can be pinned: z on a rail row\". Change it back to `<` so the hint is hidden once the day is full."
+      }
+    },
+    {
+      "file": "docs/architecture.html",
+      "note": {
+        "lineStart": 492,
+        "lineEnd": 492,
+        "text": "Nit: the new first entry in the stamp has no date. Every earlier entry has one, such as `(2026-11-25)`. Add the date this was checked to keep the format the same."
+      }
+    }
+  ]
+}

@@ -1,0 +1,126 @@
+{
+  "by": "haiku",
+  "groups": [
+    [
+      "sonnet-25k#0",
+      "opus-25k#0"
+    ],
+    [
+      "sonnet-25k#1",
+      "opus-25k#1",
+      "opus-25k#2"
+    ],
+    [
+      "sonnet-25k#2",
+      "opus-25k#3"
+    ],
+    [
+      "opus-25k#4"
+    ],
+    [
+      "opus-25k#5"
+    ]
+  ],
+  "overlap": {
+    "sonnet-25k": {
+      "issues": 3,
+      "unique": 0
+    },
+    "opus-25k": {
+      "issues": 5,
+      "unique": 2
+    }
+  },
+  "findings": [
+    {
+      "id": "sonnet-25k#0",
+      "cell": "sonnet-25k",
+      "file": "packages/tui/src/terminal/viewport-terminal.ts",
+      "note": {
+        "lineStart": 64,
+        "lineEnd": 64,
+        "text": "Bug: the guard is inverted. `color !== this.veil` returns early on every real change, so a non-null veil is never stored. It should be `color === this.veil`."
+      }
+    },
+    {
+      "id": "sonnet-25k#1",
+      "cell": "sonnet-25k",
+      "file": "packages/tui/src/context/terminals.tsx",
+      "note": {
+        "lineStart": 275,
+        "lineEnd": 275,
+        "text": "Bug: `on ? null : color` is inverted. Turning the veil on clears it, and turning it off sets it. It should be `on ? color : null`."
+      }
+    },
+    {
+      "id": "sonnet-25k#2",
+      "cell": "sonnet-25k",
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 194,
+        "lineEnd": 194,
+        "text": "Bug: `veiled={() => props.attached()}` veils the terminal while it is attached. The veil is meant for the detached state, so this should be `!props.attached()`."
+      }
+    },
+    {
+      "id": "opus-25k#0",
+      "cell": "opus-25k",
+      "file": "packages/tui/src/terminal/viewport-terminal.ts",
+      "note": {
+        "lineStart": 64,
+        "lineEnd": 64,
+        "text": "Bug: the guard is inverted. With `veil` starting as `null`, `setVeil(color)` returns early because `color !== null`, so a veil is never stored. Only `setVeil(null)` gets through. Change it to `if (color === this.veil) return;`. Note that `terminals.veil` builds a fresh `RGBA` on every call, so the identity check only skips repeated `null` calls."
+      }
+    },
+    {
+      "id": "opus-25k#1",
+      "cell": "opus-25k",
+      "file": "packages/tui/src/context/terminals.tsx",
+      "note": {
+        "lineStart": 275,
+        "lineEnd": 275,
+        "text": "Bug: the branch is inverted against the documented contract (\"Greys a terminal's screen out while it is shown but not attached\"). `veil(id, true)` clears the veil and `veil(id, false)` sets it. Use `on ? color : null`, and fix the caller in `TerminalHost` to match."
+      }
+    },
+    {
+      "id": "opus-25k#2",
+      "cell": "opus-25k",
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 47,
+        "lineEnd": 48,
+        "text": "Bug: because `terminals.veil` is inverted, the default `veiled` of `false` and the cleanup call `veil(id, false)` both apply the veil instead of clearing it. A `TermView` without `veiled`, or a terminal re-adopted after this view unmounts, ends up greyed out once the `setVeil` guard is fixed. Fix the inversion in `terminals.veil` so these calls do what they say."
+      }
+    },
+    {
+      "id": "opus-25k#3",
+      "cell": "opus-25k",
+      "file": "packages/tui/src/components/agent-terminal.tsx",
+      "note": {
+        "lineStart": 194,
+        "lineEnd": 194,
+        "text": "Bug: `veiled` is documented as \"shown but not taking keys\", but this passes `props.attached()`, which veils the attached terminal. It only appears to work because `terminals.veil` is inverted too. Pass `() => !props.attached()` and fix `veil` together."
+      }
+    },
+    {
+      "id": "opus-25k#4",
+      "cell": "opus-25k",
+      "file": "packages/tui/test/veil-detached.test.tsx",
+      "note": {
+        "lineStart": 92,
+        "lineEnd": 93,
+        "text": "Test: with the inverted `setVeil` guard, no veil is ever drawn, so `veiled` should equal `plain` and this assertion should fail. If it passes, the contrast probe is not measuring what it intends. Run it against the current code to confirm."
+      }
+    },
+    {
+      "id": "opus-25k#5",
+      "cell": "opus-25k",
+      "file": "packages/tui/test/veil-detached.test.tsx",
+      "note": {
+        "lineStart": 29,
+        "lineEnd": 29,
+        "text": "Nit: `process.env.RIKER_HOME` is set but never restored in `afterEach`. It leaks a deleted temp path into later tests in the same process."
+      }
+    }
+  ]
+}

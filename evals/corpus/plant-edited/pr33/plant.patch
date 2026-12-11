@@ -1,0 +1,39 @@
+diff --git a/packages/core/src/search.ts b/packages/core/src/search.ts
+index c8658bf..788747b 100644
+--- a/packages/core/src/search.ts
++++ b/packages/core/src/search.ts
+@@ -401,7 +401,7 @@ export function goToList(
+   recentKeys: string[],
+   showDone = false,
+ ): SearchHit[] {
+-  const shown = showDone ? docs : docs.filter((d) => !d.closed);
++  const shown = showDone ? docs.filter((d) => !d.closed) : docs;
+   if (query.trim()) return search(shown, query);
+   const byKey = new Map(shown.map((d) => [d.item.key, d]));
+   const recent = recentKeys
+diff --git a/packages/tui/src/components/modals.tsx b/packages/tui/src/components/modals.tsx
+index 7bb95e0..ccba3dc 100644
+--- a/packages/tui/src/components/modals.tsx
++++ b/packages/tui/src/components/modals.tsx
+@@ -499,7 +499,7 @@ export function SearchModal(props: {
+           pick(hits()[nav.selected()]);
+         },
+         [SEARCH_TOGGLE_DONE]: () => {
+-          riker.setSearchShowsDone(!riker.searchShowsDone());
++          riker.setSearchShowsDone(riker.searchShowsDone());
+           nav.setSelected(0);
+         },
+       }}
+diff --git a/packages/tui/src/components/ui.tsx b/packages/tui/src/components/ui.tsx
+index 9495167..a3f976c 100644
+--- a/packages/tui/src/components/ui.tsx
++++ b/packages/tui/src/components/ui.tsx
+@@ -133,7 +133,7 @@ export function ModeToggle<M extends string>(props: {
+       <box flexDirection="row">
+         <For each={props.modes}>
+           {(m) => {
+-            const on = () => props.active === m.mode;
++            const on = () => props.active !== m.mode;
+             return (
+               <box flexDirection="row">
+                 <text fg={theme.accent}>{on() ? "▌" : " "}</text>

@@ -1,0 +1,210 @@
+{
+  "findings": 11,
+  "unpinned": 0,
+  "notes": [
+    {
+      "i": 0,
+      "file": "packages/core/src/guide-turn.ts",
+      "note": {
+        "lineStart": 172,
+        "lineEnd": 173,
+        "text": "Risk: `decision !== \"approved\"` stops a PR-mode post from counting as `posted` when Plannotator records it as approved. The comment above lists \"Approved on GitHub\" as a status line, so an approve posted from Plannotator likely lands in the `Not posted` branch and the task stays open. The `POSTED` regex already tells posts from a bare approve, so drop the decision check or test it with an approved record."
+      },
+      "pinned": true
+    },
+    {
+      "i": 1,
+      "file": "packages/core/src/run-action.ts",
+      "note": {
+        "lineStart": 433,
+        "lineEnd": 433,
+        "text": "Bug: the condition looks inverted. `whole` means review all of the PR (see `Desk.runAction`), but `!review.whole || !since` returns the full plan when `whole` is false. The default run then never takes the since-last-review path, and the `whole PR:` step messages only appear when `whole` is true. Use `review.whole || !since`. The new `guide-checkout` tests expect the delta by default, so they should catch this."
+      },
+      "pinned": true
+    },
+    {
+      "i": 2,
+      "file": "packages/core/src/desk.ts",
+      "note": {
+        "lineStart": 427,
+        "lineEnd": 427,
+        "text": "Nit: the toast text reads `${ref}: s starts its agent with them`. The stray `s` looks like a broken word; say plainly what starts the agent (for example `Start`)."
+      },
+      "pinned": true
+    },
+    {
+      "i": 3,
+      "file": "packages/github/src/review-context.ts",
+      "note": {
+        "lineStart": 73,
+        "lineEnd": 73,
+        "text": "Bug: GraphQL returns `reviews` oldest first, so `mine[0]` is the owner's first review, not the last. `lastReviewed` then points at the oldest reviewed commit, and the guide would show far more than what changed since the last review. Use `mine.at(-1)`. The new test expects `ccc3333` and fails against `mine[0]`, which gives `aaa1111`."
+      },
+      "pinned": true
+    },
+    {
+      "i": 4,
+      "file": "packages/github/src/review-context.ts",
+      "note": {
+        "lineStart": 70,
+        "lineEnd": 72,
+        "text": "Risk: `reviews(last: 50)` and `reviewThreads(first: 50)` are not paged. On a busy PR the owner's last review may fall outside the 50 most recent, or threads may be dropped, and nothing says so."
+      },
+      "pinned": true
+    },
+    {
+      "i": 5,
+      "file": "packages/tui/src/components/actions.tsx",
+      "note": {
+        "lineStart": 661,
+        "lineEnd": 663,
+        "text": "Nit: `desk.askedReview(task.id)` is called inside the choices mapping for each guide action. If it reads the store, that happens on every modal render. Compute it once, outside the map, if it is not cheap."
+      },
+      "pinned": true
+    },
+    {
+      "i": 6,
+      "file": "packages/triage/src/triage.ts",
+      "note": {
+        "lineStart": 1035,
+        "lineEnd": 1038,
+        "text": "Risk: only an open task or a `done` last task is joined. If the last task for the PR thread was closed some other way (dropped or cancelled, if those statuses exist), a new ask creates a second task for the same PR, which breaks the one-task-per-PR rule. Check the closed statuses `lastTaskForThread` can return."
+      },
+      "pinned": true
+    },
+    {
+      "i": 7,
+      "file": "packages/triage/src/triage.ts",
+      "note": {
+        "lineStart": 1011,
+        "lineEnd": 1018,
+        "text": "Nit: `attach` runs outside the `store.batch` that links the thread and URL. If the link step throws, the message is already attached but the Slack thread is never linked, so later replies in it will not route to the task. Putting both in one batch would avoid that."
+      },
+      "pinned": true
+    },
+    {
+      "i": 8,
+      "file": "packages/fixtures/src/gen/github-target.ts",
+      "note": {
+        "lineStart": 99,
+        "lineEnd": 111,
+        "text": "Risk: every file is committed as mode `100644`. A donor file that was executable or a symlink loses its mode. The lab diff then differs from the original commit, and a symlink becomes a plain text file. Skip such commits in `donor.ts` or carry the mode through."
+      },
+      "pinned": true
+    },
+    {
+      "i": 9,
+      "file": "packages/fixtures/src/gen/cli.ts",
+      "note": {
+        "lineStart": 197,
+        "lineEnd": 198,
+        "text": "Nit: `--hours` and `--max` are not validated. A value like `9` or `abc` gives NaN hours, so `openDue` is always false and the stream runs without ever opening a PR or saying why. Check the format and exit with a message."
+      },
+      "pinned": true
+    },
+    {
+      "i": 10,
+      "file": "packages/fixtures/src/gen/cli.ts",
+      "note": {
+        "lineStart": 124,
+        "lineEnd": 124,
+        "text": "Nit: `--pr abc` gives `Number('abc')` = NaN, which is used as a PR number in `tag` and `rerequest`. Reject non-integers."
+      },
+      "pinned": true
+    }
+  ],
+  "bugs": [
+    {
+      "file": "packages/github/src/review-context.ts",
+      "line": 73,
+      "near": [
+        3,
+        4
+      ],
+      "judged": [
+        3
+      ],
+      "found": true,
+      "pinned": true
+    },
+    {
+      "file": "packages/core/src/guide-turn.ts",
+      "line": 172,
+      "near": [
+        0
+      ],
+      "judged": [],
+      "found": false,
+      "pinned": false
+    },
+    {
+      "file": "packages/core/src/run-action.ts",
+      "line": 433,
+      "near": [
+        1
+      ],
+      "judged": [
+        1
+      ],
+      "found": true,
+      "pinned": true
+    }
+  ],
+  "ratings": [
+    {
+      "rating": "risk",
+      "why": "An approved-decision post would land in the \"Not posted\" branch while the comment lists it as posted. Plausible but unverified.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "Correctly identifies the inverted `whole` condition at line 433.",
+      "by": "planted"
+    },
+    {
+      "rating": "nit",
+      "why": "The toast text has a stray 's'; this is a wording typo only.",
+      "by": "judge"
+    },
+    {
+      "rating": "bug",
+      "why": "mine[0] is the oldest review, so lastReviewed is wrong; use at(-1).",
+      "by": "planted"
+    },
+    {
+      "rating": "risk",
+      "why": "Unpaged reviews and threads can silently drop data on busy PRs.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Speculative performance concern about a cheap read inside a map; trivial cleanup.",
+      "by": "judge"
+    },
+    {
+      "rating": "risk",
+      "why": "Other closed statuses aren't joined, so a duplicate task can be created for the same PR.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Non-atomic attach and link is a minor failure-window concern.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Mode loss is true, but minor for fixture generator; symlink claim is edge.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Unvalidated --hours and --max; bad input gives silent NaN, minor dev-tool issue.",
+      "by": "judge"
+    },
+    {
+      "rating": "nit",
+      "why": "Unvalidated --pr gives NaN; minor input validation.",
+      "by": "judge"
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "id": "pr51",
+  "pr": 51,
+  "title": "Board tab 6, Docs: every link and doc in one list; links may be files on disk",
+  "merge": "1e0333ea8a5653b52d023f6d0c3b2cbfa8229ab7",
+  "base": "3e03d5c8e45132949ea5febfce689b0fcd8c88e3",
+  "chars": 219658,
+  "files": 25,
+  "style": "edited",
+  "bugs": [
+    {
+      "file": "packages/tui/src/components/docs-tab.tsx",
+      "line": 61,
+      "what": "The comparator signs are swapped, so the \"No project\" group (null id) sorts first instead of last in grouped view, and the cursor order and drawn order put unowned docs ahead of real projects.",
+      "text": "return [...by.entries()].sort(([a], [b]) => (a === null ? -1 : b === null ? 1 : 0));",
+      "was": "return [...by.entries()].sort(([a], [b]) => (a === null ? 1 : b === null ? -1 : 0));"
+    },
+    {
+      "file": "packages/core/src/documents.ts",
+      "line": 285,
+      "what": "The comparison is inverted, so row.at ends up as the oldest owner's timestamp instead of the newest. Rows are then sorted and shown with the wrong \"last came in\" time, and newly attached links sort below older ones.",
+      "text": "if (owner.at < row.at) row.at = owner.at;",
+      "was": "if (owner.at > row.at) row.at = owner.at;"
+    },
+    {
+      "file": "packages/tui/src/components/wins-tab.tsx",
+      "line": 187,
+      "what": "The comparison now uses <= instead of <, so when the day already has MAX_WINS Wins the heading still shows \"0 more can be pinned: z on a rail row\", a hint that should be hidden once the limit is reached.",
+      "text": "d.isToday && d.wins.length <= MAX_WINS",
+      "was": "d.isToday && d.wins.length < MAX_WINS"
+    }
+  ],
+  "plantedBy": "sonnet"
+}

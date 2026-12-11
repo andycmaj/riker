@@ -1,0 +1,16 @@
+{
+  "id": "pr52",
+  "pr": 52,
+  "title": "Grey out an agent's terminal while it is shown but not attached",
+  "merge": "dc14f0e4c90dfa6428bd2b5d72bcf74f4d068964",
+  "base": "1e0333ea8a5653b52d023f6d0c3b2cbfa8229ab7",
+  "chars": 9788,
+  "files": 4,
+  "bug": {
+    "file": "packages/tui/src/components/agent-terminal.tsx",
+    "line": 90,
+    "what": "The new `takesKeys` helper uses `||` instead of `&&`, so the key passthrough stays enabled when the session has exited but the pane is attached (sending keys to a dead session) and when it is running but detached (keys are no longer gated on attachment).",
+    "text": "const takesKeys = () => running() || props.attached();"
+  },
+  "plantedBy": "haiku"
+}

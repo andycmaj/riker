@@ -1,7 +1,9 @@
-// A child process on a pseudo-terminal, for interactive kubectl commands
-// (exec, edit) rendered inside a pane. Live sessions are killed when the app
-// exits for any reason, including the terminal closing (SIGHUP), so no
-// orphaned `kubectl exec` is left behind.
+// A child process on a pseudo-terminal (an agent's tmux client, $EDITOR,
+// ghdash) rendered inside a pane. Kill ends the child and everything under
+// it, and live sessions are killed when the app exits for any reason,
+// including the terminal closing (SIGHUP), so nothing is left behind: a
+// program may start helpers off the terminal, where no hangup reaches them
+// (nvim's TUI runs its `nvim --embed` server in a session of its own).
 
 import type { Subprocess } from "bun";
 
@@ -23,6 +25,31 @@ function installExitHooks(): void {
     killAll();
     process.exit(129);
   });
+}
+
+// Every process under root, read from the process table at once: a parent
+// killed first would hand its children to init, out of reach.
+function descendants(root: number): number[] {
+  const r = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid="], {
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  const children = new Map<number, number[]>();
+  for (const line of r.stdout.toString().split("\n")) {
+    const [pid, ppid] = line.trim().split(/\s+/).map(Number);
+    if (pid && ppid) {
+      children.set(ppid, [...(children.get(ppid) ?? []), pid]);
+    }
+  }
+  const out: number[] = [];
+  const queue = [root];
+  for (let pid = queue.shift(); pid !== undefined; pid = queue.shift()) {
+    for (const child of children.get(pid) ?? []) {
+      out.push(child);
+      queue.push(child);
+    }
+  }
+  return out;
 }
 
 export interface PtySessionOptions {
@@ -85,8 +112,17 @@ export class PtySession {
 
   kill(): void {
     this.killed = true;
-    if (this.running) {
-      this.proc.kill();
+    if (!this.running) {
+      return;
+    }
+    const under = descendants(this.proc.pid);
+    this.proc.kill();
+    for (const pid of under) {
+      try {
+        process.kill(pid, "SIGTERM");
+      } catch {
+        // already gone
+      }
     }
   }
 }

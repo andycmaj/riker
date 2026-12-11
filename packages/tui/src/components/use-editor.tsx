@@ -8,6 +8,7 @@ import { useRiker, ViewMode } from "../context/riker";
 import { useTerminals } from "../context/terminals";
 import {
   draftFile,
+  readComposed,
   readDraft,
   removeDraft,
   writeDraft,
@@ -173,8 +174,8 @@ export function useEditor() {
     });
   }
 
-  // The chat box in $EDITOR. Save and quit sends; quitting empty or with an
-  // error (vim's :cq) sends nothing and hands the text back to the box.
+  // The chat box in $EDITOR. Save and quit sends; anything else sends
+  // nothing and goes back to the box (readComposed says what it holds).
   function compose(
     task: TaskRow,
     initial: string,
@@ -184,13 +185,12 @@ export function useEditor() {
     const file = draftFile(ref, "message");
     writeDraft(file, initial);
     openEditor(file, `a message on ${ref}`, (code) => {
-      const text = readDraft(file) ?? initial;
-      removeDraft(file);
-      if (code === 0 && text.trim()) {
-        void desk.say(task.id, text);
+      const got = readComposed(file, initial, code);
+      if ("send" in got) {
+        void desk.say(task.id, got.send);
         return;
       }
-      keep(text);
+      keep(got.keep);
       setTimeout(() => setActivePane("input"), 0);
     });
   }

@@ -129,7 +129,10 @@ describe("the guide on a review with no worktree", () => {
       repoPath: "/src/api",
       branch: "pr:40",
       create: false,
+      // Only read: worktrunk's hooks (deps, a Tilt slot) are skipped.
+      hooks: false,
     });
+    expect(mux.worktrees[0].env).toMatchObject({ RIKER_SKIP_HOOKS: "1" });
     const made = store.getTask(task.id)!;
     expect(made.worktree).toBe(checkout);
     // No agent: no session, no window, the lifecycle untouched.

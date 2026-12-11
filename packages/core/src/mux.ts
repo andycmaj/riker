@@ -95,6 +95,10 @@ export interface Worktree {
   branch: string;
   create: boolean;
   env: Record<string, string>;
+  // False skips worktrunk's hooks (wt switch --no-hooks): a checkout only
+  // read (a review) needs no deps installed or Tilt slot taken, which is
+  // most of the minute a worktree can take. setupWorktree runs them later.
+  hooks: boolean;
 }
 
 export interface Mux {
@@ -170,6 +174,10 @@ export interface Mux {
   clone(repo: string, dest: string): Promise<void>;
   // Makes the worktree and answers its path.
   worktree(w: Worktree): Promise<MadeWorktree>;
+  // Runs the pre-start hooks a worktree made with hooks: false skipped
+  // (wt hook pre-start), before an agent that builds in it starts. env is
+  // what worktree's was (RIKER=1 keeps the owner's tmux hook out).
+  setupWorktree(path: string, env: Record<string, string>): Promise<void>;
   removeWorktree(repoPath: string, branch: string): Promise<void>;
 }
 
@@ -235,6 +243,21 @@ export function parseWorktree(stdout: string): MadeWorktree | null {
 }
 
 const WT_TIMEOUT_MS = 5 * 60_000;
+
+// A wt switch told to skip hooks gets --no-hooks. Another command (a script
+// of the owner's) reads SKIP_HOOKS in the env projects.ts gives it.
+export function worktreeArgv(w: Worktree, values: Record<string, string>) {
+  const argv = fillTemplate(w.command, values);
+  if (
+    !w.hooks &&
+    basename(argv[0] ?? "") === "wt" &&
+    argv.includes("switch") &&
+    !argv.includes("--no-hooks")
+  ) {
+    argv.push("--no-hooks");
+  }
+  return argv;
+}
 const GIT_TIMEOUT_MS = 10_000;
 
 type Git = (...args: string[]) => Promise<string | null>;
@@ -1146,7 +1169,7 @@ export class TmuxMux implements Mux {
   }
 
   async worktree(w: Worktree): Promise<MadeWorktree> {
-    const argv = fillTemplate(w.command, {
+    const argv = worktreeArgv(w, {
       repo_path: w.repoPath,
       create: w.create ? "-c" : "",
       branch: w.branch,
@@ -1173,6 +1196,27 @@ export class TmuxMux implements Mux {
       throw new MuxError(`no worktree path in: ${stdout.trim().slice(0, 200)}`);
     }
     return made;
+  }
+
+  async setupWorktree(
+    path: string,
+    env: Record<string, string>,
+  ): Promise<void> {
+    const proc = Bun.spawn(["wt", "-C", path, "hook", "pre-start", "-y"], {
+      cwd: path,
+      env: { ...process.env, ...env },
+      stdout: "ignore",
+      stderr: "pipe",
+      stdin: "ignore",
+      timeout: WT_TIMEOUT_MS,
+    });
+    const [stderr, code] = await Promise.all([
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+    if (code !== 0) {
+      throw new MuxError(wtError(stderr, `wt hook pre-start exited ${code}`));
+    }
   }
 
   async removeWorktree(repoPath: string, branch: string): Promise<void> {

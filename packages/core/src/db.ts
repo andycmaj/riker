@@ -683,6 +683,12 @@ const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
   },
   { table: "tasks", column: "branch", ddl: "TEXT" },
   { table: "tasks", column: "worktree", ddl: "TEXT" },
+  // 1: its worktree was made with worktrunk's hooks skipped (a review).
+  {
+    table: "tasks",
+    column: "worktree_bare",
+    ddl: "INTEGER NOT NULL DEFAULT 0",
+  },
   { table: "sessions", column: "tmux_window", ddl: "TEXT" },
   {
     table: "tasks",

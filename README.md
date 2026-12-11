@@ -205,7 +205,12 @@ ones GitHub says you are in, read once a run, and any in
 asks are not yours, such as an org-wide team every PR asks.
 `worktreeCommand` makes that worktree: `{repo_path}`, `{create}` (`-c` for a new
 branch) and `{branch}` are filled in, and it must print wt's JSON or a path on
-its last line. Swap in your own alias, or add `--no-hooks`. `tmuxSocket` puts
+its last line. Swap in your own alias, or add `--no-hooks`. A worktree made only
+to be read (a review start, or the checkout an action like the guide makes) is
+made with `--no-hooks` added to a `wt ... switch` command, or with
+`RIKER_SKIP_HOOKS=1` for one of your own: installing deps is most of the
+minute a worktree can take. A coding start that later works in that worktree
+runs `wt hook pre-start` there first. `tmuxSocket` puts
 agents on a private tmux server (`-L`); unset means your default one. `slack.channels` are channels where every message is triaged.
 Anywhere else, only DMs and mentions of you are triaged. `opener` opens links
 and files the agent made: a command or an argv array, with the target appended.
@@ -634,6 +639,7 @@ already does with `[ -n "$RIKER" ] && exit 0`:
 | `RIKER_TASK_ID`    | the task id                         |
 | `RIKER_BRANCH`     | the branch                          |
 | `RIKER_SESSION_ID` | the claude session id (claude only) |
+| `RIKER_SKIP_HOOKS` | `1` on a worktree made only to be read |
 
 If one of your hooks opens a tmux window for every new worktree, guard it with
 `$RIKER`, or riker-made worktrees get two windows.

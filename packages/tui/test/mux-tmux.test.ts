@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { TmuxMux, viewerMayHang } from "@riker/core/mux";
+import { PLACEHOLDER_COMMAND, TmuxMux, viewerMayHang } from "@riker/core/mux";
 import { codingLaunch } from "@riker/core/agents";
 import * as store from "@riker/core/store";
 import { config, freshHome } from "@riker/core/test/support/helpers";
@@ -294,6 +300,48 @@ describe.skipIf(!hasTmux)("viewer session", () => {
     } finally {
       viewer.kill();
       rmSync(out, { force: true });
+    }
+  });
+
+  // The placeholder's pane is killed the moment it is made. A shell started
+  // for it can take that hangup before it is ready and then wait on its
+  // terminal forever (zsh does, reopening its tty by name), one orphan per
+  // viewer. The default shell here survives a hangup on purpose: the
+  // placeholder must still go when its pane does.
+  test("the placeholder leaves no process behind its pane", async () => {
+    const s = server("s");
+    tmux(s, "new-session", "-d", "-s", "keep");
+    const dir = mkdtempSync(`${tmpdir()}/riker-placeholder-`);
+    const shell = `${dir}/shell`;
+    writeFileSync(shell, "#!/bin/sh\ntrap '' HUP\nexec sleep 30\n");
+    chmodSync(shell, 0o755);
+    tmux(s, "set-option", "-g", "default-shell", shell);
+    tmux(s, "new-session", "-d", "-s", "ph", ...PLACEHOLDER_COMMAND);
+    const pid = Number(tmux(s, "display", "-p", "-t", "ph:", "#{pane_pid}"));
+    const alive = () => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    try {
+      expect(pid).toBeGreaterThan(0);
+      // Past exec, so the hangup reaches the command itself.
+      await until(() =>
+        ["cat", "sleep"].includes(
+          tmux(s, "display", "-p", "-t", "ph:", "#{pane_current_command}"),
+        ),
+      );
+      tmux(s, "kill-session", "-t", "ph");
+      await until(() => !alive()).catch(() => {});
+      expect(alive()).toBe(false);
+    } finally {
+      if (alive()) {
+        process.kill(pid, "SIGKILL");
+      }
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 

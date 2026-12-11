@@ -446,6 +446,56 @@ describe.skipIf(!hasTmux)("window panes", () => {
     tmux(s, "kill-window", "-t", windowId);
     expect(await mux.splitFocused(windowId)).toBe(false);
   });
+
+  test("while watching, an answer holds until tmux says the window's active pane changed", async () => {
+    const s = server("s");
+    tmux(s, "new-session", "-d", "-s", "proj");
+    const windowId = tmux(s, "display", "-p", "-t", "proj:", "#{window_id}");
+    const first = tmux(s, "display", "-p", "-t", "proj:", "#{pane_id}");
+    const mux = new TmuxMux(s);
+    const inner = mux as unknown as {
+      server: { cmd: (c: string, a: string[]) => Promise<readonly string[]> };
+      splitsWatched: boolean;
+    };
+    let asked = 0;
+    const cmd = inner.server.cmd.bind(inner.server);
+    inner.server.cmd = (c, a) => {
+      if (c === "list-panes") {
+        asked++;
+      }
+      return cmd(c, a);
+    };
+    const abort = new AbortController();
+    const watching = mux.watch(() => {}, abort.signal);
+    try {
+      await until(() => inner.splitsWatched);
+      expect(await mux.splitFocused(windowId)).toBe(false);
+      expect(await mux.splitFocused(windowId)).toBe(false);
+      expect(asked).toBe(1);
+
+      tmux(s, "split-window", "-t", first);
+      let focused = false;
+      for (let i = 0; i < 50 && !focused; i++) {
+        focused = await mux.splitFocused(windowId);
+        await Bun.sleep(20);
+      }
+      expect(focused).toBe(true);
+      const after = asked;
+      expect(await mux.splitFocused(windowId)).toBe(true);
+      expect(asked).toBe(after);
+
+      tmux(s, "select-pane", "-t", first);
+      for (let i = 0; i < 50 && focused; i++) {
+        focused = await mux.splitFocused(windowId);
+        await Bun.sleep(20);
+      }
+      expect(focused).toBe(false);
+    } finally {
+      abort.abort();
+      await watching.catch(() => {});
+    }
+    expect(inner.splitsWatched).toBe(false);
+  });
 });
 
 describe.skipIf(!hasTmux)("strict state", () => {

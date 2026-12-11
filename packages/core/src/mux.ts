@@ -353,6 +353,8 @@ const LEGACY_VIEWER_PREFIX = `${LEGACY.cmd}-view-`;
 const WATCH_PREFIX = `${VIEWER_PREFIX}watch-`;
 
 // Structural changes worth a reconcile; pane output never is.
+const SPLIT_CACHE_MS = 30_000;
+
 const WATCHED = new Set([
   "window-add",
   "window-close",
@@ -453,6 +455,14 @@ export function socketFromEnv(tmux = process.env.TMUX): TmuxSocket | null {
 export class TmuxMux implements Mux {
   private server: Server;
   private socket: TmuxSocket;
+  // An attached agent terminal asks splitFocused twice a second. While
+  // watch's control client is attached, tmux announces every change of a
+  // window's active pane (window-pane-changed reaches it for windows in any
+  // session), so an answer holds until one comes for its window. The TTL is
+  // a backstop for an event missed some other way.
+  private splitsWatched = false;
+  private splits = new Map<string, { focused: boolean; at: number }>();
+  private splitsEpoch = 0;
 
   // A name is config's tmuxSocket; none is your default server.
   constructor(socket?: TmuxSocket | string) {
@@ -905,6 +915,29 @@ export class TmuxMux implements Mux {
   }
 
   async splitFocused(windowId: string): Promise<boolean> {
+    const known = this.splits.get(windowId);
+    if (this.splitsWatched && known && Date.now() - known.at < SPLIT_CACHE_MS) {
+      return known.focused;
+    }
+    const epoch = this.splitsEpoch;
+    const focused = await this.readSplitFocused(windowId);
+    // An event that came while tmux was asked makes this answer stale.
+    if (this.splitsWatched && epoch === this.splitsEpoch) {
+      this.splits.set(windowId, { focused, at: Date.now() });
+    }
+    return focused;
+  }
+
+  private forgetSplits(windowId?: string): void {
+    this.splitsEpoch++;
+    if (windowId) {
+      this.splits.delete(windowId);
+    } else {
+      this.splits.clear();
+    }
+  }
+
+  private async readSplitFocused(windowId: string): Promise<boolean> {
     try {
       const active = await this.cmd("list-panes", [
         "-t",
@@ -1091,13 +1124,48 @@ export class TmuxMux implements Mux {
       void stream.close();
       void this.cmd("kill-session", ["-t", id]).catch(() => []);
     });
+    // Only once tmux has accepted the attach: a change before it is never
+    // announced.
+    stream.ready().then(
+      () => {
+        if (!signal.aborted) {
+          this.forgetSplits();
+          this.splitsWatched = true;
+        }
+      },
+      () => {},
+    );
+    let dropped = 0;
     try {
       for await (const event of stream) {
+        if (stream.dropped !== dropped) {
+          dropped = stream.dropped;
+          this.forgetSplits();
+        }
+        switch (event.kind) {
+          case "window-pane-changed":
+          case "window-close":
+          case "unlinked-window-close":
+            this.forgetSplits(event.windowId);
+            break;
+          case "reconnecting":
+            this.splitsWatched = false;
+            this.forgetSplits();
+            break;
+          case "reconnected":
+            this.forgetSplits();
+            this.splitsWatched = true;
+            break;
+          default:
+            break;
+        }
         if (WATCHED.has(event.kind)) {
           onChange();
         }
       }
     } finally {
+      this.splitsWatched = false;
+      this.forgetSplits();
       await stream.close();
     }
   }

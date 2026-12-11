@@ -5,6 +5,7 @@
 // them, and test/help.test.ts fails on one without.
 
 import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 import { defineCommand, type ArgsDef, type CommandDef } from "citty";
 import { envVar } from "@riker/core/brand";
 import { adoptHook, paneEnv } from "@riker/core/adopt";
@@ -55,6 +56,7 @@ import {
   taskDetail,
   taskLine,
 } from "@riker/core/lookup";
+import { fileLink } from "@riker/core/links";
 import { extraPositionals, MOVES, waitForMove } from "@riker/core/moves";
 import {
   dropDrafts,
@@ -344,6 +346,50 @@ const pr = tool({
       process.exit(3);
     }
     console.log(`linked ${linked.key} to ${store.taskRef(taskId)}`);
+  },
+});
+
+// The link move on the agent's own task, with the path read from where the
+// agent stands: the engine that checks it runs elsewhere.
+const proof = tool({
+  meta: {
+    name: "proof",
+    description:
+      "Attach a file (proof log, repro, screenshot, plan) to this task, so the owner can open it there",
+  },
+  example:
+    "riker-tools proof ~/.riker/work/42/proof.txt --title 'tests before and after'",
+  args: {
+    file: {
+      type: "positional",
+      required: true,
+      description:
+        "the file: a path from here, ~/path, an absolute path or a file: URL",
+    },
+    title: {
+      type: "string",
+      description: "what it is, in a few words (default: proof: <its name>)",
+    },
+  },
+  async run({ args }) {
+    const { taskId } = await env();
+    const path = fileLink(String(args.file), process.cwd());
+    if (path instanceof Error) {
+      console.error(path.message);
+      process.exit(2);
+    }
+    const title = args.title?.trim() || `proof: ${basename(path)}`;
+    const move = store.enqueueMove(
+      "link",
+      { task: store.taskRef(taskId), url: path, title },
+      author(),
+    );
+    const row = await waitForMove(move.id);
+    if (row.status !== MoveStatus.done) {
+      console.error(row.result);
+      process.exit(1);
+    }
+    console.log(row.result);
   },
 });
 
@@ -1093,6 +1139,7 @@ export const main = defineCommand({
     "adopt-hook": adopt,
     done,
     pr,
+    proof,
     feedback,
     note,
     notes,

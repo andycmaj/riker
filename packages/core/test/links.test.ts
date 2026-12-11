@@ -1,0 +1,34 @@
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileLink } from "../src/links";
+import { paths } from "../src/paths";
+import { freshHome } from "./support/helpers";
+
+describe("fileLink", () => {
+  test("names a file from the caller's directory as its absolute path", () => {
+    freshHome();
+    const dir = join(paths.home(), "work", "245");
+    mkdirSync(dir, { recursive: true });
+    const proof = join(dir, "proof.txt");
+    writeFileSync(proof, "red, then green");
+    expect(fileLink("proof.txt", dir)).toBe(proof);
+    expect(fileLink("./245/proof.txt", join(paths.home(), "work"))).toBe(proof);
+    expect(fileLink(proof, "/")).toBe(proof);
+    expect(fileLink(`file://${proof}`, "/")).toBe(proof);
+  });
+
+  test("refuses a missing file, a folder and a web address", () => {
+    freshHome();
+    const dir = paths.home();
+    expect(fileLink("nope.txt", dir)).toEqual(
+      new Error(`${join(dir, "nope.txt")} is not a file on disk`),
+    );
+    expect(fileLink(".", dir)).toEqual(
+      new Error(`${dir} is not a file on disk`),
+    );
+    expect(fileLink("https://example.test/proof", dir)).toEqual(
+      new Error("https://example.test/proof is a web address, not a file"),
+    );
+  });
+});

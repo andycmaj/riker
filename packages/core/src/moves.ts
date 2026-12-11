@@ -22,7 +22,7 @@ import {
 import { findProject, projectLine } from "./lookup";
 import { actionNamed, actionsFor, ActionVia } from "./task-actions";
 import { EdgeKind, HOLDING, LINK_KINDS, type LinkKind } from "./edges";
-import { checkLink } from "./links";
+import { checkLink, storedLink } from "./links";
 import {
   findStep,
   hasPlan,
@@ -1068,7 +1068,7 @@ export const MOVES: Record<string, MoveSpec> = {
     positional: "url",
     args: {
       url: {
-        help: "the http(s) URL, or a file's absolute path",
+        help: "the http(s) URL, or a file's absolute or ~/ path",
         required: true,
       },
       title: { help: "what it is, in a few words" },
@@ -1106,7 +1106,7 @@ export const MOVES: Record<string, MoveSpec> = {
     positional: "url",
     args: { url: { help: "the URL, as it was attached", required: true } },
     run(desk, task, args) {
-      const url = args.url.trim();
+      const url = storedLink(args.url);
       if (!desk.unlink(task!.id, url)) {
         const links = [
           ...store.linksForTask(task!.id).map((l) => l.url),
@@ -1533,7 +1533,7 @@ export const MOVES: Record<string, MoveSpec> = {
     args: {
       project: { help: "the project's name", required: true },
       url: {
-        help: "the http(s) URL, or a file's absolute path",
+        help: "the http(s) URL, or a file's absolute or ~/ path",
         required: true,
       },
       title: { help: "what it is, in a few words" },
@@ -1563,7 +1563,7 @@ export const MOVES: Record<string, MoveSpec> = {
     },
     run(_engine, _task, args) {
       const project = projectNamed(args.project);
-      const url = args.url.trim();
+      const url = storedLink(args.url);
       if (!store.removeProjectEdge(project.id, url)) {
         const links = store.linksForProject(project.id).map((l) => l.url);
         throw new MoveError(

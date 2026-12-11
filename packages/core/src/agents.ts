@@ -969,6 +969,7 @@ export function codingBrief(config: RikerConfig, task: TaskRow): string {
     `Read what other agents left before you start: ${toolsCommand("notes")}`,
     `When you open a pull request, link it so its reviews come back to this task: ${toolsCommand("pr", "<url>")}`,
     `Attach a doc, Slack thread or ticket the task leans on, so the owner sees it in the task: ${toolsCommand("move", "link", ref, "<url>", "--title", "<what it is>")} (--as follows for a thread whose replies should come here). What else has a PR, thread or doc: ${toolsCommand("related", "<url>")}`,
+    `Attach each file that proves or records the work (a test run's output, a repro, a plan, a screenshot), wherever you wrote it, so the owner opens it from the task: ${toolsCommand("proof", "<file>", "--title", "<what it is>")}`,
     `Reviews, comments and CI that came back since you last looked: ${toolsCommand("feedback")}`,
     `Durable discoveries go in Knowledge: ${toolsCommand("knowledge", "add", "--topic", "<topic>", "--title", "<title>", "<body>")} (one that corrects an entry: --supersedes <id>)`,
     `Work that belongs in a task of its own: ${toolsCommand("move", "new", "<title>", "--kind", "coding", "--brief", "<what to do>", "--from", ref)} (look up projects with ${toolsCommand("projects")}, one in full with ${toolsCommand("project", "<name>")}).`,

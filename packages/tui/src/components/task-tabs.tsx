@@ -21,7 +21,7 @@ import { useRiker } from "../context/riker";
 import { noteRef } from "@riker/core/task-notes";
 import { isClosed, taskRef } from "@riker/core/rows";
 import { Kind, TurnRole, type TaskRow, type TurnRow } from "@riker/core/types";
-import { ChatTurn } from "./chat-turn";
+import { UpdatesTimeline } from "./updates-timeline";
 import { Commands } from "../commands";
 import { dayClock, KeyHints, onPress, useKeyFor } from "./ui";
 
@@ -114,9 +114,6 @@ export function TaskTabs(props: {
   let scroll: ScrollBoxRenderable | undefined;
 
   const turns = createMemo(() => riker.turns(props.task.id));
-  const latestAgentId = createMemo(
-    () => [...turns()].reverse().find((t) => t.role === "agent")?.id ?? null,
-  );
   const editable = createMemo(() => riker.briefEditable(props.task.id));
   const notes = createMemo(() => noteLines(riker, props.task.id));
   const counts = (t: TaskTab): number | null =>
@@ -126,14 +123,10 @@ export function TaskTabs(props: {
         ? turns().length || null
         : null;
 
-  // The Brief and the Notes read from the top, the Updates from the newest.
+  // Every tab reads from the top; the Updates put the newest there.
   createEffect(
-    on([() => props.task.id, tab], ([, t]) =>
-      queueMicrotask(() =>
-        t === TaskTab.updates
-          ? scroll?.scrollTo(scroll.scrollHeight)
-          : scroll?.scrollTo(0),
-      ),
+    on([() => props.task.id, tab], () =>
+      queueMicrotask(() => scroll?.scrollTo(0)),
     ),
   );
 
@@ -215,8 +208,6 @@ export function TaskTabs(props: {
         paddingLeft={2}
         paddingRight={2}
         paddingTop={1}
-        stickyScroll={tab() === TaskTab.updates}
-        stickyStart="bottom"
       >
         <Show when={tab() === TaskTab.brief}>
           <Show
@@ -259,23 +250,16 @@ export function TaskTabs(props: {
         </Show>
         <Show when={tab() === TaskTab.updates}>
           <Show
-            when={turns().length > 0}
+            when={turns().length > 0 || isClosed(props.task)}
             fallback={
               <text fg={theme.textMuted}>Nothing has happened here yet.</text>
             }
           >
-            <For each={turns()}>
-              {(turn) => (
-                <ChatTurn
-                  turn={turn}
-                  latestAgent={turn.id === latestAgentId()}
-                  width={props.width}
-                />
-              )}
-            </For>
-          </Show>
-          <Show when={isClosed(props.task)}>
-            <text fg={theme.textMuted}>{closedLine(props.task)}</text>
+            <UpdatesTimeline
+              task={props.task}
+              turns={turns()}
+              width={props.width}
+            />
           </Show>
         </Show>
         <box paddingLeft={1} marginTop={1}>

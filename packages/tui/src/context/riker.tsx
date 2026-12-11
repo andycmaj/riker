@@ -348,6 +348,9 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
     lens() === RailLens.prs ? reads.prLens() : [],
   );
   const lensItems = createMemo(() => flattenRail(prLens()));
+  // Every row the cursor can stand on, the ones an opened +N row shows
+  // too: items() holds only the +N row, not what it opened.
+  const rows = createMemo(() => flattenRail(expandRail(rail(), expanded())));
   const shownRail = createMemo(() =>
     lens() === RailLens.prs
       ? prLens()
@@ -440,7 +443,7 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
       setCursorKey(lensRow.key);
       return;
     }
-    const item = rowFor(items(), key);
+    const item = rowFor(rows(), key);
     if (item?.type === "task" && item.group !== null) {
       setFold(item.group, false);
     }
@@ -473,7 +476,8 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
     // tasks lens has only that one.
     const row =
       item && lens() !== RailLens.prs
-        ? (rowFor(flattenRail(lensRail(lens())), key) ?? item)
+        ? (rowFor(flattenRail(expandRail(lensRail(lens()), expanded())), key) ??
+          item)
         : item;
     setOffRail(!item && base?.startsWith("t") ? base : null);
     setSelectedKey(base);
@@ -497,7 +501,7 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
     const key = cursorKey();
     const row =
       lensItems().find((i) => i.key === key) ??
-      items().find((i) => i.key === key);
+      rows().find((i) => i.key === key);
     if (row) {
       return row;
     }

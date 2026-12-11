@@ -178,8 +178,8 @@ as today):
 
 A start in flight is not a state: it is the desk's (`desk.isStarting`), in
 memory, from `s`, `move start` or a timer's resume until the start
-answers. Meanwhile the row's mark is the spinner, its word "starting
-agent…" (in place of the lane's word), and the Canvas
+answers. Meanwhile the row's mark is the spinner, its detail line
+"starting agent…", and the Canvas
 header says "starting the agent…". A second start in that time is refused
 ("already starting"); a timer due then hands its line to the window that
 start makes. A failed start clears it, so `s` tries again, and one that
@@ -279,13 +279,18 @@ Font (`laneMeta`, `core/glyphs.ts`: config `nerdFont`, else one installed),
 and its plain `mark` elsewhere. A task's sub line reads its ref (the owner
 names tasks by it, so it comes first and is never cut), its age and where
 it came from (its project for a row out of its project): `RIKER-0123 3h
-slack`. The lane is the row's bar and mark, never a word on the sub line;
-only an action or start running on it says so there, after the ref.
+slack`. The lane is the row's bar and mark, never a word on the sub line.
+What the mark cannot say is a third line, the detail (`useTaskWord`),
+drawn only when there is one: a lane's plain word (`agent idle`, `on
+you`) draws none, so most rows stay two lines. The rail's scroll counts
+it (`rowsOf`). A Code Review row has no ref and ends its sub line with
+the lane's word, as before, and no detail line.
 A task's PRs are rows of their own under it, one step in, one line each
-(`repo#N (chip)`), so the task's row wears none. A Code Review row has
-no ref and ends its sub line with the lane's word (`useTaskStanding`): a
-blocked one names its blockers (`blocked by AUG-0012`); a stopped one's
-says why it ended; a ready row's says
+(`repo#N (chip)`), so the task's row wears none. A blocked row's detail
+names its blockers (`blocked by AUG-0012`); a stopped one's says why it
+ended; an action running on it says its stage (`guide: batches 3/5 done,
+2 running`), a start in flight `starting agent…`, a slipped one
+`slipped`; a ready row's says
 `yours to close` or `its agent closed it`; a working row whose task is
 already merged says `merged, agent working` (working outranks merged: an
 agent that landed its branch is often still writing its note). The selected
@@ -378,7 +383,7 @@ Marks that change neither lifecycle nor agent state:
   - A Win is listed under Wins and stays where it sits (its project, Code
     Reviews, For later): see **Listed twice** below. Under Wins it is not
     nested, and its sub line is only its ref and age (no project chip
-    or channel: the row stays short); in its project it wears
+    or channel: the row stays short), with its detail line as anywhere; in its project it wears
     `★`. It keeps
     its lane mark. A Win done today stays under Wins so the day's box shows
     progress (its only row: a done task has no other); the heading says

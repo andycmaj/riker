@@ -35,6 +35,8 @@ export function ReviewRailRow(props: RowProps) {
     );
     return {
       ...view,
+      // Its lane's word is on the sub line, after the chip.
+      detail: undefined,
       title: reviewTitle(item.task.title, pr),
       sub: busy
         ? word

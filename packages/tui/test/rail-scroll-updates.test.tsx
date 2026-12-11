@@ -114,3 +114,22 @@ test("moving the cursor still brings its row into view", async () => {
   await settle();
   expect(rail()[0]).toEqual(top[0]);
 });
+
+// A row with a detail line is three lines tall: the cursor walking down
+// onto one scrolls all three into view, its detail included. The row is
+// below the view at first, so the step it shows up on is the one the
+// cursor lands on it.
+test("the cursor walking down shows a row's detail line too", async () => {
+  const { setup, settle, rail } = await boot();
+  const shown = () => rail().some((l) => l.includes("Ledger 2.4"));
+  expect(shown()).toBe(false);
+  for (let i = 0; i < 40 && !shown(); i++) {
+    setup.mockInput.pressKey("j");
+    await settle();
+  }
+  const lines = rail();
+  const at = lines.findIndex((l) => l.includes("Ledger 2.4"));
+  expect(at).toBeGreaterThanOrEqual(0);
+  expect(lines[at + 1]).toContain("RIKER-0010");
+  expect(lines[at + 2]).toContain("blocked by RIKER-0003");
+});

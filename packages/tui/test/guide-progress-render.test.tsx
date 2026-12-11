@@ -97,13 +97,17 @@ test("a guide in batches shows its stage on the rail and the Canvas", async () =
     }
     expect(waiting.length).toBe(n);
   };
-  // The sub line under the task's title in the rail.
-  const railRow = (text: string) => {
+  // The sub line under the task's title in the rail, and the detail line
+  // under that.
+  const railLine = (text: string, below: number) => {
     const rail = text.split("\n").map((l) => l.slice(0, 46));
     return (
-      rail[rail.findIndex((l) => l.includes("CSV import fails on a")) + 1] ?? ""
+      rail[
+        rail.findIndex((l) => l.includes("CSV import fails on a")) + below
+      ] ?? ""
     );
   };
+  const railRow = (text: string) => railLine(text, 2);
 
   const started = engine.desk.runAction(ID, "guide");
   if ("error" in started) {
@@ -112,13 +116,14 @@ test("a guide in batches shows its stage on the rail and the Canvas", async () =
 
   await until(3);
   let shown = await frame("first three batches sent");
-  expect(railRow(shown)).toContain("RIKER-0006 guide: batches 0/5 done");
+  expect(railRow(shown)).toContain("guide: batches 0/5 done, 3 running");
+  expect(railLine(shown, 1)).toMatch(/\sRIKER-0006 \S+ github\s*$/);
   expect(shown).toContain("▸ batches 0/5 done, 3 running");
 
   letGo();
   await until(2);
   shown = await frame("three batches back, two sent");
-  expect(railRow(shown)).toContain("RIKER-0006 guide: batches 3/5 done");
+  expect(railRow(shown)).toContain("guide: batches 3/5 done, 2 running");
   expect(shown).toContain("▸ batches 3/5 done, 2 running");
 
   letGo();
@@ -129,14 +134,14 @@ test("a guide in batches shows its stage on the rail and the Canvas", async () =
   letGo();
   await until(1);
   shown = await frame("saving");
-  expect(railRow(shown)).toContain("RIKER-0006 guide: saving");
+  expect(railRow(shown)).toContain("guide: saving to Plannotator");
   expect(shown).toContain("▸ saving to Plannotator");
 
   letGo();
   expect((await started.done).ok).toBe(true);
   shown = await frame("done");
   expect(railRow(shown)).toContain("guide done");
-  expect(railRow(shown)).toMatch(/\sRIKER-0006 /);
+  expect(railLine(shown, 1)).toMatch(/\sRIKER-0006 /);
   expect(railRow(shown)).not.toContain("running");
   expect(shown).not.toContain("▸ saving to Plannotator");
   expect(shown).toContain("Big change");

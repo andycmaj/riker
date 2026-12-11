@@ -8,7 +8,7 @@ import { installFixture } from "@riker/fixtures/demo";
 import * as store from "@riker/core/store";
 import { frozenClock } from "@riker/core/test/support/clock";
 
-frozenClock();
+const NOW = frozenClock();
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -40,14 +40,14 @@ async function boot() {
     await setup.renderOnce();
   };
   await settle();
-  // The row's two lines, rail column only.
+  // The row's lines and the one under them, rail column only.
   const row = () => {
     const lines = setup
       .captureCharFrame()
       .split("\n")
       .map((l) => l.slice(0, 46));
     const at = lines.findIndex((l) => l.includes(TITLE));
-    return lines.slice(at, at + 2);
+    return lines.slice(at, at + 3);
   };
   return { setup, settle, row };
 }
@@ -62,6 +62,8 @@ test("a row's lane follows writes from this process and from another", async () 
   // The lane is the mark; the sub line is its ref and age, unchanged.
   expect(row()[1]).toMatch(/\sRIKER-0005 \S+\s*$/);
   expect(row()[1]).not.toContain("agent");
+  // A plain lane says nothing its mark does not: no third line.
+  expect(row()[2].replace(/[┃\s]/g, "")).toBe("");
 
   // As an agent's hook through riker-tools would: its own connection.
   const proc = Bun.spawnSync(
@@ -78,6 +80,28 @@ test("a row's lane follows writes from this process and from another", async () 
   await settle(600);
   expect(row()[0]).toContain("◆");
   expect(row()[1]).not.toContain("agent");
+});
+
+// What the lane's mark cannot say is a third line: who blocks it.
+test("a blocked task names its blockers on a third line", async () => {
+  const { settle, row } = await boot();
+  store.updateTask(ID, { agent_state: "idle" });
+  store.addBlocker(ID, 8, "owner");
+  await settle();
+  expect(row()[0]).toContain("⊘");
+  expect(row()[1]).toMatch(/\sRIKER-0005 \S+\s*$/);
+  expect(row()[2]).toContain("blocked by RIKER-0008");
+});
+
+// Working outranks merged; the detail line says it landed.
+test("a merged task whose agent still works says merged", async () => {
+  const { settle, row } = await boot();
+  store.updateTask(ID, {
+    agent_state: "working",
+    merged_at: NOW.toISOString(),
+  });
+  await settle();
+  expect(row()[2]).toContain("merged, agent working");
 });
 
 // The ▸ on the selected row sits beside its lane mark, not over it, so a

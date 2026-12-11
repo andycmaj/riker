@@ -1,8 +1,7 @@
 // What every rail row shares: the two-line layout (bar, mark, title, ref;
-// bar, chip, sub line), or one line for a row nested under a task's (bar,
-// mark, title, its chip in parens), and what a task's row says of where it
-// stands. Each
-// kind of row (rail.tsx's RailRow, ReviewRailRow, WinRailRow) works out its
+// bar, chip, sub line; a third, the detail, when there is one), or one line
+// for a row nested under a task's (bar, mark, title, its chip in parens),
+// and what a task's row says of where it stands. Each kind of row (rail.tsx's RailRow, ReviewRailRow, WinRailRow) works out its
 // own RowView and draws it here.
 
 import { For, Show, type Accessor } from "solid-js";
@@ -51,6 +50,9 @@ export interface RowView {
   words?: { text: string; color: ThemeColor }[];
   // One line: the title then the chip, `(chip)`, and no sub line.
   oneLine?: boolean;
+  // A third line, under the sub line: what the row's lane mark cannot say
+  // (who blocks it, why its agent stopped, the guide's stage).
+  detail?: { text: string; color: ThemeColor };
 }
 
 // Two cells for urgent: ‼ is drawn as a wide emoji by some terminals.
@@ -91,21 +93,29 @@ export function blankView(theme: Theme): RowView {
 
 // What a task's row says of where it stands, whichever row draws it: its
 // bars, mark, priority and tags, its age, and the word for its lane (or
-// the action or start running on it). `busy` is when that word stands
-// alone on the sub line.
+// the action or start running on it). `busy` is when that word is an
+// action or start. `detail` is the word when it says more than the lane's
+// mark does, for a task row's third line; null leaves the row two lines.
 export interface TaskStanding {
   view: Omit<RowView, "title" | "sub">;
   age: string;
   word: string;
   busy: boolean;
+  detail: string | null;
 }
 
-export function useTaskStanding(): (
-  item: TaskItem,
-  theme: Theme,
-) => TaskStanding {
+interface TaskWord {
+  word: string;
+  busy: boolean;
+  detail: string | null;
+  acting: ReturnType<typeof actionRailWord>;
+  starting: boolean;
+}
+
+// The word a task's row says, without drawing it: the rail reads `detail`
+// to know which rows take three lines.
+export function useTaskWord(): (item: TaskItem) => TaskWord {
   const riker = useRiker();
-  const metaOf = useLaneMeta();
   // What its lane says, with the one fact that lane is about: which tasks
   // block it, why its agent stopped, that it landed while its agent works.
   const laneWord = (item: TaskItem) => {
@@ -128,8 +138,7 @@ export function useTaskStanding(): (
         : "ready: yours to close";
     }
     // Working outranks merged (an agent that landed its branch is often
-    // still writing its note), so the word carries the merge; first, so a
-    // cut sub line keeps it.
+    // still writing its note), so the word carries the merge.
     if (item.lane === Lane.working && item.task.merged_at) {
       return "merged, agent working";
     }
@@ -147,15 +156,10 @@ export function useTaskStanding(): (
     }
     return LANE_META[item.lane].word;
   };
-  return (item, theme) => {
-    const now = riker.now();
-    const meta = metaOf(item.lane);
-    const working =
-      item.task.agent_state === AgentState.working &&
-      item.lane === Lane.working;
+  return (item) => {
     // A task action running on it (the guide) says where it is, in
     // place of its lane's word; then, for a while, that it ended.
-    const acting = actionRailWord(riker.actionTurn(item.task.id), now);
+    const acting = actionRailWord(riker.actionTurn(item.task.id), riker.now());
     // A start in flight says so until the agent is up: nothing else on
     // the row moves yet, and a second s would be refused.
     const starting = riker.isStarting(item.task.id);
@@ -166,10 +170,37 @@ export function useTaskStanding(): (
         : item.slipped
           ? "slipped"
           : laneWord(item);
+    return {
+      word,
+      busy: Boolean(acting || starting),
+      detail: word === LANE_META[item.lane].word ? null : word,
+      acting,
+      starting,
+    };
+  };
+}
+
+export function useTaskStanding(): (
+  item: TaskItem,
+  theme: Theme,
+) => TaskStanding {
+  const riker = useRiker();
+  const metaOf = useLaneMeta();
+  const wordOf = useTaskWord();
+  return (item, theme) => {
+    const now = riker.now();
+    const meta = metaOf(item.lane);
+    const working =
+      item.task.agent_state === AgentState.working &&
+      item.lane === Lane.working;
+    const { word, busy, detail, acting, starting } = wordOf(item);
     const age =
       item.lane === Lane.later && item.task.remind_at
         ? ageLabel(item.task.remind_at, now)
         : ageLabel(item.at, now);
+    const markColor = acting?.failed
+      ? theme.error
+      : toneColor(theme, meta.tone);
     return {
       view: {
         bar: item.slipped ? theme.error : toneColor(theme, meta.tone),
@@ -179,7 +210,7 @@ export function useTaskStanding(): (
           theme.textMuted,
         mark:
           working || starting || acting?.running ? riker.spinner() : meta.mark,
-        markColor: acting?.failed ? theme.error : toneColor(theme, meta.tone),
+        markColor,
         titleColor: item.priority === "urgent" ? theme.error : theme.text,
         prio: PRIORITY_MARK[item.priority]
           ? {
@@ -188,17 +219,20 @@ export function useTaskStanding(): (
             }
           : undefined,
         tags: item.tags.map((t) => TAG_MARK[t]).join(""),
+        detail: detail
+          ? { text: detail, color: item.slipped ? theme.error : markColor }
+          : undefined,
       },
       age,
       word,
-      busy: Boolean(acting || starting),
+      busy,
+      detail,
     };
   };
 }
 
 // A task row's sub line: its ref first, which the owner names tasks by, so
-// a cut line keeps it, then what follows (its age and where it came from,
-// or the one word for an action or start running on it).
+// a cut line keeps it, then its age and where it came from.
 export function taskSub(id: number, rest: string[]): string {
   return [taskRef(id), ...rest].filter(Boolean).join(" ");
 }
@@ -328,6 +362,16 @@ export function RailRowShell(
               </Show>
             </Show>
           </box>
+        </Show>
+        <Show when={!view().oneLine && view().detail}>
+          {(detail: Accessor<{ text: string; color: ThemeColor }>) => (
+            <box flexDirection="row" gap={1}>
+              <text bg={view().bar2}> </text>
+              <text fg={lit() ? selFg() : detail().color}>
+                {truncate(detail().text, subWidth())}
+              </text>
+            </box>
+          )}
         </Show>
       </box>
     </box>

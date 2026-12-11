@@ -207,7 +207,9 @@ Tests live beside their package (`packages/<name>/test/`).
   `reopen` or relink stays. Rows under
   Wins are `components/win-rail-row.tsx`: no project or channel on the
   sub line. A task row's sub line is its ref, age and source
-  (`taskSub`): the lane is its bar and mark, never a word there. Every row draws through `components/rail-row-shell.tsx`. The Canvas's header shows them (marked
+  (`taskSub`): the lane is its bar and mark, never a word there; what
+  the mark cannot say (blocked by, stopped: why, the guide's stage) is a
+  third line only when there is one (`useTaskWord`, counted by `rowsOf`). Every row draws through `components/rail-row-shell.tsx`. The Canvas's header shows them (marked
   stale when the last read failed). `P` opens ghdash in the Canvas
   (`components/use-pr-dash.tsx`) on the PR row under the cursor, else
   the task's one PR, else asks which.

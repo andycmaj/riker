@@ -328,6 +328,13 @@ export class GithubClient {
       args.push(typeof v === "number" ? "-F" : "-f", `${k}=${v}`);
     }
     const res = await this.call(GhBudget.graphql, args, options);
+    // A query that ran past GitHub's timeout has come back empty: say so,
+    // where JSON.parse would say only "Unexpected EOF".
+    if (!res.body.trim()) {
+      throw new Error(
+        `GitHub GraphQL answered empty (HTTP ${res.status ?? "?"}, likely a timeout)`,
+      );
+    }
     return JSON.parse(res.body) as unknown;
   }
 

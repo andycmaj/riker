@@ -285,8 +285,8 @@ describe("a task's PR at its turn's end", () => {
 });
 
 describe("what one poll costs", () => {
-  test("a quiet poll on many PRs: login and teams once a process, notifications once, 25 PRs a query", async () => {
-    for (let n = 1; n <= 60; n++) {
+  test("a quiet poll on many PRs: login and teams once a process, notifications once, 10 PRs a query", async () => {
+    for (let n = 1; n <= 30; n++) {
       prTask(n);
     }
     const { github, calls } = fakeGithub({ prs: open });

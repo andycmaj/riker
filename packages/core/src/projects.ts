@@ -318,6 +318,10 @@ export async function startTask(
 
     let cwd = task.worktree;
     let branch = task.branch;
+    // A review reads the PR: worktrunk's hooks (deps, a Tilt slot) are for
+    // an agent that builds, and are most of the time a worktree takes.
+    const hooks = !opts.review;
+    let setupWarning: string | null = null;
     if (!cwd && path && !opts.noWorktree) {
       branch = opts.branch ?? task.branch ?? defaultBranch(task);
       // pr:N and branches that exist are switched to; anything else is new.
@@ -328,9 +332,12 @@ export async function startTask(
         path,
         branch,
         !(await branchThere(path, branch)),
+        hooks,
       );
       cwd = made.path;
       branch = made.branch;
+    } else if (cwd && hooks && task.worktree_bare) {
+      setupWarning = await setupBareWorktree(task, project, cwd);
     }
     // A worktree an action made before the project existed (ensureCheckout).
     if (cwd && task.repo) {
@@ -373,7 +380,9 @@ export async function startTask(
       session: row,
       windowId: window.id,
       project,
-      ...(ready?.warning ? { warning: ready.warning } : {}),
+      ...(ready?.warning || setupWarning
+        ? { warning: [setupWarning, ready?.warning].filter(Boolean).join("; ") }
+        : {}),
     };
   } catch (err) {
     log.error("start failed", { task: taskId, err });
@@ -398,7 +407,7 @@ function dropGoneWorktree(task: TaskRow): TaskRow {
     role: TurnRole.trigger,
     body: `Its worktree ${task.worktree} was gone: making it again${task.branch ? ` on ${task.branch}` : ""}.`,
   });
-  store.updateTask(task.id, { worktree: null });
+  store.updateTask(task.id, { worktree: null, worktree_bare: 0 });
   return store.getTask(task.id)!;
 }
 
@@ -408,6 +417,8 @@ function branchThere(path: string, branch: string): Promise<boolean> {
     : mux().branchExists(path, branch);
 }
 
+// hooks: false makes it with worktrunk's hooks skipped (a checkout only
+// read), and marks the task so a coding start runs them first.
 async function makeWorktree(
   config: RikerConfig,
   task: TaskRow,
@@ -415,20 +426,52 @@ async function makeWorktree(
   path: string,
   branch: string,
   create: boolean,
+  hooks: boolean,
 ): Promise<{ path: string; branch: string }> {
   const made = await mux().worktree({
     command: config.worktreeCommand,
     repoPath: path,
     branch,
     create,
-    env: rikerEnv(task, project, branch),
+    hooks,
+    env: {
+      ...rikerEnv(task, project, branch),
+      ...(hooks ? {} : { [envName("SKIP_HOOKS")]: "1" }),
+    },
   });
   const out = { path: made.path, branch: made.branch ?? branch };
-  store.updateTask(task.id, { branch: out.branch, worktree: out.path });
+  // wt switch answers the main checkout when its branch is out there: the
+  // owner's own, set up already and never Riker's to set up.
+  const bare =
+    !hooks && mux().inspectCheckout(out.path).kind === "worktree" ? 1 : 0;
+  store.updateTask(task.id, {
+    branch: out.branch,
+    worktree: out.path,
+    worktree_bare: bare,
+  });
   if (project && task.repo) {
     store.addProjectRepo(project.id, task.repo);
   }
   return out;
+}
+
+// A worktree made for a review, now wanted by an agent that builds: its
+// pre-start hooks run first. Best effort, like the hooks themselves: a
+// failure is the owner's to hear, and the agent starts anyway.
+async function setupBareWorktree(
+  task: TaskRow,
+  project: ProjectRow | null,
+  cwd: string,
+): Promise<string | null> {
+  try {
+    await mux().setupWorktree(cwd, rikerEnv(task, project, task.branch));
+    store.updateTask(task.id, { worktree_bare: 0 });
+    return null;
+  } catch (err) {
+    log.warn("worktree setup failed", { task: task.id, err });
+    const why = err instanceof Error ? err.message : String(err);
+    return `its worktree's setup hooks failed (${why}): run wt hook pre-start there`;
+  }
 }
 
 export type CheckoutResult =
@@ -479,7 +522,16 @@ export async function ensureCheckout(
       };
     }
     const project = task.project_id ? store.getProject(task.project_id) : null;
-    const made = await makeWorktree(config, task, project, path, branch, false);
+    // Only read (the guide on a review): worktrunk's hooks are skipped.
+    const made = await makeWorktree(
+      config,
+      task,
+      project,
+      path,
+      branch,
+      false,
+      false,
+    );
     const said = store.addTurn({
       taskId,
       role: TurnRole.trigger,
@@ -529,7 +581,11 @@ export async function undoCheckout(
     }
   }
   store.batch(() => {
-    store.updateTask(taskId, { worktree: null, branch: made.branch });
+    store.updateTask(taskId, {
+      worktree: null,
+      worktree_bare: 0,
+      branch: made.branch,
+    });
     store.deleteTurn(made.turnId);
   });
   log.info("checkout taken back", { task: taskId });
@@ -653,11 +709,11 @@ export async function closeTask(
   // refuses it anyway). One already gone has nothing left to remove.
   const at = task.worktree ? mux().inspectCheckout(task.worktree).kind : null;
   if (at === "checkout" || at === "missing") {
-    store.updateTask(taskId, { worktree: null });
+    store.updateTask(taskId, { worktree: null, worktree_bare: 0 });
   } else if (task.worktree && task.branch && path) {
     try {
       await mux().removeWorktree(path, task.branch);
-      store.updateTask(taskId, { worktree: null });
+      store.updateTask(taskId, { worktree: null, worktree_bare: 0 });
     } catch (err) {
       result.warnings.push(
         `worktree kept: ${err instanceof Error ? err.message : String(err)}`,

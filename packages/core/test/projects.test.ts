@@ -3,7 +3,14 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { paths } from "../src/paths";
 import { DEFAULT_CONFIG, mergeConfig } from "../src/config";
-import { fillTemplate, parseWorktree, setMux, windowCommand } from "../src/mux";
+import {
+  fillTemplate,
+  parseWorktree,
+  setMux,
+  windowCommand,
+  worktreeArgv,
+} from "../src/mux";
+import type { ReviewStart } from "../src/pr-head";
 import { shellQuote } from "../src/self";
 import {
   adoptSession,
@@ -43,6 +50,23 @@ beforeEach(() => {
   setMux(fake);
 });
 
+// A PR asked of the owner. Its head cannot be read (fake paths, no git),
+// which the start says and goes on past.
+const REVIEW: ReviewStart = {
+  head: {
+    pr: {
+      repo: "acme/api",
+      number: 12,
+      url: "https://github.com/acme/api/pull/12",
+    },
+    source: {
+      head: () => Promise.reject(new Error("no GitHub in tests")),
+    },
+    rewrite: true,
+  },
+  base: "main",
+};
+
 function codingTask(
   repo: string | null = "acme/api",
   title = "Fix login redirect",
@@ -81,6 +105,27 @@ describe("helpers", () => {
       "json",
       "-y",
     ]);
+    const w = {
+      command: DEFAULT_CONFIG.worktreeCommand,
+      repoPath: "/src/api",
+      branch: "x",
+      create: false,
+      env: {},
+    };
+    const values = { repo_path: "/src/api", create: "", branch: "x" };
+    expect(worktreeArgv({ ...w, hooks: true }, values)).not.toContain(
+      "--no-hooks",
+    );
+    expect(worktreeArgv({ ...w, hooks: false }, values).at(-1)).toBe(
+      "--no-hooks",
+    );
+    // A command of the owner's own is told by env, not a flag it may refuse.
+    expect(
+      worktreeArgv(
+        { ...w, command: "my-wt {repo_path} {branch}", hooks: false },
+        values,
+      ),
+    ).toEqual(["my-wt", "/src/api", "x"]);
     expect(
       parseWorktree(
         '{"action":"created","branch":"feat-x","path":"/src/api.x","created_branch":true}',
@@ -275,6 +320,67 @@ describe("starting a task", () => {
     const c = codingTask("acme/api", "New thing");
     await startTask(config(), c.id);
     expect(fake.worktrees[2].create).toBe(true);
+  });
+
+  test("a coding start runs worktrunk's hooks; a review start skips them", async () => {
+    const t = codingTask();
+    await startTask(config(), t.id);
+    expect(fake.worktrees[0].hooks).toBe(true);
+    expect(fake.worktrees[0].env.RIKER_SKIP_HOOKS).toBeUndefined();
+    expect(store.getTask(t.id)!.worktree_bare).toBe(0);
+
+    const r = codingTask("acme/api", "Review it");
+    await startTask(config(), r.id, { branch: "pr:12", review: REVIEW });
+    expect(fake.worktrees[1].hooks).toBe(false);
+    expect(fake.worktrees[1].env.RIKER_SKIP_HOOKS).toBe("1");
+    expect(store.getTask(r.id)!.worktree_bare).toBe(1);
+    expect(fake.setUp).toHaveLength(0);
+  });
+
+  test("a coding start in a review's worktree runs the skipped hooks once", async () => {
+    const r = codingTask("acme/api", "Review it");
+    await startTask(config(), r.id, { branch: "pr:12", review: REVIEW });
+    const path = store.getTask(r.id)!.worktree!;
+    await fake.killWindow(fake.windows[0].id);
+
+    // Another review start there still needs nothing set up.
+    await startTask(config(), r.id, { review: REVIEW });
+    expect(fake.setUp).toHaveLength(0);
+    await fake.killWindow(fake.windows.at(-1)!.id);
+
+    const started = await startTask(config(), r.id);
+    expect(started.type).toBe("started");
+    expect(fake.setUp).toEqual([
+      { path, env: expect.objectContaining({ RIKER: "1" }) },
+    ]);
+    expect(fake.worktrees).toHaveLength(1);
+    expect(store.getTask(r.id)!.worktree_bare).toBe(0);
+    await fake.killWindow(fake.windows.at(-1)!.id);
+    await startTask(config(), r.id);
+    expect(fake.setUp).toHaveLength(1);
+  });
+
+  test("setup hooks that fail warn, and the agent starts anyway", async () => {
+    const r = codingTask("acme/api", "Review it");
+    await startTask(config(), r.id, { branch: "pr:12", review: REVIEW });
+    await fake.killWindow(fake.windows[0].id);
+    fake.setupFails = "pnpm install failed";
+    const started = await startTask(config(), r.id);
+    expect(started).toMatchObject({
+      type: "started",
+      warning: expect.stringContaining("pnpm install failed"),
+    });
+    expect(store.getTask(r.id)!.worktree_bare).toBe(1);
+  });
+
+  test("a review that lands on the main checkout leaves it unmarked", async () => {
+    fake.checkouts.set("/src/api.pr-head-12", {
+      kind: "checkout",
+      repos: ["acme/api"],
+    });
+    const r = codingTask("acme/api", "Review it");
+    await startTask(config(), r.id, { branch: "pr:12", review: REVIEW });
+    expect(store.getTask(r.id)!.worktree_bare).toBe(0);
   });
 
   test("an unmapped repo asks for its path; declining works in scratch", async () => {

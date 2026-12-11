@@ -122,6 +122,10 @@ export interface TaskRow {
   // Set once the task has a worktree; (repo, branch) is how a PR finds it.
   branch: string | null;
   worktree: string | null;
+  // 1 when that worktree was made with worktrunk's hooks skipped (a checkout
+  // only read): a coding start runs its pre-start hooks first. Optional:
+  // rows built by hand may leave it out.
+  worktree_bare?: number;
   // The task this one was made from (a handoff), which hears when it ends.
   from_task_id: number | null;
   // The project goal this task works toward.

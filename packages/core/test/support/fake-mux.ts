@@ -29,6 +29,9 @@ export class FakeMux implements Mux {
   splitFocus = new Set<string>();
   switched: string[] = [];
   removeFails: string | null = null;
+  // Worktrees whose skipped pre-start hooks were run (setupWorktree).
+  setUp: { path: string; env: Record<string, string> }[] = [];
+  setupFails: string | null = null;
   tagFails: string | null = null;
   branches = new Set<string>();
   // Checkouts deleted after they were mapped.
@@ -286,6 +289,16 @@ export class FakeMux implements Mux {
       this.checkouts.set(path, { kind: "worktree", main: w.repoPath });
     }
     return { path, branch };
+  }
+
+  async setupWorktree(
+    path: string,
+    env: Record<string, string>,
+  ): Promise<void> {
+    if (this.setupFails) {
+      throw new Error(this.setupFails);
+    }
+    this.setUp.push({ path, env });
   }
 
   async removeWorktree(repoPath: string, branch: string): Promise<void> {

@@ -196,6 +196,13 @@ export function useTaskStanding(): (
   };
 }
 
+// A task row's sub line: its ref first, which the owner names tasks by, so
+// a cut line keeps it, then what follows (its age and where it came from,
+// or the one word for an action or start running on it).
+export function taskSub(id: number, rest: string[]): string {
+  return [taskRef(id), ...rest].filter(Boolean).join(" ");
+}
+
 // The highlight is the cursor while the rail has focus, and the selected row
 // while it does not (tilt-tui's focused/unfocused selection). The selected
 // row carries a ▸ in the gutter, beside its mark rather than in

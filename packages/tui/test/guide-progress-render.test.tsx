@@ -112,13 +112,13 @@ test("a guide in batches shows its stage on the rail and the Canvas", async () =
 
   await until(3);
   let shown = await frame("first three batches sent");
-  expect(railRow(shown)).toContain("guide: batches 0/5 done, 3 running");
+  expect(railRow(shown)).toContain("RIKER-0006 guide: batches 0/5 done");
   expect(shown).toContain("▸ batches 0/5 done, 3 running");
 
   letGo();
   await until(2);
   shown = await frame("three batches back, two sent");
-  expect(railRow(shown)).toContain("guide: batches 3/5 done, 2 running");
+  expect(railRow(shown)).toContain("RIKER-0006 guide: batches 3/5 done");
   expect(shown).toContain("▸ batches 3/5 done, 2 running");
 
   letGo();
@@ -129,14 +129,14 @@ test("a guide in batches shows its stage on the rail and the Canvas", async () =
   letGo();
   await until(1);
   shown = await frame("saving");
-  expect(railRow(shown)).toContain("guide: saving to Plannotator");
+  expect(railRow(shown)).toContain("RIKER-0006 guide: saving");
   expect(shown).toContain("▸ saving to Plannotator");
 
   letGo();
   expect((await started.done).ok).toBe(true);
   shown = await frame("done");
   expect(railRow(shown)).toContain("guide done");
-  expect(shown).toMatch(/CSV import fails on a.*RIKER-0006/);
+  expect(railRow(shown)).toMatch(/\sRIKER-0006 /);
   expect(railRow(shown)).not.toContain("running");
   expect(shown).not.toContain("▸ saving to Plannotator");
   expect(shown).toContain("Big change");

@@ -8,7 +8,7 @@ import { installFixture } from "@riker/fixtures/demo";
 import * as store from "@riker/core/store";
 import { frozenClock } from "@riker/core/test/support/clock";
 
-const NOW = frozenClock();
+frozenClock();
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -59,7 +59,9 @@ test("a row's lane follows writes from this process and from another", async () 
   store.updateTask(ID, { agent_state: "idle" });
   await settle();
   expect(row()[0]).toContain("◇");
-  expect(row()[1]).toContain("agent idle");
+  // The lane is the mark; the sub line is its ref and age, unchanged.
+  expect(row()[1]).toMatch(/\sRIKER-0005 \S+\s*$/);
+  expect(row()[1]).not.toContain("agent");
 
   // As an agent's hook through riker-tools would: its own connection.
   const proc = Bun.spawnSync(
@@ -75,8 +77,7 @@ test("a row's lane follows writes from this process and from another", async () 
   expect(proc.exitCode).toBe(0);
   await settle(600);
   expect(row()[0]).toContain("◆");
-  // The ref leaves too little room for the whole word.
-  expect(row()[1]).toContain("agent wait");
+  expect(row()[1]).not.toContain("agent");
 });
 
 // The ▸ on the selected row sits beside its lane mark, not over it, so a
@@ -97,15 +98,4 @@ test("the selected row keeps its lane mark beside the ▸", async () => {
   await settle();
   expect(row()[0]).toContain("▸");
   expect(row()[0]).toContain("◇");
-});
-
-// Working outranks merged; the word still says it landed.
-test("a merged task whose agent still works says merged", async () => {
-  const { settle, row } = await boot();
-  store.updateTask(ID, {
-    agent_state: "working",
-    merged_at: NOW.toISOString(),
-  });
-  await settle();
-  expect(row()[1]).toContain("merged, ag");
 });

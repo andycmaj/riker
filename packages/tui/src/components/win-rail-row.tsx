@@ -1,14 +1,14 @@
 // A row under Wins: today's focus, kept short. It leaves out the project
 // (and where the task came from), which took the sub line's room, so the
-// line is its age and its lane's word. A Code Review Win is titled as its
-// Code Review row is, with no task ref.
+// line is its ref and age. A Code Review Win is titled as its Code Review
+// row is, with no task ref.
 
 import { createMemo } from "solid-js";
 import { reviewTitle } from "@riker/core/rail";
-import { taskRef } from "@riker/core/rows";
 import {
   blankView,
   RailRowShell,
+  taskSub,
   useTaskStanding,
   type RowProps,
   type RowView,
@@ -27,8 +27,11 @@ export function WinRailRow(props: RowProps) {
       title: item.review
         ? reviewTitle(item.task.title, item.reviewPr)
         : item.task.title,
-      sub: busy ? word : `${age} · ${word}`,
-      ref: item.review ? undefined : taskRef(item.task.id),
+      sub: item.review
+        ? busy
+          ? word
+          : age
+        : taskSub(item.task.id, busy ? [word] : [age]),
     };
   });
   return <RailRowShell {...props} view={view()} indent={0} />;

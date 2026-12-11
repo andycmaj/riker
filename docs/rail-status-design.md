@@ -276,12 +276,16 @@ then the agent at rest, then whose it is.
 `saved` and the old `blocked` lane go. The legend reads `LANE_META`, so it
 follows. A lane with a `nerdMark` shows it only where the font is a Nerd
 Font (`laneMeta`, `core/glyphs.ts`: config `nerdFont`, else one installed),
-and its plain `mark` elsewhere. The title line ends with the task's ref,
-whole: the owner names tasks by it, so a long title is cut first. A sub
-line reads age, where it came from, then the lane's word, cut at its end.
+and its plain `mark` elsewhere. A task's sub line reads its ref (the owner
+names tasks by it, so it comes first and is never cut), its age and where
+it came from (its project for a row out of its project): `RIKER-0123 3h
+slack`. The lane is the row's bar and mark, never a word on the sub line;
+only an action or start running on it says so there, after the ref.
 A task's PRs are rows of their own under it, one step in, one line each
-(`repo#N (chip)`), so the task's row wears none. A blocked row's sub line names its blockers (`blocked by
-AUG-0012`); a stopped row's says why it ended; a ready row's says
+(`repo#N (chip)`), so the task's row wears none. A Code Review row has
+no ref and ends its sub line with the lane's word (`useTaskStanding`): a
+blocked one names its blockers (`blocked by AUG-0012`); a stopped one's
+says why it ended; a ready row's says
 `yours to close` or `its agent closed it`; a working row whose task is
 already merged says `merged, agent working` (working outranks merged: an
 agent that landed its branch is often still writing its note). The selected
@@ -373,8 +377,8 @@ Marks that change neither lifecycle nor agent state:
     the owner's focus.
   - A Win is listed under Wins and stays where it sits (its project, Code
     Reviews, For later): see **Listed twice** below. Under Wins it is not
-    nested, and its sub line is only its age and its lane's word (no
-    project chip or channel: the row stays short); in its project it wears
+    nested, and its sub line is only its ref and age (no project chip
+    or channel: the row stays short); in its project it wears
     `★`. It keeps
     its lane mark. A Win done today stays under Wins so the day's box shows
     progress (its only row: a done task has no other); the heading says

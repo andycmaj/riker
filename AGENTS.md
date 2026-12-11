@@ -184,7 +184,7 @@ Tests live beside their package (`packages/<name>/test/`).
   GraphQL query; a task is merged once every work PR not closed is. On
   the rail each PR is a child row under its task's, one step in, one
   line: `repo#N (chip)` (copies keyed `t<id>/<PR key>`), so the task's
-  row keeps its width for its title and ref; no blank line parts a task's
+  row keeps its width for its title; no blank line parts a task's
   row from its children. A Slack thread the task `follows` is a
   child row the same way (`core/followed.ts`). Each child row leads with
   its source's devicon (`SOURCE_MARK`, a plain mark without a Nerd Font).
@@ -206,7 +206,8 @@ Tests live beside their package (`packages/<name>/test/`).
   left alone, and the PRs it settled are kept in kv so the owner's
   `reopen` or relink stays. Rows under
   Wins are `components/win-rail-row.tsx`: no project or channel on the
-  sub line. Every row draws through `components/rail-row-shell.tsx`. The Canvas's header shows them (marked
+  sub line. A task row's sub line is its ref, age and source
+  (`taskSub`): the lane is its bar and mark, never a word there. Every row draws through `components/rail-row-shell.tsx`. The Canvas's header shows them (marked
   stale when the last read failed). `P` opens ghdash in the Canvas
   (`components/use-pr-dash.tsx`) on the PR row under the cursor, else
   the task's one PR, else asks which.

@@ -49,7 +49,6 @@ import {
 import { prChip } from "@riker/core/pr";
 import { REVIEW_MARK, ReviewState } from "@riker/core/reviews";
 import type { Tone } from "@riker/core/lanes";
-import { taskRef } from "@riker/core/rows";
 import { AgentState, Kind } from "@riker/core/types";
 import { nerdFont } from "@riker/core/glyphs";
 import {
@@ -67,6 +66,7 @@ import {
   PRIORITY_MARK,
   RAIL_WIDTH,
   RailRowShell,
+  taskSub,
   useTaskStanding,
   type RowProps,
   type RowView,
@@ -793,17 +793,18 @@ function RailRow(props: RowProps) {
         return {
           ...view,
           title: item.task.title,
-          // Its PRs are rows of their own under it. A copy under Wins is out
-          // of its project: it names it. The line is cut at its end, so the
-          // lane's word comes last.
-          sub: busy
-            ? word
-            : [
-                age,
-                (!props.nested && project) || CHANNEL_WORD[item.task.channel],
-                word,
-              ].join(" · "),
-          ref: taskRef(item.task.id),
+          // Its PRs are rows of their own under it. A copy out of its
+          // project names it in place of the channel. The lane is the bar
+          // and mark; only an action or start running on it is a word here.
+          sub: taskSub(
+            item.task.id,
+            busy
+              ? [word]
+              : [
+                  age,
+                  (!props.nested && project) || CHANNEL_WORD[item.task.channel],
+                ],
+          ),
         };
       }
       // A PR lens row has its own component (mine-pr-rail-row.tsx).

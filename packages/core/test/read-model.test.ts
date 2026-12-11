@@ -231,6 +231,7 @@ describe("read model", () => {
       proposals: (r) => r.proposals(plain.id),
       project: (r) => r.project(project.id),
       projects: (r) => r.projects(),
+      projectsById: (r) => r.projectsById(),
       projectLinks: (r) => r.projectLinks(project.id),
       projectSummary: (r) => r.projectSummary(project),
       projectProgress: (r) => r.projectProgress(project),

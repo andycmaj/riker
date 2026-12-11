@@ -788,7 +788,7 @@ function RailRow(props: RowProps) {
         }
         const { view, age, word, busy } = standing(item, theme());
         const project = projectChip(
-          item.task.project_id ? riker.project(item.task.project_id) : null,
+          item.task.project_id ? riker.projectOf(item.task.project_id) : null,
         );
         return {
           ...view,

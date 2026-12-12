@@ -17,7 +17,8 @@ From the owner's answers:
 1. **Two kinds of project.** A plan-driven project has one living plan,
    and what it is for is the plan's opening. A bucket (misc, support,
    triage, bugs) has no plan: it holds tasks, and a brief never said much
-   about one anyway. Projects lose their brief.
+   about one anyway. Projects lose their brief. A project is plan-driven
+   exactly when its plan file is there and not empty; no column says so.
 2. **One living plan per plan-driven project.** Its canonical copy is a
    Riker file, `RIKER_HOME/projects/<slug>/plan.md`, beside the journal. A
    project may later bind its plan to a repo file or an external doc
@@ -183,7 +184,5 @@ bucket has no Plan tab.
 
 ## Open questions
 
-1. A bucket or a plan: does a project say which (a column), or is it a
-   plan-driven project exactly when its plan file is not empty?
-2. The repo copy in slice 4: which task's branch carries the commit, and
+1. The repo copy in slice 4: which task's branch carries the commit, and
    does a manager write grant replace that?

@@ -45,6 +45,9 @@ export function rikerHome(): string {
   return !home || home === legacyHome() ? defaultHome() : home;
 }
 
+// The pid of the Riker running on a home (core/home-lock.ts).
+export const LOCK_FILE = `${CMD}.pid`;
+
 export const paths = {
   home: () => rikerHome(),
   db: () => join(rikerHome(), `${CMD}.db`),
@@ -65,7 +68,7 @@ export const paths = {
   // Perf counters (core/perf.ts): its own file, so recording them never
   // moves riker.db's data_version and wakes the TUI or the engine.
   perfDb: () => join(rikerHome(), "perf.db"),
-  lock: () => join(rikerHome(), `${CMD}.pid`),
+  lock: () => join(rikerHome(), LOCK_FILE),
 };
 
 export function ensureHome(): void {

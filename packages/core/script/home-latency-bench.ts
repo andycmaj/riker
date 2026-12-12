@@ -12,11 +12,11 @@
 // compare. Only the Assistant's calls reach claude; a move that would start a
 // task's agent gets a canned answer.
 
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { AgentPool } from "../src/agents";
+import { removeAtExit, scratchHome } from "../src/scratch-home";
 import { claudeBrain, setBrain, type BrainResult } from "../src/brain";
 import { DEFAULT_CONFIG, fixedConfig } from "../src/config";
 import { openDb, useDb } from "../src/db";
@@ -54,7 +54,8 @@ const grants = values.grants ? values.grants.split(",") : [];
 setToolsEntry(resolve(import.meta.dir, "../../cli/src/riker-tools.ts"));
 setMux(new FakeMux());
 
-process.env.RIKER_HOME = mkdtempSync(join(tmpdir(), "riker-home-bench-"));
+process.env.RIKER_HOME = scratchHome("riker-home-bench-");
+removeAtExit(process.env.RIKER_HOME);
 useDb(openDb(paths.db()));
 ensureDocs();
 const rail = store.createProject({

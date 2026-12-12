@@ -6,10 +6,9 @@
 import { triagePlugin } from "@riker/triage";
 import { githubPlugin } from "@riker/github";
 import { slackPlugin } from "@riker/slack";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { envVar, inAgentEnv } from "@riker/core/brand";
 import { markNoticesSeen } from "@riker/core/notices";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setBrain, type BrainCall, type BrainResult } from "@riker/core/brain";
@@ -23,6 +22,12 @@ import type { MadeFile } from "@riker/core/files";
 import { setMux, TmuxMux } from "@riker/core/mux";
 import { setSender } from "@riker/core/outbound";
 import { defaultHome, paths } from "@riker/core/paths";
+import {
+  isScratchHome,
+  keepHome,
+  removeAtExit,
+  scratchHome,
+} from "@riker/core/scratch-home";
 import { DEMO_AGENT_SUBCOMMAND, scriptArgv } from "@riker/core/self";
 import { recordSpend } from "@riker/core/spend";
 import { EdgeKind } from "@riker/core/edges";
@@ -1105,26 +1110,36 @@ export async function demoBrain(call: BrainCall): Promise<BrainResult> {
   return done(null);
 }
 
-// A scratch home unless you named one. An agent's window carries Riker's own
-// RIKER_HOME (for riker-tools); a demo run there would reconcile Riker's live
-// sessions against the empty demo tmux server and mark every claude gone.
-// Your real home is never the demo's either.
+// A scratch home unless you named one (core/scratch-home.ts), which the run
+// removes at its end. An agent's window carries Riker's own RIKER_HOME (for
+// riker-tools); a demo run there would reconcile Riker's live sessions against
+// the empty demo tmux server and mark every claude gone. Your real home is
+// never the demo's either.
 export function demoHome(
   env: Record<string, string | undefined> = process.env,
   prefix = "riker-demo-",
 ): string {
   const named = envVar("HOME", env);
   if (named && !inAgentEnv(env) && resolve(named) !== resolve(defaultHome())) {
+    keepHome(named);
     return named;
   }
-  return mkdtempSync(join(tmpdir(), prefix));
+  return scratchHome(prefix);
+}
+
+// The run's home, removed when the run ends if Riker made it.
+export function useDemoHome(home: string): void {
+  process.env.RIKER_HOME = home;
+  if (isScratchHome(home)) {
+    removeAtExit(home);
+  }
 }
 
 export function installFixture(name: string): Engine {
   if (name !== "demo") {
     throw new Error(`unknown fixture "${name}" (try: demo)`);
   }
-  process.env.RIKER_HOME = demoHome();
+  useDemoHome(demoHome());
   useDb(openDb());
   // Coding agents run on a private tmux server, never your own.
   const config = fixedConfig({

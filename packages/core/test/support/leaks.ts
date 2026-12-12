@@ -3,8 +3,10 @@
 // folder is made under os.tmpdir(), which follows TMPDIR, and so is a demo
 // home. A test fails that leaves the settings below changed or a demo home
 // behind (installFixture made its own instead of the test's RIKER_HOME), and
-// the run fails when a process it started is still going at its end: an
-// orphaned editor server spins a core for days.
+// the run fails when a process it started is still going at its end (an
+// orphaned editor server spins a core for days) or when a riker-* folder
+// appeared in the real temp dir during it (a path resolved before TMPDIR
+// moved, or a child spawned without it).
 
 import { afterAll, afterEach } from "bun:test";
 import {
@@ -13,10 +15,13 @@ import {
   mkdtempSync,
   readdirSync,
   rmSync,
+  statSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { ENV_FLAG, LEGACY, envName } from "../../src/brand";
+import { CMD, ENV_FLAG, LEGACY, envName } from "../../src/brand";
+import { LOCK_FILE } from "../../src/paths";
+import { pidAlive, pidIn, SCRATCH_MARK } from "../../src/scratch-home";
 
 // Changes nothing and fails. A test that wants an editor sets its own and
 // puts this back.
@@ -27,9 +32,11 @@ const DEMO_PREFIXES = ["riker-demo-", "riker-sim-"];
 // (tui/src/terminal/pty-session.ts), so a test's last one may still be ending.
 const SETTLE_MS = 3000;
 
-const runs = join(tmpdir(), "riker-test-runs");
+export const realTmp = tmpdir();
+const runs = join(realTmp, "riker-test-runs");
 mkdirSync(runs, { recursive: true });
 sweepStale(runs);
+const rikerBefore = new Set(rikerNames());
 export const runDir = mkdtempSync(join(runs, `${process.pid}-`));
 process.env.TMPDIR = runDir;
 
@@ -64,14 +71,56 @@ afterAll(async () => {
     }
   }
   rmSync(runDir, { recursive: true, force: true });
+  const problems: string[] = [];
   if (left.length > 0) {
-    throw new Error(
+    problems.push(
       `processes the tests started were still running at the end (now killed):\n${left
         .map((p) => `  ${p.pid} ${p.command.slice(0, 160)}`)
         .join("\n")}`,
     );
   }
+  const strays = straysInRealTmp();
+  if (strays.length > 0) {
+    problems.push(
+      `folders appeared in the real temp dir (${realTmp}) during the run, ` +
+        `not under its own TMPDIR (another process running at the same time, ` +
+        `a test run on a branch without this check or an old demo, makes ` +
+        `them too):\n${strays.map((name) => `  ${name}`).join("\n")}`,
+    );
+  }
+  if (problems.length > 0) {
+    throw new Error(problems.join("\n"));
+  }
 });
+
+function rikerNames(): string[] {
+  try {
+    return readdirSync(realTmp).filter((name) => name.startsWith(`${CMD}-`));
+  } catch {
+    return [];
+  }
+}
+
+// New riker-* folders, but a home a live Riker or scratch run holds.
+function straysInRealTmp(): string[] {
+  return rikerNames().filter((name) => {
+    if (rikerBefore.has(name) || name === basename(runs)) {
+      return false;
+    }
+    const path = join(realTmp, name);
+    try {
+      if (!statSync(path).isDirectory()) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+    return ![LOCK_FILE, SCRATCH_MARK].some((file) => {
+      const pid = pidIn(join(path, file));
+      return pid !== null && pidAlive(pid);
+    });
+  });
+}
 
 // What the test changed of the above, each put back as it is reported.
 function changedEnv(): string[] {
@@ -150,17 +199,8 @@ function namesRun(command: string): boolean {
 function sweepStale(dir: string) {
   for (const name of readdirSync(dir)) {
     const pid = Number(name.split("-")[0]);
-    if (pid > 0 && !alive(pid)) {
+    if (pid > 0 && !pidAlive(pid)) {
       rmSync(join(dir, name), { recursive: true, force: true });
     }
-  }
-}
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
   }
 }

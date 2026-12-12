@@ -7,7 +7,7 @@
 import { triagePlugin } from "@riker/triage";
 import { githubConfig, githubPlugin, type GithubComment } from "@riker/github";
 import { slackConfig, slackPlugin } from "@riker/slack";
-import { watch, writeFileSync } from "node:fs";
+import { watch } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -35,10 +35,10 @@ import { paths } from "@riker/core/paths";
 import { DEMO_AGENT_SUBCOMMAND, scriptArgv } from "@riker/core/self";
 import * as store from "@riker/core/store";
 import { Kind, SpendRole, type TaskRow } from "@riker/core/types";
-import { demoBrain, demoHome } from "../demo";
+import { demoBrain, demoHome, useDemoHome } from "../demo";
 import { makeCheckout, repoRoot, worktreeFor } from "./checkout";
 import { applyEvent, playScenario, SCENARIOS } from "./events";
-import { linkOpened, POINTER } from "./link";
+import { linkOpened, pointAt } from "./link";
 import {
   emptyState,
   loadState,
@@ -162,7 +162,7 @@ export function installSim(opts: SimOptions): {
       `no scenario "${opts.scenario}" (one of ${Object.keys(SCENARIOS).join(", ")})`,
     );
   }
-  process.env.RIKER_HOME = demoHome(process.env, "riker-sim-");
+  useDemoHome(demoHome(process.env, "riker-sim-"));
   useDb(openDb());
   ensureDocs();
   markNoticesSeen();
@@ -170,7 +170,7 @@ export function installSim(opts: SimOptions): {
   // The onboarding interview is not what the sim is for.
   store.kvSet("onboard.offered", new Date().toISOString());
   const state = loadState(file).checkout ? loadState(file) : seed(file);
-  writeFileSync(POINTER, `${paths.home()}\n`);
+  pointAt(paths.home());
 
   const haiku = opts.brain === SimBrain.haiku;
   const config = fixedConfig({

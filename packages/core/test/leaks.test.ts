@@ -30,6 +30,7 @@ async function run(name: string, env: Record<string, string> = {}) {
     code,
     text: out + err,
     leftFolders: existsSync(runs) ? readdirSync(runs) : [],
+    inTmp: readdirSync(tmp),
   };
 }
 
@@ -60,6 +61,19 @@ test("a test that leaves a demo home fails, and the home is removed", async () =
   expect(result.code).toBe(1);
   expect(result.text).toContain("a demo home");
   expect(result.leftFolders).toEqual([]);
+}, 20_000);
+
+test("a riker folder left in the real temp dir fails the run", async () => {
+  const result = await run("real-tmp");
+  expect(result.code).toBe(1);
+  expect(result.text).toContain("folders appeared in the real temp dir");
+  expect(result.text).toContain("  riker-stray-1");
+  expect(result.text).not.toContain("riker-demo-held");
+  expect(result.inTmp.sort()).toEqual([
+    "riker-demo-held",
+    "riker-stray-1",
+    "riker-test-runs",
+  ]);
 }, 20_000);
 
 test("processes still running at the end fail the run and are killed", async () => {

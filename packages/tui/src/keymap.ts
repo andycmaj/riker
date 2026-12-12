@@ -66,6 +66,8 @@ export interface HelpCtx {
   canvasTabs?: boolean;
   // Of those tabs, the Updates show.
   updatesTab?: boolean;
+  // A project's Plan tab shows, and the Canvas has the keys.
+  planTab?: boolean;
   // An Inbox row: it made or joined a task (an idea: it is about one).
   inboxTask?: boolean;
   // An Inbox idea already approved or dismissed.
@@ -558,9 +560,16 @@ const taskActions: BindingSpec<HelpCtx>[] = [
   },
   {
     key: "p,p",
-    cmd: Commands.PLAN_READ,
+    cmd: Commands.PLAN_TAB,
     help: "plan",
-    desc: "read the project's plan, each step with its work (e there edits it in $EDITOR)",
+    desc: "the project's plan on its Canvas, each step with its work (again: its chat)",
+    relevant: inProject,
+  },
+  {
+    key: "p,E",
+    cmd: Commands.PLAN_EDIT,
+    help: "edit plan",
+    desc: "edit the project's plan in $EDITOR (a bucket: write its first)",
     relevant: inProject,
   },
   {
@@ -789,6 +798,13 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       key: "escape",
       cmd: Commands.BACK_TO_RAIL,
       desc: "back to the rail",
+    },
+    {
+      key: "return",
+      cmd: Commands.OPEN,
+      help: "its task",
+      desc: "Plan: select the step's task",
+      relevant: (c) => c.planTab === true,
     },
     {
       key: "space",

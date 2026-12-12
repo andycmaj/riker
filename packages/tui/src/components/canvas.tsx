@@ -3,8 +3,9 @@
 // coding agent's terminal is open, that terminal (or ghdash on its PR,
 // while the owner has that open), with the draft pinned above the box. A
 // tab the owner goes to (g,b g,n g,u) covers the agent until g,a.
-// Home, a project's manager and a System task are their chat. A coding
-// task has no box: its agent is talked to in its terminal.
+// Home, a project's manager and a System task are their chat; a project
+// with a plan has a Plan tab beside its chat (plan-tab.tsx). A coding task
+// has no box: its agent is talked to in its terminal.
 
 import { ReviewView } from "./review-view";
 import {
@@ -38,6 +39,7 @@ import {
 } from "@andycmaj/opentui-app";
 import { Commands } from "../commands";
 import { useRiker } from "../context/riker";
+import { useToast } from "../context/toast";
 import { useTerminals, type TermState } from "../context/terminals";
 import { backgroundWord, type Lane, type LaneMeta } from "@riker/core/lanes";
 import { proposalHeadline } from "@riker/core/knowledge";
@@ -63,6 +65,7 @@ import {
 } from "@riker/core/types";
 import { inTmux } from "@riker/core/driver";
 import { overseerCandidates } from "@riker/core/manager";
+import type { PlanReading } from "@riker/core/plan";
 import { timerLine } from "@riker/core/timers";
 import { TerminalHost } from "./agent-terminal";
 import {
@@ -76,6 +79,15 @@ import {
   TaskTabs,
 } from "./task-tabs";
 import { toggleEarlier } from "./updates-timeline";
+import {
+  movePlanCursor,
+  PlanTab,
+  ProjectTab,
+  projectTab,
+  ProjectTabBar,
+  setProjectTab,
+  stepTask,
+} from "./plan-tab";
 import { ActionCard, ChatTurn } from "./chat-turn";
 import { ChatBubbles, talksInBubbles } from "./chat-bubbles";
 import { actionTermId, unlessTyping, type TaskActions } from "./task-actions";
@@ -180,6 +192,7 @@ export function Canvas(props: {
   const terminals = useTerminals();
   const { isPaneFocused, setActivePane, sidebarVisible } = useFocus();
   const leave = () => setActivePane("rail");
+  const { showToast } = useToast();
   const dims = useTerminalDimensions();
   let pane: Renderable | undefined;
   let scrollRef: ScrollBoxRenderable | undefined;
@@ -233,16 +246,48 @@ export function Canvas(props: {
     }
     goToTab(t.id, tab);
   };
+  // The selected project's plan while its Plan tab shows.
+  const shownPlan = () => {
+    const i = item();
+    if (i?.type !== "project" || editor()) {
+      return null;
+    }
+    const reading = riker.plan(i.project.id);
+    return reading && projectTab(i.project.id) === ProjectTab.plan
+      ? { id: i.project.id, reading }
+      : null;
+  };
+  // j/k on the Plan move its cursor over the steps; anywhere else, scroll.
+  const onPlan = (to: number | "top" | "bottom", scroll: () => void) => () => {
+    const p = shownPlan();
+    if (!p || !movePlanCursor(p.reading, p.id, to)) {
+      scroll();
+    }
+  };
+  const openStep = () => {
+    const p = shownPlan();
+    if (!p) {
+      return false;
+    }
+    const t = stepTask(p.reading, p.id);
+    if (!t) {
+      showToast("No task on this step yet: ask the manager to make one.");
+      return;
+    }
+    riker.select(`t${t.id}`);
+  };
 
   useScope(
     "canvas",
     unlessTyping(
       {
-        [Commands.NAV_DOWN]: () => scrollRef?.scrollBy(2),
-        [Commands.NAV_UP]: () => scrollRef?.scrollBy(-2),
-        [Commands.NAV_TOP]: () => scrollRef?.scrollTo(0),
-        [Commands.NAV_BOTTOM]: () =>
+        [Commands.NAV_DOWN]: onPlan(1, () => scrollRef?.scrollBy(2)),
+        [Commands.NAV_UP]: onPlan(-1, () => scrollRef?.scrollBy(-2)),
+        [Commands.NAV_TOP]: onPlan("top", () => scrollRef?.scrollTo(0)),
+        [Commands.NAV_BOTTOM]: onPlan("bottom", () =>
           scrollRef?.scrollTo(scrollRef.scrollHeight),
+        ),
+        [Commands.OPEN]: openStep,
         [Commands.SCROLL_PAGEDOWN]: () => scrollRef?.scrollBy(0.8, "viewport"),
         [Commands.SCROLL_PAGEUP]: () => scrollRef?.scrollBy(-0.8, "viewport"),
         [Commands.BACK_TO_RAIL]: leave,
@@ -395,28 +440,58 @@ export function Canvas(props: {
         <Match when={item()?.type === "project" && item()}>
           {(i: Accessor<RailItem>) => {
             const p = () => i() as Extract<RailItem, { type: "project" }>;
-            const manager = () => riker.manager(p().project.id);
+            const id = () => p().project.id;
+            const manager = () => riker.manager(id());
+            const plan = () => shownPlan();
             return (
               <>
                 <ProjectView
                   item={p()}
                   width={width()}
-                  talking={Boolean(manager())}
+                  compact={Boolean(manager() || plan())}
                 />
-                <Show when={manager()}>
-                  {(m: Accessor<TaskRow>) => (
-                    <TaskChat
-                      task={m()}
-                      width={width()}
+                <Show when={riker.plan(id())}>
+                  {(r: Accessor<PlanReading>) => (
+                    <ProjectTabBar
+                      projectId={id()}
+                      counts={`${r().done}/${r().work.length}`}
+                    />
+                  )}
+                </Show>
+                <Show
+                  when={plan()}
+                  fallback={
+                    <Show
+                      when={manager()}
+                      fallback={<NoManager projectId={id()} />}
+                    >
+                      {(m: Accessor<TaskRow>) => (
+                        <TaskChat
+                          task={m()}
+                          width={width()}
+                          scrollRef={(r) => (scrollRef = r)}
+                        />
+                      )}
+                    </Show>
+                  }
+                >
+                  {(shown: Accessor<{ id: number; reading: PlanReading }>) => (
+                    <PlanTab
+                      projectId={shown().id}
+                      reading={shown().reading}
                       scrollRef={(r) => (scrollRef = r)}
+                      onOpen={(taskId) => riker.select(`t${taskId}`)}
                     />
                   )}
                 </Show>
                 <ChatInput
-                  draft={`p${p().project.id}`}
+                  draft={`p${id()}`}
                   placeholder={`Ask about ${p().project.name}, or tell its manager what to do... (@ names a task, ^g editor)`}
                   hidden={() => false}
-                  onSay={props.onSay}
+                  onSay={(text) => {
+                    setProjectTab(id(), ProjectTab.chat);
+                    props.onSay(text);
+                  }}
                   onCompose={props.onCompose}
                 />
               </>
@@ -978,27 +1053,19 @@ function ChatInput(props: {
   );
 }
 
-// A project's Canvas is its manager's conversation: the project's name,
-// counts and standing over it, never its task list (the rail folds that
-// open). Before there is a manager, what one is and how to start it.
+// A project's Canvas is its manager's conversation (or, with a plan, its
+// Plan tab), under this header: the project's name, counts and standing,
+// never its task list (the rail folds that open).
 function ProjectView(props: {
   item: Extract<RailItem, { type: "project" }>;
   width: number;
-  talking: boolean;
+  // Its chat or its Plan under the header: the standing keeps to a line.
+  compact: boolean;
 }) {
   const theme = useTheme();
   const key = useKeyFor();
   const riker = useRiker();
   const p = () => riker.project(props.item.project.id) ?? props.item.project;
-  const candidates = createMemo(() =>
-    props.talking
-      ? []
-      : overseerCandidates(
-          riker
-            .tasksForProject(p().id)
-            .filter((t) => t.status === "open" || t.status === "later"),
-        ),
-  );
   const plan = createMemo(() => {
     // Read so a task's change recounts the plan's steps.
     riker.tasksForProject(p().id);
@@ -1013,7 +1080,7 @@ function ProjectView(props: {
       ? ` · ${dayClock(p().standing_at!, riker.now())}`
       : "";
     return {
-      text: props.talking
+      text: props.compact
         ? truncate(lines(text).join(" · "), Math.max(20, props.width - 14))
         : text,
       at,
@@ -1025,9 +1092,7 @@ function ProjectView(props: {
       paddingLeft={2}
       paddingRight={2}
       paddingTop={1}
-      flexGrow={props.talking ? 0 : 1}
       flexShrink={0}
-      flexBasis={props.talking ? "auto" : 0}
     >
       <text fg={theme.secondary} attributes={1}>
         {`Project · ${p().name}`}
@@ -1052,25 +1117,10 @@ function ProjectView(props: {
           </box>
         )}
       </Show>
-      <Show when={!props.talking}>
-        <box flexDirection="column" marginTop={1} flexGrow={1}>
-          <text fg={theme.textMuted} wrapMode="word">
-            No manager yet. Type below (i) and one starts: it reads the whole
-            project, answers about it, keeps its standing and runs its tasks.
-          </text>
-          <For each={candidates()}>
-            {(t) => (
-              <text fg={theme.textMuted} wrapMode="word">
-                {`${taskRef(t.id)} reads as an overview: make it the manager from the palette (:), its chat kept.`}
-              </text>
-            )}
-          </For>
-        </box>
-      </Show>
       <KeyHints
         hints={[
           [key(Commands.PROJECT_TALK), "talk to its manager"],
-          [key(Commands.PLAN_READ), "plan"],
+          [key(Commands.PLAN_TAB), "plan"],
           [key(Commands.JUMP), "tmux"],
           [key(Commands.PROJECT_ARCHIVE), "archive"],
           [key(Commands.JOURNAL_READ), "journal"],
@@ -1078,6 +1128,42 @@ function ProjectView(props: {
           [key(Commands.INFO), "info"],
         ]}
       />
+    </box>
+  );
+}
+
+// A project's chat before it has a manager: what one is and how to start
+// it, and the tasks that read as an overview, any of which could be one.
+function NoManager(props: { projectId: number }) {
+  const theme = useTheme();
+  const riker = useRiker();
+  const candidates = createMemo(() =>
+    overseerCandidates(
+      riker
+        .tasksForProject(props.projectId)
+        .filter((t) => t.status === "open" || t.status === "later"),
+    ),
+  );
+  return (
+    <box
+      flexDirection="column"
+      paddingLeft={2}
+      paddingRight={2}
+      paddingTop={1}
+      flexGrow={1}
+      flexBasis={0}
+    >
+      <text fg={theme.textMuted} wrapMode="word">
+        No manager yet. Type below (i) and one starts: it reads the whole
+        project, answers about it, keeps its standing and runs its tasks.
+      </text>
+      <For each={candidates()}>
+        {(t) => (
+          <text fg={theme.textMuted} wrapMode="word">
+            {`${taskRef(t.id)} reads as an overview: make it the manager from the palette (:), its chat kept.`}
+          </text>
+        )}
+      </For>
     </box>
   );
 }

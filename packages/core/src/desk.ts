@@ -46,8 +46,6 @@ import {
   currentPlan,
   planCounts,
   planFile,
-  planMarkdown,
-  readPlan,
   writePlan,
   type PlanWrite,
 } from "./plan";
@@ -1464,14 +1462,6 @@ export class Desk {
       return null;
     }
     return { ...currentPlan(project), file: planFile(project) };
-  }
-
-  // The plan for the owner to read, each linked step with its work; null
-  // when the project has none.
-  planMarkdown(projectId: number): string | null {
-    const project = store.getProject(projectId);
-    const text = project ? readPlan(project) : "";
-    return project && text.trim() ? planMarkdown(project, text) : null;
   }
 
   // How far the plan is, in a few words; null for a bucket.

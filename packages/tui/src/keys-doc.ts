@@ -187,6 +187,14 @@ const PLACES: {
     ctx: { ...coding, live: false, canvasTabs: true },
   },
   {
+    id: "canvas-plan",
+    title: "Canvas · a project's Plan",
+    where:
+      "Chat, a project with a plan selected, its Plan tab (p p), focus on the Canvas",
+    scopes: ["canvas", "app"],
+    ctx: { ...quiet, item: "project", inProject: true, planTab: true },
+  },
+  {
     id: "typing",
     title: "The chat box",
     where: "Typing in the box under a task, Home or a project's manager",

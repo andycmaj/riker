@@ -124,3 +124,31 @@ test("the selected row keeps its lane mark beside the ▸", async () => {
   expect(row()[0]).toContain("▸");
   expect(row()[0]).toContain("◇");
 });
+
+// The detail line reads with the title: its bar is the title line's (the
+// lane's color), and only the ref line under it wears the priority's.
+test("a detail line's bar matches the title line's", async () => {
+  const { settle, row, setup } = await boot();
+  store.updateTask(ID, { agent_state: "idle" });
+  store.addBlocker(ID, 8, "owner");
+  await settle();
+  const frame = setup.captureCharFrame().split("\n");
+  const at = frame.findIndex((l) => l.includes(TITLE));
+  // Bar, a gap, then the lane's mark.
+  const col = frame[at].indexOf("⊘") - 2;
+  const spans = setup.captureSpans().lines;
+  const barBg = (line: number) => {
+    let x = 0;
+    for (const s of spans[line].spans) {
+      if (col < x + s.text.length) {
+        return s.bg;
+      }
+      x += s.text.length;
+    }
+    throw new Error(`no span at column ${col}`);
+  };
+  expect(row()[1]).toContain("blocked by");
+  expect(barBg(at + 1).equals(barBg(at))).toBe(true);
+  // An urgent task: the ref line's bar is the priority's, not the lane's.
+  expect(barBg(at + 2).equals(barBg(at))).toBe(false);
+});

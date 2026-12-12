@@ -317,11 +317,11 @@ export function RailRowShell(
             </text>
           </Show>
         </box>
-        {/* Under the title, in the lane's color like the bar beside it. */}
+        {/* Under the title, in the lane's color, its bar the title's. */}
         <Show when={!view().oneLine && view().detail}>
           {(detail: Accessor<{ text: string; color: ThemeColor }>) => (
             <box flexDirection="row" gap={1}>
-              <text bg={view().bar2}> </text>
+              <text bg={view().bar}> </text>
               <text fg={lit() ? selFg() : detail().color}>
                 {truncate(detail().text, subWidth())}
               </text>

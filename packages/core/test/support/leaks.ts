@@ -1,0 +1,166 @@
+// What a test run would leave on the owner's machine. The run's temp files go
+// in one folder of its own, removed at its end: every test's home and scratch
+// folder is made under os.tmpdir(), which follows TMPDIR, and so is a demo
+// home. A test fails that leaves the settings below changed or a demo home
+// behind (installFixture made its own instead of the test's RIKER_HOME), and
+// the run fails when a process it started is still going at its end: an
+// orphaned editor server spins a core for days.
+
+import { afterAll, afterEach } from "bun:test";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { ENV_FLAG, LEGACY, envName } from "../../src/brand";
+
+// Changes nothing and fails. A test that wants an editor sets its own and
+// puts this back.
+export const TEST_EDITOR = "false";
+
+const DEMO_PREFIXES = ["riker-demo-", "riker-sim-"];
+// A terminal's kill escalates to SIGKILL 1.5s after its SIGTERM
+// (tui/src/terminal/pty-session.ts), so a test's last one may still be ending.
+const SETTLE_MS = 3000;
+
+const runs = join(tmpdir(), "riker-test-runs");
+mkdirSync(runs, { recursive: true });
+sweepStale(runs);
+export const runDir = mkdtempSync(join(runs, `${process.pid}-`));
+process.env.TMPDIR = runDir;
+
+// The owner's editor, with their config, plugins and language servers, is
+// never what a key in a test opens.
+delete process.env.VISUAL;
+process.env.EDITOR = TEST_EDITOR;
+// Run from an agent's window, the agent flag would have installFixture make
+// a demo home of its own instead of the RIKER_HOME the test set and removes.
+delete process.env[ENV_FLAG];
+delete process.env[LEGACY.envFlag];
+
+afterEach(() => {
+  const wrong = changedEnv();
+  if (wrong.length > 0) {
+    throw new Error(`the test left ${wrong.join("; ")}`);
+  }
+});
+
+afterAll(async () => {
+  const end = performance.now() + SETTLE_MS;
+  let left = leftovers();
+  while (left.length > 0 && performance.now() < end) {
+    await Bun.sleep(100);
+    left = leftovers();
+  }
+  for (const proc of left) {
+    try {
+      process.kill(proc.pid, "SIGKILL");
+    } catch {
+      // Gone since.
+    }
+  }
+  rmSync(runDir, { recursive: true, force: true });
+  if (left.length > 0) {
+    throw new Error(
+      `processes the tests started were still running at the end (now killed):\n${left
+        .map((p) => `  ${p.pid} ${p.command.slice(0, 160)}`)
+        .join("\n")}`,
+    );
+  }
+});
+
+// What the test changed of the above, each put back as it is reported.
+function changedEnv(): string[] {
+  const wrong: string[] = [];
+  if (process.env.EDITOR !== TEST_EDITOR || process.env.VISUAL !== undefined) {
+    wrong.push(
+      `EDITOR=${process.env.EDITOR} VISUAL=${process.env.VISUAL} (put them back after)`,
+    );
+    process.env.EDITOR = TEST_EDITOR;
+    delete process.env.VISUAL;
+  }
+  for (const flag of [ENV_FLAG, LEGACY.envFlag]) {
+    if (process.env[flag] !== undefined) {
+      wrong.push(`the agent flag ${flag} set`);
+      delete process.env[flag];
+    }
+  }
+  const home = process.env[envName("HOME")];
+  if (home && isDemoHome(home) && existsSync(home)) {
+    wrong.push(
+      `a demo home (${home}): installFixture made its own, so the test's RIKER_HOME was not the one it ran in`,
+    );
+    rmSync(home, { recursive: true, force: true });
+  }
+  return wrong;
+}
+
+function isDemoHome(path: string): boolean {
+  const name = basename(path);
+  return DEMO_PREFIXES.some((prefix) => name.startsWith(prefix));
+}
+
+type Proc = { pid: number; command: string };
+
+// The run's own processes: everything under this one, and any orphan that
+// names a path in the run's folder (a helper that left its session, like
+// nvim's `--embed` server, is reparented to init).
+function leftovers(): Proc[] {
+  const ps = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid=,stat=,command="]);
+  const rows = ps.stdout
+    .toString()
+    .split("\n")
+    .map((line) => line.trim().match(/^(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/))
+    .filter((m): m is RegExpMatchArray => m !== null)
+    .map((m) => ({
+      pid: Number(m[1]),
+      ppid: Number(m[2]),
+      zombie: m[3].startsWith("Z"),
+      command: m[4],
+    }))
+    .filter((row) => !row.zombie && row.pid !== ps.pid);
+  const ours = new Set([process.pid]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const row of rows) {
+      if (!ours.has(row.pid) && ours.has(row.ppid)) {
+        ours.add(row.pid);
+        grew = true;
+      }
+    }
+  }
+  return rows.filter(
+    (row) =>
+      row.pid !== process.pid &&
+      (ours.has(row.pid) || (row.ppid === 1 && namesRun(row.command))),
+  );
+}
+
+// macOS's tmpdir is /var/folders/..., which a program may print resolved.
+function namesRun(command: string): boolean {
+  return command.includes(runDir) || command.includes(`/private${runDir}`);
+}
+
+// A run stopped before its end left its folder: removed once its process is
+// gone.
+function sweepStale(dir: string) {
+  for (const name of readdirSync(dir)) {
+    const pid = Number(name.split("-")[0]);
+    if (pid > 0 && !alive(pid)) {
+      rmSync(join(dir, name), { recursive: true, force: true });
+    }
+  }
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}

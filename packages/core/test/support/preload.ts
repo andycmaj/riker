@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import { setEmbedder } from "../../src/embed";
 import { setSender } from "../../src/outbound";
 import { setToolsEntry } from "../../src/self";
+// The run's temp folder, and what it must not leave behind.
+import "./leaks";
 
 setToolsEntry(
   fileURLToPath(new URL("../../../cli/src/riker-tools.ts", import.meta.url)),

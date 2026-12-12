@@ -795,6 +795,12 @@ if (task.status === "closed") {
   within its limits (`plan.ts`, the whole author loop, no I/O); `--plant`
   (GitHub only) has haiku hide one bug per PR and keeps where in its state.
 - `bun test` covers the core. Reproduce a bug in a test before fixing it.
+- A test run leaves nothing on the machine (`core/test/support/leaks.ts`,
+  in the preload): its temp files go in one folder of its own
+  (`TMPDIR`), removed at its end. A test fails that leaves `EDITOR`
+  (`false` in tests) or the agent flag changed, or a demo home behind
+  (installFixture ignored its `RIKER_HOME`); the run fails, and kills them,
+  when processes it started still run at its end.
 - A test reads no clock: `new Date()`, `Date()` and `Date.now()` fail lint
   in `packages/*/test` (`riker/no-wall-clock`, an oxlint JS plugin in
   `packages/cli/script/lint-rules.ts`). Name the date (`TEST_NOW` in

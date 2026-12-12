@@ -31,14 +31,21 @@ import { projectDetail, taskDetail } from "./lookup";
 import { mentionedTasks } from "./mentions";
 import { BRIEF_STYLE, MANAGER_DENIED, managerAsker } from "./moves";
 import { docDraftsDir } from "./paths";
-import { planBlock } from "./plan";
+import { parsePlan, readPlan, stepFor, planBlock } from "./plan";
 import { docsBlock } from "./prompts";
 import { expandHome, repoPath } from "./repos";
 import { projectRepos } from "./rows";
 import { TOOLS_NAME, toolsEnv } from "./self";
 import * as store from "./store";
 import { transcript } from "./transcript";
-import type { ProjectRow, TaskRow, TurnRow } from "./types";
+import {
+  TaskEventKind,
+  TaskStatus,
+  type ProjectRow,
+  type TaskEventRow,
+  type TaskRow,
+  type TurnRow,
+} from "./types";
 
 export function managerSystem(
   config: RikerConfig,
@@ -199,6 +206,123 @@ export function managerCall(
     },
   };
 }
+
+// ── waking on the plan's work ──────────────────────────────────────────
+//
+// A task a plan links closing, merging or getting blocked wakes that
+// project's manager to revise the plan. Events within WAKE_BATCH_MS of the
+// first are one turn, held in kv so a restart keeps them. A manager does
+// not wake for what it did itself.
+
+const WAKE_KINDS: ReadonlySet<string> = new Set([
+  TaskEventKind.done,
+  TaskEventKind.dropped,
+  TaskEventKind.merged,
+  TaskEventKind.blocked,
+  TaskEventKind.unblocked,
+]);
+
+export const WAKE_BATCH_MS = 3 * 60_000;
+
+const WAKES = "manager.wakes";
+
+interface Wake {
+  due: number;
+  lines: string[];
+}
+
+function pendingWakes(): Record<string, Wake> {
+  try {
+    return JSON.parse(store.kvGet(WAKES) ?? "{}") as Record<string, Wake>;
+  } catch {
+    return {};
+  }
+}
+
+function keepWakes(wakes: Record<string, Wake>): void {
+  if (Object.keys(wakes).length) {
+    store.kvSet(WAKES, JSON.stringify(wakes));
+  } else {
+    store.kvDelete(WAKES);
+  }
+}
+
+// Each open manager whose project's plan links one of these events' tasks,
+// with a line per event. Plans are read once per call.
+export function wakeLines(events: TaskEventRow[]): Map<number, string[]> {
+  const out = new Map<number, string[]>();
+  const wanted = events.filter((e) => WAKE_KINDS.has(e.kind));
+  if (!wanted.length) {
+    return out;
+  }
+  const plans = store
+    .listProjects()
+    .map((project) => ({ manager: store.managerOf(project.id), project }))
+    .filter(
+      (p): p is { manager: TaskRow; project: ProjectRow } =>
+        p.manager !== null && p.manager.status === TaskStatus.open,
+    )
+    .map((p) => ({ ...p, plan: parsePlan(readPlan(p.project)) }))
+    .filter((p) => p.plan.steps.length > 0);
+  for (const e of wanted) {
+    const task = store.getTask(e.task_id);
+    if (!task) {
+      continue;
+    }
+    for (const { manager, plan } of plans) {
+      if (e.detail === managerAsker(manager) || !stepFor(plan, task)) {
+        continue;
+      }
+      const line = `${store.taskRef(task.id)} ${e.kind}`;
+      const lines = out.get(manager.id) ?? [];
+      if (!lines.includes(line)) {
+        out.set(manager.id, [...lines, line]);
+      }
+    }
+  }
+  return out;
+}
+
+// Holds the lines for each manager's next wake; the first starts its clock.
+export function queueWakes(lines: Map<number, string[]>, at: number): void {
+  if (!lines.size) {
+    return;
+  }
+  const wakes = pendingWakes();
+  for (const [id, said] of lines) {
+    const had = wakes[id] ?? { due: at + WAKE_BATCH_MS, lines: [] };
+    wakes[id] = {
+      due: had.due,
+      lines: [...had.lines, ...said.filter((l) => !had.lines.includes(l))],
+    };
+  }
+  keepWakes(wakes);
+}
+
+// The wakes due by `at`, taken off the queue, as each manager's reason.
+// One `busy` says is mid-turn stays for the next look.
+export function dueWakes(
+  at: number,
+  busy: (managerId: number) => boolean,
+): { managerId: number; reason: string }[] {
+  const wakes = pendingWakes();
+  const out: { managerId: number; reason: string }[] = [];
+  for (const [id, wake] of Object.entries(wakes)) {
+    const managerId = Number(id);
+    if (wake.due > at || busy(managerId)) {
+      continue;
+    }
+    delete wakes[id];
+    out.push({ managerId, reason: wakeReason(wake.lines) });
+  }
+  if (out.length) {
+    keepWakes(wakes);
+  }
+  return out;
+}
+
+export const wakeReason = (lines: readonly string[]): string =>
+  `${lines.join(", ")}: revise the plan`;
 
 // Tasks in a project that read as overseeing it: offered for promotion.
 const OVERSEER =

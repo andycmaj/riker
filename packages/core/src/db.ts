@@ -599,8 +599,9 @@ const SQL_NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 
 // Task changes into task_events. After migrate: merged_at is an added
 // column. A chat session "ends" with every turn, so only a coding (tmux)
-// session's end is an event. Home and a project's manager are not work, so
-// they have no events. The two that name kinds are made again at every
+// session's end is an event. A task is blocked when it first waits on
+// another, unblocked when it waits on none. Home and a project's manager are
+// not work, so they have no events. The two that name kinds are made again at every
 // start, so a kind added later reaches a file that already has them.
 const EVENT_TRIGGERS = `
 DROP TRIGGER IF EXISTS ev_task_created;
@@ -639,6 +640,16 @@ CREATE TRIGGER IF NOT EXISTS ev_session_ended AFTER UPDATE OF ended_at ON sessio
 WHEN OLD.ended_at IS NULL AND NEW.ended_at IS NOT NULL AND NEW.kind = 'tmux'
 BEGIN
   INSERT INTO task_events (task_id, kind, detail, at) VALUES (NEW.task_id, 'ended', NEW.id, NEW.ended_at);
+END;
+CREATE TRIGGER IF NOT EXISTS ev_task_blocked AFTER INSERT ON task_blockers
+WHEN (SELECT COUNT(*) FROM task_blockers WHERE task_id = NEW.task_id) = 1
+BEGIN
+  INSERT INTO task_events (task_id, kind, detail, at) VALUES (NEW.task_id, 'blocked', NEW.by, NEW.created_at);
+END;
+CREATE TRIGGER IF NOT EXISTS ev_task_unblocked AFTER DELETE ON task_blockers
+WHEN NOT EXISTS (SELECT 1 FROM task_blockers WHERE task_id = OLD.task_id)
+BEGIN
+  INSERT INTO task_events (task_id, kind, at) VALUES (OLD.task_id, 'unblocked', ${SQL_NOW});
 END;
 `;
 

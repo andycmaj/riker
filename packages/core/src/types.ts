@@ -176,6 +176,15 @@ export interface MoveRow {
 
 // One tmux session. The session carries @riker_project; tmux_session is only
 // the name it had when Riker last looked.
+export interface PlanVersionRow {
+  id: number;
+  project_id: number;
+  n: number;
+  text: string;
+  by: string;
+  at: string;
+}
+
 export interface ProjectRow {
   id: number;
   name: string;

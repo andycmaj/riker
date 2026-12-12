@@ -20,6 +20,7 @@ import type { RikerConfig } from "./config";
 import { mentionedProjects, mentionedTasks } from "./mentions";
 import { docsBlock } from "./prompts";
 import { findTasks, projectBrief, projectLine, taskDetail } from "./lookup";
+import { planHeadings } from "./plan";
 import { BRIEF_STYLE, MOVES } from "./moves";
 import { docDraftsDir } from "./paths";
 import { TOOLS_NAME, toolsEnv, toolsRules } from "./self";
@@ -164,7 +165,14 @@ export function whereThingsStand(): string {
     `Agents: ${agents.join(", ") || "none"}`,
     `Agents working now: ${working.map((t) => store.taskRef(t.id)).join(", ") || "none"}`,
     `Projects: ${projects.length ? "" : "(none)"}`,
-    projects.map(projectLine).join("\n"),
+    projects
+      .map((p) => {
+        const heads = planHeadings(p);
+        return heads.length
+          ? `${projectLine(p)}\n  plan: ${heads.join(" · ")}`
+          : projectLine(p);
+      })
+      .join("\n"),
   ]
     .filter(Boolean)
     .join("\n");

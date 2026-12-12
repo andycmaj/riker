@@ -557,6 +557,13 @@ const taskActions: BindingSpec<HelpCtx>[] = [
     relevant: inProject,
   },
   {
+    key: "p,p",
+    cmd: Commands.PLAN_READ,
+    help: "plan",
+    desc: "read the project's plan, each step with its work (e there edits it in $EDITOR)",
+    relevant: inProject,
+  },
+  {
     key: "p,i",
     cmd: Commands.PROJECT_TALK,
     help: "talk",

@@ -1557,6 +1557,32 @@ export function useActions(dialogs: Dialogs) {
   }
 
   // V on a project: its journal file as markdown, read when opened.
+  function readPlan(projectId: number) {
+    const project = riker.project(projectId);
+    if (!project) {
+      return;
+    }
+    const first = desk.plan(projectId);
+    dialogs.show(() => (
+      <ReaderModal
+        title={`${project.name} plan`}
+        note={first?.file.replace(process.env.HOME ?? "\0", "~")}
+        text={() => {
+          // The rail's tasks, read so a task's change redraws its step.
+          riker.tasksForProject(projectId);
+          return desk.planMarkdown(projectId);
+        }}
+        empty="No plan: this project is a bucket of tasks. e writes one in $EDITOR, or ask its manager to."
+        onEdit={() => {
+          dialogs.close();
+          editor.editPlan(projectId);
+        }}
+        onCopied={copied}
+        onClose={dialogs.close}
+      />
+    ));
+  }
+
   function readJournal(projectId: number) {
     const project = riker.project(projectId);
     if (!project) {
@@ -1807,6 +1833,13 @@ export function useActions(dialogs: Dialogs) {
           return false;
         }
         readStory(item.task);
+      },
+      [Commands.PLAN_READ]: () => {
+        const id = projectOf();
+        if (id === null) {
+          return false;
+        }
+        readPlan(id);
       },
       [Commands.JOURNAL_READ]: () => {
         const id = projectOf();

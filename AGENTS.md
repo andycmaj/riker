@@ -483,6 +483,16 @@ Tests live beside their package (`packages/<name>/test/`).
   puts them in every brief of a task in the project, so a task's own brief
   need not repeat them; `core/project-doc.ts` is the one file the owner edits
   them in. A goal is met only by the owner's say, never by its tasks closing.
+- **A project's plan is `core/plan.ts`** (docs/plans-design.md): one
+  Markdown file beside its journal; a project with one not empty is
+  plan-driven, else a bucket. A checklist line is a step and its links are
+  its work (`task:N`, or a URL outside Riker), never a `RIKER-` ref; a
+  step's state is read from its work, never written back. Each write names
+  the `plan_versions` row it was drafted from (`plan` move,
+  `desk.writePlan`), and one drafted from an older version becomes a task
+  for the owner to reconcile. The manager reads it whole, a task its own
+  section and the outline, Home the counts and top sections; `p,p` reads
+  it, `e` there edits it.
 - **A project's manager is `core/manager.ts`**: a `kind: manager` task
   (`store.managerOf`, one per project), made by the owner's first line on
   the project's row (`desk.sayToProject`) or promoted from a task in it

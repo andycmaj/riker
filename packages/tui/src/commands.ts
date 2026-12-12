@@ -94,6 +94,7 @@ export const Commands = {
   JOURNAL_SWITCH: "project.journal",
   STORY_READ: "task.story.read",
   JOURNAL_READ: "project.journal.read",
+  PLAN_READ: "project.plan.read",
   ACTIONS: "task.actions",
   CANCEL_ACTION: "task.actions.cancel",
   PR_DASH: "pr.dash",

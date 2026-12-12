@@ -1,6 +1,8 @@
 # Plans: a project steered by one document
 
-Status: plan, grilled 2026-12-11. Nothing built.
+Status: slice 1 built (core/plan.ts), except the Plan tab, which is a
+reader for now (`p,p`, `e` there edits), and the journal line on a write.
+Slices 2 to 4 are plans.
 
 ## Problem
 

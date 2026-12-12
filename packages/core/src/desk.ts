@@ -42,6 +42,15 @@ import {
   parseProjectDoc,
   renderProjectDoc,
 } from "./project-doc";
+import {
+  currentPlan,
+  planCounts,
+  planFile,
+  planMarkdown,
+  readPlan,
+  writePlan,
+  type PlanWrite,
+} from "./plan";
 import { Drafts, editPending, sendPending } from "./outbound";
 import * as repos from "./repos";
 import type { PathNeed } from "./repos";
@@ -1419,6 +1428,56 @@ export class Desk {
         body: `${by} wrote the standing:\n${text.trim()}`,
       });
     }
+  }
+
+  // A whole new plan, drafted from version `base`. Its manager hears of a
+  // rewrite it did not make; one drafted from an older version lands as a
+  // task for the owner instead (core/plan.ts).
+  writePlan(
+    projectId: number,
+    text: string,
+    by: string,
+    base: number,
+  ): PlanWrite | null {
+    const project = store.getProject(projectId);
+    if (!project) {
+      return null;
+    }
+    const wrote = writePlan(project, text, by, base);
+    const manager = store.managerOf(projectId);
+    if (wrote.ok && manager && !by.startsWith("manager ")) {
+      store.addTurn({
+        taskId: manager.id,
+        role: TurnRole.trigger,
+        body: `${by} rewrote the plan (version ${wrote.version.n}).`,
+      });
+    }
+    return wrote;
+  }
+
+  // The plan as it is now, and its version, for an edit to start from.
+  plan(
+    projectId: number,
+  ): { text: string; version: number; file: string } | null {
+    const project = store.getProject(projectId);
+    if (!project) {
+      return null;
+    }
+    return { ...currentPlan(project), file: planFile(project) };
+  }
+
+  // The plan for the owner to read, each linked step with its work; null
+  // when the project has none.
+  planMarkdown(projectId: number): string | null {
+    const project = store.getProject(projectId);
+    const text = project ? readPlan(project) : "";
+    return project && text.trim() ? planMarkdown(project, text) : null;
+  }
+
+  // How far the plan is, in a few words; null for a bucket.
+  planCounts(projectId: number): string | null {
+    const project = store.getProject(projectId);
+    return project ? planCounts(project) : null;
   }
 
   // A project's doc off the project: only Riker's row goes.

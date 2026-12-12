@@ -1305,6 +1305,44 @@ export const MOVES: Record<string, MoveSpec> = {
       return `${project.name}'s standing written`;
     },
   },
+  plan: {
+    help: "Write a project's whole plan: its course, a Markdown file whose checklist lines are steps linking their work ([work](task:412), or a PR's or page's URL). --base is the version you drafted from; a rewrite of an older one goes to the owner to reconcile",
+    task: false,
+    positional: "project",
+    args: {
+      project: { help: "the project's name", required: true },
+      file: {
+        help: "the whole plan in a file you wrote in Riker's drafts/docs folder",
+      },
+      text: {
+        help: "or the whole plan inline (no Markdown headings: use --file)",
+      },
+      base: {
+        help: "the plan version you drafted from (0 when it had none)",
+        required: true,
+      },
+    },
+    run(desk, _task, args, by) {
+      const project = projectNamed(args.project);
+      const base = Number(args.base);
+      if (!Number.isInteger(base) || base < 0) {
+        throw new MoveError(`--base is a version number: got ${args.base}`);
+      }
+      const plan = briefText(args, "text");
+      if (plan.text === null || !plan.text.trim()) {
+        throw new MoveError("plan needs --file or --text");
+      }
+      const wrote = desk.writePlan(project.id, plan.text, by, base);
+      if (!wrote) {
+        throw new MoveError(`${project.name} is gone`);
+      }
+      plan.drop();
+      if (!wrote.ok) {
+        return `the plan is at version ${wrote.version} now, not ${base}: your rewrite went to the owner on ${ref(wrote.task)} to reconcile. Read the plan again before another`;
+      }
+      return `${project.name}'s plan written (version ${wrote.version.n})`;
+    },
+  },
   manager: {
     help: "Make a task its project's manager: an overview or overseer task becomes the agent the owner talks to on the project's row, its chat kept. Not while its agent runs",
     task: true,

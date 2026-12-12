@@ -174,6 +174,35 @@ export function useEditor() {
     });
   }
 
+  // The plan in $EDITOR, from the version it is at: a save over a rewrite
+  // made meanwhile becomes a task to reconcile, never a lost edit.
+  function editPlan(projectId: number): false | void {
+    const plan = desk.plan(projectId);
+    if (!plan) {
+      return false;
+    }
+    const file = draftFile(`project-${projectId}`, "plan");
+    writeDraft(file, plan.text);
+    openEditor(file, "plan", (code) => {
+      const text = readDraft(file);
+      removeDraft(file);
+      if (code !== 0 || text === null || text === plan.text) {
+        return;
+      }
+      const wrote = desk.writePlan(projectId, text, "you", plan.version);
+      if (!wrote) {
+        return;
+      }
+      showToast(
+        wrote.ok
+          ? `Plan saved (version ${wrote.version.n})`
+          : `The plan changed while you edited: your copy is on ${taskRef(wrote.task.id)} to reconcile`,
+        wrote.ok ? 3000 : 10000,
+        wrote.ok ? "info" : "error",
+      );
+    });
+  }
+
   // The chat box in $EDITOR. Save and quit sends; anything else sends
   // nothing and goes back to the box (readComposed says what it holds).
   function compose(
@@ -202,6 +231,7 @@ export function useEditor() {
     editProject,
     editStory,
     editJournal,
+    editPlan,
     compose,
     editorId: EDITOR_ID,
   };

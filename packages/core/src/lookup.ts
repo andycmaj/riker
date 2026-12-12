@@ -12,6 +12,7 @@ import {
   storySwitch,
   switchWords,
 } from "./digests";
+import { planCounts, planForTask, planFile, hasPlan } from "./plan";
 import { labeled } from "./rows";
 import { storyBlock } from "./story";
 import { transcript } from "./transcript";
@@ -285,7 +286,8 @@ export function railProjects(): RailProject[] {
 
 export function projectLine(p: ProjectRow): string {
   const s = projectSummary(p);
-  return `${p.name} [${p.status}${p.solo ? ", solo" : ""}] repos: ${s.repos.length ? s.repos.join(", ") : "none"}; ${s.open} open task${s.open === 1 ? "" : "s"}${s.working ? `, ${s.working} working` : ""}${s.goals ? `; goals ${s.goalsMet}/${s.goals} met` : ""}`;
+  const plan = planCounts(p);
+  return `${p.name} [${p.status}${p.solo ? ", solo" : ""}] repos: ${s.repos.length ? s.repos.join(", ") : "none"}; ${s.open} open task${s.open === 1 ? "" : "s"}${s.working ? `, ${s.working} working` : ""}${plan ? `; ${plan}` : ""}${s.goals ? `; goals ${s.goalsMet}/${s.goals} met` : ""}`;
 }
 
 // What `riker-tools project <name>` prints: the brief, the goals and how far
@@ -300,6 +302,7 @@ export function projectDetail(p: ProjectRow, config?: RikerConfig): string {
     projectLine(p),
     config ? projectSwitches(config, p) : "",
     p.brief ? `\nBrief:\n${p.brief}` : "\nNo brief yet.",
+    hasPlan(p) ? `\nPlan: ${planFile(p)}` : "\nNo plan: a bucket of tasks.",
     standingBlock(p),
     managerLine(p),
     goals.length
@@ -354,6 +357,7 @@ export function projectBrief(p: ProjectRow): string {
   return [
     projectLine(p),
     p.brief ? `\nBrief:\n${p.brief}` : "\nNo brief yet.",
+    hasPlan(p) ? `\nPlan: ${planFile(p)}` : "\nNo plan: a bucket of tasks.",
     standingBlock(p),
     managerLine(p),
     goals.length
@@ -378,13 +382,15 @@ export function projectContext(task: TaskRow): string {
     .goalsForProject(p.id)
     .filter((g) => g.status !== GoalStatus.dropped);
   const links = store.linksForProject(p.id);
-  if (!p.brief && !goals.length && !links.length) {
+  const plan = planForTask(task, p);
+  if (!p.brief && !plan && !goals.length && !links.length) {
     return "";
   }
   const mine = goals.find((g) => g.id === task.goal_id);
   return [
     `## The project: ${p.name}`,
     p.brief,
+    plan,
     mine
       ? `This task works toward ${store.goalRef(mine.id)}: ${mine.title}`
       : "",

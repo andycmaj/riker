@@ -57,6 +57,7 @@ import {
   type ProposalStatus,
   type DraftAction,
   type GoalRow,
+  type PlanVersionRow,
   type KnowledgeRow,
   type LinkRow,
   type IdeaRow,
@@ -1298,6 +1299,45 @@ export function projectLink(
 }
 
 // ── project goals ────────────────────────────────────────────────────────
+
+// ── plan versions ───────────────────────────────────────────────────────
+
+export function latestPlanVersion(projectId: number): PlanVersionRow | null {
+  return one<PlanVersionRow>(
+    "SELECT * FROM plan_versions WHERE project_id = ? ORDER BY n DESC LIMIT 1",
+    projectId,
+  );
+}
+
+export function planVersion(
+  projectId: number,
+  n: number,
+): PlanVersionRow | null {
+  return one<PlanVersionRow>(
+    "SELECT * FROM plan_versions WHERE project_id = ? AND n = ?",
+    projectId,
+    n,
+  );
+}
+
+export function addPlanVersion(
+  projectId: number,
+  text: string,
+  by: string,
+): PlanVersionRow {
+  return batch(() => {
+    const n = (latestPlanVersion(projectId)?.n ?? 0) + 1;
+    const id = run(
+      "INSERT INTO plan_versions (project_id, n, text, by, at) VALUES (?, ?, ?, ?, ?)",
+      projectId,
+      n,
+      text,
+      by,
+      now(),
+    );
+    return one<PlanVersionRow>("SELECT * FROM plan_versions WHERE id = ?", id)!;
+  });
+}
 
 export function addGoal(projectId: number, title: string): GoalRow {
   const at = now();

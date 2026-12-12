@@ -999,6 +999,11 @@ function ProjectView(props: {
             .filter((t) => t.status === "open" || t.status === "later"),
         ),
   );
+  const plan = createMemo(() => {
+    // Read so a task's change recounts the plan's steps.
+    riker.tasksForProject(p().id);
+    return riker.desk.planCounts(p().id) ?? "no plan";
+  });
   const standing = () => {
     const text = p().standing;
     if (!text) {
@@ -1034,6 +1039,7 @@ function ProjectView(props: {
           `${props.item.open} open`,
           props.item.working ? `${props.item.working} working` : "",
           switchWords("journal", journalSwitch(riker.desk.config(), p())),
+          plan(),
         ]
           .filter(Boolean)
           .join(" · ")}
@@ -1064,6 +1070,7 @@ function ProjectView(props: {
       <KeyHints
         hints={[
           [key(Commands.PROJECT_TALK), "talk to its manager"],
+          [key(Commands.PLAN_READ), "plan"],
           [key(Commands.JUMP), "tmux"],
           [key(Commands.PROJECT_ARCHIVE), "archive"],
           [key(Commands.JOURNAL_READ), "journal"],

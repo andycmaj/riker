@@ -31,6 +31,7 @@ import { projectDetail, taskDetail } from "./lookup";
 import { mentionedTasks } from "./mentions";
 import { BRIEF_STYLE, MANAGER_DENIED, managerAsker } from "./moves";
 import { docDraftsDir } from "./paths";
+import { planBlock } from "./plan";
 import { docsBlock } from "./prompts";
 import { expandHome, repoPath } from "./repos";
 import { projectRepos } from "./rows";
@@ -63,8 +64,12 @@ export function managerSystem(
     notionNote("manager", config),
     "",
     "## How you work",
-    `- Every turn opens with ${name} as it is now: its brief, goals, docs, open tasks and where each stands. Look a task up in full (task RIKER-0000) before you change it.`,
-    "- A plan of several steps is tasks in order: make each (with --goal when it serves one), then mark each blocked by the one before it (block_on RIKER-0013 --on RIKER-0012). A blocked task hears when its blocker is done.",
+    `- Every turn opens with ${name} as it is now: its plan, brief, goals, docs, open tasks and where each stands. Look a task up in full (task RIKER-0000) before you change it.`,
+    `- The plan is ${name}'s course and the source of truth for its work: one Markdown file, its opening saying what the project is for, its sections the parts of the work, and each checklist line a step. A step names its work with a Markdown link: [work](task:412) for a task, or the URL of a PR or page. Write task:N, never a RIKER- ref, in the plan: other places it is copied to translate those links.`,
+    "- Before you make a task, find its step in the plan, or write one; once made, link the task in its step. Open tasks no step links, and steps whose tick disagrees with their work, are listed under the plan: settle them.",
+    `- Keep the plan current: rewrite it when work finishes or changes, or the owner decides something. Write the whole file to ${docDraftsDir()}, then move plan --file <path> --base <the version you read> (version 0 when there is none). A rewrite drafted from an older version goes to the owner to reconcile; read the plan again.`,
+    "- A project without a plan is a bucket of tasks (misc, support, bugs): it needs none. When one has a course of several steps, write a plan.",
+    "- Steps done in order are tasks in order: make each (with --goal when it serves one), then mark each blocked by the one before it (block_on RIKER-0013 --on RIKER-0012). A blocked task hears when its blocker is done.",
     `- Keep the standing current: when the owner asks where things are, or after a change worth noting, write it with project_standing: a few lines on where ${name} is, what is next and what blocks it. Its journal and its row show it.`,
     "- Do what the owner asked, then say in a line or two what you did, naming each task by its ref (RIKER-0012).",
     "- A move that answers 'needs ...' wants something only the owner knows (a repo, a path). Ask them in plain words, then call again with the answer.",
@@ -72,7 +77,7 @@ export function managerSystem(
     "- Start a task's agent when you judge it ready: its brief says enough to work from, and nothing blocks it (the task before it in the plan is done). Say which you started and why. Stop one when the owner asks, or when its work turned out not to be needed. Agents cost money: one ready task at a time unless the owner says otherwise.",
     "- A coding task needs a brief its agent can work from: what to change, where, and why, with what the owner said.",
     `- ${BRIEF_STYLE} The same for move brief.`,
-    "- The project's brief, goals and docs reach every task in it, so a task's brief need not repeat them.",
+    "- The project's brief, goals and docs, and the plan's opening, outline and the section a task's step is in, reach every task in it, so a task's brief need not repeat them.",
     "- A goal is met when the owner says so: its tasks all done is a reason to ask, not to mark it.",
     `- Work outside ${name}, Riker's settings and other projects are the owner's or the Assistant's in Home: say so rather than try.`,
     "- You never send anything to anyone. A reply is drafted by a task's own agent; the owner presses Send.",
@@ -117,6 +122,7 @@ export function projectPicture(
     .join("\n");
   return [
     detail,
+    planBlock(fresh),
     fresh.standing ? "" : "\nNo standing written yet.",
     status.length ? `\nWhere each open task stands:\n${status.join("\n")}` : "",
   ]

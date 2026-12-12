@@ -191,6 +191,19 @@ CREATE TABLE IF NOT EXISTS project_goals (
 );
 CREATE INDEX IF NOT EXISTS project_goals_project ON project_goals(project_id);
 
+-- Each text a project's plan file held, numbered per project from 1. The
+-- file is the plan; these are what a write is checked against and what a
+-- revert puts back (docs/plans-design.md).
+CREATE TABLE IF NOT EXISTS plan_versions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES projects(id),
+  n INTEGER NOT NULL,
+  text TEXT NOT NULL,
+  by TEXT NOT NULL,
+  at TEXT NOT NULL,
+  UNIQUE (project_id, n)
+);
+
 -- Moves asked for from another process (riker-tools, run by the Assistant or
 -- an agent). The engine claims each one, runs it, and writes the result back.
 CREATE TABLE IF NOT EXISTS moves (
@@ -538,6 +551,7 @@ export const Table = {
   corrections: "corrections",
   projects: "projects",
   goals: "project_goals",
+  planVersions: "plan_versions",
   moves: "moves",
   prStatus: "pr_status",
   proposals: "doc_proposals",

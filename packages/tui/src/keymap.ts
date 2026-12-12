@@ -56,6 +56,8 @@ export interface HelpCtx {
   // The Canvas shows a task's tabs (Brief, Notes, Updates): no agent's
   // terminal over them.
   canvasTabs?: boolean;
+  // Of those tabs, the Updates show.
+  updatesTab?: boolean;
   // An Inbox row: it made or joined a task (an idea: it is about one).
   inboxTask?: boolean;
   // An Inbox idea already approved or dismissed.
@@ -735,6 +737,13 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       key: "escape",
       cmd: Commands.BACK_TO_RAIL,
       desc: "back to the rail",
+    },
+    {
+      key: "space",
+      cmd: Commands.CANVAS_UNFOLD,
+      help: "unfold",
+      desc: "show earlier answers on Updates whole, or fold them again",
+      relevant: (c) => c.updatesTab === true,
     },
     ...taskActions,
   ]),

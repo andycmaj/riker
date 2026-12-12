@@ -70,10 +70,12 @@ import {
   goToTab,
   hasTabs,
   pickTab,
+  tabFor,
   tabsOverAgent,
   TaskTab,
   TaskTabs,
 } from "./task-tabs";
+import { toggleEarlier } from "./updates-timeline";
 import { ActionCard, ChatTurn } from "./chat-turn";
 import { ChatBubbles, talksInBubbles } from "./chat-bubbles";
 import { actionTermId, unlessTyping, type TaskActions } from "./task-actions";
@@ -247,6 +249,13 @@ export function Canvas(props: {
         [Commands.CANVAS_TAB_1]: () => showTab(TaskTab.brief),
         [Commands.CANVAS_TAB_2]: () => showTab(TaskTab.notes),
         [Commands.CANVAS_TAB_3]: () => showTab(TaskTab.updates),
+        [Commands.CANVAS_UNFOLD]: () => {
+          const t = task();
+          if (!t || !tabbed() || tabFor(riker, t.id) !== TaskTab.updates) {
+            return false;
+          }
+          toggleEarlier(t.id);
+        },
         ...props.actions,
       },
       () => isPaneFocused("input"),

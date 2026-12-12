@@ -119,7 +119,11 @@ test("a task row's sub line is its ref, age and source; no lane word", async () 
 
   // The ref leads the sub line, whole, nested or not; no title line has it.
   expect(sub("Rotate staging certs")).toMatch(/\sRIKER-0008 \S+ \S+\s*$/);
-  expect(sub("Badge printer quote")).toMatch(/\sRIKER-0007 /);
+  // A row with a detail line has it under the title, the ref line below.
+  expect(sub("Badge printer quote")).toContain("slipped");
+  expect(
+    rail[rail.findIndex((l) => l.includes("Badge printer quote")) + 2],
+  ).toMatch(/\sRIKER-0007 /);
   expect(sub("CSV import fails")).toMatch(/\sRIKER-0006 \S+ github\s*$/);
   expect(row("Rotate staging certs")).not.toContain("RIKER-");
   expect(row("CSV import fails")).not.toContain("RIKER-");

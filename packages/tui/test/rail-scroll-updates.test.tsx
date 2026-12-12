@@ -116,10 +116,10 @@ test("moving the cursor still brings its row into view", async () => {
 });
 
 // A row with a detail line is three lines tall: the cursor walking down
-// onto one scrolls all three into view, its detail included. The row is
+// onto one scrolls all three into view, its ref line included. The row is
 // below the view at first, so the step it shows up on is the one the
 // cursor lands on it.
-test("the cursor walking down shows a row's detail line too", async () => {
+test("the cursor walking down shows all three lines of a detailed row", async () => {
   const { setup, settle, rail } = await boot();
   const shown = () => rail().some((l) => l.includes("Ledger 2.4"));
   expect(shown()).toBe(false);
@@ -130,6 +130,6 @@ test("the cursor walking down shows a row's detail line too", async () => {
   const lines = rail();
   const at = lines.findIndex((l) => l.includes("Ledger 2.4"));
   expect(at).toBeGreaterThanOrEqual(0);
-  expect(lines[at + 1]).toContain("RIKER-0010");
-  expect(lines[at + 2]).toContain("blocked by RIKER-0003");
+  expect(lines[at + 1]).toContain("blocked by RIKER-0003");
+  expect(lines[at + 2]).toContain("RIKER-0010");
 });

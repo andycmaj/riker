@@ -819,7 +819,7 @@ function RailRow(props: RowProps) {
           title: item.task.title,
           // Its PRs are rows of their own under it. A copy out of its
           // project names it in place of the channel. The lane is the bar
-          // and mark; what they cannot say is the third line (detail).
+          // and mark; what they cannot say is the line above it (detail).
           sub: taskSub(item.task.id, [
             age,
             (!props.nested && project) || CHANNEL_WORD[item.task.channel],

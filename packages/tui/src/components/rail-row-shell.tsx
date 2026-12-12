@@ -1,5 +1,5 @@
 // What every rail row shares: the two-line layout (bar, mark, title, ref;
-// bar, chip, sub line; a third, the detail, when there is one), or one line
+// bar, chip, sub line; the detail between them when there is one), or one line
 // for a row nested under a task's (bar, mark, title, its chip in parens),
 // and what a task's row says of where it stands. Each kind of row (rail.tsx's RailRow, ReviewRailRow, WinRailRow) works out its
 // own RowView and draws it here.
@@ -50,8 +50,8 @@ export interface RowView {
   words?: { text: string; color: ThemeColor }[];
   // One line: the title then the chip, `(chip)`, and no sub line.
   oneLine?: boolean;
-  // A third line, under the sub line: what the row's lane mark cannot say
-  // (who blocks it, why its agent stopped, the guide's stage).
+  // A line between the title and the sub line: what the row's lane mark
+  // cannot say (who blocks it, why its agent stopped, the guide's stage).
   detail?: { text: string; color: ThemeColor };
 }
 
@@ -95,7 +95,7 @@ export function blankView(theme: Theme): RowView {
 // bars, mark, priority and tags, its age, and the word for its lane (or
 // the action or start running on it). `busy` is when that word is an
 // action or start. `detail` is the word when it says more than the lane's
-// mark does, for a task row's third line; null leaves the row two lines.
+// mark does, a line under the task row's title; null leaves it two lines.
 export interface TaskStanding {
   view: Omit<RowView, "title" | "sub">;
   age: string;
@@ -317,6 +317,17 @@ export function RailRowShell(
             </text>
           </Show>
         </box>
+        {/* Under the title, in the lane's color like the bar beside it. */}
+        <Show when={!view().oneLine && view().detail}>
+          {(detail: Accessor<{ text: string; color: ThemeColor }>) => (
+            <box flexDirection="row" gap={1}>
+              <text bg={view().bar2}> </text>
+              <text fg={lit() ? selFg() : detail().color}>
+                {truncate(detail().text, subWidth())}
+              </text>
+            </box>
+          )}
+        </Show>
         <Show when={!view().oneLine}>
           <box flexDirection="row" gap={1}>
             <text bg={view().bar2}> </text>
@@ -362,16 +373,6 @@ export function RailRowShell(
               </Show>
             </Show>
           </box>
-        </Show>
-        <Show when={!view().oneLine && view().detail}>
-          {(detail: Accessor<{ text: string; color: ThemeColor }>) => (
-            <box flexDirection="row" gap={1}>
-              <text bg={view().bar2}> </text>
-              <text fg={lit() ? selFg() : detail().color}>
-                {truncate(detail().text, subWidth())}
-              </text>
-            </box>
-          )}
         </Show>
       </box>
     </box>

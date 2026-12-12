@@ -82,15 +82,16 @@ test("a row's lane follows writes from this process and from another", async () 
   expect(row()[1]).not.toContain("agent");
 });
 
-// What the lane's mark cannot say is a third line: who blocks it.
-test("a blocked task names its blockers on a third line", async () => {
+// What the lane's mark cannot say is a line under the title: who blocks
+// it. The ref line moves down under it.
+test("a blocked task names its blockers under its title", async () => {
   const { settle, row } = await boot();
   store.updateTask(ID, { agent_state: "idle" });
   store.addBlocker(ID, 8, "owner");
   await settle();
   expect(row()[0]).toContain("⊘");
-  expect(row()[1]).toMatch(/\sRIKER-0005 \S+\s*$/);
-  expect(row()[2]).toContain("blocked by RIKER-0008");
+  expect(row()[1]).toContain("blocked by RIKER-0008");
+  expect(row()[2]).toMatch(/\sRIKER-0005 \S+\s*$/);
 });
 
 // Working outranks merged; the detail line says it landed.
@@ -101,7 +102,7 @@ test("a merged task whose agent still works says merged", async () => {
     merged_at: NOW.toISOString(),
   });
   await settle();
-  expect(row()[2]).toContain("merged, agent working");
+  expect(row()[1]).toContain("merged, agent working");
 });
 
 // The ▸ on the selected row sits beside its lane mark, not over it, so a

@@ -280,11 +280,12 @@ and its plain `mark` elsewhere. A task's sub line reads its ref (the owner
 names tasks by it, so it comes first and is never cut), its age and where
 it came from (its project for a row out of its project): `RIKER-0123 3h
 slack`. The lane is the row's bar and mark, never a word on the sub line.
-What the mark cannot say is a third line, the detail (`useTaskWord`),
-drawn only when there is one: a lane's plain word (`agent idle`, `on
-you`) draws none, so most rows stay two lines. The rail's scroll counts
-it (`rowsOf`). A Code Review row has no ref and ends its sub line with
-the lane's word, as before, and no detail line.
+What the mark cannot say is a line between the title and the sub line,
+the detail (`useTaskWord`), in the lane's color like the bar beside the
+title, drawn only when there is one: a lane's plain word (`agent idle`,
+`on you`) draws none, so most rows stay two lines. The rail's scroll
+counts it (`rowsOf`). A Code Review row has no ref, ends its sub line
+with the lane's word and draws no detail line.
 A task's PRs are rows of their own under it, one step in, one line each
 (`repo#N (chip)`), so the task's row wears none. A blocked row's detail
 names its blockers (`blocked by AUG-0012`); a stopped one's says why it

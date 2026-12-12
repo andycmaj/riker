@@ -168,10 +168,12 @@ bucket has no Plan tab.
    plans.
 4. **Plan bound to a repo file or external doc**, written out on each
    version with addresses translated; RIKER-0346's `SyncTarget` gains
-   `putPlan(markdown)`. A repo copy goes out as a commit on a task's
-   branch, most likely. To look into: a write grant for the manager on
-   exactly the plan docs the owner okayed, instead of Riker writing the
-   copy.
+   `putPlan(markdown)`. A repo copy goes out on a branch of its own per
+   project (`riker/plan-<slug>`, in a worktree Riker keeps): each version
+   is a commit there, and an open PR carries them, merged when the owner
+   likes. Task PRs never carry plan churn, and the owner's checkout is
+   never touched. To look into: a write grant for the manager on exactly
+   the plan docs the owner okayed, instead of Riker writing the copy.
 
 ## Related work
 
@@ -184,5 +186,5 @@ bucket has no Plan tab.
 
 ## Open questions
 
-1. The repo copy in slice 4: which task's branch carries the commit, and
-   does a manager write grant replace that?
+1. Slice 4: does a manager write grant on okayed plan docs replace
+   Riker writing the repo copy?

@@ -1,7 +1,7 @@
 # Plans: a project steered by one document
 
-Status: slice 1 built (core/plan.ts), with the Plan tab, except the
-journal line on a write. Slices 2 to 4 are plans.
+Status: phase 1 built (core/plan.ts), with the Plan tab, except the
+journal line on a write. Phases 2 to 4 are plans.
 
 ## Problem
 
@@ -87,7 +87,7 @@ address is translated on the way.
   or shows `RIKER-0412` as plain text. Never a link that goes nowhere.
 - **Outside URLs** pass through unchanged, unless one is a task's own
   item in the target, which it already is.
-- **Reading back** an edited copy (a later slice): each URL folds to its
+- **Reading back** an edited copy (a later phase): each URL folds to its
   `subjectKey`, and becomes `task:N` when a task holds that Subject.
 - **A task tied to two pages** in one target: the `sync_items` ticket
   wins.
@@ -158,7 +158,7 @@ command off the rail is a sequence (docs/keyboard-leader-design.md), so
 editing is `p,E`, not a bare `e`. A bucket has no tabs, and `p,p` there
 says how to write a plan.
 
-## Slices
+## Phases
 
 1. **Plan file and the manager.** `core/plan.ts` and its tests; the path;
    `plan_versions`; the `plan` move and the stale-base reconcile task;
@@ -188,9 +188,9 @@ says how to write a plan.
   its tickets, which answers its open question 2.
 - **RIKER-0062** (botany): a `tasks.work` axis; no overlap.
 - **The project doc** (`core/project-doc.ts`): keeps repos and docs. Its
-  brief and Goals section go in slice 3.
+  brief and Goals section go in phase 3.
 
 ## Open questions
 
-1. Slice 4: does a manager write grant on okayed plan docs replace
+1. Phase 4: does a manager write grant on okayed plan docs replace
    Riker writing the repo copy?

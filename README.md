@@ -659,6 +659,7 @@ has every binding, by place and by scope, and the old keys beside the new.
 | `t` task            | `t d` done · `t o` reopen · `t r` remind me · `t w` Win · `t p` priority · `t k` kind · `t m` move to a project · `t W` waiting on someone · `t e` brief · `t i` info · `t s` story on/off · `t n` new task |
 | `a` agent           | `a s` start/continue · `a S` stop · `a u` nudge · `a i` type · `a a` actions                                                          |
 | `d` draft, `o` open | `d y` send (asks first) · `d e` edit · `d r` redraft · `o o` link · `o f` a file the agent made · `o p` PR in ghdash · `o s` story · `o j` journal |
+| `l` links           | on the rail and the Canvas: `l 1` to `l 9`, then `l 0`, open the task's or project's links in the order they were added (the popup names each by its title) · `l m` picks from all of them past ten |
 | others              | `x i` ignore · `x a` archive a project · `p` project · `y` a System task's proposal · `f` rail filter · `i` Inbox · `w` Wins · `D` Docs tab · `r` Riker (`r p` check now, `r c` connections, `r d` brain docs, `r r` repos) |
 | Chords              | `^\` detach from a terminal · `^e` rail on/off (attached too) · `^z` undo · `^g` the box in `$EDITOR` · `^c` quit                       |
 | Typed fast          | `k j` from the chat box or an attached agent: back to the rail                                                                        |

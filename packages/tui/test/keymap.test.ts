@@ -15,6 +15,7 @@ import {
   actionKeys,
   buildKeymap,
   helpBindings,
+  KEY_GROUP_EMPTY,
   KEY_GROUPS,
   keyTiming,
   keymap,
@@ -149,8 +150,84 @@ test("every sequence starts with a labeled group, never a movement key", () => {
     }
   }
   for (const prefix of Object.keys(KEY_GROUPS)) {
-    expect(["j", "k", "h", "l", "n", "N", "G"]).not.toContain(prefix);
+    expect(["j", "k", "h", "n", "N", "G"]).not.toContain(prefix);
   }
+});
+
+// l moves right on the Board, so its links group lives where l moves
+// nothing: the rail and the Canvas, never the Board or app-wide.
+test("l starts sequences only on the rail and the Canvas", () => {
+  const scopes = Object.entries(keymap)
+    .filter(([, specs]) => specs.some((s) => keyStrokes(s.key)[0] === "l"))
+    .map(([scope, specs]) => [
+      scope,
+      specs.some((s) => keyStrokes(s.key).length > 1 && s.key.startsWith("l,")),
+    ]);
+  expect(scopes).toEqual([
+    ["rail", true],
+    ["canvas", true],
+    ["board", false],
+  ]);
+});
+
+const titles = (n: number) =>
+  Array.from({ length: n }, (_, i) => `Doc ${i + 1}`);
+
+test("l lists a digit per link the row has, 0 for the tenth, m past it", () => {
+  const links = (n: number) =>
+    [
+      ...shown(["rail", "app"], { ...quiet, linkTitles: titles(n) }).keys(),
+    ].filter((k) => k.startsWith("l,"));
+  expect(links(0)).toEqual([]);
+  expect(links(2)).toEqual(["l,1", "l,2"]);
+  expect(links(10)).toContain("l,0");
+  expect(links(10)).not.toContain("l,m");
+  expect(links(11)).toContain("l,m");
+  expect(links(11)).toHaveLength(11);
+  const onProject = shown(["canvas", "app"], {
+    ...base(),
+    item: "project",
+    inProject: true,
+    linkTitles: titles(1),
+  });
+  expect(onProject.get("l,1")).toBe(Commands.LINK_1);
+});
+
+test("which-key names each link key by its title, or says there are none", () => {
+  const reachable = ["rail", "app"].flatMap((scope) =>
+    getScopeBindings(keymap, scope),
+  );
+  const popup = (linkTitles: string[]) =>
+    whichKeyEntries(
+      reachable,
+      "l",
+      KEY_GROUPS,
+      { ...quiet, linkTitles },
+      {
+        empty: KEY_GROUP_EMPTY,
+      },
+    ).map((e) => `${e.key} ${e.desc}`);
+  expect(popup(["Design doc", "Incident thread"])).toEqual([
+    "1 Design doc",
+    "2 Incident thread",
+  ]);
+  const twelve = popup(titles(12));
+  expect(twelve).toHaveLength(11);
+  expect(twelve[9]).toBe("0 Doc 10");
+  expect(twelve[10]).toBe("m +2 more: pick from all");
+  expect(popup([])).toEqual([" no links"]);
+  const long = popup(["x".repeat(80)])[0] ?? "";
+  expect(long.length).toBeLessThan(60);
+  expect(long.endsWith("…")).toBe(true);
+});
+
+test("the footer folds the links into l, only where there are some", () => {
+  expect(
+    footer(["rail", "app"], { ...quiet, linkTitles: titles(3) }).get("l"),
+  ).toBe("links");
+  expect(footer(["rail", "app"], { ...quiet, linkTitles: [] }).has("l")).toBe(
+    false,
+  );
 });
 
 // ctrl+j/m/i/h are the newline, Enter, Tab and Backspace bytes, ctrl+b is

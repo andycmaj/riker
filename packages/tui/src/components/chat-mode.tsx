@@ -10,7 +10,7 @@ import { useRiker } from "../context/riker";
 import { useTerminals } from "../context/terminals";
 import { isClosed, taskRef } from "@riker/core/rows";
 import { AgentState, Kind } from "@riker/core/types";
-import type { HelpCtx } from "../keymap";
+import { KEY_GROUP_EMPTY, type HelpCtx } from "../keymap";
 import { Canvas, showsTabs } from "./canvas";
 import { tabFor, TaskTab } from "./task-tabs";
 import { RikerFooter, WHICH_KEY_INSET } from "./footer";
@@ -21,6 +21,7 @@ import { actionsFor } from "@riker/core/task-actions";
 import { OPEN_REVIEW_TITLE } from "@riker/core/guide-turn";
 import { overseerCandidates } from "@riker/core/manager";
 import { noteRef } from "@riker/core/task-notes";
+import { LINK_COMMANDS, linkDigit, linkLabel, rowLinks } from "../link-keys";
 
 export function ChatMode() {
   const riker = useRiker();
@@ -76,11 +77,23 @@ export function ChatMode() {
     ];
   };
 
+  // Each link on the row, by its title: l's digits, which the palette
+  // leaves out since their words are only "open link 3".
+  const linkEntries = (): PaletteExtra[] =>
+    (linksHere() ?? []).map((l, i) => ({
+      id: `link-${i}`,
+      group: PaletteGroup.row,
+      label: `Open ${linkLabel(l)}`,
+      hint: i < LINK_COMMANDS.length ? `l${linkDigit(i)}` : undefined,
+      inContext: true,
+      run: () => shell.actions.openLink(l.url),
+    }));
+
   // Every action that applies to the row the keys act on, one entry each.
   const taskActionEntries = (): PaletteExtra[] => {
     const item = isPaneFocused("rail") ? riker.cursorItem() : riker.selected();
     if (item?.type !== "task") {
-      return managerEntries();
+      return managerEntries().concat(linkEntries());
     }
     const task = riker.task(item.task.id);
     if (!task) {
@@ -110,6 +123,7 @@ export function ChatMode() {
           : [],
       )
       .concat(managerEntries())
+      .concat(linkEntries())
       .concat(
         riker.notesLeft(task.id).map((n): PaletteExtra => ({
           id: `note-off-${n.id}`,
@@ -275,6 +289,17 @@ export function ChatMode() {
     );
   };
 
+  // The links l and a digit open: the row's the keys act on, none while a
+  // text box or a terminal takes the keys.
+  const linksHere = createMemo(() =>
+    isPaneFocused("input") || terminals.attached() !== null
+      ? null
+      : rowLinks(
+          isPaneFocused("rail") ? riker.cursorItem() : riker.selected(),
+          riker,
+        ),
+  );
+
   const ctx = createMemo((): HelpCtx => ({
     ...baseCtx(),
     canvasTabs: canvasTabs(),
@@ -284,6 +309,7 @@ export function ChatMode() {
     prLens: riker.lens() === RailLens.prs,
     reviewsLens: riker.lens() === RailLens.reviews,
     attached: terminals.attached() !== null,
+    linkTitles: (linksHere() ?? []).map(linkLabel),
   }));
 
   return (
@@ -303,7 +329,12 @@ export function ChatMode() {
           <box height={1} flexShrink={0} />
         </box>
       </box>
-      <WhichKey ctx={ctx} left={canvasLeft() + WHICH_KEY_INSET} bottom={3} />
+      <WhichKey
+        ctx={ctx}
+        empty={KEY_GROUP_EMPTY}
+        left={canvasLeft() + WHICH_KEY_INSET}
+        bottom={3}
+      />
       <shell.Modals ctx={ctx} subject={subject} />
       <Show when={dims().width < 80}>
         <text fg={theme.warning}>widen the terminal for the full rail</text>

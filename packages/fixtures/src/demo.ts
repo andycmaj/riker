@@ -856,6 +856,38 @@ export function seedDemo(): void {
       "agent RIKER-0006",
     );
 
+    // A link or two on every task, so l and a digit opens something
+    // wherever the cursor lands.
+    const notion = (page: string) => `https://www.notion.so/northwind/${page}`;
+    const links: [number, string, string][] = [
+      [store.homeTask().id, notion("Team-handbook"), "team handbook"],
+      [store.homeTask().id, notion("On-call-rota"), "on-call rota"],
+      [sam, notion("Payroll-providers"), "payroll providers compared"],
+      [sam, "https://docs.google.com/document/d/samepay", "same-day pay FAQ"],
+      [ruth, notion("Copier-lease"), "copier lease terms"],
+      [ruth, "https://docs.google.com/spreadsheets/d/seats", "seat count"],
+      [exp, notion("GL-export-spec"), "GL export spec"],
+      [exp, "https://docs.google.com/spreadsheets/d/recon", "reconciliation"],
+      [review, notion("Dark-mode-design"), "dark mode design"],
+      [review, "https://www.figma.com/file/darkmode", "dark mode mockups"],
+      [erin, "https://docs.google.com/spreadsheets/d/overtime", "overtime"],
+      [csv, notion("Bank-CSV-format"), "bank CSV format"],
+      [csv, "https://docs.python.org/3/library/codecs.html", "codecs docs"],
+      [marcus, "https://docs.google.com/document/d/badges", "badge quote"],
+      [devon, notion("Cert-rotation-runbook"), "cert rotation runbook"],
+      [later.id, "https://docs.google.com/spreadsheets/d/vendors", "vendors"],
+      [notes.id, notion("Ledger-2-4"), "ledger 2.4 changelog"],
+      [notes.id, notion("Release-checklist"), "release checklist"],
+      [bump.id, "https://docs.pydantic.dev/2.9/", "pydantic 2.9 notes"],
+      [retry.id, notion("Webhook-retries"), "webhook retry design"],
+      [retry.id, notion("Payments-on-call"), "payments on-call"],
+      [shipped.id, "https://docs.stripe.com/webhooks", "Stripe webhooks"],
+      [dropped.id, notion("Flaky-tests"), "flaky test log"],
+    ];
+    for (const [id, url, title] of links) {
+      store.addEdge(id, EdgeKind.refs, url, "you", title);
+    }
+
     // A project holding both ledger fixes, so the rail has one to show.
     const ledger = store.createProject({
       name: "ledger fixes",
@@ -880,6 +912,12 @@ export function seedDemo(): void {
       "https://www.notion.so/northwind/Month-end-close",
       "you",
       "month-end close runbook",
+    );
+    store.addProjectEdge(
+      ledger.id,
+      "https://docs.google.com/spreadsheets/d/close-checklist",
+      "you",
+      "close checklist",
     );
     store.updateTask(exp, { project_id: ledger.id, goal_id: exportGoal.id });
     store.updateTask(csv, { project_id: ledger.id, goal_id: importGoal.id });

@@ -5,6 +5,7 @@
 // embedded viewer each have a hook of their own beside this one.
 
 import { ChildKind, childKind, nestedLinks } from "../rail-child";
+import { LINK_COMMANDS, linkDigit, linkLabel, rowLinks } from "../link-keys";
 import { createSignal, type Accessor, type JSX } from "solid-js";
 import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
@@ -1444,6 +1445,45 @@ export function useActions(dialogs: Dialogs) {
     ));
   }
 
+  // l and a digit: that link on the task or project.
+  function openNthLink(item: RailItem | null, index: number) {
+    const links = rowLinks(item, riker);
+    const link = links[index];
+    if (!link) {
+      showToast(
+        links.length === 0
+          ? "No links on this one"
+          : `No link ${index + 1} here (it has ${links.length})`,
+      );
+      return;
+    }
+    open(link.url);
+  }
+
+  // l,m: every link on the task or project, numbered as the digits are.
+  function pickLink(item: RailItem | null) {
+    const links = rowLinks(item, riker);
+    if (links.length === 0) {
+      showToast("No links on this one");
+      return;
+    }
+    const short = (u: string) => u.replace(/^https?:\/\//, "").slice(0, 30);
+    dialogs.show(() => (
+      <ChoiceModal
+        title="Open a link"
+        choices={links.map((l, i) => ({
+          label:
+            i < LINK_COMMANDS.length
+              ? `${linkDigit(i)}  ${linkLabel(l)}`
+              : linkLabel(l),
+          hint: l.title ? short(l.url) : undefined,
+          run: () => open(l.url),
+        }))}
+        onClose={dialogs.close}
+      />
+    ));
+  }
+
   // O: a file the agent made, in $EDITOR on the Canvas.
   function editFile(item: RailItem) {
     const files = madeFiles(item);
@@ -1719,6 +1759,25 @@ export function useActions(dialogs: Dialogs) {
         if (item) {
           openLink(item);
         }
+      },
+      ...Object.fromEntries(
+        LINK_COMMANDS.map((cmd, i) => [
+          cmd,
+          () => {
+            const item = get();
+            if (item?.type !== "task" && item?.type !== "project") {
+              return false;
+            }
+            openNthLink(item, i);
+          },
+        ]),
+      ),
+      [Commands.LINK_MORE]: () => {
+        const item = get();
+        if (item?.type !== "task" && item?.type !== "project") {
+          return false;
+        }
+        pickLink(item);
       },
       [Commands.STORY_SWITCH]: () => {
         const item = get();

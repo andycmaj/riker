@@ -249,8 +249,8 @@ test("the story reader lists every link by what ties it, and a number opens one"
   const rows = shown.split("\n");
   const row = (label: string) => rows.find((l) => l.includes(label)) ?? "";
   // Every link under the edge that ties it, numbered straight through:
-  // the PRs it works on, the thread it came from, its link, then the
-  // project's docs.
+  // the PRs it works on, the thread it came from, its links (the demo's
+  // two first), then the project's docs.
   const at = (text: string) => rows.findIndex((l) => l.includes(text));
   expect(at("Works on")).toBeLessThan(at("PR northwind/ledger#219"));
   expect(row("PR northwind/ledger#219")).toMatch(/1 {2}PR/);
@@ -258,12 +258,12 @@ test("the story reader lists every link by what ties it, and a number opens one"
   expect(at("Came from")).toBeLessThan(at("northwind/ledger#201"));
   expect(row("northwind/ledger#201")).toMatch(/3 {2}northwind/);
   expect(at("Links")).toBeLessThan(at("Spec doc 0241"));
-  expect(row("Spec doc 0241")).toMatch(/4 {2}Spec doc 0241/);
-  // The demo project has a doc of its own before it.
+  expect(row("Spec doc 0241")).toMatch(/6 {2}Spec doc 0241/);
+  // The demo project has two docs of its own before it.
   expect(at("Project docs")).toBeLessThan(at("Runbook 0241"));
-  expect(row("Runbook 0241")).toMatch(/6 {2}Runbook/);
-  expect(shown).toContain("1-6 open");
-  await press("4");
+  expect(row("Runbook 0241")).toMatch(/9 {2}Runbook/);
+  expect(shown).toContain("1-9 open");
+  await press("6");
   const end = performance.now() + 3000;
   const read = () => {
     try {
@@ -279,7 +279,12 @@ test("the story reader lists every link by what ties it, and a number opens one"
   // Still open: a number is not a Board tab here.
   expect(frame()).toContain("Spec doc 0241");
   await press("8");
-  expect(read()).toBe("https://example.com/spec-0241\n");
+  while (!read().includes("close-checklist") && performance.now() < end) {
+    await Bun.sleep(20);
+  }
+  expect(read()).toBe(
+    "https://example.com/spec-0241\nhttps://docs.google.com/spreadsheets/d/close-checklist\n",
+  );
 });
 
 test("V with no story yet says when one comes", async () => {

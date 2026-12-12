@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   db,
   openDb,
@@ -18,6 +18,7 @@ import {
   type ReadName,
 } from "../src/read-model";
 import { EdgeKind } from "../src/edges";
+import { planFile } from "../src/plan";
 import { setMyOpenPrs } from "../src/my-prs";
 import * as store from "../src/store";
 import {
@@ -133,6 +134,11 @@ describe("read model", () => {
     });
     const bare = task("bare");
     store.addEdge(plain.id, EdgeKind.follows, "github:o/r#8", "riker");
+    mkdirSync(dirname(planFile(project)), { recursive: true });
+    writeFileSync(
+      planFile(project),
+      `# p\n## Now\n- [ ] one [work](task:${plain.id})\n- [ ] two [pr](https://github.com/o/r/pull/7)\n- [ ] three [x](https://example.com/x)\n`,
+    );
     const message = store.insertMessage({
       channel: "github",
       externalId: "m1",
@@ -235,6 +241,7 @@ describe("read model", () => {
       projectLinks: (r) => r.projectLinks(project.id),
       projectSummary: (r) => r.projectSummary(project),
       projectProgress: (r) => r.projectProgress(project),
+      plan: (r) => r.plan(project.id),
       knowledge: (r) => r.knowledge(),
       notes: (r) => r.notes(),
       searchSources: (r) => r.searchSources([plain.id, withPr.id]),

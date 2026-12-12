@@ -491,8 +491,11 @@ Tests live beside their package (`packages/<name>/test/`).
   the `plan_versions` row it was drafted from (`plan` move,
   `desk.writePlan`), and one drafted from an older version becomes a task
   for the owner to reconcile. The manager reads it whole, a task its own
-  section and the outline, Home the counts and top sections; `p,p` reads
-  it, `e` there edits it.
+  section and the outline, Home the counts and top sections. The owner
+  sees it on the project's Canvas, a Plan tab beside the manager's chat
+  (`components/plan-tab.tsx`, `p,p`; a bucket has no tabs): each step a
+  row with the rail's chip for its work (`planLines`), Enter selects its
+  task, `p,E` edits it.
 - **A project's manager is `core/manager.ts`**: a `kind: manager` task
   (`store.managerOf`, one per project), made by the owner's first line on
   the project's row (`desk.sayToProject`) or promoted from a task in it

@@ -13,6 +13,7 @@ import { AgentState, Kind } from "@riker/core/types";
 import { KEY_GROUP_EMPTY, type HelpCtx } from "../keymap";
 import { Canvas, showsTabs } from "./canvas";
 import { tabFor, TaskTab } from "./task-tabs";
+import { ProjectTab, projectTab } from "./plan-tab";
 import { RikerFooter, WHICH_KEY_INSET } from "./footer";
 import { Rail, RAIL_WIDTH } from "./rail";
 import { useShell } from "./shell";
@@ -300,10 +301,22 @@ export function ChatMode() {
         ),
   );
 
+  // The selected project's Plan tab shows, and the Canvas has the keys.
+  const planTab = () => {
+    const item = riker.selected();
+    return (
+      isPaneFocused("canvas") &&
+      item?.type === "project" &&
+      riker.plan(item.project.id) !== null &&
+      projectTab(item.project.id) === ProjectTab.plan
+    );
+  };
+
   const ctx = createMemo((): HelpCtx => ({
     ...baseCtx(),
     canvasTabs: canvasTabs(),
     updatesTab: updatesTab(),
+    planTab: planTab(),
     typing: isPaneFocused("input"),
     filtered: riker.railFilter().size > 0,
     prLens: riker.lens() === RailLens.prs,

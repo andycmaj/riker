@@ -203,8 +203,8 @@ function reconcileTask(
       `${by} rewrote ${project.name}'s plan from version ${base}, but it is at version ${now.version} now, so the rewrite did not land.`,
       `The plan: ${planFile(project)}\nThe rewrite: ${draft}`,
       mergedFile
-        ? `Its changes laid over the plan as it is now merge cleanly: ${mergedFile}. Take it with p,p then e, or ask the manager to write it.`
-        : "Its changes and the edit since touch the same lines: read both and keep what stands (p,p then e edits the plan).",
+        ? `Its changes laid over the plan as it is now merge cleanly: ${mergedFile}. Copy it in on the project's Plan tab (p,E edits the plan), or ask the manager to write it.`
+        : "Its changes and the edit since touch the same lines: read both and keep what stands (p,E edits the plan).",
       "Close this task once the plan says what it should.",
     ].join("\n\n"),
   });
@@ -237,20 +237,27 @@ export function taskState(t: TaskRow): string {
 export interface StepWork {
   step: PlanStep;
   tasks: TaskRow[];
-  // Addresses that name no task Riker has.
+  // `task:N` addresses that name no task Riker has.
   loose: string[];
+  // URLs outside Riker that no task holds (a page, someone else's PR).
+  outside: string[];
   done: boolean;
 }
 
 export function stepWork(step: PlanStep): StepWork {
   const tasks: TaskRow[] = [];
   const loose: string[] = [];
+  const outside: string[] = [];
   for (const a of step.addresses) {
     const t = taskOfAddress(a);
-    if (t && !tasks.some((x) => x.id === t.id)) {
-      tasks.push(t);
-    } else if (!t && TASK_ADDRESS.test(a)) {
+    if (t) {
+      if (!tasks.some((x) => x.id === t.id)) {
+        tasks.push(t);
+      }
+    } else if (TASK_ADDRESS.test(a)) {
       loose.push(a);
+    } else {
+      outside.push(a);
     }
   }
   const live = tasks.filter((t) => t.status !== TaskStatus.dropped);
@@ -258,6 +265,7 @@ export function stepWork(step: PlanStep): StepWork {
     step,
     tasks,
     loose,
+    outside,
     done: live.length ? live.every(finished) : step.checked,
   };
 }
@@ -419,17 +427,79 @@ export function planHeadings(project: ProjectRow): string[] {
     .map((s) => s.path[s.path.length - 1]);
 }
 
-// The plan for the owner to read: each linked step followed by its work.
-export function planMarkdown(project: ProjectRow, text: string): string {
-  const r = readAgainstWork(project, text);
-  const byLine = new Map(r.work.map((w) => [w.step.line, w]));
-  return text
+// The plan as the project's Plan tab draws it, a line per line of the
+// file: the title, headings, steps with their work, and prose as written
+// (a link shows its text). A fenced block is prose, headings and all.
+export type PlanLine =
+  | { kind: "title"; line: number; text: string }
+  | { kind: "heading"; line: number; text: string; level: number }
+  | { kind: "step"; line: number; work: StepWork; disagrees: boolean }
+  | { kind: "prose"; line: number; text: string }
+  | { kind: "blank"; line: number };
+
+export function planLines(reading: PlanReading): PlanLine[] {
+  const { plan } = reading;
+  const steps = new Map(reading.work.map((w) => [w.step.line, w]));
+  const headings = new Set(plan.sections.map((s) => s.start));
+  const out: PlanLine[] = [];
+  let fenced = false;
+  plan.text
+    .trimEnd()
     .split("\n")
-    .map((line, i) => {
-      const w = byLine.get(i + 1);
-      return w && (w.tasks.length || w.loose.length)
-        ? `${line}  _(${workWords(w)})_`
-        : line;
-    })
-    .join("\n");
+    .forEach((raw, i) => {
+      const line = i + 1;
+      const fence = FENCE.test(raw);
+      const prose = fenced || fence;
+      if (fence) {
+        fenced = !fenced;
+      }
+      const work = steps.get(line);
+      const heading = prose ? null : raw.match(HEADING);
+      if (work) {
+        out.push({ kind: "step", line, work, disagrees: disagrees(work) });
+      } else if (heading && headings.has(line)) {
+        out.push({
+          kind: "heading",
+          line,
+          text: heading[2],
+          level: heading[1].length,
+        });
+      } else if (
+        heading &&
+        heading[1].length === 1 &&
+        line < firstSection(plan)
+      ) {
+        out.push({ kind: "title", line, text: heading[2] });
+      } else if (!raw.trim()) {
+        if (out.length && out[out.length - 1].kind !== "blank") {
+          out.push({ kind: "blank", line });
+        }
+      } else {
+        out.push({
+          kind: "prose",
+          line,
+          text: prose ? raw : raw.replace(LINK_TEXT, "$1"),
+        });
+      }
+    });
+  return out;
+}
+
+const LINK_TEXT = /\[([^\]]*)\]\([^)]*\)/g;
+
+const firstSection = (plan: Plan) =>
+  plan.sections[0]?.start ?? Number.POSITIVE_INFINITY;
+
+// The checkbox says one thing and the work another (readAgainstWork words
+// the same for the manager).
+function disagrees(w: StepWork): boolean {
+  const live = w.tasks.some((t) => t.status !== TaskStatus.dropped);
+  return live && w.step.checked !== w.done;
+}
+
+// A project's plan read against its work; null for a bucket.
+export function projectPlan(projectId: number): PlanReading | null {
+  const project = store.getProject(projectId);
+  const text = project ? readPlan(project) : "";
+  return project && text.trim() ? readAgainstWork(project, text) : null;
 }

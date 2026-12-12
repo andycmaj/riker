@@ -13,6 +13,8 @@ import {
   parsePlan,
   planFile,
   planForTask,
+  planLines,
+  projectPlan,
   readAgainstWork,
   readPlan,
 } from "../src/plan";
@@ -230,6 +232,71 @@ describe("a project's plan", () => {
       'line 3 "Parse" is not ticked, but its work is done',
       'line 5 "Gone" links task:9999: no such task',
     ]);
+  });
+});
+
+describe("the Plan tab's lines", () => {
+  test("title, headings, steps with their work, and prose with links as their text", () => {
+    const p = project();
+    const csv = taskIn(p.id, "CSV export");
+    const text = SAMPLE.replace("task:7", `task:${csv.id}`).replace(
+      "Prose about the cutover.",
+      "Prose, see [the runbook](https://example.com/runbook).",
+    );
+    const lines = planLines(readAgainstWork(p, text));
+    const shape = lines.map((l) =>
+      l.kind === "step"
+        ? `step ${l.work.step.text}`
+        : l.kind === "blank"
+          ? "blank"
+          : `${l.kind} ${l.text}`,
+    );
+    expect(shape).toEqual([
+      "title Billing",
+      "prose Invoices out of the old system, onto Stripe.",
+      "blank",
+      "heading Export",
+      "step CSV export",
+      "step Parse old invoices",
+      "blank",
+      "heading Edge cases",
+      "step Credit notes",
+      "blank",
+      "prose ```md",
+      "prose - [ ] not a step inside a fence",
+      "prose ## not a heading",
+      "prose ```",
+      "blank",
+      "heading Cutover",
+      "prose Prose, see the runbook.",
+      "step Switch DNS",
+    ]);
+    const steps = lines.filter((l) => l.kind === "step");
+    expect(steps[0]).toMatchObject({ disagrees: false });
+    expect(steps[0]?.kind === "step" && steps[0].work.tasks[0]?.id).toBe(
+      csv.id,
+    );
+    // A URL no task holds is outside work, shown as its own chip.
+    expect(steps[1]?.kind === "step" && steps[1].work.outside).toEqual([
+      "https://github.com/acme/api/pull/88",
+    ]);
+  });
+
+  test("a step whose tick and work disagree is marked", () => {
+    const p = project();
+    const csv = taskIn(p.id, "CSV export");
+    const lines = planLines(
+      readAgainstWork(p, `## Now\n- [x] CSV export [work](task:${csv.id})`),
+    );
+    expect(lines[1]).toMatchObject({ kind: "step", disagrees: true });
+  });
+
+  test("a bucket has no plan to read", () => {
+    const p = project();
+    expect(projectPlan(p.id)).toBeNull();
+    mkdirSync(dirname(planFile(p)), { recursive: true });
+    writeFileSync(planFile(p), "## Now\n- [ ] one\n");
+    expect(projectPlan(p.id)?.work).toHaveLength(1);
   });
 });
 

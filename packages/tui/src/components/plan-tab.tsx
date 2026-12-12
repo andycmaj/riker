@@ -1,0 +1,381 @@
+// A plan-driven project's Canvas has two tabs: its manager's chat and its
+// Plan (core/plan.ts). The Plan draws the file as written, each step a row
+// with the rail's chip for its work, read from that work and never from the
+// checkbox; a step whose checkbox says otherwise says so. The cursor walks
+// the steps (j/k), Enter selects the step's task. A bucket has no plan, so
+// no tabs.
+//
+// The tab and the cursor are kept per project for the session; a project
+// not yet switched opens on its chat.
+
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  on,
+  Show,
+} from "solid-js";
+import type { ScrollBoxRenderable } from "@opentui/core";
+import {
+  contrastingForeground,
+  useFocus,
+  useTheme,
+  type Theme,
+  type ThemeColor,
+} from "@andycmaj/opentui-app";
+import { useRiker } from "../context/riker";
+import { Lane } from "@riker/core/lanes";
+import {
+  planFile,
+  planLines,
+  taskState,
+  type PlanLine,
+  type PlanReading,
+  type StepWork,
+} from "@riker/core/plan";
+import { prChip } from "@riker/core/pr";
+import { isClosed, taskRef } from "@riker/core/rows";
+import { subjectKey } from "@riker/core/subjects";
+import type { ProjectRow, TaskRow } from "@riker/core/types";
+import { Commands } from "../commands";
+import { type TaskItem, useTaskStanding } from "./rail-row-shell";
+import { KeyHints, onPress, toneColor, useKeyFor, useLaneMeta } from "./ui";
+
+export const ProjectTab = { chat: "chat", plan: "plan" } as const;
+export type ProjectTab = (typeof ProjectTab)[keyof typeof ProjectTab];
+
+const [tabs, setTabs] = createSignal<ReadonlyMap<number, ProjectTab>>(
+  new Map(),
+);
+// The step under the cursor, by its place among the plan's steps.
+const [cursors, setCursors] = createSignal<ReadonlyMap<number, number>>(
+  new Map(),
+);
+
+export function projectTab(projectId: number): ProjectTab {
+  return tabs().get(projectId) ?? ProjectTab.chat;
+}
+
+export function setProjectTab(projectId: number, tab: ProjectTab): void {
+  setTabs((m) => new Map(m).set(projectId, tab));
+}
+
+// Kept in range of a plan that may have lost steps since.
+export function planCursor(projectId: number, steps: number): number {
+  return Math.max(0, Math.min(cursors().get(projectId) ?? 0, steps - 1));
+}
+
+function setPlanCursor(projectId: number, at: number): void {
+  setCursors((m) => new Map(m).set(projectId, at));
+}
+
+// j/k and g,g/G on the Plan: the cursor moves over the steps. False when
+// there are none, so the key scrolls instead.
+export function movePlanCursor(
+  reading: PlanReading,
+  projectId: number,
+  to: number | "top" | "bottom",
+): boolean {
+  const n = reading.work.length;
+  if (!n) {
+    return false;
+  }
+  const at = planCursor(projectId, n);
+  setPlanCursor(
+    projectId,
+    to === "top"
+      ? 0
+      : to === "bottom"
+        ? n - 1
+        : Math.max(0, Math.min(n - 1, at + to)),
+  );
+  return true;
+}
+
+// The task Enter goes to: the step's first one still open, else its first.
+export function stepTask(
+  reading: PlanReading,
+  projectId: number,
+): TaskRow | null {
+  const w = reading.work[planCursor(projectId, reading.work.length)];
+  if (!w) {
+    return null;
+  }
+  return w.tasks.find((t) => !isClosed(t)) ?? w.tasks[0] ?? null;
+}
+
+const stepId = (projectId: number, i: number) => `plan-${projectId}-${i}`;
+
+interface Chip {
+  text: string;
+  color: ThemeColor;
+  taskId?: number;
+}
+
+// Each piece of a step's work as the rail shows it: a task's lane mark and
+// word, a closed one's state, a PR's chip, a link to nothing.
+function useWorkChips(): (w: StepWork, theme: Theme) => Chip[] {
+  const riker = useRiker();
+  const standing = useTaskStanding();
+  const metaOf = useLaneMeta();
+  const railRow = (id: number): TaskItem | null => {
+    const row = riker
+      .items()
+      .find((i) => i.type === "task" && !i.copy && i.task.id === id);
+    return row?.type === "task" ? row : null;
+  };
+  return (w, theme) => [
+    ...w.tasks.map((t): Chip => {
+      const row = railRow(t.id);
+      if (row) {
+        const s = standing(row, theme);
+        return {
+          text: `${s.view.mark} ${taskRef(t.id)} ${s.word}`,
+          color: s.view.markColor,
+          taskId: t.id,
+        };
+      }
+      const done = metaOf(Lane.done);
+      return {
+        text: `${done.mark} ${taskRef(t.id)} ${taskState(t)}`,
+        color: toneColor(theme, done.tone),
+        taskId: t.id,
+      };
+    }),
+    ...w.loose.map((a) => ({ text: `${a} missing`, color: theme.error })),
+    ...w.outside.map((a): Chip => {
+      const key = subjectKey(a);
+      const pr = key ? riker.prStatus(key) : null;
+      if (pr) {
+        const chip = prChip(pr);
+        return { text: chip.text, color: toneColor(theme, chip.tone) };
+      }
+      return { text: `↗ ${key ?? a}`, color: theme.textMuted };
+    }),
+  ];
+}
+
+export function ProjectTabBar(props: { projectId: number; counts: string }) {
+  const theme = useTheme();
+  const key = useKeyFor();
+  const entries = () => [
+    { tab: ProjectTab.chat, label: "Chat", cmd: Commands.PROJECT_TALK },
+    {
+      tab: ProjectTab.plan,
+      label: `Plan ${props.counts}`,
+      cmd: Commands.PLAN_TAB,
+    },
+  ];
+  return (
+    <box
+      flexDirection="row"
+      paddingLeft={2}
+      paddingTop={1}
+      gap={2}
+      flexShrink={0}
+    >
+      <For each={entries()}>
+        {(t) => {
+          const on = () => projectTab(props.projectId) === t.tab;
+          return (
+            <text
+              fg={on() ? contrastingForeground(theme.primary) : theme.textMuted}
+              bg={on() ? theme.primary : undefined}
+              onMouseDown={onPress(() => setProjectTab(props.projectId, t.tab))}
+            >{` ${key(t.cmd)} ${t.label} `}</text>
+          );
+        }}
+      </For>
+    </box>
+  );
+}
+
+export function PlanTab(props: {
+  projectId: number;
+  reading: PlanReading;
+  scrollRef: (r: ScrollBoxRenderable) => void;
+  onOpen: (taskId: number) => void;
+}) {
+  const riker = useRiker();
+  const theme = useTheme();
+  const key = useKeyFor();
+  const { isPaneFocused } = useFocus();
+  const chips = useWorkChips();
+  let scroll: ScrollBoxRenderable | undefined;
+
+  // Each line with its step's place among the steps.
+  const lines = createMemo(() => {
+    let step = -1;
+    return planLines(props.reading).map((l) => ({
+      line: l,
+      step: l.kind === "step" ? ++step : -1,
+    }));
+  });
+  const cursor = () => planCursor(props.projectId, props.reading.work.length);
+
+  createEffect(
+    on(cursor, (i) =>
+      // After layout, so the row has its place.
+      setTimeout(() => scroll?.scrollChildIntoView(stepId(props.projectId, i))),
+    ),
+  );
+
+  const unplanned = () => props.reading.unplanned;
+
+  return (
+    <scrollbox
+      ref={(r: ScrollBoxRenderable) => {
+        scroll = r;
+        props.scrollRef(r);
+      }}
+      flexGrow={1}
+      flexBasis={0}
+      paddingLeft={2}
+      paddingRight={2}
+      paddingTop={1}
+    >
+      <For each={lines()}>
+        {(l) => (
+          <PlanLineView
+            line={l.line}
+            id={stepId(props.projectId, l.step)}
+            cursor={l.step >= 0 && l.step === cursor()}
+            focused={isPaneFocused("canvas")}
+            chips={(w) => chips(w, theme)}
+            onPress={() => {
+              if (l.step < 0) {
+                return;
+              }
+              if (l.step === cursor()) {
+                const t = stepTask(props.reading, props.projectId);
+                if (t) {
+                  props.onOpen(t.id);
+                }
+                return;
+              }
+              setPlanCursor(props.projectId, l.step);
+            }}
+          />
+        )}
+      </For>
+      <Show when={unplanned().length > 0}>
+        <box flexDirection="column" marginTop={1}>
+          <text fg={theme.warning}>Open tasks no step links</text>
+          <For each={unplanned()}>
+            {(t) => (
+              <text
+                fg={theme.textMuted}
+                wrapMode="word"
+                onMouseDown={onPress(() => props.onOpen(t.id))}
+              >{`  ${taskRef(t.id)} ${t.title}`}</text>
+            )}
+          </For>
+        </box>
+      </Show>
+      <box paddingLeft={1} marginTop={1}>
+        <KeyHints
+          hints={[
+            ["enter", "select the step's task"],
+            [key(Commands.PLAN_EDIT), "edit the plan"],
+            [key(Commands.PROJECT_TALK), "chat"],
+          ]}
+        />
+      </box>
+      <Show when={riker.project(props.projectId)}>
+        {(p: () => ProjectRow) => (
+          <text fg={theme.textMuted} marginTop={1}>
+            {planFile(p()).replace(process.env.HOME ?? "\0", "~")}
+          </text>
+        )}
+      </Show>
+    </scrollbox>
+  );
+}
+
+function PlanLineView(props: {
+  line: PlanLine;
+  id: string;
+  cursor: boolean;
+  focused: boolean;
+  chips: (w: StepWork) => Chip[];
+  onPress: () => void;
+}) {
+  const theme = useTheme();
+  const l = () => props.line;
+  return (
+    <Show
+      when={l().kind === "step" && l()}
+      fallback={<StaticLine line={l()} />}
+    >
+      {(s: () => Extract<PlanLine, { kind: "step" }>) => {
+        const lit = () => props.cursor;
+        const bg = () =>
+          lit() ? (props.focused ? theme.primary : theme.secondary) : undefined;
+        const fg = (c: ThemeColor) =>
+          lit() ? contrastingForeground(bg()!) : c;
+        const work = () => s().work;
+        const disagree = () =>
+          s().disagrees
+            ? work().step.checked
+              ? "ticked, not done"
+              : "done, not ticked"
+            : "";
+        return (
+          <text
+            id={props.id}
+            bg={bg()}
+            wrapMode="word"
+            onMouseDown={onPress(props.onPress)}
+          >
+            <span style={{ fg: fg(theme.textMuted) }}>
+              {`${lit() ? "▸" : " "} `}
+            </span>
+            <span
+              style={{
+                fg: fg(s().disagrees ? theme.warning : theme.textMuted),
+              }}
+            >
+              {work().step.checked ? "[x] " : "[ ] "}
+            </span>
+            <span
+              style={{ fg: fg(work().done ? theme.textMuted : theme.text) }}
+            >
+              {work().step.text}
+            </span>
+            <For each={props.chips(work())}>
+              {(c) => <span style={{ fg: fg(c.color) }}>{`  ${c.text}`}</span>}
+            </For>
+            <Show when={disagree()}>
+              <span
+                style={{ fg: fg(theme.warning) }}
+              >{`  · ${disagree()}`}</span>
+            </Show>
+          </text>
+        );
+      }}
+    </Show>
+  );
+}
+
+function StaticLine(props: { line: PlanLine }) {
+  const theme = useTheme();
+  const l = () => props.line;
+  return (
+    <Show when={l().kind !== "blank"} fallback={<text> </text>}>
+      <text
+        wrapMode="word"
+        fg={
+          l().kind === "title"
+            ? theme.primary
+            : l().kind === "heading"
+              ? theme.secondary
+              : theme.text
+        }
+        attributes={l().kind === "title" || l().kind === "heading" ? 1 : 0}
+      >
+        {"text" in l() ? (l() as { text: string }).text : ""}
+      </text>
+    </Show>
+  );
+}

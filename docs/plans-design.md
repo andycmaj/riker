@@ -1,8 +1,7 @@
 # Plans: a project steered by one document
 
-Status: slice 1 built (core/plan.ts), except the Plan tab, which is a
-reader for now (`p,p`, `e` there edits), and the journal line on a write.
-Slices 2 to 4 are plans.
+Status: phase 1 built (core/plan.ts), with the Plan tab, except the
+journal line on a write. Phases 2 to 4 are plans.
 
 ## Problem
 
@@ -88,7 +87,7 @@ address is translated on the way.
   or shows `RIKER-0412` as plain text. Never a link that goes nowhere.
 - **Outside URLs** pass through unchanged, unless one is a task's own
   item in the target, which it already is.
-- **Reading back** an edited copy (a later slice): each URL folds to its
+- **Reading back** an edited copy (a later phase): each URL folds to its
   `subjectKey`, and becomes `task:N` when a task holds that Subject.
 - **A task tied to two pages** in one target: the `sync_items` ticket
   wins.
@@ -149,12 +148,17 @@ model would read the whole session uncached and cost more.
 
 ## TUI
 
-A Plan tab on the project's Canvas: the plan rendered, each step with its
-work's chip (the rail's), Enter on a step selects its task, `e` edits. A
-key in the project group (`docs:keys`), a place in `keys-doc.ts`. A
-bucket has no Plan tab.
+A Plan tab on the project's Canvas, beside the manager's chat
+(`components/plan-tab.tsx`): the plan rendered, each step a row with its
+work's chip (the rail's), a step whose checkbox disagrees with its work
+saying so, and the open tasks no step links under it. `p,p` goes to it
+(again: the chat), j/k walk the steps, Enter on a step selects its task,
+`p,E` edits the plan in $EDITOR (on a bucket, writes its first). Every
+command off the rail is a sequence (docs/keyboard-leader-design.md), so
+editing is `p,E`, not a bare `e`. A bucket has no tabs, and `p,p` there
+says how to write a plan.
 
-## Slices
+## Phases
 
 1. **Plan file and the manager.** `core/plan.ts` and its tests; the path;
    `plan_versions`; the `plan` move and the stale-base reconcile task;
@@ -184,9 +188,9 @@ bucket has no Plan tab.
   its tickets, which answers its open question 2.
 - **RIKER-0062** (botany): a `tasks.work` axis; no overlap.
 - **The project doc** (`core/project-doc.ts`): keeps repos and docs. Its
-  brief and Goals section go in slice 3.
+  brief and Goals section go in phase 3.
 
 ## Open questions
 
-1. Slice 4: does a manager write grant on okayed plan docs replace
+1. Phase 4: does a manager write grant on okayed plan docs replace
    Riker writing the repo copy?

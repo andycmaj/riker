@@ -12,6 +12,7 @@ import { boardColumnOf, type BoardColumn } from "./lanes";
 import { projectProgress, projectSummary, railProjects } from "./lookup";
 import { namesByIdentity } from "./people";
 import { perfOn, timing } from "./perf";
+import { projectPlan } from "./plan";
 import { prsByTask, taskPr, taskPrStatus, workPrs } from "./pr";
 import { buildRail, localDay, type RailSection } from "./rail";
 import { spendReport } from "./spend";
@@ -160,6 +161,11 @@ function reads(desk: LiveCheck) {
     projectLinks: [[T.edges, T.subjects], store.linksForProject],
     projectSummary: [[T.tasks, T.goals], projectSummary],
     projectProgress: [[T.tasks, T.goals], projectProgress],
+    // The file is not a table: a write through Riker adds a plan version.
+    plan: [
+      [T.projects, T.planVersions, T.tasks, T.edges, T.subjects, T.kv],
+      projectPlan,
+    ],
     knowledge: [[T.knowledge], store.listKnowledge],
     notes: [[T.notes, T.tasks], store.listNotes],
     notesLeft: [[T.notes], store.notesLeftFor],

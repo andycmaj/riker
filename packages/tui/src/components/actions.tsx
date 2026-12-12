@@ -101,6 +101,7 @@ import { dayClock, useKeyFor } from "./ui";
 import { actionTermId, type TaskActions } from "./task-actions";
 import { useAgentStart } from "./use-agent-start";
 import { useEditor } from "./use-editor";
+import { ProjectTab, projectTab, setProjectTab } from "./plan-tab";
 import { useDocReview } from "./use-doc-review";
 import { prDashId, usePrDash } from "./use-pr-dash";
 import { useRepos } from "./use-repos";
@@ -1557,32 +1558,6 @@ export function useActions(dialogs: Dialogs) {
   }
 
   // V on a project: its journal file as markdown, read when opened.
-  function readPlan(projectId: number) {
-    const project = riker.project(projectId);
-    if (!project) {
-      return;
-    }
-    const first = desk.plan(projectId);
-    dialogs.show(() => (
-      <ReaderModal
-        title={`${project.name} plan`}
-        note={first?.file.replace(process.env.HOME ?? "\0", "~")}
-        text={() => {
-          // The rail's tasks, read so a task's change redraws its step.
-          riker.tasksForProject(projectId);
-          return desk.planMarkdown(projectId);
-        }}
-        empty="No plan: this project is a bucket of tasks. e writes one in $EDITOR, or ask its manager to."
-        onEdit={() => {
-          dialogs.close();
-          editor.editPlan(projectId);
-        }}
-        onCopied={copied}
-        onClose={dialogs.close}
-      />
-    ));
-  }
-
   function readJournal(projectId: number) {
     const project = riker.project(projectId);
     if (!project) {
@@ -1735,6 +1710,7 @@ export function useActions(dialogs: Dialogs) {
         if (get()?.type !== "project") {
           riker.select(`p${id}`);
         }
+        setProjectTab(id, ProjectTab.chat);
         typeInto();
       },
       [Commands.DOC_ACCEPT]: onSystem(acceptDocs),
@@ -1834,12 +1810,37 @@ export function useActions(dialogs: Dialogs) {
         }
         readStory(item.task);
       },
-      [Commands.PLAN_READ]: () => {
+      // The Plan tab over the project's Canvas, with the keys; again, its
+      // chat. A bucket has no plan to show.
+      [Commands.PLAN_TAB]: () => {
         const id = projectOf();
         if (id === null) {
           return false;
         }
-        readPlan(id);
+        if (!riker.plan(id)) {
+          showToast(
+            `No plan: this project is a bucket of tasks. ${keyFor(Commands.PLAN_EDIT)} writes one, or ask its manager to.`,
+            5000,
+          );
+          return;
+        }
+        const here = riker.selectedKey() === `p${id}`;
+        if (here && projectTab(id) === ProjectTab.plan) {
+          setProjectTab(id, ProjectTab.chat);
+          return;
+        }
+        if (!here) {
+          riker.select(`p${id}`);
+        }
+        setProjectTab(id, ProjectTab.plan);
+        setActivePane("canvas");
+      },
+      [Commands.PLAN_EDIT]: () => {
+        const id = projectOf();
+        if (id === null) {
+          return false;
+        }
+        editor.editPlan(id);
       },
       [Commands.JOURNAL_READ]: () => {
         const id = projectOf();

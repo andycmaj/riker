@@ -12,6 +12,7 @@ import { isClosed, taskRef } from "@riker/core/rows";
 import { AgentState, Kind } from "@riker/core/types";
 import type { HelpCtx } from "../keymap";
 import { Canvas, showsTabs } from "./canvas";
+import { tabFor, TaskTab } from "./task-tabs";
 import { RikerFooter, WHICH_KEY_INSET } from "./footer";
 import { Rail, RAIL_WIDTH } from "./rail";
 import { useShell } from "./shell";
@@ -265,9 +266,19 @@ export function ChatMode() {
 
   const canvasLeft = () => (sidebarVisible() ? RAIL_WIDTH + 2 : 0);
 
+  const updatesTab = () => {
+    const item = riker.selected();
+    return (
+      canvasTabs() &&
+      item?.type === "task" &&
+      tabFor(riker, item.task.id) === TaskTab.updates
+    );
+  };
+
   const ctx = createMemo((): HelpCtx => ({
     ...baseCtx(),
     canvasTabs: canvasTabs(),
+    updatesTab: updatesTab(),
     typing: isPaneFocused("input"),
     filtered: riker.railFilter().size > 0,
     prLens: riker.lens() === RailLens.prs,

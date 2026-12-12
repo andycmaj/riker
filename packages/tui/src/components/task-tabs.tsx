@@ -94,11 +94,19 @@ export function pickedTab(taskId: number): TaskTab | undefined {
 }
 
 // The tab a task's Canvas shows now.
+export function tabFor(
+  riker: ReturnType<typeof useRiker>,
+  taskId: number,
+): TaskTab {
+  return (
+    pickedTab(taskId) ??
+    defaultTab(!riker.briefEditable(taskId), riker.turns(taskId))
+  );
+}
+
 export function useTaskTab(task: () => TaskRow): () => TaskTab {
   const riker = useRiker();
-  return () =>
-    pickedTab(task().id) ??
-    defaultTab(!riker.briefEditable(task().id), riker.turns(task().id));
+  return () => tabFor(riker, task().id);
 }
 
 export function TaskTabs(props: {

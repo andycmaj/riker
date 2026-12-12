@@ -69,7 +69,14 @@ async function boot() {
       writeFileSync(`${process.env.TABS_FRAMES}.${name}`, `${frame()}\n`);
     }
   };
-  return { engine, frame, press, frameWith, open, keep };
+  // A left click on the first cell of `text` in the frame.
+  const click = async (text: string) => {
+    const lines = frame().split("\n");
+    const y = lines.findIndex((l) => l.includes(text));
+    await setup.mockMouse.click(lines[y].indexOf(text), y);
+    await settle();
+  };
+  return { engine, frame, press, frameWith, open, keep, click };
 }
 
 test("a coding task's Canvas is its status over Brief, Notes and Updates", async () => {
@@ -224,3 +231,66 @@ test("Updates read as a timeline: newest first, relative times, a day's heading"
     expect(lines[row("newest-line-0410")]).toMatch(/│\s+newest-line-0410/);
   });
 });
+
+test("space shows earlier answers on Updates whole, and folds them again", async () => {
+  const now = new Date(2026, 10, 13, 15, 0);
+  const ago = (min: number) =>
+    new Date(now.getTime() - min * 60_000).toISOString();
+  await withClock(now, async () => {
+    const { engine, frame, press, frameWith, open, keep, click } = await boot();
+    for (const n of ["a", "b", "c"]) {
+      engine.desk.newTask(`Spacer 0410${n}`, Kind.task);
+    }
+    const task = engine.desk.newTask("Folding 0410", Kind.task, "brief");
+    store.addTurn({
+      taskId: task.id,
+      role: TurnRole.agent,
+      author: "agent",
+      body: "first-answer-0410\n\nfirst-detail-0410",
+      startedAt: ago(30),
+    });
+    store.addTurn({
+      taskId: task.id,
+      role: TurnRole.you,
+      body: "follow-up-0410",
+      startedAt: ago(20),
+    });
+    store.addTurn({
+      taskId: task.id,
+      role: TurnRole.agent,
+      author: "agent",
+      body: "second-answer-0410",
+      startedAt: ago(10),
+    });
+    await open("Folding 0410");
+    const folded = await frameWith("first-answer-0410");
+    keep("folded");
+    // The earlier answer folds to its first line, marked so.
+    expect(folded).not.toContain("first-detail-0410");
+    expect(folded).toContain("space show 1 earlier answer whole");
+    expect(folded).toContain("▸");
+
+    await press(" ");
+    const whole = await frameWith("first-detail-0410");
+    keep("whole");
+    expect(whole).toContain("first-detail-0410");
+    expect(whole).toContain("space fold earlier answers");
+    expect(whole).toContain("▾");
+
+    await press(" ");
+    await settleUntilGone(frame, "first-detail-0410");
+    expect(frame()).not.toContain("first-detail-0410");
+
+    // A click on a folded answer's header opens that one alone.
+    await click("▸");
+    expect(await frameWith("first-detail-0410")).toContain("▾");
+    expect(frame()).toContain("space show 1 earlier answer whole");
+  });
+});
+
+async function settleUntilGone(frame: () => string, gone: string) {
+  const end = performance.now() + 3000;
+  while (frame().includes(gone) && performance.now() < end) {
+    await Bun.sleep(20);
+  }
+}

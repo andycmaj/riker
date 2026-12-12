@@ -93,10 +93,10 @@ test("the rail's only header is the filter pills; the inbox badge is at its foot
   expect(above).not.toContain("Work");
 });
 
-// The owner names tasks by their ref, so every task row shows it whole at
-// its title line's end; a long title is cut to make room, never the ref.
-// The sub line is cut at its end, so the lane's word comes last there.
-test("every task row shows its ref whole; the title is cut first", async () => {
+// The owner names tasks by their ref, so every task row's sub line leads
+// with it, then its age and where it came from; the lane is the row's bar
+// and mark, never a word there. The title line has the room to itself.
+test("a task row's sub line is its ref, age and source; no lane word", async () => {
   home = mkdtempSync(join(tmpdir(), "riker-rail-render-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
@@ -117,12 +117,16 @@ test("every task row shows its ref whole; the title is cut first", async () => {
   const sub = (title: string) =>
     rail[rail.findIndex((l) => l.includes(title)) + 1];
 
-  // Short title, whole; long title, cut before the ref; a nested row too.
-  expect(row("Rotate staging certs")).toMatch(
-    /Rotate staging certs\s+RIKER-0008\b/,
-  );
-  expect(row("Badge printer quote")).toMatch(/…\s+RIKER-0007\b/);
-  expect(row("CSV import fails")).toMatch(/…\s+RIKER-0006\b/);
+  // The ref leads the sub line, whole, nested or not; no title line has it.
+  expect(sub("Rotate staging certs")).toMatch(/\sRIKER-0008 \S+ \S+\s*$/);
+  // A row with a detail line has it under the title, the ref line below.
+  expect(sub("Badge printer quote")).toContain("slipped");
+  expect(
+    rail[rail.findIndex((l) => l.includes("Badge printer quote")) + 2],
+  ).toMatch(/\sRIKER-0007 /);
+  expect(sub("CSV import fails")).toMatch(/\sRIKER-0006 \S+ github\s*$/);
+  expect(row("Rotate staging certs")).not.toContain("RIKER-");
+  expect(row("CSV import fails")).not.toContain("RIKER-");
   expect(rail.join("\n")).not.toMatch(/R[A-Z-]*\d*…/);
   // A PR's child row and a project row carry no ref.
   expect(row("ledger#219")).not.toContain("RIKER-");
@@ -143,10 +147,9 @@ test("every task row shows its ref whole; the title is cut first", async () => {
   // Nested rows sit right under their task's, no blank line between.
   expect(sub("ledger#219")).toContain("schemas#57");
 
-  // A row with a PR chip, and one without: the lane's word stays.
-  expect(sub("CSV import fails on a")).toContain("ready to send");
-  expect(sub("Rotate staging certs")).toContain("waiting on them");
-  expect(sub("Rotate staging certs")).not.toContain("RIKER-");
+  // A row with a PR child, and one without: no lane word either way.
+  expect(sub("CSV import fails on a")).not.toContain("ready to send");
+  expect(sub("Rotate staging certs")).not.toContain("waiting on them");
 });
 
 async function demoRail() {

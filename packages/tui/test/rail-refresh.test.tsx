@@ -40,14 +40,14 @@ async function boot() {
     await setup.renderOnce();
   };
   await settle();
-  // The row's two lines, rail column only.
+  // The row's lines and the one under them, rail column only.
   const row = () => {
     const lines = setup
       .captureCharFrame()
       .split("\n")
       .map((l) => l.slice(0, 46));
     const at = lines.findIndex((l) => l.includes(TITLE));
-    return lines.slice(at, at + 2);
+    return lines.slice(at, at + 3);
   };
   return { setup, settle, row };
 }
@@ -59,7 +59,11 @@ test("a row's lane follows writes from this process and from another", async () 
   store.updateTask(ID, { agent_state: "idle" });
   await settle();
   expect(row()[0]).toContain("◇");
-  expect(row()[1]).toContain("agent idle");
+  // The lane is the mark; the sub line is its ref and age, unchanged.
+  expect(row()[1]).toMatch(/\sRIKER-0005 \S+\s*$/);
+  expect(row()[1]).not.toContain("agent");
+  // A plain lane says nothing its mark does not: no third line.
+  expect(row()[2].replace(/[┃\s]/g, "")).toBe("");
 
   // As an agent's hook through riker-tools would: its own connection.
   const proc = Bun.spawnSync(
@@ -75,8 +79,30 @@ test("a row's lane follows writes from this process and from another", async () 
   expect(proc.exitCode).toBe(0);
   await settle(600);
   expect(row()[0]).toContain("◆");
-  // The ref leaves too little room for the whole word.
-  expect(row()[1]).toContain("agent wait");
+  expect(row()[1]).not.toContain("agent");
+});
+
+// What the lane's mark cannot say is a line under the title: who blocks
+// it. The ref line moves down under it.
+test("a blocked task names its blockers under its title", async () => {
+  const { settle, row } = await boot();
+  store.updateTask(ID, { agent_state: "idle" });
+  store.addBlocker(ID, 8, "owner");
+  await settle();
+  expect(row()[0]).toContain("⊘");
+  expect(row()[1]).toContain("blocked by RIKER-0008");
+  expect(row()[2]).toMatch(/\sRIKER-0005 \S+\s*$/);
+});
+
+// Working outranks merged; the detail line says it landed.
+test("a merged task whose agent still works says merged", async () => {
+  const { settle, row } = await boot();
+  store.updateTask(ID, {
+    agent_state: "working",
+    merged_at: NOW.toISOString(),
+  });
+  await settle();
+  expect(row()[1]).toContain("merged, agent working");
 });
 
 // The ▸ on the selected row sits beside its lane mark, not over it, so a
@@ -99,13 +125,30 @@ test("the selected row keeps its lane mark beside the ▸", async () => {
   expect(row()[0]).toContain("◇");
 });
 
-// Working outranks merged; the word still says it landed.
-test("a merged task whose agent still works says merged", async () => {
-  const { settle, row } = await boot();
-  store.updateTask(ID, {
-    agent_state: "working",
-    merged_at: NOW.toISOString(),
-  });
+// The detail line reads with the title: its bar is the title line's (the
+// lane's color), and only the ref line under it wears the priority's.
+test("a detail line's bar matches the title line's", async () => {
+  const { settle, row, setup } = await boot();
+  store.updateTask(ID, { agent_state: "idle" });
+  store.addBlocker(ID, 8, "owner");
   await settle();
-  expect(row()[1]).toContain("merged, ag");
+  const frame = setup.captureCharFrame().split("\n");
+  const at = frame.findIndex((l) => l.includes(TITLE));
+  // Bar, a gap, then the lane's mark.
+  const col = frame[at].indexOf("⊘") - 2;
+  const spans = setup.captureSpans().lines;
+  const barBg = (line: number) => {
+    let x = 0;
+    for (const s of spans[line].spans) {
+      if (col < x + s.text.length) {
+        return s.bg;
+      }
+      x += s.text.length;
+    }
+    throw new Error(`no span at column ${col}`);
+  };
+  expect(row()[1]).toContain("blocked by");
+  expect(barBg(at + 1).equals(barBg(at))).toBe(true);
+  // An urgent task: the ref line's bar is the priority's, not the lane's.
+  expect(barBg(at + 2).equals(barBg(at))).toBe(false);
 });

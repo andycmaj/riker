@@ -49,7 +49,6 @@ import {
 import { prChip } from "@riker/core/pr";
 import { REVIEW_MARK, ReviewState } from "@riker/core/reviews";
 import type { Tone } from "@riker/core/lanes";
-import { taskRef } from "@riker/core/rows";
 import { AgentState, Kind } from "@riker/core/types";
 import { nerdFont } from "@riker/core/glyphs";
 import {
@@ -67,7 +66,9 @@ import {
   PRIORITY_MARK,
   RAIL_WIDTH,
   RailRowShell,
+  taskSub,
   useTaskStanding,
+  useTaskWord,
   type RowProps,
   type RowView,
 } from "./rail-row-shell";
@@ -112,6 +113,19 @@ export function Rail(props: { actions: TaskActions }) {
   const focused = () => isPaneFocused("rail");
   let scrollRef: ScrollBoxRenderable | undefined;
   let pane: Renderable | undefined;
+  const wordOf = useTaskWord();
+  // Which rows draw a detail line: a task's own row or Win, never a Code
+  // Review (its word is on its sub line) or a PR lens row.
+  const detailed = (section: Section, item: RailItem) => {
+    const kind = rowKind(section, item);
+    return (
+      item.type === "task" &&
+      (kind === "row" || kind === "win") &&
+      !isChildRow(item) &&
+      item.task.kind !== Kind.home &&
+      wordOf(item).detail !== null
+    );
+  };
 
   // First visit: the first row is selected. A cursor whose row left the rail
   // comes back to the selected row, if the rail shows it. A task gone to
@@ -152,7 +166,9 @@ export function Rail(props: { actions: TaskActions }) {
     if (!scrollRef) {
       return;
     }
-    const { top, height } = rowsOf(riker.shownRail()).get(key ?? "") ?? {
+    const { top, height } = rowsOf(riker.shownRail(), detailed).get(
+      key ?? "",
+    ) ?? {
       top: 0,
       height: 1,
     };
@@ -176,7 +192,7 @@ export function Rail(props: { actions: TaskActions }) {
     if (!scrollRef) {
       return;
     }
-    const was = rowsOf(before);
+    const was = rowsOf(before, detailed);
     const top = scrollRef.scrollTop;
     const view = scrollRef.viewport.height ?? 10;
     const inView = (r: RowSpan) =>
@@ -189,7 +205,7 @@ export function Rail(props: { actions: TaskActions }) {
     if (!anchor) {
       return;
     }
-    const now = rowsOf(after).get(anchor.key);
+    const now = rowsOf(after, detailed).get(anchor.key);
     if (!now) {
       return;
     }
@@ -644,9 +660,13 @@ const REVIEW_TONE: Record<ReviewState, Tone> = {
 type RowSpan = { key: string; top: number; height: number };
 
 // Where each row of a rail sits in the scrollbox's content, in lines: a
-// heading is one line (with one above it but the first), a task's row two,
-// a child row one, and a blank line after a row that no child row follows.
-function rowsOf(rail: RailSection[]): Map<string, RowSpan> {
+// heading is one line (with one above it but the first), a task's row two
+// (three with a detail line: `detailed`), a child row one, and a blank line
+// after a row that no child row follows.
+function rowsOf(
+  rail: RailSection[],
+  detailed: (section: Section, item: RailItem) => boolean,
+): Map<string, RowSpan> {
   const rows = new Map<string, RowSpan>();
   let line = 0;
   let first = true;
@@ -655,7 +675,11 @@ function rowsOf(rail: RailSection[]): Map<string, RowSpan> {
     first = false;
     for (let at = 0; at < section.items.length; at++) {
       const item = section.items[at];
-      const height = isChildRow(item) ? 1 : 2;
+      const height = isChildRow(item)
+        ? 1
+        : detailed(section.section, item)
+          ? 3
+          : 2;
       rows.set(item.key, { key: item.key, top: line, height });
       line += height + (gapAfter(section.items, at) ? 1 : 0);
     }
@@ -786,24 +810,20 @@ function RailRow(props: RowProps) {
               : `ask the Assistant · ${key(Commands.GO_HOME)}`,
           };
         }
-        const { view, age, word, busy } = standing(item, theme());
+        const { view, age } = standing(item, theme());
         const project = projectChip(
           item.task.project_id ? riker.projectOf(item.task.project_id) : null,
         );
         return {
           ...view,
           title: item.task.title,
-          // Its PRs are rows of their own under it. A copy under Wins is out
-          // of its project: it names it. The line is cut at its end, so the
-          // lane's word comes last.
-          sub: busy
-            ? word
-            : [
-                age,
-                (!props.nested && project) || CHANNEL_WORD[item.task.channel],
-                word,
-              ].join(" · "),
-          ref: taskRef(item.task.id),
+          // Its PRs are rows of their own under it. A copy out of its
+          // project names it in place of the channel. The lane is the bar
+          // and mark; what they cannot say is the line above it (detail).
+          sub: taskSub(item.task.id, [
+            age,
+            (!props.nested && project) || CHANNEL_WORD[item.task.channel],
+          ]),
         };
       }
       // A PR lens row has its own component (mine-pr-rail-row.tsx).

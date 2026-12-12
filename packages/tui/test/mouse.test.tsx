@@ -156,7 +156,7 @@ test("a click on a rail row selects it and focuses the rail", async () => {
 
 test("a click on a row's second line selects it too", async () => {
   const s = await boot();
-  await s.click("merged, ready to close", 0, RAIL);
+  await s.click("RIKER-0011", 0, RAIL);
   expect(s.line("Bump pydantic", 0, RAIL)).toContain("▸");
 });
 

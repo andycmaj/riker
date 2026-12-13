@@ -66,18 +66,22 @@ export function useEditor() {
     });
   }
 
-  // The brief in $EDITOR, while the agent has not started from it yet.
+  // The brief in $EDITOR, while the agent has not started from it yet. A
+  // plan step's brief is its file, edited at any time: a running agent
+  // hears what changed.
   function editBrief(task: TaskRow): false | void {
-    if (!desk.briefEditable(task.id)) {
+    const step = desk.stepBrief(task.id);
+    if (!step && !desk.briefEditable(task.id)) {
       return false;
     }
     const ref = taskRef(task.id);
+    const was = step ? step.text : task.summary.trim();
     const file = draftFile(ref, "brief");
-    writeDraft(file, task.summary ? `${task.summary}\n` : "");
-    openEditor(file, `brief for ${ref}`, () => {
+    writeDraft(file, was ? `${was}\n` : "");
+    openEditor(file, `${step ? "step brief" : "brief"} for ${ref}`, () => {
       const text = readDraft(file)?.trim();
       removeDraft(file);
-      if (text === undefined || text === task.summary.trim()) {
+      if (text === undefined || text === was) {
         return;
       }
       if (desk.editBrief(task.id, text)) {
@@ -196,7 +200,9 @@ export function useEditor() {
       showToast(
         wrote.ok
           ? `Plan saved (version ${wrote.version.n})`
-          : `The plan changed while you edited: your copy is on ${taskRef(wrote.task.id)} to reconcile`,
+          : "why" in wrote
+            ? wrote.why
+            : `The plan changed while you edited: your copy is on ${taskRef(wrote.task.id)} to reconcile`,
         wrote.ok ? 3000 : 10000,
         wrote.ok ? "info" : "error",
       );

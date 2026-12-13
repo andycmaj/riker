@@ -18,7 +18,14 @@ import {
   renderProjectDoc,
 } from "../src/project-doc";
 import * as store from "../src/store";
-import { hasPlan, planFile, readPlan, withBrief } from "../src/plan";
+import {
+  hasPlan,
+  planFile,
+  readPlan,
+  STEPS_CLOSE,
+  STEPS_OPEN,
+  withBrief,
+} from "../src/plan";
 import { Kind, TaskStatus } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig, config } from "./support/helpers";
@@ -102,7 +109,7 @@ describe("project docs, and the moves goals and briefs had", () => {
     });
     const csv = store.listTasks().at(-1)!;
     expect(planned.result).toContain(
-      `Link it in its step of Ledger's plan: [work](task:${csv.id})`,
+      `Link it into its step of Ledger's plan with: step ${store.taskRef(csv.id)} --step "<the step's text>"`,
     );
   });
 });
@@ -167,7 +174,7 @@ describe("what a task in a project is told", () => {
     });
     engine.desk.writePlan(
       p.id,
-      `# Ledger\nShip it.\n\n## Export\n- [ ] CSV [work](task:${task.id})\n`,
+      `# Ledger\nShip it.\n\n${STEPS_OPEN}\n## Export\n- [ ] CSV [work](task:${task.id})\n${STEPS_CLOSE}\n`,
       "you",
       0,
     );

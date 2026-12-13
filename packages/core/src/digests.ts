@@ -7,6 +7,7 @@ import { statSync } from "node:fs";
 import type { RikerConfig } from "./config";
 import { embedder } from "./embed";
 import { sameAsFiled } from "./knowledge-search";
+import { stepBrief } from "./plan";
 import { taskPr } from "./pr";
 import * as store from "./store";
 import { subjectKey } from "./subjects";
@@ -87,9 +88,38 @@ export function journalOn(config: RikerConfig, task: TaskRow): boolean {
   return journalSwitch(config, store.getProject(task.project_id)).on;
 }
 
-// A digest is made when either reader wants it.
+// A digest is made when either reader wants it, or the task is a plan
+// step: its manager writes the step's Outcome from it.
 export function digestWanted(config: RikerConfig, task: TaskRow): boolean {
-  return storySwitch(config, task).on || journalOn(config, task);
+  return (
+    storySwitch(config, task).on ||
+    journalOn(config, task) ||
+    stepBrief(task) !== null
+  );
+}
+
+// A task's last write-up as its manager reads it on a done wake: what it
+// did, decided, learned and left next; null when it wrote none.
+export function writeUp(taskId: number): string | null {
+  const d = store.latestDigest(taskId);
+  if (!d) {
+    return null;
+  }
+  const part = (label: string, field: string) => {
+    const items = lines(field);
+    return items.length
+      ? `${label}:\n${items.map((l) => `- ${l}`).join("\n")}`
+      : "";
+  };
+  const out = [
+    part("Did", d.did),
+    part("Decisions", d.decisions),
+    part("Learned", d.learned),
+    part("Next", d.next),
+    part("Blocked", d.blocked),
+    part("Questions", d.questions),
+  ].filter(Boolean);
+  return out.length ? out.join("\n") : null;
 }
 
 // "story: on (project)": what the Canvas and info views say.

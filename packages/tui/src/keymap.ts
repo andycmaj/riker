@@ -40,6 +40,8 @@ export interface HelpCtx {
   coding: boolean;
   // Its agent has run at least once: the brief is settled.
   started: boolean;
+  // Its brief is a plan step's file, edited at any time.
+  stepBrief?: boolean;
   // Done or dropped: d reopens it rather than marks it done.
   closed?: boolean;
   // The task has a pull request ghdash can show (on a nested row: that row
@@ -483,8 +485,8 @@ const taskActions: BindingSpec<HelpCtx>[] = [
     key: "t,e",
     cmd: Commands.EDIT_BRIEF,
     help: "brief",
-    desc: "edit the brief in $EDITOR (before it starts)",
-    relevant: (c) => isWork(c) && !c.started,
+    desc: "edit the brief in $EDITOR (before it starts; a plan step's at any time)",
+    relevant: (c) => isWork(c) && (!c.started || Boolean(c.stepBrief)),
   },
   {
     key: "t,i",
@@ -810,8 +812,15 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       key: "space",
       cmd: Commands.CANVAS_UNFOLD,
       help: "unfold",
-      desc: "show earlier answers on Updates whole, or fold them again",
-      relevant: (c) => c.updatesTab === true,
+      desc: "Updates: show earlier answers whole, or fold them again; Plan: fold / unfold the step's brief",
+      relevant: (c) => c.updatesTab === true || c.planTab === true,
+    },
+    {
+      key: "p,z",
+      cmd: Commands.PLAN_FOLD_ALL,
+      help: "fold all",
+      desc: "Plan: fold or unfold every step's brief",
+      relevant: (c) => c.planTab === true,
     },
     ...taskActions,
   ]),

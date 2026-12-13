@@ -25,13 +25,19 @@ import { findProject, projectLine } from "./lookup";
 import { actionNamed, actionsFor, ActionVia } from "./task-actions";
 import { EdgeKind, HOLDING, LINK_KINDS, type LinkKind } from "./edges";
 import { checkLink } from "./links";
-import { hasPlan } from "./plan";
+import {
+  findStep,
+  hasPlan,
+  parsePlan,
+  readPlan,
+  STEPS_CLOSE,
+  STEPS_OPEN,
+} from "./plan";
 import {
   parseSubject,
   SubjectSource,
   SubjectType,
   subjectKey,
-  taskNode,
 } from "./subjects";
 import { isClosed } from "./rows";
 import { noteRef, parseNoteRef } from "./task-notes";
@@ -61,6 +67,8 @@ export interface MoveArg {
   // riker-tools reads this arg as a path (- for stdin) into the arg named
   // here, so long text, quotes and $ never ride the shell.
   fileInto?: string;
+  // Given bare (--whole), it reads "true".
+  flag?: boolean;
 }
 
 export interface MoveSpec {
@@ -237,6 +245,30 @@ function projectNamed(name: string): ProjectRow {
   throw new MoveError(
     `no project ${name}${project ? " (it is archived)" : ""}. ${active.length ? `Projects: ${active.join(", ")}.` : "There are no projects."} Make one with project_new.`,
   );
+}
+
+// A step `new --step` can make: in the project's plan's Steps section, and
+// no task's yet.
+function stepToMake(project: ProjectRow | null, words: string): void {
+  if (!project) {
+    throw new MoveError(
+      "--step needs --project: the project whose plan has it",
+    );
+  }
+  const plan = parsePlan(readPlan(project));
+  const found = findStep(plan, words);
+  if (!found.ok) {
+    throw new MoveError(found.why);
+  }
+  const made = found.step.addresses
+    .filter((a) => a.startsWith("task:"))
+    .map((a) => store.getTask(Number(a.slice("task:".length))))
+    .find((t): t is TaskRow => t !== null);
+  if (made || found.step.task !== null) {
+    throw new MoveError(
+      `the step "${found.step.text}" is made already${made ? ` (${ref(made)})` : ""}: link another task to a step with step`,
+    );
+  }
 }
 
 function checkRepo(repo: string): string {
@@ -665,11 +697,18 @@ export const MOVES: Record<string, MoveSpec> = {
         help: "the task this comes out of (RIKER-0012); it hears back. An agent's defaults to its own",
       },
       remind: { help: "put it away until then: days from now (1 = tomorrow)" },
+      step: {
+        help: "the plan step it carries out, by its text: the step's indented body (or --brief) becomes the task's brief, a file the step's title links",
+      },
     },
     run(desk, _task, args, by) {
       const remind = args.remind?.trim() ? remindDays(args.remind) : null;
       const kind = args.kind ? kindNamed(args.kind) : Kind.general;
       const project = args.project ? projectNamed(args.project) : null;
+      const step = args.step?.trim() || null;
+      if (step) {
+        stepToMake(project, step);
+      }
       const repo = args.repo
         ? checkRepo(args.repo)
         : kind === Kind.coding && project
@@ -687,7 +726,7 @@ export const MOVES: Record<string, MoveSpec> = {
         const made = desk.newTask(
           args.title.trim(),
           kind,
-          brief.text?.trim() ?? "",
+          step ? "" : (brief.text?.trim() ?? ""),
           {
             projectId: project?.id ?? null,
             repo,
@@ -711,12 +750,20 @@ export const MOVES: Record<string, MoveSpec> = {
         }
         return made;
       });
+      const linked = step
+        ? desk.linkStep(task.id, step, by, brief.text ?? undefined)
+        : null;
       brief.drop();
       return [
         `${ref(task)} made (${kind}${project ? ` in project ${project.name}` : ""}${repo ? `, repo ${repo}` : ""})${remind !== null ? `, put away until ${store.getTask(task.id)?.remind_at?.slice(0, 10)}` : ""}`,
+        linked?.ok
+          ? `its brief is the step's file ${linked.file}, linked from the step (plan version ${linked.version.n})`
+          : linked
+            ? `but not linked into its step: ${linked.why}`
+            : "",
         // A plan-driven project's work is placed by its plan's steps.
-        project && hasPlan(project)
-          ? `Link it in its step of ${project.name}'s plan: [work](${taskNode(task.id)})`
+        !step && project && hasPlan(project)
+          ? `Link it into its step of ${project.name}'s plan with: step ${ref(task)} --step "<the step's text>"`
           : "",
         kind === Kind.coding ? `Start its agent with: start ${ref(task)}` : "",
       ]
@@ -809,7 +856,7 @@ export const MOVES: Record<string, MoveSpec> = {
     },
   },
   brief: {
-    help: "Rewrite the task's brief, before its agent starts (after, tell it)",
+    help: "Rewrite the task's brief, before its agent starts (after, tell it). A plan step's brief is its file, rewritten at any time: its running agent hears",
     task: true,
     args: {
       text: { help: "the whole new brief" },
@@ -819,9 +866,17 @@ export const MOVES: Record<string, MoveSpec> = {
     },
     run(desk, task, args, by) {
       // Its own agent rewrites it on the owner's word in its chat; a chat
-      // turn reads the brief afresh each time.
+      // turn reads the brief afresh each time. A planned task's brief is
+      // its step's file: anyone may rewrite it, its running agent hears,
+      // and its own coding agent may too (the manager hears).
       const own = agentTask(by) === task!.id;
-      if (!own && !desk.briefEditable(task!.id)) {
+      const step = desk.stepBrief(task!.id);
+      if (!step && own && task!.kind === Kind.coding) {
+        throw new MoveError(
+          `${ref(task)} is no plan step: only a step's brief is its agent's to rewrite. Say what changed in your done report`,
+        );
+      }
+      if (!step && !own && !desk.briefEditable(task!.id)) {
         throw new MoveError(
           `${ref(task)}'s agent already started from its brief: tell it what changed instead`,
         );
@@ -830,9 +885,11 @@ export const MOVES: Record<string, MoveSpec> = {
       if (brief.text === null) {
         throw new MoveError("brief needs --text or --file");
       }
-      desk.editBrief(task!.id, brief.text, { force: own });
+      desk.editBrief(task!.id, brief.text, { force: own, by, own });
       brief.drop();
-      return `${ref(task)}'s brief rewritten`;
+      return step
+        ? `${ref(task)}'s step brief rewritten (${step.file})`
+        : `${ref(task)}'s brief rewritten`;
     },
   },
   kind: {
@@ -1235,7 +1292,7 @@ export const MOVES: Record<string, MoveSpec> = {
     },
   },
   plan: {
-    help: "Write a project's whole plan: its course, a Markdown file whose checklist lines are steps linking their work ([work](task:412), or a PR's or page's URL). --base is the version you drafted from; a rewrite of an older one goes to the owner to reconcile",
+    help: `Write a project's plan's Steps section: the checklist between ${STEPS_OPEN} and ${STEPS_CLOSE}, laid into the plan as it is now (the rest is prose an edit since never crosses). A made step's title links its brief ([Poll issues](steps/412.md)), other links are work outside Riker; a step not made yet has its description as an indented body. --whole writes the whole file instead. --base is the version you drafted from; a rewrite crossing an edit since goes to the owner to reconcile`,
     task: false,
     positional: "project",
     args: {
@@ -1250,6 +1307,10 @@ export const MOVES: Record<string, MoveSpec> = {
         help: "the plan version you drafted from (0 when it had none)",
         required: true,
       },
+      whole: {
+        help: "the text is the whole file, not the Steps section",
+        flag: true,
+      },
     },
     run(desk, _task, args, by) {
       const project = projectNamed(args.project);
@@ -1261,15 +1322,41 @@ export const MOVES: Record<string, MoveSpec> = {
       if (plan.text === null || !plan.text.trim()) {
         throw new MoveError("plan needs --file or --text");
       }
-      const wrote = desk.writePlan(project.id, plan.text, by, base);
+      const wrote = desk.writePlan(project.id, plan.text, by, base, {
+        steps: args.whole !== "true",
+      });
       if (!wrote) {
         throw new MoveError(`${project.name} is gone`);
+      }
+      if (!wrote.ok && "why" in wrote) {
+        throw new MoveError(wrote.why);
       }
       plan.drop();
       if (!wrote.ok) {
         return `the plan is at version ${wrote.version} now, not ${base}: your rewrite went to the owner on ${ref(wrote.task)} to reconcile. Read the plan again before another`;
       }
       return `${project.name}'s plan written (version ${wrote.version.n})`;
+    },
+  },
+  step: {
+    help: "Link a task into a step of its project's plan: the step's title links the task's brief file (steps/N.md), written once from the step's body, else from the task's summary. A step linking it as [work](task:N) is linked the same way",
+    task: true,
+    args: {
+      step: { help: "the step's text", required: true },
+    },
+    run(desk, task, args, by) {
+      const linked = desk.linkStep(task!.id, args.step, by);
+      if (!linked.ok) {
+        throw new MoveError(linked.why);
+      }
+      const from = {
+        brief: "the brief given",
+        body: "the step's body",
+        summary: "its summary",
+        title: "its title",
+        kept: "the file it had",
+      }[linked.from];
+      return `${ref(task)} linked into its step; its brief is ${linked.file}, from ${from} (plan version ${linked.version.n})`;
     },
   },
   plan_revert: {
@@ -1457,8 +1544,9 @@ export const AGENT_MOVES: ReadonlySet<string> = new Set([
   "review_closed",
 ]);
 
-// Moves a chat agent may make only on its own task, when the owner asks in
-// that task's chat: rewriting its brief. Marking work done is always the
+// Moves an agent may make only on its own task: a chat agent rewriting its
+// brief when the owner asks in that task's chat, a coding agent its plan
+// step's brief. Marking work done is always the
 // owner's: there may be more to do when the agent thinks it is finished.
 export const OWN_TASK_MOVES: ReadonlySet<string> = new Set(["brief"]);
 
@@ -1596,10 +1684,9 @@ export async function runMove(
   if (own !== null) {
     const mine = store.getTask(own);
     const allowed = mine?.kind === Kind.system ? INTERVIEW_MOVES : AGENT_MOVES;
-    const ownOnly =
-      OWN_TASK_MOVES.has(verb) &&
-      mine?.kind !== Kind.system &&
-      mine?.kind !== Kind.coding;
+    // A coding agent's own brief is its plan step's file (the brief move
+    // refuses it on a task that is no step).
+    const ownOnly = OWN_TASK_MOVES.has(verb) && mine?.kind !== Kind.system;
     if (ownOnly && task && task.id !== own) {
       return {
         ok: false,

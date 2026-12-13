@@ -96,6 +96,7 @@ export const Commands = {
   JOURNAL_READ: "project.journal.read",
   PLAN_TAB: "project.plan",
   PLAN_EDIT: "project.plan.edit",
+  PLAN_FOLD_ALL: "project.plan.fold",
   ACTIONS: "task.actions",
   CANCEL_ACTION: "task.actions.cancel",
   PR_DASH: "pr.dash",

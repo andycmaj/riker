@@ -123,6 +123,12 @@ export function TaskTabs(props: {
 
   const turns = createMemo(() => riker.turns(props.task.id));
   const editable = createMemo(() => riker.briefEditable(props.task.id));
+  // A plan step's brief is its file: read again when the task's turns move
+  // (each rewrite leaves one).
+  const step = createMemo(() => {
+    turns();
+    return riker.desk.stepBrief(props.task.id);
+  });
   const notes = createMemo(() => noteLines(riker, props.task.id));
   const counts = (t: TaskTab): number | null =>
     t === TaskTab.notes
@@ -150,9 +156,10 @@ export function TaskTabs(props: {
             [key(Commands.TYPE), "type: reopens it too"],
           ];
     }
-    const edit: [string, string][] = editable()
-      ? [[key(Commands.EDIT_BRIEF), "edit the brief"]]
-      : [];
+    const edit: [string, string][] =
+      editable() || step()
+        ? [[key(Commands.EDIT_BRIEF), "edit the brief"]]
+        : [];
     if (coding) {
       return [
         [key(Commands.START), "start the coding agent"],
@@ -217,7 +224,21 @@ export function TaskTabs(props: {
         paddingRight={2}
         paddingTop={1}
       >
-        <Show when={tab() === TaskTab.brief}>
+        <Show when={tab() === TaskTab.brief && step()}>
+          {(from: () => { file: string; text: string }) => (
+            <>
+              <text fg={theme.textMuted}>From the plan · {from().file}</text>
+              <text wrapMode="word">{from().text}</text>
+              <Show when={props.task.summary?.trim()}>
+                <text fg={theme.textMuted} marginTop={1}>
+                  Came from
+                </text>
+                <text wrapMode="word">{props.task.summary}</text>
+              </Show>
+            </>
+          )}
+        </Show>
+        <Show when={tab() === TaskTab.brief && !step()}>
           <Show
             when={props.task.summary?.trim()}
             fallback={

@@ -494,9 +494,17 @@ Tests live beside their package (`packages/<name>/test/`).
   written.
 - **A project's plan is `core/plan.ts`** (docs/plans-design.md): one
   Markdown file beside its journal; a project with one not empty is
-  plan-driven, else a bucket. A checklist line is a step and its links are
-  its work (`task:N`, or a URL outside Riker), never a `RIKER-` ref; a
-  step's state is read from its work, never written back. Each write names
+  plan-driven, else a bucket. Steps are read only in its Steps section
+  (between `<!-- riker:steps -->` markers): a checklist line there is a
+  step and its links are its work, never a `RIKER-` ref. A made step's
+  title links its brief, `steps/N.md` (task N; `task:N` reads the same),
+  which is that task's brief (`taskBrief`, no history) and is expanded
+  under its step for every reader (`expandSteps`); an unmade step keeps an
+  indented body, which `new --step` moves into the file and `step` links.
+  A brief rewritten by anyone but the task's agent reaches a running agent
+  as a note and a typed line; its own agent's rewrite wakes the manager.
+  The `plan` move replaces only the Steps section (`writeSteps`; `--whole`
+  the file). A step's state is read from its work, never written back. Each write names
   the `plan_versions` row it was drafted from (`plan` move,
   `desk.writePlan`), and one drafted from an older version becomes a task
   for the owner to reconcile. Every version (an edit outside Riker, read

@@ -7,7 +7,10 @@
 //
 // The file is the plan. `plan_versions` keeps each text it held, so a write
 // names the version it was drafted from, and one drafted from an older
-// version goes to the owner to reconcile instead of landing.
+// version goes to the owner to reconcile instead of landing. Every version,
+// a revert's too, sets the project's `plans` edges to what that text links
+// (`addVersion`); the journal writes a line for each from the rows
+// (core/journal.ts).
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -145,7 +148,30 @@ export function currentPlan(project: ProjectRow): {
   if (!last && !text.trim()) {
     return { text, version: 0 };
   }
-  return { text, version: store.addPlanVersion(project.id, text, "you").n };
+  return { text, version: addVersion(project, text, "you").n };
+}
+
+// The one way a version is kept: its row, and the project's edges to what
+// it links.
+function addVersion(
+  project: ProjectRow,
+  text: string,
+  by: string,
+  reverts: number | null = null,
+): PlanVersionRow {
+  const version = store.addPlanVersion(project.id, text, by, reverts);
+  store.setPlanEdges(
+    project.id,
+    parsePlan(text).steps.flatMap((s) => s.addresses),
+    by,
+  );
+  return version;
+}
+
+function writeFile(project: ProjectRow, text: string): void {
+  const file = planFile(project);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text);
 }
 
 export type PlanWrite =
@@ -170,10 +196,44 @@ export function writePlan(
       version: now.version,
     };
   }
-  const file = planFile(project);
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, next);
-  return { ok: true, version: store.addPlanVersion(project.id, next, by) };
+  writeFile(project, next);
+  return { ok: true, version: addVersion(project, next, by) };
+}
+
+export type PlanRevert =
+  | { ok: true; version: PlanVersionRow }
+  | { ok: false; why: string };
+
+// Puts version `n` back as a new version: history only grows, so a revert
+// is undone by another. An edit made outside Riker since the last version
+// is kept as a version of its own first (currentPlan).
+export function revertPlan(
+  project: ProjectRow,
+  n: number,
+  by: string,
+): PlanRevert {
+  const old = store.planVersion(project.id, n);
+  if (!old) {
+    const last = store.latestPlanVersion(project.id)?.n ?? 0;
+    return {
+      ok: false,
+      why: last
+        ? `${project.name}'s plan has versions 1 to ${last}, not ${n}`
+        : `${project.name} has no plan to put back`,
+    };
+  }
+  const now = currentPlan(project);
+  if (now.text === old.text) {
+    return {
+      ok: false,
+      why:
+        now.version === n
+          ? `${project.name}'s plan is at version ${n} already`
+          : `${project.name}'s plan (version ${now.version}) already says what version ${n} did`,
+    };
+  }
+  writeFile(project, old.text);
+  return { ok: true, version: addVersion(project, old.text, by, n) };
 }
 
 function reconcileTask(

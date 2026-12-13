@@ -1343,6 +1343,30 @@ export const MOVES: Record<string, MoveSpec> = {
       return `${project.name}'s plan written (version ${wrote.version.n})`;
     },
   },
+  plan_revert: {
+    help: "Put an earlier version of a project's plan back, as a new version (the journal lists each version). Undo it by putting back the one before",
+    task: false,
+    positional: "project",
+    args: {
+      project: { help: "the project's name", required: true },
+      to: { help: "the version to put back", required: true },
+    },
+    run(desk, _task, args, by) {
+      const project = projectNamed(args.project);
+      const n = Number(args.to);
+      if (!Number.isInteger(n) || n < 1) {
+        throw new MoveError(`--to is a version number: got ${args.to}`);
+      }
+      const put = desk.revertPlan(project.id, n, by);
+      if (!put) {
+        throw new MoveError(`${project.name} is gone`);
+      }
+      if (!put.ok) {
+        throw new MoveError(put.why);
+      }
+      return `${project.name}'s plan is version ${n}'s text again (version ${put.version.n})`;
+    },
+  },
   manager: {
     help: "Make a task its project's manager: an overview or overseer task becomes the agent the owner talks to on the project's row, its chat kept. Not while its agent runs",
     task: true,

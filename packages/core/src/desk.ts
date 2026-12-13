@@ -46,7 +46,9 @@ import {
   currentPlan,
   planCounts,
   planFile,
+  revertPlan,
   writePlan,
+  type PlanRevert,
   type PlanWrite,
 } from "./plan";
 import { Drafts, editPending, sendPending } from "./outbound";
@@ -1451,6 +1453,25 @@ export class Desk {
       });
     }
     return wrote;
+  }
+
+  // Version `n` of the plan put back as a new version. Its manager hears of
+  // one it did not make, as of a rewrite.
+  revertPlan(projectId: number, n: number, by: string): PlanRevert | null {
+    const project = store.getProject(projectId);
+    if (!project) {
+      return null;
+    }
+    const put = revertPlan(project, n, by);
+    const manager = store.managerOf(projectId);
+    if (put.ok && manager && !by.startsWith("manager ")) {
+      store.addTurn({
+        taskId: manager.id,
+        role: TurnRole.trigger,
+        body: `${by} put the plan back to version ${n} (now version ${put.version.n}).`,
+      });
+    }
+    return put;
   }
 
   // The plan as it is now, and its version, for an edit to start from.

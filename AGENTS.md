@@ -151,7 +151,9 @@ Tests live beside their package (`packages/<name>/test/`).
   one). The `edges` table ties a task or project to them: `came_from`,
   `follows`, `works_on`, `reviews` (these four route a thread's
   messages), `self_reviews` (a Code Review of the owner's own PR: routes
-  and holds nothing), `refs` (a link); `mentions` goes Subject to Subject, what a
+  and holds nothing), `refs` (a link), `plans` (a project to every task
+  node and Subject its plan links, `store.setPlanEdges` with each
+  version); `mentions` goes Subject to Subject, what a
   message's text links, written by `store.insertMessage` with the messages
   that said it, and neither routes nor holds; so does `submitted_for`,
   a review on the owner's PR to that PR. Everything reads the edges:
@@ -490,7 +492,11 @@ Tests live beside their package (`packages/<name>/test/`).
   step's state is read from its work, never written back. Each write names
   the `plan_versions` row it was drafted from (`plan` move,
   `desk.writePlan`), and one drafted from an older version becomes a task
-  for the owner to reconcile. The manager reads it whole, a task its own
+  for the owner to reconcile. Every version (an edit outside Riker, read
+  as one by `currentPlan`, too) goes through `addVersion`, which sets the
+  project's `plans` edges; `plan_revert` puts one back as a new version
+  (`reverts`), never ctrl+z; the journal tick writes a line per version
+  (`planLine`, on its own cursor). The manager reads it whole, a task its own
   section and the outline, Home the counts and top sections. The owner
   sees it on the project's Canvas, a Plan tab beside the manager's chat
   (`components/plan-tab.tsx`, `p,p`; a bucket has no tabs): each step a

@@ -1,7 +1,9 @@
 # Plans: a project steered by one document
 
-Status: phase 1 built (core/plan.ts), with the Plan tab, except the
-journal line on a write. Phases 2 to 4 are plans.
+Status: phase 1 built (core/plan.ts), with the Plan tab and the journal
+line per version. Of phase 2, the wakes, `plans` edges and `plan_revert`
+are built; the mtime watch is not (a file edited outside Riker becomes a
+version when it is next read). Phases 3 and 4 are plans.
 
 ## Problem
 
@@ -108,11 +110,12 @@ address is translated on the way.
 - Each write goes through `desk.writePlan`: a `plan_versions` row
   (project, n, text, by, at), a journal line ("plan rewritten by manager,
   +6 -2"), and the edges below. Undo is putting a version back
-  (`plan revert <project> <n>`), not ctrl+z.
+  (`move plan_revert <project> --to <n>`), not ctrl+z.
 - **Edges**: each write sets `plans` edges from the project to every
   address the plan links (one kind, removed when the line goes), so
   `related`, the Docs tab and RIKER-0346's sync see what the plan covers
-  without parsing it.
+  without parsing it. A `task:N` address is an edge to the task's node; a
+  URL, to its Subject; a `task:N` naming no task gets none.
 
 ## What each reader gets
 

@@ -33,6 +33,7 @@ import {
   TaskEventKind,
   TaskStatus,
   type DigestRow,
+  type PlanVersionRow,
   type ProjectRow,
   type TaskEventRow,
   type TaskRow,
@@ -217,6 +218,53 @@ export function renderLine(
 ): string {
   const said = words ?? EVENT_WORDS[e.kind]?.(e) ?? e.kind;
   return `${stamp(e.at)}  ${store.taskRef(task.id)}  ${said}  (${task.title})`;
+}
+
+// Lines a version added and took out against the one before it: a line
+// diff's counts (longest common subsequence), so a moved line is one of
+// each.
+export function lineChanges(
+  before: string,
+  after: string,
+): { added: number; removed: number } {
+  const a = before ? before.trimEnd().split("\n") : [];
+  const b = after ? after.trimEnd().split("\n") : [];
+  let prev = Array.from({ length: b.length + 1 }, () => 0);
+  for (let i = 1; i <= a.length; i++) {
+    const row = Array.from({ length: b.length + 1 }, () => 0);
+    for (let j = 1; j <= b.length; j++) {
+      row[j] =
+        a[i - 1] === b[j - 1] ? prev[j - 1] + 1 : Math.max(prev[j], row[j - 1]);
+    }
+    prev = row;
+  }
+  const same = prev[b.length];
+  return { added: b.length - same, removed: a.length - same };
+}
+
+// Who wrote a version, as the journal says it: an asker names a manager or
+// an agent by its task's ref.
+function writer(by: string): string {
+  return by.startsWith("manager ") ? "the manager" : by;
+}
+
+// A version in a few words: "rewritten by the manager, +6 -2".
+export function versionWords(v: PlanVersionRow): string {
+  const before =
+    v.n > 1 ? (store.planVersion(v.project_id, v.n - 1)?.text ?? "") : "";
+  const { added, removed } = lineChanges(before, v.text);
+  const did =
+    v.reverts !== null
+      ? `put back to version ${v.reverts}`
+      : v.n === 1
+        ? "written"
+        : "rewritten";
+  return `${did} by ${writer(v.by)}, +${added} -${removed}`;
+}
+
+// A plan version's line: the plan has no ref, so its version stands there.
+export function planLine(v: PlanVersionRow): string {
+  return `${stamp(v.at)}  plan v${v.n}  ${versionWords(v)}`;
 }
 
 // One line per open task in the project: where its latest digest left it.
@@ -508,11 +556,33 @@ async function heard(config: RikerConfig, e: TaskEventRow): Promise<void> {
 
 let running = false;
 
-// Task events since the last look. The first look starts at the newest
-// event: history writes nothing. One at a time, in order; a watcher call
-// in the middle holds the rest until it is back. With both features off
-// everywhere it writes nothing, and forgets its cursor once: what happens
-// while off is never written up, and turning one on is a first look again.
+const PLAN_CURSOR = "journal.plans";
+
+// A plan version's line, when its project's journal is on.
+function heardPlan(config: RikerConfig, v: PlanVersionRow): void {
+  const project = store.getProject(v.project_id);
+  if (project && journalSwitch(config, project).on) {
+    writeJournal(project, planLine(v), v.at);
+  }
+}
+
+// Where a cursor stands, or null on a first look, which starts it at the
+// newest row: history writes nothing.
+function cursorAt(key: string, newest: () => number): number | null {
+  const cursor = store.kvGet(key);
+  if (cursor === null) {
+    store.kvSet(key, String(newest()));
+    return null;
+  }
+  return Number(cursor);
+}
+
+// Task events and plan versions since the last look, each with its own
+// cursor, written in the order they happened. One at a time; a watcher
+// call in the middle holds the rest until it is back. With both features
+// off everywhere it writes nothing, and forgets its cursors once: what
+// happens while off is never written up, and turning one on is a first
+// look again.
 export async function journalTick(config: RikerConfig): Promise<number> {
   if (running) {
     return 0;
@@ -524,30 +594,56 @@ export async function journalTick(config: RikerConfig): Promise<number> {
       !config.story.enabled &&
       !store.anyDigestSwitchOn()
     ) {
-      if (store.kvGet(CURSOR) !== null) {
-        store.kvDelete(CURSOR);
+      for (const key of [CURSOR, PLAN_CURSOR]) {
+        if (store.kvGet(key) !== null) {
+          store.kvDelete(key);
+        }
       }
       return 0;
     }
-    const cursor = store.kvGet(CURSOR);
-    if (cursor === null) {
-      store.kvSet(CURSOR, String(store.lastTaskEventId()));
-      return 0;
+    const events = cursorAt(CURSOR, store.lastTaskEventId);
+    const versions = cursorAt(PLAN_CURSOR, store.lastPlanVersionId);
+    const items = [
+      ...(events === null ? [] : store.taskEventsAfter(events)).map((e) => ({
+        at: e.at,
+        run: async () => {
+          try {
+            await heard(config, e);
+          } catch (err) {
+            log.error("journal event failed", {
+              event: e.id,
+              task: e.task_id,
+              err: err instanceof Error ? err.name : "error",
+            });
+          }
+          store.kvSet(CURSOR, String(e.id));
+        },
+      })),
+      ...(versions === null ? [] : store.planVersionsAfter(versions)).map(
+        (v) => ({
+          at: v.at,
+          run: () => {
+            try {
+              heardPlan(config, v);
+            } catch (err) {
+              log.error("journal plan version failed", {
+                project: v.project_id,
+                version: v.n,
+                err: err instanceof Error ? err.name : "error",
+              });
+            }
+            store.kvSet(PLAN_CURSOR, String(v.id));
+            return Promise.resolve();
+          },
+        }),
+      ),
+    ];
+    // Stable: each source stays in its own order.
+    items.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+    for (const item of items) {
+      await item.run();
     }
-    const events = store.taskEventsAfter(Number(cursor));
-    for (const e of events) {
-      try {
-        await heard(config, e);
-      } catch (err) {
-        log.error("journal event failed", {
-          event: e.id,
-          task: e.task_id,
-          err: err instanceof Error ? err.name : "error",
-        });
-      }
-      store.kvSet(CURSOR, String(e.id));
-    }
-    return events.length;
+    return items.length;
   } finally {
     running = false;
   }

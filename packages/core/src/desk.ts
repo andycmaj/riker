@@ -44,9 +44,11 @@ import {
 } from "./project-doc";
 import {
   currentPlan,
+  hasPlan,
   planCounts,
   planFile,
   revertPlan,
+  planSeed,
   writePlan,
   type PlanRevert,
   type PlanWrite,
@@ -308,10 +310,7 @@ export class Desk {
     title: string,
     kind: Kind,
     summary = "",
-    place: Pick<
-      store.NewTask,
-      "projectId" | "repo" | "fromTaskId" | "goalId"
-    > = {},
+    place: Pick<store.NewTask, "projectId" | "repo" | "fromTaskId"> = {},
   ): TaskRow {
     return this.undos.track(() => {
       const task = store.createTask({
@@ -1230,9 +1229,8 @@ export class Desk {
 
   // A task triage made, moved to another project, teaches triage where
   // such work goes. A running agent's window moves with it; a task that
-  // never started has no window to move or session to wake. A goal belongs
-  // to one project: the task leaves it behind. Undone, it goes back, unless
-  // the move archived the project it left.
+  // never started has no window to move or session to wake. Undone, it goes
+  // back, unless the move archived the project it left.
   async moveTask(taskId: number, projectId: number): Promise<void> {
     const task = store.getTask(taskId);
     if (!task) {
@@ -1280,10 +1278,6 @@ export class Desk {
       await projects.moveTask(this.config(), taskId, projectId);
     } else {
       store.updateTask(taskId, { project_id: projectId });
-    }
-    const goal = task.goal_id ? store.getGoal(task.goal_id) : null;
-    if (goal && goal.project_id !== projectId) {
-      store.updateTask(taskId, { goal_id: null });
     }
   }
 
@@ -1445,7 +1439,8 @@ export class Desk {
     }
     const wrote = writePlan(project, text, by, base);
     const manager = store.managerOf(projectId);
-    if (wrote.ok && manager && !by.startsWith("manager ")) {
+    const rewrote = wrote.ok && wrote.version.n !== base;
+    if (rewrote && manager && !by.startsWith("manager ")) {
       store.addTurn({
         taskId: manager.id,
         role: TurnRole.trigger,
@@ -1474,7 +1469,8 @@ export class Desk {
     return put;
   }
 
-  // The plan as it is now, and its version, for an edit to start from.
+  // The plan as it is now, and its version, for an edit to start from. A
+  // bucket's old brief is a first plan's opening.
   plan(
     projectId: number,
   ): { text: string; version: number; file: string } | null {
@@ -1482,7 +1478,20 @@ export class Desk {
     if (!project) {
       return null;
     }
-    return { ...currentPlan(project), file: planFile(project) };
+    const now = currentPlan(project);
+    return { ...now, text: planSeed(project), file: planFile(project) };
+  }
+
+  // A plan-driven project still holding a brief from before plans takes it
+  // into its plan's opening: a version by Riker, the brief cleared.
+  foldBriefs(): void {
+    for (const p of store.listProjects()) {
+      if (p.status !== ProjectStatus.active || !p.brief.trim() || !hasPlan(p)) {
+        continue;
+      }
+      const now = currentPlan(p);
+      this.writePlan(p.id, now.text, "riker", now.version);
+    }
   }
 
   // How far the plan is, in a few words; null for a bucket.

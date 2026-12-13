@@ -213,7 +213,7 @@ export function turnSystem(config: RikerConfig): string {
     "If the owner already answered the thread themselves, say so, leave no action, and recommend closing.",
     "",
     `Riker's own tools, on Bash as ${TOOLS_NAME} <command>:`,
-    "- tasks [words] | task RIKER-0000 | projects | project <name>: look up the owner's work and projects (a project is a tmux session coding tasks run in, with its repos, brief, goals and docs).",
+    "- tasks [words] | task RIKER-0000 | projects | project <name>: look up the owner's work and projects (a project is a tmux session coding tasks run in, with its repos, docs and plan).",
     "Moves, run as move <verb> ... (the running Riker makes it and prints one line back):",
     chatMovesHelp(),
     "- RIKER-0000 above is this task's ref, or one you made (new --from this task). note goes on any task; brief only on this one.",

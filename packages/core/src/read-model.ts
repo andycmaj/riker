@@ -9,7 +9,7 @@ import { documents } from "./documents";
 import { threadsByTask } from "./followed";
 import { inboxCount, inboxRows, inboxRuns } from "./inbox";
 import { boardColumnOf, type BoardColumn } from "./lanes";
-import { projectProgress, projectSummary, railProjects } from "./lookup";
+import { projectSummary, railProjects } from "./lookup";
 import { namesByIdentity } from "./people";
 import { perfOn, timing } from "./perf";
 import { projectPlan } from "./plan";
@@ -159,8 +159,7 @@ function reads(desk: LiveCheck) {
     projects: [[T.projects], store.listProjects],
     projectsById: [[T.projects], store.projectsById],
     projectLinks: [[T.edges, T.subjects], store.linksForProject],
-    projectSummary: [[T.tasks, T.goals], projectSummary],
-    projectProgress: [[T.tasks, T.goals], projectProgress],
+    projectSummary: [[T.tasks], projectSummary],
     // The file is not a table: a write through Riker adds a plan version.
     plan: [
       [T.projects, T.planVersions, T.tasks, T.edges, T.subjects, T.kv],
@@ -180,7 +179,6 @@ function reads(desk: LiveCheck) {
         T.tasks,
         T.messages,
         T.projects,
-        T.goals,
         T.prStatus,
         T.taskBlockers,
         T.wins,

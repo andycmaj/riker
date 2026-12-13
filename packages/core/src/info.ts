@@ -8,7 +8,6 @@ import { LANE_META, type Lane } from "./lanes";
 import { paths } from "./paths";
 import { prLine } from "./pr";
 import { ageLabel, type RailItem } from "./rail";
-import { projectProgress } from "./lookup";
 import type { RikerConfig } from "./config";
 import {
   journalSwitch,
@@ -17,9 +16,10 @@ import {
   switchWords,
 } from "./digests";
 import { journalExists, journalFile } from "./journal";
+import { planCounts } from "./plan";
 import * as store from "./store";
 import { timerLine, timerRef } from "./timers";
-import { GoalStatus, TimerKind, type ProjectRow, type TaskRow } from "./types";
+import { TimerKind, type ProjectRow, type TaskRow } from "./types";
 
 export interface InfoRow {
   label: string;
@@ -102,7 +102,6 @@ function taskSections(
   const work = paths.work(task.id);
   const last = messages.at(-1);
   const latest = sessions[0];
-  const goal = task.goal_id ? store.getGoal(task.goal_id) : null;
 
   return [
     section("Task", [
@@ -114,12 +113,6 @@ function taskSections(
       [
         "project",
         task.project_id ? store.getProject(task.project_id)?.name : null,
-      ],
-      [
-        "goal",
-        goal
-          ? `${store.goalRef(goal.id)} ${goal.title} (${goal.status})`
-          : null,
       ],
       [
         "priority",
@@ -183,7 +176,6 @@ export function itemInfo(
     }
     case "project": {
       const fresh = store.getProject(item.project.id) ?? item.project;
-      const progress = projectProgress(fresh);
       return [
         section("Project", [
           ["name", item.project.name],
@@ -196,19 +188,15 @@ export function itemInfo(
             "solo",
             item.project.solo ? "yes: archived when its task is done" : null,
           ],
-          ["goals", item.goals ? `${item.goalsMet}/${item.goals} met` : null],
+          ["plan", planCounts(fresh) ?? "none: a bucket of tasks"],
           ["created", when(item.project.created_at, now)],
         ]),
-        section("Brief", [["brief", fresh.brief || "none yet: e writes one"]]),
-        {
-          title: "Goals",
-          rows: progress.goals
-            .filter((g) => g.goal.status !== GoalStatus.dropped)
-            .map((g) => ({
-              label: `${store.goalRef(g.goal.id)} ${g.goal.status}`,
-              value: `${g.goal.title} (${g.tasks.length ? `${g.done}/${g.tasks.length} tasks done` : "no tasks yet"})`,
-            })),
-        },
+        section("Brief", [
+          [
+            "from before plans",
+            fresh.brief ? `${fresh.brief}\n(p,e drops it)` : null,
+          ],
+        ]),
         ...(config ? [journalSection(config, fresh)] : []),
       ].filter((s) => s.rows.length > 0);
     }

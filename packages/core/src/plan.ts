@@ -11,6 +11,10 @@
 // a revert's too, sets the project's `plans` edges to what that text links
 // (`addVersion`); the journal writes a line for each from the rows
 // (core/journal.ts).
+//
+// A project's brief (written before it had a plan) goes into the plan's
+// opening on the plan's next write, and the brief is cleared: the opening
+// says what the project is for.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -134,6 +138,37 @@ export function hasPlan(project: ProjectRow): boolean {
   return readPlan(project).trim() !== "";
 }
 
+// What the project is for, as its plan says it; empty for a bucket.
+export function planOpening(project: ProjectRow): string {
+  const text = readPlan(project);
+  return text.trim() ? parsePlan(text).opening : "";
+}
+
+// The plan with a brief laid into its opening, after the writer's own
+// opening and before the first section, unless the opening already says it.
+export function withBrief(text: string, brief: string): string {
+  const said = brief.trim();
+  const plan = parsePlan(text);
+  if (!said || plan.opening.includes(said)) {
+    return text;
+  }
+  const lines = text.trimEnd().split("\n");
+  const at = plan.sections.length ? plan.sections[0].start - 1 : lines.length;
+  const head = lines.slice(0, at).join("\n").trimEnd();
+  const rest = lines.slice(at).join("\n").trim();
+  return [head, said, rest].filter(Boolean).join("\n\n") + "\n";
+}
+
+// What the owner's editor opens on: the plan, or for a bucket with a brief,
+// a first plan whose opening is that brief.
+export function planSeed(project: ProjectRow): string {
+  const text = readPlan(project);
+  if (text.trim() || !project.brief.trim()) {
+    return text;
+  }
+  return withBrief(`# ${project.name}\n`, project.brief);
+}
+
 // The version the file holds now. A file changed outside Riker since its
 // last version becomes a version of its own, by the owner.
 export function currentPlan(project: ProjectRow): {
@@ -188,16 +223,26 @@ export function writePlan(
   base: number,
 ): PlanWrite {
   const now = currentPlan(project);
-  const next = text.trimEnd() + "\n";
   if (base !== now.version) {
     return {
       ok: false,
-      task: reconcileTask(project, next, by, base, now),
+      task: reconcileTask(project, text.trimEnd() + "\n", by, base, now),
       version: now.version,
     };
   }
-  writeFile(project, next);
-  return { ok: true, version: addVersion(project, next, by) };
+  const next = withBrief(text, project.brief).trimEnd() + "\n";
+  const last = store.latestPlanVersion(project.id);
+  return store.batch((): PlanWrite => {
+    if (project.brief) {
+      store.updateProject(project.id, { brief: "" });
+    }
+    // The same text again is no new version.
+    if (last && next === now.text) {
+      return { ok: true, version: last };
+    }
+    writeFile(project, next);
+    return { ok: true, version: addVersion(project, next, by) };
+  });
 }
 
 export type PlanRevert =

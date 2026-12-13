@@ -111,30 +111,22 @@ describe("ctrl+z undoes the last move", () => {
     });
   });
 
-  test("project goes back, and the goal it left behind comes back", async () => {
+  test("project goes back", async () => {
     const ledger = await engine.desk.createProject("ledger");
     const api = await engine.desk.createProject("api");
-    const goal = store.addGoal(ledger.id, "CSV export works");
     const t = engine.desk.newTask("Export", Kind.general, "", {
       projectId: ledger.id,
-      goalId: goal.id,
     });
     expect(
       (await engine.runMove("project", { task: ref(t.id), project: "api" })).ok,
     ).toBe(true);
-    expect(store.getTask(t.id)).toMatchObject({
-      project_id: api.id,
-      goal_id: null,
-    });
+    expect(store.getTask(t.id)).toMatchObject({ project_id: api.id });
 
     expect(await undo()).toEqual({
       ok: true,
       text: `undid: project ${ref(t.id)}`,
     });
-    expect(store.getTask(t.id)).toMatchObject({
-      project_id: ledger.id,
-      goal_id: goal.id,
-    });
+    expect(store.getTask(t.id)).toMatchObject({ project_id: ledger.id });
   });
 
   test("a running agent's window goes back to its project's session", async () => {

@@ -886,7 +886,6 @@ function RailRow(props: RowProps) {
               : "",
             `${item.open} open`,
             item.working ? `${item.working} working` : "",
-            item.goals ? `goals ${item.goalsMet}/${item.goals}` : "",
             asks ? `${LANE_META.waiting.mark} ${asks}` : "",
             review ? `${LANE_META.ready.mark} ${review}` : "",
             ready ? `${LANE_META.approve.mark} ${ready}` : "",

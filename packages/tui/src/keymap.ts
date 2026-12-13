@@ -555,7 +555,7 @@ const taskActions: BindingSpec<HelpCtx>[] = [
     key: "p,e",
     cmd: Commands.PROJECT_EDIT,
     help: "edit",
-    desc: "edit the project's brief, goals, repos and docs in $EDITOR",
+    desc: "edit the project's name, repos and docs in $EDITOR",
     relevant: inProject,
   },
   {

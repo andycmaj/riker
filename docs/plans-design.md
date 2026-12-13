@@ -3,7 +3,9 @@
 Status: phase 1 built (core/plan.ts), with the Plan tab and the journal
 line per version. Of phase 2, the wakes, `plans` edges and `plan_revert`
 are built; the mtime watch is not (a file edited outside Riker becomes a
-version when it is next read). Phases 3 and 4 are plans.
+version when it is next read). Phase 3 is built but the Docs tab
+listing plans; the goal tables and `projects.brief` stay until a
+migration drops them. Phase 4 is a plan.
 
 ## Problem
 

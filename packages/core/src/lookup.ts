@@ -12,7 +12,13 @@ import {
   storySwitch,
   switchWords,
 } from "./digests";
-import { planCounts, planForTask, planFile, hasPlan } from "./plan";
+import {
+  hasPlan,
+  planCounts,
+  planFile,
+  planForTask,
+  planOpening,
+} from "./plan";
 import { labeled } from "./rows";
 import { storyBlock } from "./story";
 import { transcript } from "./transcript";
@@ -22,10 +28,8 @@ import { timerLine, timerRef } from "./timers";
 import type { ManagerInfo, RailProject } from "./rail";
 import {
   AgentState,
-  GoalStatus,
   ProjectStatus,
   TaskStatus,
-  type GoalRow,
   type LinkRow,
   type ProjectRow,
   type TaskRow,
@@ -46,8 +50,7 @@ export function taskLine(t: TaskRow): string {
     `agent ${t.agent_state}`,
   ].filter(Boolean);
   const project = projectName(t.project_id);
-  const goal = t.goal_id ? ` for ${store.goalRef(t.goal_id)}` : "";
-  return `${store.taskRef(t.id)} [${facts.join(", ")}] ${t.title}${project ? ` (project ${project}${goal})` : ""}`;
+  return `${store.taskRef(t.id)} [${facts.join(", ")}] ${t.title}${project ? ` (project ${project})` : ""}`;
 }
 
 // What a coding agent's Claude Code status line shows: the task header's
@@ -206,16 +209,11 @@ const isOpen = (t: TaskRow) =>
 
 export function projectSummary(p: ProjectRow): RailProject {
   const open = store.tasksForProject(p.id).filter(isOpen);
-  const goals = store
-    .goalsForProject(p.id)
-    .filter((g) => g.status !== GoalStatus.dropped);
   return {
     project: p,
     open: open.length,
     working: open.filter((t) => t.agent_state === AgentState.working).length,
     repos: store.projectRepos(p),
-    goalsMet: goals.filter((g) => g.status === GoalStatus.met).length,
-    goals: goals.length,
     manager: managerInfo(p.id),
   };
 }
@@ -233,50 +231,6 @@ export function managerInfo(projectId: number): ManagerInfo | null {
   };
 }
 
-// Where a project stands against its goals: each goal with the tasks working
-// toward it, and the tasks that name no goal. A goal is met when the owner
-// says so; its tasks all done only means it is ready to be called.
-export interface GoalProgress {
-  goal: GoalRow;
-  tasks: TaskRow[];
-  done: number;
-  open: number;
-  working: number;
-}
-
-export interface ProjectProgress {
-  goals: GoalProgress[];
-  // Open tasks in the project that serve no goal.
-  loose: TaskRow[];
-}
-
-export function projectProgress(p: ProjectRow): ProjectProgress {
-  const tasks = store.tasksForProject(p.id);
-  const goals = store.goalsForProject(p.id).map((goal): GoalProgress => {
-    const mine = tasks.filter((t) => t.goal_id === goal.id);
-    const open = mine.filter(isOpen);
-    return {
-      goal,
-      tasks: mine,
-      done: mine.filter((t) => t.status === TaskStatus.done).length,
-      open: open.length,
-      working: open.filter((t) => t.agent_state === AgentState.working).length,
-    };
-  });
-  const known = new Set(goals.map((g) => g.goal.id));
-  const loose = tasks.filter(
-    (t) => isOpen(t) && (t.goal_id === null || !known.has(t.goal_id)),
-  );
-  return { goals, loose };
-}
-
-export function goalLine(g: GoalProgress): string {
-  const counts = g.tasks.length
-    ? `${g.done}/${g.tasks.length} tasks done${g.working ? `, ${g.working} working` : ""}`
-    : "no tasks yet";
-  return `${store.goalRef(g.goal.id)} [${g.goal.status}] ${g.goal.title}: ${counts}`;
-}
-
 export function railProjects(): RailProject[] {
   return store
     .listProjects()
@@ -287,40 +241,41 @@ export function railProjects(): RailProject[] {
 export function projectLine(p: ProjectRow): string {
   const s = projectSummary(p);
   const plan = planCounts(p);
-  return `${p.name} [${p.status}${p.solo ? ", solo" : ""}] repos: ${s.repos.length ? s.repos.join(", ") : "none"}; ${s.open} open task${s.open === 1 ? "" : "s"}${s.working ? `, ${s.working} working` : ""}${plan ? `; ${plan}` : ""}${s.goals ? `; goals ${s.goalsMet}/${s.goals} met` : ""}`;
+  return `${p.name} [${p.status}${p.solo ? ", solo" : ""}] repos: ${s.repos.length ? s.repos.join(", ") : "none"}; ${s.open} open task${s.open === 1 ? "" : "s"}${s.working ? `, ${s.working} working` : ""}${plan ? `; ${plan}` : ""}`;
 }
 
-// What `riker-tools project <name>` prints: the brief, the goals and how far
-// each has come, the docs, and the open work that names no goal.
+// What `riker-tools project <name>` prints: what it is for (its plan's
+// opening, or a bucket's old brief), its standing, docs and open work.
 export function projectDetail(p: ProjectRow, config?: RikerConfig): string {
-  const progress = projectProgress(p);
-  const goals = progress.goals.filter(
-    (g) => g.goal.status !== GoalStatus.dropped,
-  );
   const links = store.linksForProject(p.id);
+  const open = store.tasksForProject(p.id).filter(isOpen);
   return [
     projectLine(p),
     config ? projectSwitches(config, p) : "",
-    p.brief ? `\nBrief:\n${p.brief}` : "\nNo brief yet.",
-    hasPlan(p) ? `\nPlan: ${planFile(p)}` : "\nNo plan: a bucket of tasks.",
+    purposeBlock(p),
     standingBlock(p),
     managerLine(p),
-    goals.length
-      ? `\nGoals:\n${goals
-          .map((g) =>
-            [
-              goalLine(g),
-              ...g.tasks.filter(isOpen).map((t) => `  ${taskLine(t)}`),
-            ].join("\n"),
-          )
-          .join("\n")}`
-      : "\nNo goals yet.",
     links.length
       ? `\nDocs:\n${links.map((l) => `- ${linkLine(l)}`).join("\n")}`
       : "",
-    progress.loose.length
-      ? `\nOpen tasks for no goal:\n${progress.loose.map((t) => `  ${taskLine(t)}`).join("\n")}`
-      : "",
+    open.length
+      ? `\nOpen tasks:\n${open.map((t) => `  ${taskLine(t)}`).join("\n")}`
+      : "\nNo open tasks.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+// What the project is for: a plan-driven project's plan opening and where
+// the plan is, else a bucket's brief while it still has one.
+function purposeBlock(p: ProjectRow): string {
+  if (hasPlan(p)) {
+    const opening = planOpening(p);
+    return `\nPlan: ${planFile(p)}${opening ? `\n${opening}` : ""}`;
+  }
+  return [
+    "\nNo plan: a bucket of tasks.",
+    p.brief ? `Brief (from before plans):\n${p.brief}` : "",
   ]
     .filter(Boolean)
     .join("\n");
@@ -346,23 +301,15 @@ export function projectSwitches(config: RikerConfig, p: ProjectRow): string {
   return `Switches: ${switchWords("journal", journalSwitch(config, p))}, ${switchWords("stories", projectStoryDefault(config, p))}`;
 }
 
-// A project as the Assistant gets it when the owner names it: the brief,
-// the goals and how far each has come, and the docs. Its open work is a
-// `project <name>` away.
+// A project as the Assistant gets it when the owner names it: what it is
+// for, its standing and docs. Its open work is a `project <name>` away.
 export function projectBrief(p: ProjectRow): string {
-  const goals = projectProgress(p).goals.filter(
-    (g) => g.goal.status !== GoalStatus.dropped,
-  );
   const links = store.linksForProject(p.id);
   return [
     projectLine(p),
-    p.brief ? `\nBrief:\n${p.brief}` : "\nNo brief yet.",
-    hasPlan(p) ? `\nPlan: ${planFile(p)}` : "\nNo plan: a bucket of tasks.",
+    purposeBlock(p),
     standingBlock(p),
     managerLine(p),
-    goals.length
-      ? `\nGoals:\n${goals.map(goalLine).join("\n")}`
-      : "\nNo goals yet.",
     links.length
       ? `\nDocs:\n${links.map((l) => `- ${linkLine(l)}`).join("\n")}`
       : "",
@@ -371,32 +318,24 @@ export function projectBrief(p: ProjectRow): string {
     .join("\n");
 }
 
-// The project a task is in, as its agent's brief tells it: what the project
-// is for, the goal this task serves, the others beside it, and the docs.
+// The project a task is in, as its agent's brief tells it: the plan's
+// opening, the section that links the task and the outline, or a bucket's
+// old brief while it has one; then the project's docs.
 export function projectContext(task: TaskRow): string {
   const p = task.project_id ? store.getProject(task.project_id) : null;
   if (!p) {
     return "";
   }
-  const goals = store
-    .goalsForProject(p.id)
-    .filter((g) => g.status !== GoalStatus.dropped);
   const links = store.linksForProject(p.id);
   const plan = planForTask(task, p);
-  if (!p.brief && !plan && !goals.length && !links.length) {
+  const brief = plan ? "" : p.brief;
+  if (!brief && !plan && !links.length) {
     return "";
   }
-  const mine = goals.find((g) => g.id === task.goal_id);
   return [
     `## The project: ${p.name}`,
-    p.brief,
+    brief,
     plan,
-    mine
-      ? `This task works toward ${store.goalRef(mine.id)}: ${mine.title}`
-      : "",
-    goals.length
-      ? `Project goals:\n${goals.map((g) => `- ${store.goalRef(g.id)} [${g.status}] ${g.title}`).join("\n")}`
-      : "",
     ...links.map((l) => `Project doc: ${linkLine(l)}`),
   ]
     .filter(Boolean)

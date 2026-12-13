@@ -1,8 +1,7 @@
-// A project's brief, goals, repos and docs as one Markdown file the owner edits
-// in $EDITOR. Goals are a checklist keyed by their ref, so a retitled line
-// stays the same goal and the tasks pointing at it keep pointing; a line
-// without a ref is a new goal, and a goal whose line is gone is dropped (never
-// deleted).
+// A project's name, repos and docs as one Markdown file the owner edits in
+// $EDITOR. What the project is for is its plan's opening (core/plan.ts), not
+// this file: a bucket's brief from before plans shows under the title until
+// the owner deletes it, and text there on a project without one is not kept.
 
 import {
   checkMapped,
@@ -16,22 +15,12 @@ import {
 import type { RikerConfig, ConfigSource } from "./config";
 import * as store from "./store";
 import { subjectKey } from "./subjects";
-import { GoalStatus, type ProjectRow } from "./types";
+import type { ProjectRow } from "./types";
 
-const GOALS = "## Goals";
 const REPOS = "## Repos";
 const DOCS = "## Docs";
 
-const MARK: Record<GoalStatus, string> = {
-  [GoalStatus.open]: " ",
-  [GoalStatus.met]: "x",
-  [GoalStatus.dropped]: "-",
-};
-
 export function renderProjectDoc(p: ProjectRow, config: RikerConfig): string {
-  const goals = store
-    .goalsForProject(p.id)
-    .filter((g) => g.status !== GoalStatus.dropped);
   const links = store.linksForProject(p.id);
   const repoLine = (repo: string) => {
     const path = repoPath(config, repo);
@@ -44,19 +33,19 @@ export function renderProjectDoc(p: ProjectRow, config: RikerConfig): string {
   };
   return [
     `# ${p.name}`,
-    "<!-- What every task in this project reads. The brief goes under this line.",
-    "     Goals: [x] met, [-] dropped; a line without a G ref is a new goal.",
+    "<!-- A new title renames the project. What it is for is its plan's opening",
+    "     (p,E on its row).",
+    ...(p.brief
+      ? [
+          "     The brief under this comment is from before plans: tasks in a",
+          "     project without a plan still read it. Delete it to drop it.",
+        ]
+      : []),
     "     Repos: owner/repo, then where it is checked out (every project shares",
     "     it); coding tasks default to the first.",
     "     Docs: one URL a line, with what it is in front. -->",
     "",
-    p.brief,
-    "",
-    GOALS,
-    ...goals.map(
-      (g) => `- [${MARK[g.status]}] ${store.goalRef(g.id)} ${g.title}`,
-    ),
-    "",
+    ...(p.brief ? [p.brief, ""] : []),
     REPOS,
     ...store.projectRepos(p).map(repoLine),
     "",
@@ -64,12 +53,6 @@ export function renderProjectDoc(p: ProjectRow, config: RikerConfig): string {
     ...links.map((l) => `- ${l.title ? `${l.title} ` : ""}${l.url}`),
     "",
   ].join("\n");
-}
-
-export interface ParsedGoal {
-  id: number | null;
-  title: string;
-  status: GoalStatus;
 }
 
 export interface ParsedDoc {
@@ -85,70 +68,52 @@ export interface ParsedRepo {
 export interface ParsedProject {
   // The # heading the file opens with: a new one renames the project.
   name: string | null;
+  // The text under the title, before the first section.
   brief: string;
-  goals: ParsedGoal[];
   // Null when the file has no Repos heading: the repos are left alone.
   repos: ParsedRepo[] | null;
   docs: ParsedDoc[];
 }
 
-const GOAL_LINE = /^[-*]\s*\[([ xX-])\]\s*(?:(G\d+)\b\s*)?(.*)$/;
 const REPO_LINE = /^[-*]\s*([\w.-]+\/[\w.-]+)(?:\s+(\S.*))?$/;
 const DOC_LINE = /^[-*]\s*(?:(.*?)\s+)?<?(https?:\/\/[^\s>]+)>?$/;
 
 export function parseProjectDoc(text: string): ParsedProject {
   const brief: string[] = [];
-  const goals: ParsedGoal[] = [];
   const docs: ParsedDoc[] = [];
   let repos: ParsedRepo[] | null = null;
   let name: string | null = null;
-  let part: "brief" | "goals" | "repos" | "docs" = "brief";
+  let part: "brief" | "repos" | "docs" | "other" = "brief";
   const body = text.replace(/<!--[\s\S]*?-->/g, "");
   for (const raw of body.split("\n")) {
     const line = raw.trim();
     const heading = line.toLowerCase();
-    if (heading === GOALS.toLowerCase()) {
-      part = "goals";
-    } else if (heading === REPOS.toLowerCase()) {
+    if (heading === REPOS.toLowerCase()) {
       part = "repos";
       repos ??= [];
     } else if (heading === DOCS.toLowerCase()) {
       part = "docs";
+    } else if (line.startsWith("## ")) {
+      part = "other";
     } else if (part === "brief") {
       if (brief.length === 0 && name === null && line.startsWith("# ")) {
         name = line.slice(2).trim() || null;
       } else if (!(brief.length === 0 && line.startsWith("# "))) {
         brief.push(raw);
       }
-    } else if (part === "goals") {
-      const m = line.match(GOAL_LINE);
-      if (!m || !m[3].trim()) {
-        continue;
-      }
-      const status =
-        m[1] === "-"
-          ? GoalStatus.dropped
-          : m[1] === " "
-            ? GoalStatus.open
-            : GoalStatus.met;
-      goals.push({
-        id: m[2] ? store.parseGoalRef(m[2]) : null,
-        title: m[3].trim(),
-        status,
-      });
     } else if (part === "repos") {
       const m = line.match(REPO_LINE);
       if (m) {
         repos?.push({ repo: m[1], path: m[2]?.trim() || null });
       }
-    } else {
+    } else if (part === "docs") {
       const m = line.match(DOC_LINE);
       if (m) {
         docs.push({ url: m[2], title: m[1]?.trim() || null });
       }
     }
   }
-  return { name, brief: brief.join("\n").trim(), goals, repos, docs };
+  return { name, brief: brief.join("\n").trim(), repos, docs };
 }
 
 // Writes what changed and says it in words for a toast.
@@ -165,49 +130,15 @@ export function applyProjectDoc(
   const next = parseProjectDoc(text);
   const said: string[] = [];
   return store.batch(() => {
-    if (next.brief !== project.brief) {
+    // A brief is only kept as it was, edited or dropped: a new one would
+    // say what the plan's opening says.
+    if (project.brief && next.brief !== project.brief) {
       store.updateProject(projectId, { brief: next.brief });
-      said.push("brief rewritten");
-    }
-    const had = store.goalsForProject(projectId);
-    const kept = new Set<number>();
-    let added = 0;
-    let changed = 0;
-    for (const g of next.goals) {
-      const old = g.id !== null ? had.find((h) => h.id === g.id) : undefined;
-      if (!old) {
-        const made = store.addGoal(projectId, g.title);
-        if (g.status !== GoalStatus.open) {
-          store.updateGoal(made.id, { status: g.status });
-        }
-        added++;
-        continue;
-      }
-      kept.add(old.id);
-      if (old.title === g.title && old.status === g.status) {
-        continue;
-      }
-      store.updateGoal(old.id, {
-        title: old.title === g.title ? undefined : g.title,
-        status: old.status === g.status ? undefined : g.status,
-      });
-      changed++;
-    }
-    let dropped = 0;
-    for (const old of had) {
-      if (!kept.has(old.id) && old.status !== GoalStatus.dropped) {
-        store.updateGoal(old.id, { status: GoalStatus.dropped });
-        dropped++;
-      }
-    }
-    if (added) {
-      said.push(`${added} goal${added === 1 ? "" : "s"} added`);
-    }
-    if (changed) {
-      said.push(`${changed} goal${changed === 1 ? "" : "s"} changed`);
-    }
-    if (dropped) {
-      said.push(`${dropped} goal${dropped === 1 ? "" : "s"} dropped`);
+      said.push(next.brief ? "brief rewritten" : "brief dropped");
+    } else if (!project.brief && next.brief) {
+      said.push(
+        "the text under the title is not kept: say what the project is for in its plan (p,E)",
+      );
     }
 
     // A doc line and a link are the same doc when they name one Subject.

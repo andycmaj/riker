@@ -232,6 +232,11 @@ export class Engine {
       this.refreshInstalls();
     }
     store.homeTask();
+    try {
+      this.desk.foldBriefs();
+    } catch (err) {
+      log.error("brief fold failed", { error: errorMessage(err) });
+    }
     this.recoverSessions();
     void this.reconcile();
     this.timers.push(

@@ -183,7 +183,7 @@ footer.stamp { font-family: var(--f-code); font-size: 0.75rem; color: var(--mute
     <p class="lede">A pane's keys plus the ones above it reach you. A key marked <span class="tag">sometimes</span> works only on the rows it is for, such as <kbd>d</kbd> <kbd>y</kbd> when a draft waits. Config moves any of them: <code>keys.bind</code> in config.json maps a command id (in each row) to a key, <code>null</code> unbinds it, and <code>actions.&lt;name&gt;.key</code> gives a task action a key of its own.</p>
     <div class="search">
       <input type="search" id="filter" placeholder="Filter: a key, a word or an id (detach, g r, task.done)" aria-label="Filter bindings">
-      <span class="empty" id="filter-count"></span>
+      <span class="empty" id="filter-count" data-may-be-empty></span>
     </div>
     <div id="scopes" style="display:grid;gap:10px"></div>
   </section>

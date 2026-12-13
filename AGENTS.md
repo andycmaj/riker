@@ -777,8 +777,13 @@ Tests live beside their package (`packages/<name>/test/`).
   a task action, a table, a one-door file, a source file) updates the page
   in the same branch, and its footer's commit stamp: replace the commit,
   never add what changed (that is the commit message; a test holds the
-  stamp to one sentence). Done when headless
-  Chrome's `--dump-dom` shows every section filled and no console errors.
+  stamp to one sentence). Done when `bun run docs:check` passes
+  (`packages/tui/src/docs-check.ts`): it renders both published pages in
+  headless Chrome and names each section left empty and each console
+  error. It finds the browser itself ($CHROME_PATH, Chrome or Chromium on
+  PATH or in Applications, then a Playwright build that starts) and says
+  how to get one when none does. An element meant to start empty carries
+  `data-may-be-empty`.
 - **`docs/keyboard.html` is the keyboard reference** (standalone, beside
   it): what the footer lists in each place and every binding by scope, as
   JSON that `packages/tui/src/keys-doc.ts` makes from the keymap through

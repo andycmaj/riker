@@ -46,6 +46,8 @@ export const KIND_WORDS: Record<DocKind, string> = {
 export const DocSource = {
   link: "link",
   projectLink: "project link",
+  // A URL a step of a project's plan links: it goes when the line does.
+  plan: "plan",
   thread: "thread",
   pr: "PR",
   made: "made",
@@ -240,6 +242,15 @@ function ownersOf(src: DocumentSources): DocOwner[] {
           by: e.by,
           at: e.at,
           note: null,
+        });
+        break;
+      case EdgeKind.plans:
+        add({
+          ...seen,
+          source: DocSource.plan,
+          projectId,
+          stored: e.url,
+          note: "a step of its plan links it",
         });
         break;
       case EdgeKind.cameFrom:

@@ -201,6 +201,8 @@ CREATE TABLE IF NOT EXISTS plan_versions (
   text TEXT NOT NULL,
   by TEXT NOT NULL,
   at TEXT NOT NULL,
+  -- The earlier version this one put back (plan revert).
+  reverts INTEGER,
   UNIQUE (project_id, n)
 );
 
@@ -758,6 +760,7 @@ const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
   { table: "spend", column: "session_total", ddl: "REAL" },
   { table: "pr_status", column: "queue", ddl: "TEXT NOT NULL DEFAULT 'none'" },
   { table: "pr_status", column: "queue_position", ddl: "INTEGER" },
+  { table: "plan_versions", column: "reverts", ddl: "INTEGER" },
   { table: "pr_status", column: "queue_reason", ddl: "TEXT" },
   // The branch the PR merges into (another PR's in a stack): what the
   // guide's patch is taken against.

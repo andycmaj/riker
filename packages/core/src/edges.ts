@@ -21,6 +21,10 @@ export const EdgeKind = {
   follows: "follows",
   // A link attached to a task or a project: read by nothing, routes nothing.
   refs: "refs",
+  // What a project's plan links (core/plan.ts): project to a task's node
+  // (task:<id>) or a Subject, one per address in the plan as it is now.
+  // Written whole with each version; routes nothing, holds nothing.
+  plans: "plans",
   // A review to the PR it was submitted on (Subject to Subject, written by
   // the PR read): routes nothing, holds nothing.
   submittedFor: "submitted_for",

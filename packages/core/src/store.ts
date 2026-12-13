@@ -1324,19 +1324,105 @@ export function addPlanVersion(
   projectId: number,
   text: string,
   by: string,
+  reverts: number | null = null,
 ): PlanVersionRow {
   return batch(() => {
     const n = (latestPlanVersion(projectId)?.n ?? 0) + 1;
     const id = run(
-      "INSERT INTO plan_versions (project_id, n, text, by, at) VALUES (?, ?, ?, ?, ?)",
+      "INSERT INTO plan_versions (project_id, n, text, by, at, reverts) VALUES (?, ?, ?, ?, ?, ?)",
       projectId,
       n,
       text,
       by,
       now(),
+      reverts,
     );
     return one<PlanVersionRow>("SELECT * FROM plan_versions WHERE id = ?", id)!;
   });
+}
+
+// Every project's versions after a row id, oldest first: the journal's
+// cursor walks them.
+export function planVersionsAfter(id: number): PlanVersionRow[] {
+  return all<PlanVersionRow>(
+    "SELECT * FROM plan_versions WHERE id > ? ORDER BY id LIMIT 200",
+    id,
+  );
+}
+
+export function lastPlanVersionId(): number {
+  return (
+    one<{ id: number | null }>("SELECT MAX(id) AS id FROM plan_versions")?.id ??
+    0
+  );
+}
+
+// The project's `plans` edges become exactly these addresses: `task:N` for
+// a task Riker has, or anything parseSubject reads. Others are skipped. An
+// edge kept keeps its time and who first wrote it.
+export function setPlanEdges(
+  projectId: number,
+  addresses: readonly string[],
+  by: string,
+): void {
+  const from = projectNode(projectId);
+  const want = new Map<string, SubjectRef | null>();
+  for (const a of addresses) {
+    const id = taskOf(a.trim());
+    if (id !== null) {
+      if (getTask(id)) {
+        want.set(taskNode(id), null);
+      }
+      continue;
+    }
+    const ref = parseSubject(a);
+    if (ref) {
+      want.set(ref.key, ref);
+    }
+  }
+  batch(() => {
+    const had = all<{ to_key: string }>(
+      "SELECT to_key FROM edges WHERE from_key = ? AND kind = ?",
+      from,
+      EdgeKind.plans,
+    ).map((e) => e.to_key);
+    let did = false;
+    for (const key of had) {
+      if (!want.has(key)) {
+        did = dropEdge(from, EdgeKind.plans, key) || did;
+      }
+    }
+    for (const [key, ref] of want) {
+      if (had.includes(key)) {
+        continue;
+      }
+      if (ref) {
+        putEdge(from, EdgeKind.plans, ref, by, null);
+      } else {
+        run(
+          "INSERT OR IGNORE INTO edges (from_key, kind, to_key, by, at) VALUES (?, ?, ?, ?, ?)",
+          from,
+          EdgeKind.plans,
+          key,
+          by,
+          now(),
+        );
+      }
+      did = true;
+    }
+    if (did) {
+      changed();
+    }
+  });
+}
+
+// What a project's plan links now: task nodes and Subject keys.
+export function planEdges(projectId: number): string[] {
+  return all<{ to_key: string }>(
+    "SELECT to_key FROM edges WHERE from_key = ? AND kind = ? ORDER BY at, rowid",
+    projectNode(projectId),
+    EdgeKind.plans,
+  ).map((e) => e.to_key);
 }
 
 export function addGoal(projectId: number, title: string): GoalRow {

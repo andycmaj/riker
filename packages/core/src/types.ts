@@ -183,6 +183,8 @@ export interface PlanVersionRow {
   text: string;
   by: string;
   at: string;
+  // The earlier version this one put back (plan revert), else null.
+  reverts: number | null;
 }
 
 export interface ProjectRow {

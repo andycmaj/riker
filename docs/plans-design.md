@@ -170,7 +170,7 @@ says how to write a plan.
    `desk.writePlan`; the plan in `projectPicture`, `managerSystem`,
    `projectContext`, Home's line; the Plan tab, read-only with `e`. Goals
    and briefs untouched.
-2. **Wake on task events**, batched; `plans` edges; the mtime watch;
+2. **Wake on task events**, at once; `plans` edges; the mtime watch;
    `plan revert`.
 3. **Goals and briefs retired**: the `goal` and `project_brief` moves,
    `goal_id`, `projects.brief` (a non-empty one becomes the plan's opening,

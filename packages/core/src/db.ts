@@ -700,6 +700,14 @@ export function tableVersions(): Record<Table, number> {
   return out;
 }
 
+// One table's counter: cheap enough to ask on every short tick.
+export function tableVersion(table: Table): number {
+  const row = db()
+    .query("SELECT v FROM table_versions WHERE name = ?")
+    .get(table) as { v: number } | null;
+  return row?.v ?? 0;
+}
+
 // Columns added after a table first shipped: added in place on an old file.
 const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
   { table: "turns", column: "files", ddl: "TEXT NOT NULL DEFAULT '[]'" },

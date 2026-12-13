@@ -523,8 +523,10 @@ Tests live beside their package (`packages/<name>/test/`).
   `MANAGER_DENIED`). It writes `projects.standing` (`project_standing`),
   which the project's detail, Canvas and journal status show. A task its
   plan links (`stepFor`) done, dropped, merged, blocked or unblocked wakes
-  it by `riker` (`engine.wakeManagers`, `wakeLines`): events within
-  `WAKE_BATCH_MS` of the first are one turn, the batch held in kv, and
+  it by `riker` (`engine.wakeOnEvents`, `wakeLines`) as soon as the
+  250ms watch sees `task_events` move: events in one look are one turn;
+  a manager mid-turn or waiting for a slot gets no second, its events
+  held in kv until that turn ends and the reason saying how long; and
   one the manager made itself (its asker in the event's detail) wakes
   nothing. The rail's
   project row wears its mark (`managerMark`, from the task's state and

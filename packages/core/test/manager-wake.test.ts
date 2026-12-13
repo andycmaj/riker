@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 import type { BrainCall } from "../src/brain";
 import { db } from "../src/db";
 import { Engine } from "../src/engine";
-import { managerModel, WAKE_BATCH_MS } from "../src/manager";
+import { managerModel } from "../src/manager";
 import { managerAsker } from "../src/moves";
 import { setMux } from "../src/mux";
 import { planFile } from "../src/plan";
@@ -133,7 +133,10 @@ describe("blocked and unblocked events", () => {
 });
 
 describe("waking a plan's manager", () => {
-  test("linked tasks closing, merging and getting blocked are one turn on the manager's model, after the batch", async () => {
+  const busy = () =>
+    (engine.pool as unknown as { running: Map<number, unknown> }).running;
+
+  test("linked tasks closing, merging and getting blocked wake the manager on the next look, one turn on its model", async () => {
     const { exported, shipped, stray, manager } = planned();
     expect(engine.wakeManagers(T0)).toEqual([]);
 
@@ -141,64 +144,109 @@ describe("waking a plan's manager", () => {
     store.updateTask(shipped.id, { merged_at: "2026-11-13T09:00:00Z" });
     store.addBlocker(shipped.id, stray.id, "you");
     await engine.desk.close(stray.id);
-    expect(engine.wakeManagers(T0)).toEqual([]);
-    expect(engine.wakeManagers(T0 + WAKE_BATCH_MS - 1)).toEqual([]);
-    expect(calls).toHaveLength(0);
-
-    expect(engine.wakeManagers(T0 + WAKE_BATCH_MS)).toEqual([manager.id]);
+    expect(engine.wakeManagers(T0)).toEqual([manager.id]);
     const reason = `${store.taskRef(exported.id)} done, ${store.taskRef(shipped.id)} merged, ${store.taskRef(shipped.id)} blocked, ${store.taskRef(shipped.id)} unblocked: revise the plan`;
     expect(triggers(manager.id)).toEqual([reason]);
     await until(() => calls.length === 1 && !engine.pool.isRunning(manager.id));
     expect(calls[0].model).toBe(managerModel(config()));
     expect(calls[0].prompt).toContain(reason);
 
-    expect(engine.wakeManagers(T0 + 2 * WAKE_BATCH_MS)).toEqual([]);
+    expect(engine.wakeManagers(T0 + 1000)).toEqual([]);
+    expect(store.kvGet("manager.wakes")).toBeNull();
   });
 
-  test("an event inside the batch joins it; one after starts the next", async () => {
+  test("a running engine wakes the manager within its 250ms watch, with no batch timer", async () => {
+    const { exported, manager } = planned();
+    engine = new Engine({ config: testConfig(), offline: true });
+    engine.start();
+    try {
+      await Bun.sleep(300);
+      const t = performance.now();
+      await engine.desk.close(exported.id);
+      await until(() => triggers(manager.id).length === 1, 1500);
+      expect(performance.now() - t).toBeLessThan(1000);
+      expect(triggers(manager.id)).toEqual([
+        `${store.taskRef(exported.id)} done: revise the plan`,
+      ]);
+    } finally {
+      engine.stop();
+    }
+  });
+
+  test("each event after a turn ends wakes again at once", async () => {
     const { exported, shipped, manager } = planned();
     engine.wakeManagers(T0);
     store.updateTask(exported.id, { merged_at: "2026-11-13T09:00:00Z" });
-    engine.wakeManagers(T0);
-    store.updateTask(shipped.id, { merged_at: "2026-11-13T09:01:00Z" });
-    engine.wakeManagers(T0 + 60_000);
-    expect(engine.wakeManagers(T0 + WAKE_BATCH_MS)).toEqual([manager.id]);
-    expect(triggers(manager.id).at(-1)).toBe(
-      `${store.taskRef(exported.id)} merged, ${store.taskRef(shipped.id)} merged: revise the plan`,
-    );
-
+    expect(engine.wakeManagers(T0)).toEqual([manager.id]);
     await until(() => calls.length === 1 && !engine.pool.isRunning(manager.id));
-    store.updateTask(exported.id, { merged_at: null });
-    store.updateTask(exported.id, { merged_at: "2026-11-13T09:04:00Z" });
-    const later = T0 + WAKE_BATCH_MS + 1000;
-    engine.wakeManagers(later);
-    expect(engine.wakeManagers(later + WAKE_BATCH_MS - 1)).toEqual([]);
-    expect(engine.wakeManagers(later + WAKE_BATCH_MS)).toEqual([manager.id]);
+
+    store.updateTask(shipped.id, { merged_at: "2026-11-13T09:01:00Z" });
+    expect(engine.wakeManagers(T0 + 1000)).toEqual([manager.id]);
+    expect(triggers(manager.id).at(-1)).toBe(
+      `${store.taskRef(shipped.id)} merged: revise the plan`,
+    );
   });
 
-  test("the batch is kept across a restart", () => {
+  test("wakeOnEvents looks only when task_events moved or a wake is held", () => {
+    const { exported, manager } = planned();
+    engine.wakeOnEvents(T0);
+    let looks = 0;
+    const look = engine.wakeManagers.bind(engine);
+    engine.wakeManagers = (at?: number) => {
+      looks++;
+      return look(at);
+    };
+    expect(engine.wakeOnEvents(T0)).toEqual([]);
+    expect(looks).toBe(0);
+    store.updateTask(exported.id, { merged_at: "2026-11-13T09:00:00Z" });
+    expect(engine.wakeOnEvents(T0)).toEqual([manager.id]);
+    expect(looks).toBe(1);
+  });
+
+  test("a manager mid-turn gets no second turn: its events wake it once the turn ends, saying how long they waited", () => {
+    const { exported, shipped, manager } = planned();
+    engine.wakeOnEvents(T0);
+    busy().set(manager.id, {});
+    store.updateTask(exported.id, { merged_at: "2026-11-13T09:00:00Z" });
+    expect(engine.wakeOnEvents(T0)).toEqual([]);
+    store.updateTask(shipped.id, { merged_at: "2026-11-13T09:01:00Z" });
+    expect(engine.wakeOnEvents(T0 + 30_000)).toEqual([]);
+    expect(engine.wakeOnEvents(T0 + 60_000)).toEqual([]);
+    expect(triggers(manager.id)).toEqual([]);
+
+    busy().delete(manager.id);
+    expect(engine.wakeOnEvents(T0 + 95_000)).toEqual([manager.id]);
+    expect(triggers(manager.id)).toEqual([
+      `${store.taskRef(exported.id)} merged, ${store.taskRef(shipped.id)} merged (held 1m 35s behind another turn): revise the plan`,
+    ]);
+    busy().set(manager.id, {});
+    expect(engine.wakeOnEvents(T0 + 96_000)).toEqual([]);
+  });
+
+  test("a manager waiting for a slot is held too", () => {
     const { exported, manager } = planned();
     engine.wakeManagers(T0);
+    const pool = engine.pool as unknown as {
+      waiting: { taskId: number; reason: string }[];
+    };
+    pool.waiting.push({ taskId: manager.id, reason: "earlier" });
+    store.updateTask(exported.id, { merged_at: "2026-11-13T09:00:00Z" });
+    expect(engine.wakeManagers(T0)).toEqual([]);
+    pool.waiting = [];
+    expect(engine.wakeManagers(T0 + 2000)).toEqual([manager.id]);
+    expect(triggers(manager.id)).toEqual([
+      `${store.taskRef(exported.id)} merged: revise the plan`,
+    ]);
+  });
+
+  test("a held wake is kept across a restart", () => {
+    const { exported, manager } = planned();
+    engine.wakeManagers(T0);
+    busy().set(manager.id, {});
     store.updateTask(exported.id, { merged_at: "2026-11-13T09:00:00Z" });
     engine.wakeManagers(T0);
     const again = new Engine({ config: testConfig() });
-    expect(again.wakeManagers(T0 + WAKE_BATCH_MS)).toEqual([manager.id]);
-  });
-
-  test("a manager mid-turn keeps its batch for the next look", () => {
-    const { exported, manager } = planned();
-    engine.wakeManagers(T0);
-    store.updateTask(exported.id, { merged_at: "2026-11-13T09:00:00Z" });
-    engine.wakeManagers(T0);
-    const running = engine.pool as unknown as {
-      running: Map<number, unknown>;
-    };
-    running.running.set(manager.id, {});
-    expect(engine.wakeManagers(T0 + WAKE_BATCH_MS)).toEqual([]);
-    running.running.delete(manager.id);
-    expect(engine.wakeManagers(T0 + WAKE_BATCH_MS + 2000)).toEqual([
-      manager.id,
-    ]);
+    expect(again.wakeOnEvents(T0 + 1000)).toEqual([manager.id]);
   });
 
   test("what the manager did itself wakes nobody", async () => {
@@ -215,8 +263,7 @@ describe("waking a plan's manager", () => {
       },
       by,
     );
-    engine.wakeManagers(T0);
-    expect(engine.wakeManagers(T0 + WAKE_BATCH_MS)).toEqual([]);
+    expect(engine.wakeManagers(T0)).toEqual([]);
     expect(triggers(manager.id)).toEqual([]);
   });
 
@@ -233,18 +280,19 @@ describe("waking a plan's manager", () => {
     engine.wakeManagers(T0);
     await engine.desk.close(lone.id);
     await engine.desk.close(work.id);
-    engine.wakeManagers(T0);
+    expect(engine.wakeManagers(T0)).toEqual([]);
     expect(store.kvGet("manager.wakes")).toBeNull();
-    expect(engine.wakeManagers(T0 + WAKE_BATCH_MS)).toEqual([]);
   });
 
   test("a closed manager is not woken", () => {
     const { exported, manager } = planned();
     engine.wakeManagers(T0);
+    busy().set(manager.id, {});
     store.updateTask(exported.id, { merged_at: "2026-11-13T09:00:00Z" });
     engine.wakeManagers(T0);
+    busy().delete(manager.id);
     store.updateTask(manager.id, { status: TaskStatus.done });
-    expect(engine.wakeManagers(T0 + WAKE_BATCH_MS)).toEqual([]);
+    expect(engine.wakeManagers(T0 + 1000)).toEqual([]);
     expect(triggers(manager.id)).toEqual([]);
   });
 });

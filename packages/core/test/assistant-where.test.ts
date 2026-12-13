@@ -103,17 +103,15 @@ describe("Where things stand", () => {
     expect(prompt).not.toContain("steady");
   });
 
-  test("a named project brings its brief and goals, not its open list", () => {
+  test("a named project brings what it is for, not its open list", () => {
     const p = store.createProject({ name: "rocket", tmuxSession: "rocket" });
     store.updateProject(p.id, { brief: "Get to orbit." });
-    const goal = store.addGoal(p.id, "Reach orbit");
     store.createTask({
       title: "Build the engine",
       summary: "",
       kind: Kind.general,
       channel: "owner",
       projectId: p.id,
-      goalId: goal.id,
     });
     const turns = [
       store.addTurn({
@@ -126,7 +124,7 @@ describe("Where things stand", () => {
     const prompt = assistantPrompt(turns, "typed", false);
     expect(prompt).toContain("## Projects the owner named");
     expect(prompt).toContain("Get to orbit.");
-    expect(prompt).toContain("Reach orbit: 0/1 tasks done");
+    expect(prompt).toContain("1 open task");
     expect(prompt).not.toContain("Build the engine");
   });
 

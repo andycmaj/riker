@@ -121,11 +121,9 @@ describe("read model", () => {
   // write there would leave the view stale.
   test("every read declares the tables its queries touch", () => {
     const project = store.createProject({ name: "p", tmuxSession: "p" });
-    const goal = store.addGoal(project.id, "ship");
     const plain = task("plain", {
       projectId: project.id,
       threadKey: "slack:C1:1",
-      goalId: goal.id,
     });
     const withPr = task("pr", {
       projectId: project.id,
@@ -240,7 +238,6 @@ describe("read model", () => {
       projectsById: (r) => r.projectsById(),
       projectLinks: (r) => r.projectLinks(project.id),
       projectSummary: (r) => r.projectSummary(project),
-      projectProgress: (r) => r.projectProgress(project),
       plan: (r) => r.plan(project.id),
       knowledge: (r) => r.knowledge(),
       notes: (r) => r.notes(),

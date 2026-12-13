@@ -765,7 +765,7 @@ const projectShow = defineCommand({
   meta: {
     name: "project",
     description:
-      "Show one project: its brief, goals and progress, docs, open work",
+      "Show one project: what it is for, its plan, standing, docs, open work",
   },
   args: {
     name: {

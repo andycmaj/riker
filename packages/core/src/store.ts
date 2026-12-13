@@ -32,7 +32,6 @@ import {
 import {
   ActionState,
   AgentState,
-  GoalStatus,
   MoveStatus,
   ProjectStatus,
   STARTED_STATES,
@@ -56,7 +55,6 @@ import {
   type ProposalSource,
   type ProposalStatus,
   type DraftAction,
-  type GoalRow,
   type PlanVersionRow,
   type KnowledgeRow,
   type LinkRow,
@@ -85,9 +83,7 @@ import {
 } from "./types";
 
 export {
-  goalRef,
   noteReadBy,
-  parseGoalRef,
   parseTaskRef,
   projectRepos,
   taskRef,
@@ -195,7 +191,6 @@ export interface NewTask {
   projectId?: number | null;
   branch?: string | null;
   fromTaskId?: number | null;
-  goalId?: number | null;
 }
 
 export function createTask(t: NewTask): TaskRow {
@@ -205,8 +200,8 @@ export function createTask(t: NewTask): TaskRow {
 function insertTask(t: NewTask): TaskRow {
   const at = t.createdAt ?? now();
   const id = run(
-    `INSERT INTO tasks (title, summary, kind, priority, repo, thread_key, channel, url, triage_reason, created_at, updated_at, project_id, branch, from_task_id, goal_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO tasks (title, summary, kind, priority, repo, thread_key, channel, url, triage_reason, created_at, updated_at, project_id, branch, from_task_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     t.title,
     t.summary ?? "",
     t.kind,
@@ -221,7 +216,6 @@ function insertTask(t: NewTask): TaskRow {
     t.projectId ?? null,
     t.branch ?? null,
     t.fromTaskId ?? null,
-    t.goalId ?? null,
   );
   if (t.threadKey || t.url) {
     writeOwnEdges(getTask(id)!, at);
@@ -1298,8 +1292,6 @@ export function projectLink(
   return linksForProject(projectId).find((l) => l.subject_key === key) ?? null;
 }
 
-// ── project goals ────────────────────────────────────────────────────────
-
 // ── plan versions ───────────────────────────────────────────────────────
 
 export function latestPlanVersion(projectId: number): PlanVersionRow | null {
@@ -1423,44 +1415,6 @@ export function planEdges(projectId: number): string[] {
     projectNode(projectId),
     EdgeKind.plans,
   ).map((e) => e.to_key);
-}
-
-export function addGoal(projectId: number, title: string): GoalRow {
-  const at = now();
-  const id = run(
-    "INSERT INTO project_goals (project_id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
-    projectId,
-    title,
-    at,
-    at,
-  );
-  return getGoal(id)!;
-}
-
-export function getGoal(id: number): GoalRow | null {
-  return one<GoalRow>("SELECT * FROM project_goals WHERE id = ?", id);
-}
-
-export function goalsForProject(projectId: number): GoalRow[] {
-  return all<GoalRow>(
-    "SELECT * FROM project_goals WHERE project_id = ? ORDER BY id",
-    projectId,
-  );
-}
-
-export function updateGoal(
-  id: number,
-  patch: Partial<Pick<GoalRow, "title" | "status">>,
-): void {
-  const next: Partial<GoalRow> = {};
-  if (patch.title !== undefined) {
-    next.title = patch.title;
-  }
-  if (patch.status !== undefined) {
-    next.status = patch.status;
-    next.met_at = patch.status === GoalStatus.met ? now() : null;
-  }
-  patchRow<GoalRow>("project_goals", id, next, "updated_at");
 }
 
 // ── messages ─────────────────────────────────────────────────────────────

@@ -121,9 +121,6 @@ export interface RailProject {
   open: number;
   working: number;
   repos: string[];
-  // Goals met of the ones not dropped; both 0 for a project without goals.
-  goalsMet: number;
-  goals: number;
   // Its manager (core/manager.ts), once the owner has talked to it.
   manager: ManagerInfo | null;
 }

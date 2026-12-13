@@ -480,11 +480,18 @@ Tests live beside their package (`packages/<name>/test/`).
   recording desk method is kept as one by `runMove`, so ctrl+z names it
   rather than reaching past it. A new desk method that changes a task
   goes through `onTask`; one that writes outside Riker's rows, `cannot`.
-- **A project carries a brief, goals and docs** (`projects.brief`,
-  `project_goals`, its `refs` edges; a task's `goal_id`). `lookup.projectContext`
-  puts them in every brief of a task in the project, so a task's own brief
-  need not repeat them; `core/project-doc.ts` is the one file the owner edits
-  them in. A goal is met only by the owner's say, never by its tasks closing.
+- **A project carries docs and a plan** (its `refs` edges; `core/plan.ts`
+  below). `lookup.projectContext` puts the docs and the plan's opening,
+  outline and the task's own section in every brief of a task in the
+  project, so a task's own brief need not repeat them;
+  `core/project-doc.ts` is the one file the owner edits its name, repos and
+  docs in. What a project is for is its plan's opening. `projects.brief` is
+  from before plans: a plan's write takes it into the opening and clears it
+  (`withBrief`; the engine does so at start for every plan-driven project),
+  and a bucket's stays readable (its tasks, the project doc, `project
+  <name>`) until the owner deletes it in the project doc. Nothing writes a
+  new one. `project_goals` and `tasks.goal_id` are no longer read or
+  written.
 - **A project's plan is `core/plan.ts`** (docs/plans-design.md): one
   Markdown file beside its journal; a project with one not empty is
   plan-driven, else a bucket. A checklist line is a step and its links are

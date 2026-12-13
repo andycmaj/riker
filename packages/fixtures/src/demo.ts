@@ -33,6 +33,8 @@ import { recordSpend } from "@riker/core/spend";
 import { EdgeKind } from "@riker/core/edges";
 import { setMyOpenPrs } from "@riker/core/my-prs";
 import * as store from "@riker/core/store";
+import { writePlan } from "@riker/core/plan";
+import { taskNode } from "@riker/core/subjects";
 import { addFollowup } from "@riker/core/timers";
 import {
   AgentState,
@@ -899,19 +901,6 @@ export function seedDemo(): void {
       tmuxSession: "ledger-fixes",
       repos: ["northwind/ledger"],
     });
-    store.updateProject(ledger.id, {
-      brief:
-        "Month-end close runs from the ledger export without hand fixes.\nThe export must match the GL to the cent, and bank imports must load as they come.",
-    });
-    const exportGoal = store.addGoal(
-      ledger.id,
-      "Export matches the GL to the cent",
-    );
-    const importGoal = store.addGoal(
-      ledger.id,
-      "Bank CSVs import as they come",
-    );
-    store.addGoal(ledger.id, "Close checklist runs without hand steps");
     store.addProjectEdge(
       ledger.id,
       "https://www.notion.so/northwind/Month-end-close",
@@ -924,8 +913,27 @@ export function seedDemo(): void {
       "you",
       "close checklist",
     );
-    store.updateTask(exp, { project_id: ledger.id, goal_id: exportGoal.id });
-    store.updateTask(csv, { project_id: ledger.id, goal_id: importGoal.id });
+    store.updateTask(exp, { project_id: ledger.id });
+    store.updateTask(csv, { project_id: ledger.id });
+    writePlan(
+      ledger,
+      [
+        "# ledger fixes",
+        "Month-end close runs from the ledger export without hand fixes.",
+        "The export must match the GL to the cent, and bank imports must load as they come.",
+        "",
+        "## Export",
+        `- [ ] Export matches the GL to the cent [work](${taskNode(exp)})`,
+        "",
+        "## Bank imports",
+        `- [ ] Bank CSVs import as they come [work](${taskNode(csv)})`,
+        "",
+        "## Close checklist",
+        "- [ ] Close checklist runs without hand steps",
+      ].join("\n"),
+      "you",
+      0,
+    );
   });
 
   const learned = readDoc(DocName.learned)

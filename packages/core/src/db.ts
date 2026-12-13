@@ -177,9 +177,9 @@ CREATE TABLE IF NOT EXISTS projects (
   archived_at TEXT
 );
 
--- What a project is for, as outcomes its tasks add up to. A task names the
--- goal it serves (tasks.goal_id); a goal is met by the owner's say, not by
--- its tasks closing.
+-- Outcomes a project's tasks added up to, each named by tasks.goal_id. A
+-- project's plan says this now: nothing reads or writes either, kept until
+-- a migration drops them.
 CREATE TABLE IF NOT EXISTS project_goals (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   project_id INTEGER NOT NULL REFERENCES projects(id),

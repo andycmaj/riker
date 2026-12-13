@@ -35,15 +35,6 @@ export function parseTaskRef(ref: string): number | null {
   return refNumber(ref);
 }
 
-export function goalRef(id: number): string {
-  return `G${id}`;
-}
-
-export function parseGoalRef(ref: string): number | null {
-  const m = ref.trim().match(/^g?0*(\d+)$/i);
-  return m ? Number(m[1]) : null;
-}
-
 export function projectRepos(project: ProjectRow): string[] {
   return JSON.parse(project.repos) as string[];
 }

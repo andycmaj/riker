@@ -88,7 +88,7 @@ export function useEditor() {
     });
   }
 
-  // A project's brief, goals and docs in one file.
+  // A project's name, repos and docs in one file.
   function editProject(projectId: number): false | void {
     const text = desk.projectDoc(projectId);
     if (text === null) {
@@ -96,7 +96,7 @@ export function useEditor() {
     }
     const file = draftFile(`project-${projectId}`);
     writeDraft(file, text);
-    openEditor(file, "project brief", () => {
+    openEditor(file, "project", () => {
       const next = readDraft(file);
       removeDraft(file);
       if (next === null) {

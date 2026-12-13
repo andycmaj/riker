@@ -498,7 +498,7 @@ $ bun run eval:review report evals/runs/&lt;name&gt;</pre>
     <div class="tbl ftree"><table><tbody id="ftree"></tbody></table></div>
   </section>
 
-  <footer class="stamp">Checked against andycmaj/riker at bd6db7f. Published to GitHub Pages by <code>bun run docs:site</code>.</footer>
+  <footer class="stamp">Checked against andycmaj/riker at 1b5e03c. Published to GitHub Pages by <code>bun run docs:site</code>.</footer>
 </div>
 
 <script>
@@ -581,8 +581,8 @@ const N = {
     d:"A separate process: plain TS under bare bun with no Solid preload, so a hook costs one process start and one SQLite write. Commands: hook, adopt-hook, done, pr, feedback, note, notes, tasks, task, subjects, related, people, person, projects, repos, project, statusline, pane, move, knowledge, perf, spend, gh-get.",
     rules:["Its commits bump PRAGMA data_version and table_versions; the engine and TUI notice.","Run from a worktree, Riker hands agents the main checkout's riker-tools (lastingEntry); RIKER_TOOLS_ENTRY pins one.","riker-tools pane [--zoom] [--wait] -- cmd splits the agent's own window, so a diff viewer shows in the viewer.","riker-tools gh-get <path> [--jq] is an agent's GitHub read: always a GET through client.ts, never GraphQL or a flag."] },
   projects: { c:4, r:2, layer:"core", t:"Projects", s:"projects.ts · TmuxDriver", files:["core/projects.ts","core/project-doc.ts","core/plan.ts","core/lookup.ts","core/repos.ts"],
-    d:"A project is one tmux session; each coding task gets one window, one worktree and one interactive claude. Keeps the DB in step with what tmux reports. A project also carries a brief, goals and docs every task in it reads.",
-    rules:["Never trusts a name over a tag.","Every coding start checks the repo's checkout path first (core/repos.ts); nothing is mapped unless you pick it.","A goal is met only by your say, never by its tasks closing."] },
+    d:"A project is one tmux session; each coding task gets one window, one worktree and one interactive claude. Keeps the DB in step with what tmux reports. A project also carries docs, and a plan (core/plan.ts) whose opening says what it is for; every task in it reads both.",
+    rules:["Never trusts a name over a tag.","Every coding start checks the repo's checkout path first (core/repos.ts); nothing is mapped unless you pick it.","A plan-driven project's tasks read its plan's opening and their own step's section; a bucket's, its brief from before plans until you drop it."] },
   mux: { c:4, r:3, layer:"core", t:"Mux", s:"mux.ts · libtmux · wt", files:["core/mux.ts","core/checkouts.ts"],
     d:"The only door to tmux and wt, and the only importer of libtmux (alpha, pinned exactly). Identity is the @riker_project and @riker_task user options; @riker_tools tells pane scripts how to call riker-tools.",
     rules:["Tests use packages/core/test/support/fake-mux.ts.","Real tmux checks use a private -L server, never the default one.","Reads also take aug's @aug_* options (optionFormat), so windows tagged before the rename keep their identity."] },
@@ -590,7 +590,7 @@ const N = {
     d:"tmux owns every coding agent's claude, so it outlives Riker and any client can reach it. Each agent is interactive Claude Code with your settings and plugins; hooks call riker-tools hook <event>.",
     rules:["Hook events: prompt, tool, notification, stop, end, made.","The Canvas embeds a grouped viewer session in a PTY (packages/tui/src/terminal, from kube-tui).","Claudes started outside Riker are found through ~/.claude/sessions and can be adopted (core/strays.ts)."] },
   store: { x:20, y:550, w:1050, h:46, layer:"store", t:"Store", s:"bun:sqlite · ~/.riker/riker.db", files:["core/store.ts","core/db.ts","core/types.ts","core/read-model.ts"],
-    d:"Thirty-one tables: the work (tasks, turns, sessions, threads, links, events, blockers), Subjects, edges and people, the inbox and its triage runs, projects and goals, the Board's notes, Knowledge and ideas, moves, actions, spend, Wins, table_versions and kv.",
+    d:"Thirty-one tables: the work (tasks, turns, sessions, threads, links, events, blockers), Subjects, edges and people, the inbox and its triage runs, projects and their plan versions, the Board's notes, Knowledge and ideas, moves, actions, spend, Wins, table_versions and kv.",
     rules:["Row shapes mirror the tables one to one.","Triggers bump table_versions per table; a read in core/read-model.ts names the tables it queries and re-runs only when one changes.","A change from another process shows up as PRAGMA data_version."] },
 };
 for (const [id, n] of Object.entries(N)) { n.id = id; if (n.x == null) { n.x = C[n.c]; n.y = R[n.r]; n.w = W; n.h = H; } }
@@ -671,7 +671,7 @@ const TRACES = {
     { n:["triage","lifecycle","store"], e:["triage>lifecycle","lifecycle>store"], t:"Held for you", b:"holdForStart: agent_state queued ◌ with 'held for you: press Start'. A coding agent never starts by itself.", f:"core/lifecycle.ts · holdForStart" },
     { n:["tui","desk","drivers"], e:["tui>desk","desk>drivers"], t:"You press Start", b:"desk.startAgent asks the TmuxDriver. It checks the repo's checkout path (core/repos.ts) first; without a mapping, a path or a branch it answers needs: repo | path | branch, and the TUI opens that dialog.", f:"components/use-agent-start.tsx → core/driver.ts" },
     { n:["drivers","projects","mux","tmux"], e:["drivers>projects","projects>mux","mux>tmux"], t:"A window in the project's session", b:"wt makes the worktree. mux opens a window in the project's tmux session, tags it @riker_project / @riker_task, and launches interactive claude with the brief and per-session hook settings.", f:"core/projects.ts · core/mux.ts" },
-    { n:["projects","lifecycle"], e:["projects>lifecycle"], t:"sessionStarted", b:"The task is working ◐. Its brief carries the project's brief, goals and docs through lookup.projectContext.", f:"core/lifecycle.ts · sessionStarted" },
+    { n:["projects","lifecycle"], e:["projects>lifecycle"], t:"sessionStarted", b:"The task is working ◐. Its brief carries the project's docs and its plan's opening, outline and the task's step through lookup.projectContext.", f:"core/lifecycle.ts · sessionStarted" },
     { n:["tmux","rikertools","lifecycle"], e:["tmux>rikertools","rikertools>lifecycle"], t:"Hooks report back", b:"Each Claude Code hook runs riker-tools hook <event>. A tool call means working; AskUserQuestion or a permission notification means waiting ◆; a turn that ends without asking rests idle ◇.", f:"core/hooks.ts · handleHook" },
     { n:["lifecycle","store","tui","tmux"], e:["lifecycle>store","store>tui","tui>tmux"], t:"Another process wrote", b:"riker-tools' commit bumps table_versions and data_version; the TUI re-reads. The Canvas embeds the agent's window in a PTY through a grouped viewer session.", f:"core/read-model.ts · context/terminals.tsx" },
     { n:["rikertools","lifecycle"], e:["rikertools>lifecycle"], t:"riker-tools done", b:"workFinished: ready ◈. The session runs on until claude exits; the task stays on the rail until you read the result. A guide trigger on ready would run now.", f:"core/lifecycle.ts · workFinished" },
@@ -1081,13 +1081,11 @@ const VERBS = [
   ["unlink","Take a URL off the task: a link, a thread it follows, a PR it works on or reviews"],
   ["note","Leave a note on any open task for its agent; it reads it in its brief or riker-tools feedback, and nothing wakes it"],
   ["unnote","Take a note off a task (an agent, only one it left)"],
-  ["goal","Say which project goal the task works toward"],
   ["project_new","Make a project: a tmux session its coding tasks run in"],
   ["adopt","Make a claude started outside Riker a coding task in a project"],
   ["project_repo","Add a repo to a project, or take one out"],
   ["repo","Where a repo is checked out: map a path, clone, rename or forget it"],
   ["project_archive","Archive a project: its tmux session and every agent in it end"],
-  ["project_brief","Write a project's brief; every task in it reads it"],
   ["project_standing","Write where a project stands; its row, its journal and every look at it show it"],
   ["plan","Write a project's whole plan from the version it was drafted from; one drafted from an older version becomes a task for you to reconcile"],
   ["plan_revert","Put an earlier version of a project's plan back, as a new version"],
@@ -1095,13 +1093,11 @@ const VERBS = [
   ["project_link","Attach a doc to a project; its tasks see it"],
   ["journal","Turn a project's journal on, off or back to config's default (--stories yes: its tasks' story default)"],
   ["project_unlink","Take a doc off a project"],
-  ["goal_new","Add a goal to a project"],
-  ["goal_set","Mark a goal met, dropped or open again, or retitle it"],
   ["onboard","Start the onboarding interview on a System task"],
   ["propose_doc","Propose a whole new PERSONA, JOB or STYLE; it waits for the owner (the interview's only move)"],
   ["remember","Write a line the owner said into LEARNED.md"],
 ];
-const AGENT = new Set(["new","project_new","retitle","project","wait_on","block_on","unblock","priority","remind","followup","unschedule","link","unlink","goal","project_link","note","unnote","review_closed"]);
+const AGENT = new Set(["new","project_new","retitle","project","wait_on","block_on","unblock","priority","remind","followup","unschedule","link","unlink","project_link","note","unnote","review_closed"]);
 let vf = "all";
 const vfEl = $("#vfilters"), verbsEl = $("#verbs");
 const VF = [["all", `All ${VERBS.length}`], ["agent", `A task's agent may ask (${AGENT.size})`], ["owner", `Owner and Assistant only (${VERBS.length - AGENT.size})`]];
@@ -1229,13 +1225,13 @@ const DOORS = [
   ["core/subjects.ts", "Every key of a thing outside Riker", "subjectKey(): a URL or thread key to one Subject key (github:owner/repo#N, slack:<chan>:<ts>, notion:<id>, url:, file:), every spelling of one thing folded into it."],
   ["store.addEdge", "Every tie a task is given", "works_on and reviews hold a PR for one open task; another is refused with the holder. Triage, riker-tools pr, move link --as and a PR its branch pushed all go through it."],
   ["store.insertMessage", "Every message in", "Its thread becomes a Subject and what its text links becomes that Subject's mentions edges, and the accounts it names identities with authored_by and review_requested edges, before triage reads it (core/edges.ts writeMentions, core/identities.ts writeIdentities)."],
-  ["core/project-doc.ts", "The project doc you edit", "Brief, goals and docs in one file, applied back to project_goals and the project's refs edges."],
+  ["core/project-doc.ts", "The project doc you edit", "Name, repos and docs in one file, applied back to the project and its refs edges; a bucket's brief from before plans shows there until you drop it."],
 ];
 $("#doorsEl").innerHTML = DOORS.map(([f, o, p]) => `<div class="door"><span class="only">${esc(o)}</span><code>${esc(f)}</code><p>${esc(p)}</p></div>`).join("");
 
 // ── store ───────────────────────────────────────────────────────
 const TABLES = [
-  ["tasks","The work. kind, status, priority, agent_state, agent_says, queue_reason, thread_key, branch and worktree, project_id, goal_id, from_task_id (handoffs), merged_at, story (its switch; null follows the project)."],
+  ["tasks","The work. kind, status, priority, agent_state, agent_says, queue_reason, thread_key, branch and worktree, project_id, from_task_id (handoffs), merged_at, story (its switch; null follows the project)."],
   ["messages","The inbox: everything that came in, with its state (new, triaging, done, failed), attempts and next_at, its verdict and reason, from_me, channel meta an outbound reply needs, and the Subject its thread is (subject_key)."],
   ["triage_runs","One row per run of the chain on a message: its input, the verdict, the rule that claimed it, the outcome, the task and project."],
   ["triage_steps","One row per rule a run tried: its decision and reason."],
@@ -1246,8 +1242,8 @@ const TABLES = [
   ["people","Humans (core/people.ts): a name, a note, and me on the owner's row. Accounts are identity Subjects (github:@login, slack:@U…, github:@org/team) tied to one by identity_of edges. Kept on this machine only."],
   ["task_events","What happened to a task, kept after its columns move on (triggers in db.ts): Wins history, action triggers, project journals and a plan's manager's wakes read it. A coding session's end is one too (ended), left out of Wins; so are blocked (first waits on a task) and unblocked (waits on none), written by triggers on task_blockers."],
   ["task_blockers","Which task blocks which; the blocked one hears when its blocker is done or dropped."],
-  ["projects","One tmux session each: repos, brief, standing (its manager's or the owner's word on where it is), solo, status, and the journal and story switches (null follows config). Its manager, once you talk to it, is a kind: manager task with its project_id."],
-  ["project_goals","Outcomes a project's tasks work toward; met only by your say."],
+  ["projects","One tmux session each: repos, brief (from before plans; a plan's write takes it into the opening), standing (its manager's or the owner's word on where it is), solo, status, and the journal and story switches (null follows config). Its manager, once you talk to it, is a kind: manager task with its project_id."],
+  ["project_goals","Goals from before plans: nothing reads or writes them; a later migration drops the table and tasks.goal_id."],
   ["plan_versions","Each text a project's plan file held, numbered per project, with the version a revert put back: what a plan write is checked against, what plan_revert puts back, and a journal line each."],
   ["notes","The Board's live handoffs agents leave each other, and notes left on a task for its agent (for_task_id; removed_at once taken off)."],
   ["hub","Knowledge on the Board: what agents learned, by topic."],

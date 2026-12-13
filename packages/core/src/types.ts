@@ -128,8 +128,6 @@ export interface TaskRow {
   worktree_bare?: number;
   // The task this one was made from (a handoff), which hears when it ends.
   from_task_id: number | null;
-  // The project goal this task works toward.
-  goal_id: number | null;
   // Its branch landed (a merged PR, or merged into the base by hand): ready
   // to clean up, not done.
   merged_at: string | null;
@@ -146,13 +144,6 @@ export const ProjectStatus = {
   archived: "archived",
 } as const;
 export type ProjectStatus = (typeof ProjectStatus)[keyof typeof ProjectStatus];
-
-export const GoalStatus = {
-  open: "open",
-  met: "met",
-  dropped: "dropped",
-} as const;
-export type GoalStatus = (typeof GoalStatus)[keyof typeof GoalStatus];
 
 export const MoveStatus = {
   pending: "pending",
@@ -196,7 +187,10 @@ export interface ProjectRow {
   status: ProjectStatus;
   // Made for one inbound task; archived when it empties.
   solo: number;
-  // What the project is for, in the owner's words; every task in it reads it.
+  // What the project was for, written before it had a plan. Nothing writes
+  // a new one: a plan's opening says it now, and a write of the plan takes
+  // it in (core/plan.ts). A bucket's stays readable until the owner drops it
+  // in the project doc.
   brief: string;
   // Its journal, and its tasks' stories, on (1) or off (0); null follows
   // config (core/digests.ts).
@@ -209,16 +203,6 @@ export interface ProjectRow {
   created_at: string;
   updated_at: string;
   archived_at: string | null;
-}
-
-export interface GoalRow {
-  id: number;
-  project_id: number;
-  title: string;
-  status: GoalStatus;
-  created_at: string;
-  updated_at: string;
-  met_at: string | null;
 }
 
 // A task's or project's links, as its refs edges say them: the Subject's

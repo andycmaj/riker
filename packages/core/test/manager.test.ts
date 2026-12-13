@@ -225,12 +225,12 @@ describe("a project's manager", () => {
     expect(dunning.from_task_id).toBe(manager.id);
 
     expect(
-      await engine.runMove("project_brief", { text: "Bill monthly." }, by),
+      await engine.runMove("project_standing", { text: "Bill monthly." }, by),
     ).toMatchObject({ ok: true });
-    expect(store.getProject(p.id)!.brief).toBe("Bill monthly.");
+    expect(store.getProject(p.id)!.standing).toBe("Bill monthly.");
     expect(
       await engine.runMove(
-        "project_brief",
+        "project_standing",
         { project: "Search", text: "x" },
         by,
       ),
@@ -250,14 +250,6 @@ describe("a project's manager", () => {
       await engine.runMove("project_archive", { project: "Billing" }, by),
     ).toMatchObject({ ok: false });
 
-    const g = store.addGoal(other.id, "Faster search");
-    expect(
-      await engine.runMove(
-        "goal_set",
-        { goal: store.goalRef(g.id), status: "met" },
-        by,
-      ),
-    ).toMatchObject({ ok: false });
     expect(
       await engine.runMove(
         "retitle",

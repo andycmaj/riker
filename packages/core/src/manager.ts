@@ -209,9 +209,12 @@ export function managerCall(
 // ── waking on the plan's work ──────────────────────────────────────────
 //
 // A task a plan links closing, merging or getting blocked wakes that
-// project's manager to revise the plan. Events within WAKE_BATCH_MS of the
-// first are one turn, held in kv so a restart keeps them. A manager does
-// not wake for what it did itself.
+// project's manager to revise the plan, on the engine's next look at
+// task_events. Events heard in one look are one turn. A manager mid-turn
+// (or waiting for a slot) is never given a second: its events wait in kv,
+// so a restart keeps them, and wake it once that turn ends, the reason
+// saying how long they waited.
+// A manager does not wake for what it did itself.
 
 const WAKE_KINDS: ReadonlySet<string> = new Set([
   TaskEventKind.done,
@@ -221,12 +224,13 @@ const WAKE_KINDS: ReadonlySet<string> = new Set([
   TaskEventKind.unblocked,
 ]);
 
-export const WAKE_BATCH_MS = 3 * 60_000;
-
 const WAKES = "manager.wakes";
 
+// A wake held past this says so in its reason.
+const HELD_NOTE_MS = 5_000;
+
 interface Wake {
-  due: number;
+  heard: number;
   lines: string[];
 }
 
@@ -282,46 +286,65 @@ export function wakeLines(events: TaskEventRow[]): Map<number, string[]> {
   return out;
 }
 
-// Holds the lines for each manager's next wake; the first starts its clock.
+// Adds lines to each manager's next wake; `heard` is when the first was.
 export function queueWakes(lines: Map<number, string[]>, at: number): void {
   if (!lines.size) {
     return;
   }
   const wakes = pendingWakes();
   for (const [id, said] of lines) {
-    const had = wakes[id] ?? { due: at + WAKE_BATCH_MS, lines: [] };
+    const had = wakes[id] ?? { heard: at, lines: [] };
     wakes[id] = {
-      due: had.due,
+      heard: had.heard,
       lines: [...had.lines, ...said.filter((l) => !had.lines.includes(l))],
     };
   }
   keepWakes(wakes);
 }
 
-// The wakes due by `at`, taken off the queue, as each manager's reason.
-// One `busy` says is mid-turn stays for the next look.
+export interface DueWake {
+  managerId: number;
+  reason: string;
+  heldMs: number;
+}
+
+// Every queued wake whose manager is not `busy`, taken off the queue, as
+// its reason; `held` counts the ones left for a turn to end.
 export function dueWakes(
   at: number,
   busy: (managerId: number) => boolean,
-): { managerId: number; reason: string }[] {
+): { due: DueWake[]; held: number } {
   const wakes = pendingWakes();
-  const out: { managerId: number; reason: string }[] = [];
+  const due: DueWake[] = [];
+  let held = 0;
   for (const [id, wake] of Object.entries(wakes)) {
     const managerId = Number(id);
-    if (wake.due > at || busy(managerId)) {
+    if (busy(managerId)) {
+      held++;
       continue;
     }
     delete wakes[id];
-    out.push({ managerId, reason: wakeReason(wake.lines) });
+    const heldMs = Math.max(0, at - wake.heard);
+    due.push({ managerId, reason: wakeReason(wake.lines, heldMs), heldMs });
   }
-  if (out.length) {
+  if (due.length) {
     keepWakes(wakes);
   }
-  return out;
+  return { due, held };
 }
 
-export const wakeReason = (lines: readonly string[]): string =>
-  `${lines.join(", ")}: revise the plan`;
+export function wakeReason(lines: readonly string[], heldMs = 0): string {
+  const held =
+    heldMs >= HELD_NOTE_MS
+      ? ` (held ${heldFor(heldMs)} behind another turn)`
+      : "";
+  return `${lines.join(", ")}${held}: revise the plan`;
+}
+
+function heldFor(ms: number): string {
+  const s = Math.round(ms / 1000);
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
+}
 
 // Tasks in a project that read as overseeing it: offered for promotion.
 const OVERSEER =

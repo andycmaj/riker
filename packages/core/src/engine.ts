@@ -8,7 +8,7 @@ import { runDocPass } from "./doc-pass";
 import { indexInBackground } from "./knowledge-search";
 import { AgentPool, type CodingLaunch } from "./agents";
 import { CORE_KEYS, type ConfigSource } from "./config";
-import { dataVersion, now, tableVersions } from "./db";
+import { dataVersion, now, Table, tableVersion, tableVersions } from "./db";
 import { Desk } from "./desk";
 import { Drafts } from "./outbound";
 import { syncDocs } from "./doc-sync";
@@ -254,7 +254,6 @@ export class Engine {
     this.timers.push(
       setInterval(() => {
         this.fireEventActions();
-        this.wakeManagers();
         void this.writeJournals();
         for (const id of this.turnEnds()) {
           void this.recheckMerge(id);
@@ -449,6 +448,11 @@ export class Engine {
       setInterval(() => {
         const v = measure("engine.moves_tick", () => {
           this.pool.drain();
+          try {
+            this.wakeOnEvents();
+          } catch (err) {
+            log.error("manager wake failed", { error: errorMessage(err) });
+          }
           return dataVersion();
         });
         if (v === seen || this.draining) {
@@ -484,9 +488,24 @@ export class Engine {
     return queued;
   }
 
-  // Task events a plan's manager should hear, on their own cursor, held
-  // for one turn per batch (core/manager.ts); then the batches now due.
-  // The first look starts at the newest event. Returns the managers woken.
+  // A plan's manager wakes on the task events it should hear as soon as
+  // task_events moves (its trigger counter catches this process's writes
+  // and every other's), and again while a wake waits on a running turn.
+  private eventsSeen = -1;
+  private wakesHeld = true;
+  wakeOnEvents(at = Date.now()): number[] {
+    const v = tableVersion(Table.taskEvents);
+    if (v === this.eventsSeen && !this.wakesHeld) {
+      return [];
+    }
+    this.eventsSeen = v;
+    return this.wakeManagers(at);
+  }
+
+  // Task events since the last look, on their own cursor, become each
+  // manager's next wake (core/manager.ts); every one whose manager is not
+  // mid-turn or waiting for a slot runs now. The first look starts at the
+  // newest event. Returns the managers woken.
   wakeManagers(at = Date.now()): number[] {
     const cursor = store.kvGet(WAKE_CURSOR);
     if (cursor === null) {
@@ -498,10 +517,13 @@ export class Engine {
         store.kvSet(WAKE_CURSOR, String(events.at(-1)!.id));
       }
     }
+    const { due, held } = dueWakes(
+      at,
+      (id) => this.pool.isRunning(id) || this.pool.isWaiting(id),
+    );
+    this.wakesHeld = held > 0;
     const woken: number[] = [];
-    for (const { managerId, reason } of dueWakes(at, (id) =>
-      this.pool.isRunning(id),
-    )) {
+    for (const { managerId, reason, heldMs } of due) {
       const manager = store.getTask(managerId);
       if (!manager || manager.status !== TaskStatus.open) {
         continue;
@@ -512,6 +534,7 @@ export class Engine {
         body: reason,
       });
       this.drivers.for(manager).wake(manager, reason);
+      log.info("manager woke", { manager: managerId, heldMs });
       woken.push(managerId);
     }
     return woken;

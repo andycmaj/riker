@@ -7,7 +7,7 @@ import { Engine } from "../src/engine";
 import { managerModel } from "../src/manager";
 import { managerAsker } from "../src/moves";
 import { setMux } from "../src/mux";
-import { planFile } from "../src/plan";
+import { planFile, STEPS_CLOSE, STEPS_OPEN } from "../src/plan";
 import * as store from "../src/store";
 import { EdgeKind } from "../src/edges";
 import { Kind, TaskStatus, TurnRole } from "../src/types";
@@ -85,9 +85,11 @@ function planned() {
       "# Billing",
       "Bill customers monthly.",
       "",
+      STEPS_OPEN,
       "## Ingest",
       `- [ ] Export invoices [work](task:${exported.id})`,
       `- [ ] Dunning emails [work](${PR})`,
+      STEPS_CLOSE,
       "",
     ].join("\n"),
   );
@@ -272,7 +274,7 @@ describe("waking a plan's manager", () => {
     const lone = taskIn(bare.id, "Index docs");
     writePlanFile(
       bare,
-      `# Search\n\n## Index\n- [ ] Index [work](task:${lone.id})\n`,
+      `# Search\n\n${STEPS_OPEN}\n## Index\n- [ ] Index [work](task:${lone.id})\n${STEPS_CLOSE}\n`,
     );
     const bucket = project("Support");
     const work = taskIn(bucket.id, "Answer a ticket");

@@ -10,7 +10,13 @@ import {
 } from "../src/journal";
 import { managerAsker } from "../src/moves";
 import { setMux } from "../src/mux";
-import { currentPlan, planFile, readPlan } from "../src/plan";
+import {
+  currentPlan,
+  planFile,
+  readPlan,
+  STEPS_CLOSE,
+  STEPS_OPEN,
+} from "../src/plan";
 import * as store from "../src/store";
 import { projectNode, subjectKey, taskNode } from "../src/subjects";
 import { Kind, TurnRole } from "../src/types";
@@ -49,6 +55,7 @@ function planned() {
   const text = [
     "# Billing",
     "",
+    STEPS_OPEN,
     "## Export",
     `- [ ] CSV export [work](task:${csv.id})`,
     `- [x] Parse old invoices [pr](${PR})`,
@@ -56,6 +63,7 @@ function planned() {
     "",
     "## Cutover",
     `- [ ] Switch DNS [runbook](${PAGE})`,
+    STEPS_CLOSE,
     "",
   ].join("\n");
   const wrote = engine.desk.writePlan(p.id, text, "you", 0);
@@ -130,7 +138,12 @@ describe("plans edges", () => {
 describe("plan revert", () => {
   test("puts an earlier version back as a new one, edges and all", async () => {
     const { p, text } = planned();
-    engine.desk.writePlan(p.id, "## Cutover\n- [ ] Switch DNS\n", "you", 1);
+    engine.desk.writePlan(
+      p.id,
+      `${STEPS_OPEN}\n## Cutover\n- [ ] Switch DNS\n${STEPS_CLOSE}\n`,
+      "you",
+      1,
+    );
     expect(store.planEdges(p.id)).toEqual([]);
 
     const out = await engine.runMove("plan_revert", {
@@ -205,25 +218,30 @@ describe("the journal's line per version", () => {
     const manager = store.ensureManager(p.id);
     await engine.runMove(
       "plan",
-      { text: "Prose only", base: "1" },
+      { text: "Prose only", base: "1", whole: "true" },
       managerAsker(manager),
     );
     await engine.runMove("plan_revert", { project: "Billing", to: "1" });
     expect(versionWords(store.planVersion(p.id, 1)!)).toBe(
-      "written by you, +9 -0",
+      "written by you, +11 -0",
     );
     expect(versionWords(store.planVersion(p.id, 2)!)).toBe(
-      "rewritten by the manager, +1 -9",
+      "rewritten by the manager, +1 -11",
     );
     expect(versionWords(store.planVersion(p.id, 3)!)).toBe(
-      "put back to version 1 by you, +9 -1",
+      "put back to version 1 by you, +11 -1",
     );
   });
 
   test("the tick writes one line per version after its first look", async () => {
     const { p } = planned();
     expect(await journalTick(config())).toBe(0);
-    engine.desk.writePlan(p.id, "## Export\n- [ ] CSV\n", "you", 1);
+    engine.desk.writePlan(
+      p.id,
+      `${STEPS_OPEN}\n## Export\n- [ ] CSV\n${STEPS_CLOSE}\n`,
+      "you",
+      1,
+    );
     await engine.runMove("plan_revert", { project: "Billing", to: "1" });
     await journalTick(config());
     const text = readFileSync(journalFile(p), "utf8");

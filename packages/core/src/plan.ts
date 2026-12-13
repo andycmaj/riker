@@ -1,9 +1,21 @@
 // A project's plan (docs/plans-design.md): one Markdown file beside its
 // journal, the project's course. A project with a plan that is not empty is
-// plan-driven; one without is a bucket of tasks. A checklist line is a step,
-// and its Markdown links are its work: `task:N` for a Riker task, or a URL
-// outside Riker (a PR, a page). A step's state is read from its work when
-// shown, never written back: the checkbox is the writer's word.
+// plan-driven; one without is a bucket of tasks.
+//
+// The file holds whatever the owner and the manager write (the opening,
+// notes, links to the design) and one Steps section between
+// `<!-- riker:steps -->` and `<!-- /riker:steps -->`: the only place steps
+// are read. Headings inside it are the steps' sections. A checklist line
+// there is a step, and its Markdown links are its work: a made step's title
+// links its brief, `steps/N.md` (task N; `task:N` reads the same), and any
+// other link is a URL outside Riker (a PR, a page). A step's state is read
+// from its work when shown, never written back: the checkbox is the
+// writer's word.
+//
+// A made step's brief is its own file under the project's `steps/`, the
+// task's brief and the step's source of truth, with no history. A step not
+// made yet, or whose work is only outside Riker, keeps its description as
+// an indented body under its line; a made one's body is its Outcome.
 //
 // The file is the plan. `plan_versions` keeps each text it held, so a write
 // names the version it was drafted from, and one drafted from an older
@@ -30,14 +42,25 @@ import {
   type TaskRow,
 } from "./types";
 
+export const STEPS_OPEN = "<!-- riker:steps -->";
+export const STEPS_CLOSE = "<!-- /riker:steps -->";
+
 export interface PlanStep {
-  // 1-based, in the file.
+  // 1-based, in the file: its line, and the last line of its body.
   line: number;
+  end: number;
   text: string;
   checked: boolean;
+  // `steps/N.md` reads as `task:N`.
   addresses: string[];
-  // The headings it sits under, outermost first (no `#` title).
+  // The headings inside the Steps section it sits under, outermost first.
   section: string[];
+  // The task whose brief file its title links; null for a step not made.
+  task: number | null;
+  // Its indented body, dedented: a description, or a made step's Outcome.
+  body: string;
+  // The bullet's own indent, in characters.
+  indent: number;
 }
 
 export interface PlanSection {
@@ -52,42 +75,99 @@ export interface PlanSection {
 export interface Plan {
   text: string;
   title: string | null;
-  // What the project is for: the text before the first section.
+  // What the project is for: the text before the first section or the
+  // Steps section.
   opening: string;
   sections: PlanSection[];
   steps: PlanStep[];
+  // The Steps section's marker lines (1-based); null when it has none. A
+  // section left open runs to the end of the file.
+  stepsAt: { open: number; close: number } | null;
 }
 
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
-const STEP = /^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/;
-const LINK = /\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g;
+const STEP = /^(\s*)[-*+]\s+\[([ xX])\]\s+(.*)$/;
+const LINK = /\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g;
 const FENCE = /^\s*(```|~~~)/;
 const TASK_ADDRESS = /^task:(\d+)$/;
+const STEP_FILE = /^(?:\.\/)?steps\/(\d+)\.md$/;
+
+// A link's address as the plan means it: a step file is its task.
+function address(raw: string): string {
+  const file = raw.match(STEP_FILE);
+  return file ? taskNode(Number(file[1])) : raw;
+}
+
+const indentOf = (raw: string) => raw.length - raw.trimStart().length;
+
+function dedent(lines: string[]): string {
+  const at = Math.min(
+    ...lines.filter((l) => l.trim()).map(indentOf),
+    Number.POSITIVE_INFINITY,
+  );
+  const cut = Number.isFinite(at) ? at : 0;
+  return lines
+    .map((l) => l.slice(Math.min(cut, indentOf(l))))
+    .join("\n")
+    .trim();
+}
+
+const isMarker = (raw: string, marker: string) => raw.trim() === marker;
 
 export function parsePlan(text: string): Plan {
   const lines = text.split("\n");
   const sections: PlanSection[] = [];
   const steps: PlanStep[] = [];
-  const stack: { level: number; title: string }[] = [];
+  const stack: { level: number; title: string; line: number }[] = [];
   const opening: string[] = [];
+  const bodies = new Map<PlanStep, string[]>();
   let title: string | null = null;
   let fenced = false;
+  let stepsAt: { open: number; close: number } | null = null;
+  let inSteps = false;
+  let openingDone = false;
+  let current: PlanStep | null = null;
   lines.forEach((raw, i) => {
     const line = i + 1;
-    if (FENCE.test(raw)) {
+    if (!fenced && !stepsAt && isMarker(raw, STEPS_OPEN)) {
+      stepsAt = { open: line, close: lines.length + 1 };
+      inSteps = true;
+      openingDone = true;
+      current = null;
+      return;
+    }
+    if (!fenced && inSteps && isMarker(raw, STEPS_CLOSE)) {
+      stepsAt!.close = line;
+      inSteps = false;
+      current = null;
+      return;
+    }
+    const fence = FENCE.test(raw);
+    const heading = fenced || fence ? null : raw.match(HEADING);
+    const step = !inSteps || fenced || fence ? null : raw.match(STEP);
+    if (fence) {
       fenced = !fenced;
     }
-    const heading = fenced ? null : raw.match(HEADING);
+    if (current && !heading && !step) {
+      const mine: PlanStep = current;
+      if (!raw.trim() || indentOf(raw) > mine.indent) {
+        bodies.get(mine)!.push(raw);
+        return;
+      }
+      current = null;
+    }
+    current = null;
     if (heading && heading[1].length === 1 && !sections.length) {
       title ??= heading[2];
       return;
     }
     if (heading) {
+      openingDone = true;
       const level = heading[1].length;
       while (stack.length && stack[stack.length - 1].level >= level) {
         stack.pop();
       }
-      stack.push({ level, title: heading[2] });
+      stack.push({ level, title: heading[2], line });
       for (const s of sections) {
         if (s.end === 0 && s.level >= level) {
           s.end = line - 1;
@@ -101,18 +181,33 @@ export function parsePlan(text: string): Plan {
       });
       return;
     }
-    if (!sections.length) {
+    if (!openingDone) {
       opening.push(raw);
     }
-    const step = fenced ? null : raw.match(STEP);
     if (step) {
-      steps.push({
+      const links = [...step[3].matchAll(LINK)];
+      const file = links.find((m) => STEP_FILE.test(m[2]));
+      const made: PlanStep = {
         line,
-        text: step[2].replace(LINK, "").replace(/\s+/g, " ").trim(),
-        checked: step[1] !== " ",
-        addresses: [...step[2].matchAll(LINK)].map((m) => m[1]),
-        section: stack.map((h) => h.title),
-      });
+        end: line,
+        text: step[3]
+          .replace(LINK, (whole, words: string, to: string) =>
+            STEP_FILE.test(to) ? words : "",
+          )
+          .replace(/\s+/g, " ")
+          .trim(),
+        checked: step[2] !== " ",
+        addresses: links.map((m) => address(m[2])),
+        section: stack
+          .filter((h) => stepsAt && h.line > stepsAt.open)
+          .map((h) => h.title),
+        task: file ? Number(file[2].match(STEP_FILE)![1]) : null,
+        body: "",
+        indent: step[1].length,
+      };
+      steps.push(made);
+      bodies.set(made, []);
+      current = made;
     }
   });
   for (const s of sections) {
@@ -120,7 +215,60 @@ export function parsePlan(text: string): Plan {
       s.end = lines.length;
     }
   }
-  return { text, title, opening: opening.join("\n").trim(), sections, steps };
+  for (const [step, body] of bodies) {
+    while (body.length && !body[body.length - 1].trim()) {
+      body.pop();
+    }
+    step.end = step.line + body.length;
+    step.body = dedent(body);
+  }
+  return {
+    text,
+    title,
+    opening: opening.join("\n").trim(),
+    sections,
+    steps,
+    stepsAt,
+  };
+}
+
+// The Steps section's text between its markers, trimmed; null when the
+// plan has none.
+export function stepsSection(text: string): string | null {
+  const at = parsePlan(text).stepsAt;
+  if (!at) {
+    return null;
+  }
+  return text
+    .split("\n")
+    .slice(at.open, at.close - 1)
+    .join("\n")
+    .trim();
+}
+
+// `text` with its Steps section's lines replaced by `section`; the rest of
+// the file as written. A plan with no Steps section gets one at its end.
+export function spliceSteps(text: string, section: string): string {
+  const lines = text.trimEnd().split("\n");
+  const at = parsePlan(text).stepsAt;
+  const fenced = [STEPS_OPEN, "", section.trim(), "", STEPS_CLOSE];
+  if (!at) {
+    return [...lines, "", ...fenced].join("\n").trim() + "\n";
+  }
+  return (
+    [
+      ...lines.slice(0, at.open - 1),
+      ...fenced,
+      ...lines.slice(Math.min(at.close, lines.length)),
+    ].join("\n") + "\n"
+  );
+}
+
+// What a manager's draft says the Steps section is: the text between its
+// markers when it has them, else all of it.
+export function draftedSteps(text: string): string {
+  const clean = stripBriefs(text);
+  return stepsSection(clean) ?? clean.trim();
 }
 
 // ── the file and its versions ───────────────────────────────────────────
@@ -153,7 +301,12 @@ export function withBrief(text: string, brief: string): string {
     return text;
   }
   const lines = text.trimEnd().split("\n");
-  const at = plan.sections.length ? plan.sections[0].start - 1 : lines.length;
+  const at =
+    Math.min(
+      plan.sections[0]?.start ?? Number.POSITIVE_INFINITY,
+      plan.stepsAt?.open ?? Number.POSITIVE_INFINITY,
+      lines.length + 1,
+    ) - 1;
   const head = lines.slice(0, at).join("\n").trimEnd();
   const rest = lines.slice(at).join("\n").trim();
   return [head, said, rest].filter(Boolean).join("\n\n") + "\n";
@@ -211,7 +364,8 @@ function writeFile(project: ProjectRow, text: string): void {
 
 export type PlanWrite =
   | { ok: true; version: PlanVersionRow }
-  | { ok: false; task: TaskRow; version: number };
+  | { ok: false; task: TaskRow; version: number }
+  | { ok: false; why: string };
 
 // Writes a whole new plan drafted from version `base`. One drafted from an
 // older version does not land: a task in the project carries it to the
@@ -223,13 +377,62 @@ export function writePlan(
   base: number,
 ): PlanWrite {
   const now = currentPlan(project);
+  const mine = stripBriefs(text).trimEnd() + "\n";
   if (base !== now.version) {
     return {
       ok: false,
-      task: reconcileTask(project, text.trimEnd() + "\n", by, base, now),
+      task: reconcileTask(project, mine, by, base, now),
       version: now.version,
     };
   }
+  return land(project, mine, by, now);
+}
+
+// Writes the Steps section drafted from version `base` into the plan as it
+// is now: the rest of the file is the owner's and the manager's prose, and
+// an edit to it since `base` never crosses this write. Only a Steps
+// section changed since `base` sends the draft to the owner to reconcile.
+export function writeSteps(
+  project: ProjectRow,
+  text: string,
+  by: string,
+  base: number,
+): PlanWrite {
+  const now = currentPlan(project);
+  const steps = stepsSection(now.text);
+  if (steps === null) {
+    return {
+      ok: false,
+      why: `${project.name}'s plan has no Steps section yet: write the whole plan with --whole, its steps between ${STEPS_OPEN} and ${STEPS_CLOSE}`,
+    };
+  }
+  const section = draftedSteps(text);
+  if (base === now.version) {
+    return land(project, spliceSteps(now.text, section), by, now);
+  }
+  const from = store.planVersion(project.id, base)?.text ?? null;
+  if (from === null || stepsSection(from) !== steps) {
+    return {
+      ok: false,
+      task: reconcileTask(
+        project,
+        spliceSteps(from ?? now.text, section),
+        by,
+        base,
+        now,
+      ),
+      version: now.version,
+    };
+  }
+  return land(project, spliceSteps(now.text, section), by, now);
+}
+
+function land(
+  project: ProjectRow,
+  text: string,
+  by: string,
+  now: { text: string; version: number },
+): PlanWrite {
   const next = withBrief(text, project.brief).trimEnd() + "\n";
   const last = store.latestPlanVersion(project.id);
   return store.batch((): PlanWrite => {
@@ -315,6 +518,239 @@ function reconcileTask(
   });
 }
 
+// ── step files ──────────────────────────────────────────────────────────
+//
+// A made step's brief: `steps/N.md` beside the plan, task N's brief and the
+// step's source of truth. The file as it stands is the record: no
+// versions, the last write wins, and it stays after its work is done and
+// after its step leaves the plan.
+
+export function stepsDir(project: ProjectRow): string {
+  return join(projectDir(project), "steps");
+}
+
+export function stepFile(project: ProjectRow, taskId: number): string {
+  return join(stepsDir(project), `${taskId}.md`);
+}
+
+function readFile(file: string): string | null {
+  return existsSync(file) ? readFileSync(file, "utf8") : null;
+}
+
+// A task's step brief, when it has one: a task in a project whose steps/
+// holds its file.
+export function stepBrief(
+  task: TaskRow,
+): { file: string; text: string } | null {
+  const project = task.project_id ? store.getProject(task.project_id) : null;
+  if (!project) {
+    return null;
+  }
+  const file = stepFile(project, task.id);
+  const text = readFile(file);
+  return text === null ? null : { file, text: text.trim() };
+}
+
+// What a task's agent works from: its step's file, else its summary.
+export function taskBrief(task: TaskRow): string {
+  return stepBrief(task)?.text ?? task.summary;
+}
+
+export function writeStepFile(
+  project: ProjectRow,
+  taskId: number,
+  text: string,
+): string {
+  const file = stepFile(project, taskId);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text.trim() + "\n");
+  return file;
+}
+
+const said = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+
+// The step in the Steps section that `words` names: its text, or the one
+// step it begins.
+export function findStep(
+  plan: Plan,
+  words: string,
+): { ok: true; step: PlanStep } | { ok: false; why: string } {
+  const want = said(words);
+  const exact = plan.steps.filter((s) => said(s.text) === want);
+  const begun = exact.length
+    ? exact
+    : plan.steps.filter((s) => want && said(s.text).startsWith(want));
+  if (begun.length === 1) {
+    return { ok: true, step: begun[0] };
+  }
+  const steps = plan.steps.map((s) => `"${s.text}"`).join(", ");
+  return {
+    ok: false,
+    why: begun.length
+      ? `"${words}" begins ${begun.length} steps: give the whole text`
+      : `no step "${words}" in the plan's Steps section${steps ? `. Its steps: ${steps}` : ""}`,
+  };
+}
+
+// Where a step's brief came from when it was linked: the brief given, the
+// step's body (moved out of the plan), the task's summary, or its title;
+// or a file it had already.
+export type StepBriefFrom = "brief" | "body" | "summary" | "title" | "kept";
+
+export type StepLink =
+  | { ok: true; file: string; from: StepBriefFrom; version: PlanVersionRow }
+  | { ok: false; why: string };
+
+// Links `task` into the step `words` names: the step's title links its
+// brief file, written once (`brief`, else the step's body, else the task's
+// summary), and a body moved into the file leaves the plan. A step that
+// links the task as `task:N` is linked the same way. A write by `by` on the
+// plan as it is now.
+export function linkStep(
+  project: ProjectRow,
+  task: TaskRow,
+  words: string,
+  by: string,
+  brief?: string,
+): StepLink {
+  const now = currentPlan(project);
+  const plan = parsePlan(now.text);
+  if (!plan.stepsAt) {
+    return {
+      ok: false,
+      why: `${project.name}'s plan has no Steps section: fence its steps between ${STEPS_OPEN} and ${STEPS_CLOSE} first (plan --whole)`,
+    };
+  }
+  const found = findStep(plan, words);
+  if (!found.ok) {
+    return found;
+  }
+  const { step } = found;
+  const me = taskNode(task.id);
+  const others = step.addresses
+    .filter((a) => a !== me && TASK_ADDRESS.test(a))
+    .map((a) => store.getTask(Number(a.slice("task:".length))))
+    .filter((t): t is TaskRow => t !== null);
+  if (others.length) {
+    return {
+      ok: false,
+      why: `the step "${step.text}" is ${others.map((t) => store.taskRef(t.id)).join(", ")}'s: a step's brief is one task's`,
+    };
+  }
+  const file = stepFile(project, task.id);
+  const had = readFile(file);
+  const from: StepBriefFrom =
+    had !== null
+      ? "kept"
+      : brief?.trim()
+        ? "brief"
+        : step.body
+          ? "body"
+          : task.summary.trim()
+            ? "summary"
+            : "title";
+  const lines = now.text.split("\n");
+  const raw = lines[step.line - 1];
+  const keep = [...raw.matchAll(LINK)]
+    .filter((m) => address(m[2]) !== me)
+    .map((m) => m[0]);
+  const title = step.text || task.title;
+  const head = `${" ".repeat(step.indent)}- [${step.checked ? "x" : " "}] [${title}](steps/${task.id}.md)`;
+  const next = [
+    ...lines.slice(0, step.line - 1),
+    [head, ...keep].join(" "),
+    ...lines.slice(from === "body" ? step.end : step.line),
+  ].join("\n");
+  if (had === null) {
+    writeStepFile(
+      project,
+      task.id,
+      from === "brief"
+        ? brief!
+        : from === "body"
+          ? step.body
+          : from === "summary"
+            ? task.summary
+            : task.title,
+    );
+  }
+  const wrote = land(project, next, by, now);
+  if (!wrote.ok) {
+    return { ok: false, why: "the plan did not take the link" };
+  }
+  return { ok: true, file, from, version: wrote.version };
+}
+
+// ── briefs under their steps ────────────────────────────────────────────
+
+const BRIEF_OPEN = "<!-- riker:brief";
+const BRIEF_CLOSE = "<!-- /riker:brief -->";
+
+// A plan as its readers get it: each made step's brief laid under its
+// line, before its body. `fold` leaves a step at its line and body (a done
+// step and its Outcome). `marked` fences each brief in comments that say
+// it is not the plan's text, and a draft that copies one back loses it
+// (stripBriefs).
+export function expandSteps(
+  text: string,
+  briefOf: (taskId: number) => string | null,
+  opts: { fold?: (step: PlanStep) => boolean; marked?: boolean } = {},
+): string {
+  const lines = text.split("\n");
+  const steps = parsePlan(text).steps.filter((s) => s.task !== null);
+  for (const step of [...steps].reverse()) {
+    const brief = briefOf(step.task!);
+    if (!brief?.trim() || opts.fold?.(step)) {
+      continue;
+    }
+    const pad = " ".repeat(step.indent + 2);
+    const block = brief
+      .trim()
+      .split("\n")
+      .map((l) => (l.trim() ? pad + l : ""));
+    const fenced = opts.marked
+      ? [
+          `${pad}${BRIEF_OPEN} steps/${step.task}.md: the task's brief, its own file, not the plan's text -->`,
+          ...block,
+          `${pad}${BRIEF_CLOSE}`,
+        ]
+      : block;
+    lines.splice(step.line, 0, ...(opts.marked ? [] : [""]), ...fenced);
+  }
+  return lines.join("\n");
+}
+
+// A draft with the briefs a marked expansion laid in taken back out.
+export function stripBriefs(text: string): string {
+  const out: string[] = [];
+  let inBrief = false;
+  for (const line of text.split("\n")) {
+    const t = line.trim();
+    if (!inBrief && t.startsWith(BRIEF_OPEN)) {
+      inBrief = true;
+      continue;
+    }
+    if (inBrief) {
+      inBrief = t !== BRIEF_CLOSE;
+      continue;
+    }
+    out.push(line);
+  }
+  return out.join("\n");
+}
+
+// The briefs of a project's made steps, read from their files.
+export function briefsOf(
+  project: ProjectRow,
+): (taskId: number) => string | null {
+  return (taskId) => readFile(stepFile(project, taskId))?.trim() ?? null;
+}
+
+// The plan as a copy outside Riker carries it: every brief under its step.
+export function mirrorPlan(project: ProjectRow): string {
+  return expandSteps(readPlan(project), briefsOf(project));
+}
+
 // ── reading it against the work ─────────────────────────────────────────
 
 export function taskOfAddress(address: string): TaskRow | null {
@@ -347,9 +783,14 @@ export interface StepWork {
   // URLs outside Riker that no task holds (a page, someone else's PR).
   outside: string[];
   done: boolean;
+  // A made step's brief from its file; "" for one not made or with none.
+  brief: string;
 }
 
-export function stepWork(step: PlanStep): StepWork {
+export function stepWork(
+  step: PlanStep,
+  briefOf: (taskId: number) => string | null = () => null,
+): StepWork {
   const tasks: TaskRow[] = [];
   const loose: string[] = [];
   const outside: string[] = [];
@@ -372,6 +813,7 @@ export function stepWork(step: PlanStep): StepWork {
     loose,
     outside,
     done: live.length ? live.every(finished) : step.checked,
+    brief: step.task === null ? "" : (briefOf(step.task) ?? ""),
   };
 }
 
@@ -390,12 +832,18 @@ export function readAgainstWork(
   text: string,
 ): PlanReading {
   const plan = parsePlan(text);
-  const work = plan.steps.map(stepWork);
+  const briefs = briefsOf(project);
+  const work = plan.steps.map((s) => stepWork(s, briefs));
   const linked = new Set(work.flatMap((w) => w.tasks.map((t) => t.id)));
   const unplanned = store
     .tasksForProject(project.id)
     .filter((t) => t.status === TaskStatus.open && !linked.has(t.id));
   const disagree: string[] = [];
+  if (!plan.stepsAt && /^\s*[-*+]\s+\[[ xX]\]\s/m.test(text)) {
+    disagree.push(
+      `the plan has checklist lines but no Steps section, so it has no steps: fence them between ${STEPS_OPEN} and ${STEPS_CLOSE} (plan --whole)`,
+    );
+  }
   for (const w of work) {
     const at = `line ${w.step.line} "${w.step.text}"`;
     for (const a of w.loose) {
@@ -431,19 +879,25 @@ const workWords = (w: StepWork) =>
     ...w.loose.map((a) => `${a} missing`),
   ].join("; ");
 
-// The plan as the manager reads it: the text as written, then each linked
-// step's work, then what needs its eye.
+// The plan as the manager reads it: the text with each open made step's
+// brief under its line (a done one folded to its line and Outcome), then
+// each linked step's work, then what needs its eye.
 export function planBlock(project: ProjectRow): string {
   const now = currentPlan(project);
   if (!now.text.trim()) {
-    return "\nNo plan: this project is a bucket of tasks. When it has a course of several steps, write one with move plan.";
+    return "\nNo plan: this project is a bucket of tasks. When it has a course of several steps, write one with move plan --whole.";
   }
   const r = readAgainstWork(project, now.text);
+  const done = new Set(r.work.filter((w) => w.done).map((w) => w.step.line));
+  const shown = expandSteps(now.text, briefsOf(project), {
+    fold: (s) => done.has(s.line),
+    marked: true,
+  });
   const linked = r.work.filter((w) => w.tasks.length || w.loose.length);
   return [
-    `\nPlan (version ${now.version}, ${r.done}/${r.work.length} steps done; ${planFile(project)}):`,
+    `\nPlan (version ${now.version}, ${r.done}/${r.work.length} steps done; ${planFile(project)}; step briefs in ${stepsDir(project)}):`,
     "````markdown",
-    now.text.trimEnd(),
+    shown.trimEnd(),
     "````",
     linked.length
       ? `\nWork on its steps:\n${linked.map((w) => `- line ${w.step.line} ${w.step.text}: ${workWords(w)}`).join("\n")}`
@@ -491,38 +945,50 @@ export function stepFor(plan: Plan, task: TaskRow): PlanStep | undefined {
   );
 }
 
-// The plan as a task in the project reads it: what the project is for, the
-// section that links the task, the outline, and where the rest is.
+// The plan as a task in the project reads it: what the project is for,
+// the other steps in its own step's section a line each, the outline, and
+// where the plan and its step's brief are. Its brief itself is the task's.
 export function planForTask(task: TaskRow, project: ProjectRow): string {
   const text = readPlan(project);
   if (!text.trim()) {
     return "";
   }
-  const plan = parsePlan(text);
+  const r = readAgainstWork(project, text);
+  const plan = r.plan;
   const mine = stepFor(plan, task);
-  const lines = text.split("\n");
-  const section = mine
-    ? [...plan.sections]
-        .reverse()
-        .find((s) => s.start < mine.line && mine.line <= s.end)
-    : undefined;
+  const at = mine?.section.join(" > ");
+  const near = mine
+    ? r.work.filter(
+        (w) =>
+          w.step !== mine &&
+          w.step.section.join("\n") === mine.section.join("\n"),
+      )
+    : [];
+  const brief = stepBrief(task);
   return [
     plan.opening ? `The project's plan opens:\n${plan.opening}` : "",
     mine
-      ? `This task is the plan's step "${mine.text}"${
-          section
-            ? `, under ${section.path.join(" > ")}:\n${lines
-                .slice(section.start - 1, section.end)
-                .join("\n")
-                .trim()}`
-            : "."
+      ? `This task is the plan's step "${mine.text}"${at ? `, under ${at}` : ""}.${
+          near.length
+            ? `\nThe other steps${at ? ` in ${at}` : ""}:\n${near.map(stepLine).join("\n")}`
+            : ""
         }`
       : "No step in the plan links this task yet.",
     plan.sections.length ? `The plan's outline:\n${outline(plan)}` : "",
     `The whole plan: ${planFile(project)}`,
+    brief
+      ? `This step's brief, which is your task's brief: ${brief.file}. When what the step is changes, rewrite it there with move brief ${store.taskRef(task.id)} --file <path>; the manager hears.`
+      : "",
   ]
     .filter(Boolean)
     .join("\n\n");
+}
+
+// A step as one line: its tick, its text and its work's state.
+function stepLine(w: StepWork): string {
+  const work =
+    workWords(w) || (w.outside.length ? w.outside.join(", ") : "not made yet");
+  return `- [${w.done ? "x" : " "}] ${w.step.text} (${work})`;
 }
 
 // How far a plan-driven project is, in a few words; null for a bucket.
@@ -549,17 +1015,34 @@ export function planHeadings(project: ProjectRow): string[] {
 
 // The plan as the project's Plan tab draws it, a line per line of the
 // file: the title, headings, steps with their work, and prose as written
-// (a link shows its text). A fenced block is prose, headings and all.
+// (a link shows its text). A step carries what goes under it, folded or
+// not: its brief, then its body; those lines are not lines of their own.
+// A fenced block is prose, headings and all; the Steps markers are not
+// drawn.
 export type PlanLine =
   | { kind: "title"; line: number; text: string }
   | { kind: "heading"; line: number; text: string; level: number }
-  | { kind: "step"; line: number; work: StepWork; disagrees: boolean }
+  | {
+      kind: "step";
+      line: number;
+      work: StepWork;
+      disagrees: boolean;
+      body: string[];
+    }
   | { kind: "prose"; line: number; text: string }
   | { kind: "blank"; line: number };
 
 export function planLines(reading: PlanReading): PlanLine[] {
   const { plan } = reading;
   const steps = new Map(reading.work.map((w) => [w.step.line, w]));
+  const under = new Set(
+    plan.steps.flatMap((s) =>
+      Array.from({ length: s.end - s.line }, (_, i) => s.line + 1 + i),
+    ),
+  );
+  const markers = new Set(
+    plan.stepsAt ? [plan.stepsAt.open, plan.stepsAt.close] : [],
+  );
   const headings = new Set(plan.sections.map((s) => s.start));
   const out: PlanLine[] = [];
   let fenced = false;
@@ -573,10 +1056,19 @@ export function planLines(reading: PlanReading): PlanLine[] {
       if (fence) {
         fenced = !fenced;
       }
+      if (under.has(line) || markers.has(line)) {
+        return;
+      }
       const work = steps.get(line);
       const heading = prose ? null : raw.match(HEADING);
       if (work) {
-        out.push({ kind: "step", line, work, disagrees: disagrees(work) });
+        out.push({
+          kind: "step",
+          line,
+          work,
+          disagrees: disagrees(work),
+          body: stepBody(work),
+        });
       } else if (heading && headings.has(line)) {
         out.push({
           kind: "heading",
@@ -603,6 +1095,19 @@ export function planLines(reading: PlanReading): PlanLine[] {
       }
     });
   return out;
+}
+
+// What goes under a step on the Plan tab: its brief, then its body (a
+// description, or a made step's Outcome), links as their text.
+function stepBody(w: StepWork): string[] {
+  const parts = [w.brief, w.step.body].filter((p) => p.trim());
+  if (!parts.length) {
+    return [];
+  }
+  return parts
+    .join("\n\n")
+    .split("\n")
+    .map((l) => l.replace(LINK_TEXT, "$1"));
 }
 
 const LINK_TEXT = /\[([^\]]*)\]\([^)]*\)/g;

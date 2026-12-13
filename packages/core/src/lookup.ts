@@ -18,6 +18,7 @@ import {
   planFile,
   planForTask,
   planOpening,
+  stepBrief,
 } from "./plan";
 import { labeled } from "./rows";
 import { storyBlock } from "./story";
@@ -161,6 +162,19 @@ export function relatedText(urlOrKey: string): string {
     .join("\n");
 }
 
+// A task's brief as its detail shows it: a plan step's file first, then
+// where the task came from; else its summary.
+function briefLines(t: TaskRow): string[] {
+  const step = stepBrief(t);
+  if (!step) {
+    return t.summary ? [labeled("Summary", t.summary)] : [];
+  }
+  return [
+    labeled(`From the plan (${step.file})`, step.text),
+    t.summary ? labeled("Came from", t.summary) : "",
+  ];
+}
+
 // The board drops a task's notes when it closes; its detail keeps the latest.
 const TASK_NOTES = 10;
 
@@ -172,7 +186,7 @@ export function taskDetail(
   const story = storyBlock(t.id);
   const facts = [
     taskLine(t),
-    t.summary ? labeled("Summary", t.summary) : "",
+    ...briefLines(t),
     t.repo ? `Repo: ${t.repo}${t.branch ? ` on ${t.branch}` : ""}` : "",
     t.worktree ? `Worktree: ${t.worktree}` : "",
     subjectsBlock(t.id),
@@ -319,8 +333,9 @@ export function projectBrief(p: ProjectRow): string {
 }
 
 // The project a task is in, as its agent's brief tells it: the plan's
-// opening, the section that links the task and the outline, or a bucket's
-// old brief while it has one; then the project's docs.
+// opening, the other steps beside the task's own, the outline and where
+// the plan and the step's brief are, or a bucket's old brief while it has
+// one; then the project's docs.
 export function projectContext(task: TaskRow): string {
   const p = task.project_id ? store.getProject(task.project_id) : null;
   if (!p) {

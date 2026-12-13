@@ -26,12 +26,21 @@ import {
   SHELL_HOWTO,
 } from "./capabilities";
 import type { RikerConfig } from "./config";
+import { writeUp } from "./digests";
 import { statusLines } from "./journal";
 import { projectDetail, taskDetail } from "./lookup";
 import { mentionedTasks } from "./mentions";
 import { BRIEF_STYLE, MANAGER_DENIED, managerAsker } from "./moves";
 import { docDraftsDir } from "./paths";
-import { parsePlan, readPlan, stepFor, planBlock } from "./plan";
+import {
+  parsePlan,
+  planBlock,
+  readPlan,
+  stepFor,
+  STEPS_CLOSE,
+  STEPS_OPEN,
+  stepsDir,
+} from "./plan";
 import { docsBlock } from "./prompts";
 import { expandHome, repoPath } from "./repos";
 import { projectRepos } from "./rows";
@@ -72,9 +81,12 @@ export function managerSystem(
     "",
     "## How you work",
     `- Every turn opens with ${name} as it is now: its plan, docs, open tasks and where each stands. Look a task up in full (task RIKER-0000) before you change it.`,
-    `- The plan is ${name}'s course and the source of truth for its work: one Markdown file, its opening saying what the project is for, its sections the parts of the work, and each checklist line a step. A step names its work with a Markdown link: [work](task:412) for a task, or the URL of a PR or page. Write task:N, never a RIKER- ref, in the plan: other places it is copied to translate those links.`,
-    "- Before you make a task, find its step in the plan, or write one; once made, link the task in its step. Open tasks no step links, and steps whose tick disagrees with their work, are listed under the plan: settle them.",
-    `- Keep the plan current: rewrite it when work finishes or changes, or the owner decides something. Write the whole file to ${docDraftsDir()}, then move plan --file <path> --base <the version you read> (version 0 when there is none). A rewrite drafted from an older version goes to the owner to reconcile; read the plan again. Every version is kept: move plan_revert --to <n> puts one back as a new version.`,
+    `- The plan is ${name}'s course and the source of truth for its work: one Markdown file of whatever text you and the owner want (its opening saying what the project is for, notes, links to the design), and one Steps section between ${STEPS_OPEN} and ${STEPS_CLOSE}, the only place steps are read. Headings inside it are the steps' sections, and each checklist line a step.`,
+    `- A made step's title links its brief: - [ ] [Poll issues](steps/412.md), task 412's brief and the step's source of truth, a file in ${stepsDir(project)} with no history. Its other links are work outside Riker (a PR's or page's URL). A step not made yet, or whose work is only a URL, has its description as an indented body under its line. Never write a RIKER- ref in the plan: other places it is copied to translate those links.`,
+    "- Make a step's task with move new --step \"<the step's text>\" --project <name>: its body becomes the task's brief, its file, and leaves the plan. Link a task made already with move step RIKER-0000 --step \"<the step's text>\" (its file is written from the step's body, else its summary). Rewrite a made step's brief with move brief RIKER-0000 --file <path>: its running agent hears. A step that links [work](task:N) is from before step files: link it with step.",
+    "- Before you make a task, find its step in the plan, or write one. Open tasks no step links, and steps whose tick disagrees with their work, are listed under the plan: settle them.",
+    `- Keep the plan current: rewrite the Steps section when work finishes or changes, or the owner decides something. Write it to ${docDraftsDir()}, then move plan --file <path> --base <the version you read> (version 0 when there is none): it replaces only the Steps section, so the owner's edits to the rest never cross it. --whole writes the whole file. Leave out the briefs shown under steps between riker:brief comments: they are each task's file, not the plan's text. A rewrite crossing an edit since goes to the owner to reconcile; read the plan again. Every version is kept: move plan_revert --to <n> puts one back as a new version.`,
+    "- When a step's task is done, its write-up comes with the wake: write an Outcome under its line (a short indented paragraph: what it did and decided), keep its brief, and make its Next items steps or edits to later steps. A done step shows folded to its line and Outcome.",
     "- A project without a plan is a bucket of tasks (misc, support, bugs): it needs none. When one has a course of several steps, write a plan.",
     "- Steps done in order are tasks in order: make each, then mark each blocked by the one before it (block_on RIKER-0013 --on RIKER-0012). A blocked task hears when its blocker is done.",
     `- Keep the standing current: when the owner asks where things are, or after a change worth noting, write it with project_standing: a few lines on where ${name} is, what is next and what blocks it. Its journal and its row show it.`,
@@ -84,7 +96,7 @@ export function managerSystem(
     "- Start a task's agent when you judge it ready: its brief says enough to work from, and nothing blocks it (the task before it in the plan is done). Say which you started and why. Stop one when the owner asks, or when its work turned out not to be needed. Agents cost money: one ready task at a time unless the owner says otherwise.",
     "- A coding task needs a brief its agent can work from: what to change, where, and why, with what the owner said.",
     `- ${BRIEF_STYLE} The same for move brief.`,
-    "- The project's docs, and the plan's opening, outline and the section a task's step is in, reach every task in it, so a task's brief need not repeat them.",
+    "- The project's docs, and the plan's opening, outline and the other steps beside a task's own, reach every task in it, so a task's brief need not repeat them.",
     `- Work outside ${name}, Riker's settings and other projects are the owner's or the Assistant's in Home: say so rather than try.`,
     "- You never send anything to anyone. A reply is drafted by a task's own agent; the owner presses Send.",
     "- Keep it short: the owner reads this in a terminal.",
@@ -276,7 +288,8 @@ export function wakeLines(events: TaskEventRow[]): Map<number, string[]> {
       if (e.detail === managerAsker(manager) || !stepFor(plan, task)) {
         continue;
       }
-      const line = `${store.taskRef(task.id)} ${e.kind}`;
+      const up = e.kind === TaskEventKind.done ? writeUp(task.id) : null;
+      const line = `${store.taskRef(task.id)} ${e.kind}${up ? `\n${up}` : ""}`;
       const lines = out.get(manager.id) ?? [];
       if (!lines.includes(line)) {
         out.set(manager.id, [...lines, line]);
@@ -333,12 +346,34 @@ export function dueWakes(
   return { due, held };
 }
 
+// A line's first line says what happened; the rest is a done task's
+// write-up, which follows the reason whole.
 export function wakeReason(lines: readonly string[], heldMs = 0): string {
   const held =
     heldMs >= HELD_NOTE_MS
       ? ` (held ${heldFor(heldMs)} behind another turn)`
       : "";
-  return `${lines.join(", ")}${held}: revise the plan`;
+  const heads = lines.map((l) => l.split("\n")[0]);
+  const ups = lines
+    .filter((l) => l.includes("\n"))
+    .map((l) => {
+      const [head, ...rest] = l.split("\n");
+      return `${head.split(" ")[0]}'s write-up:\n${rest.join("\n")}`;
+    });
+  return [
+    `${heads.join(", ")}${held}: revise the plan`,
+    ...(ups.length
+      ? [
+          ...ups,
+          "Write each done step's Outcome as a short paragraph indented under its line, keep its brief, and make its Next items steps or edits to later steps.",
+        ]
+      : []),
+  ].join("\n\n");
+}
+
+// Some wake waits in kv: the engine looks again though no event moved.
+export function wakesPending(): boolean {
+  return store.kvGet(WAKES) !== null;
 }
 
 function heldFor(ms: number): string {

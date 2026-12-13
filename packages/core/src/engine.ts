@@ -17,7 +17,7 @@ import { Drivers } from "./driver";
 import { checkMerge, checkMerges } from "./merge";
 import { ReviewMergeAct, settleMergedReviews } from "./review-merge";
 import { journalTick } from "./journal";
-import { dueWakes, queueWakes, wakeLines } from "./manager";
+import { dueWakes, queueWakes, wakeLines, wakesPending } from "./manager";
 import { errorMessage, logger } from "./log";
 import { count, measure, perfStart } from "./perf";
 import { recoverAtBoot } from "./lifecycle";
@@ -495,7 +495,7 @@ export class Engine {
   private wakesHeld = true;
   wakeOnEvents(at = Date.now()): number[] {
     const v = tableVersion(Table.taskEvents);
-    if (v === this.eventsSeen && !this.wakesHeld) {
+    if (v === this.eventsSeen && !this.wakesHeld && !wakesPending()) {
       return [];
     }
     this.eventsSeen = v;

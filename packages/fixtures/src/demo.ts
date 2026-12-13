@@ -33,8 +33,12 @@ import { recordSpend } from "@riker/core/spend";
 import { EdgeKind } from "@riker/core/edges";
 import { setMyOpenPrs } from "@riker/core/my-prs";
 import * as store from "@riker/core/store";
-import { writePlan } from "@riker/core/plan";
-import { taskNode } from "@riker/core/subjects";
+import {
+  STEPS_CLOSE,
+  STEPS_OPEN,
+  writePlan,
+  writeStepFile,
+} from "@riker/core/plan";
 import { addFollowup } from "@riker/core/timers";
 import {
   AgentState,
@@ -915,6 +919,16 @@ export function seedDemo(): void {
     );
     store.updateTask(exp, { project_id: ledger.id });
     store.updateTask(csv, { project_id: ledger.id });
+    writeStepFile(
+      ledger,
+      exp,
+      "What to change\nRound each line in the export the way the GL does, and total from the rounded lines.\n\nWhy\nThe close checklist fails on a cent of drift every month.",
+    );
+    writeStepFile(
+      ledger,
+      csv,
+      "What to change\nRead bank CSVs in the encoding the bank sends (cp1252), not UTF-8.\n\nWhy\nImports with accented payee names fail and are fixed by hand.",
+    );
     writePlan(
       ledger,
       [
@@ -922,14 +936,19 @@ export function seedDemo(): void {
         "Month-end close runs from the ledger export without hand fixes.",
         "The export must match the GL to the cent, and bank imports must load as they come.",
         "",
+        STEPS_OPEN,
         "## Export",
-        `- [ ] Export matches the GL to the cent [work](${taskNode(exp)})`,
+        `- [ ] [Export matches the GL to the cent](steps/${exp}.md)`,
         "",
         "## Bank imports",
-        `- [ ] Bank CSVs import as they come [work](${taskNode(csv)})`,
+        `- [ ] [Bank CSVs import as they come](steps/${csv}.md)`,
         "",
         "## Close checklist",
         "- [ ] Close checklist runs without hand steps",
+        "",
+        "  What to change",
+        "  Script the three hand steps left in the close checklist.",
+        STEPS_CLOSE,
       ].join("\n"),
       "you",
       0,

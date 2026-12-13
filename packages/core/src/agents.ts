@@ -56,6 +56,7 @@ import { errorMessage, logger } from "./log";
 import { projectContext, subjectsBlock } from "./lookup";
 import { peopleBlock } from "./people";
 import { notesBlock } from "./task-notes";
+import { stepBrief } from "./plan";
 import { docDraftsDir, paths } from "./paths";
 import { ONBOARD_START, onboardBrief } from "./onboard";
 import { TOOLS_NAME, toolsCommand, toolsEnv, toolsRules } from "./self";
@@ -274,6 +275,21 @@ export function unheard(turns: TurnRow[]): TurnRow[] {
   return turns.slice(last + 1);
 }
 
+// What a task's agent works from: a plan step's brief (its file) and then
+// where the task came from, else the task's summary.
+function briefOf(task: TaskRow, label = "Summary"): string[] {
+  const step = stepBrief(task);
+  if (!step) {
+    return [label ? labeled(label, task.summary) : task.summary].filter(
+      () => task.summary,
+    );
+  }
+  return [
+    labeled("From the plan", step.text),
+    task.summary ? labeled("Came from", task.summary) : "",
+  ];
+}
+
 export function turnPrompt(
   task: TaskRow,
   turns: TurnRow[],
@@ -289,7 +305,7 @@ export function turnPrompt(
     : "typed by the owner";
   return [
     `Task ${store.taskRef(task.id)}: ${task.title}`,
-    task.summary ? labeled("Summary", task.summary) : "",
+    ...briefOf(task),
     task.triage_reason ? `Triage said: ${task.triage_reason}` : "",
     `Came from: ${where}`,
     subjectsBlock(task.id),
@@ -968,7 +984,7 @@ export function codingBrief(config: RikerConfig, task: TaskRow): string {
     "",
     "## The task",
     `${ref}: ${task.title}`,
-    task.summary,
+    ...briefOf(task, ""),
     subjectsBlock(task.id),
     "",
     ...(people ? [people, ""] : []),

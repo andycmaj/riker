@@ -2,11 +2,13 @@
 // Plan (core/plan.ts). The Plan draws the file as written, each step a row
 // with the rail's chip for its work, read from that work and never from the
 // checkbox; a step whose checkbox says otherwise says so. The cursor walks
-// the steps (j/k), Enter selects the step's task. A bucket has no plan, so
-// no tabs.
+// the steps (j/k), Enter selects the step's task. Under each step is its
+// brief or indented body, folded to a `…` mark: space folds or unfolds the
+// step under the cursor, p,z every step; a done step starts folded. A
+// bucket has no plan, so no tabs.
 //
-// The tab and the cursor are kept per project for the session; a project
-// not yet switched opens on its chat.
+// The tab, the cursor and what is unfolded are kept per project for the
+// session; a project not yet switched opens on its chat.
 
 import {
   createEffect,
@@ -52,6 +54,55 @@ const [tabs, setTabs] = createSignal<ReadonlyMap<number, ProjectTab>>(
 const [cursors, setCursors] = createSignal<ReadonlyMap<number, number>>(
   new Map(),
 );
+
+// A step folded or not, by the owner's word, keyed by its task (a made
+// step) or its text; a step not in here is folded when it is done.
+const [folds, setFolds] = createSignal<
+  ReadonlyMap<number, ReadonlyMap<string, boolean>>
+>(new Map());
+
+const foldKey = (w: StepWork) =>
+  w.step.task !== null ? `t${w.step.task}` : `s${w.step.text}`;
+
+const hasBody = (w: StepWork) => Boolean(w.brief.trim() || w.step.body.trim());
+
+export function stepOpen(projectId: number, w: StepWork): boolean {
+  return folds().get(projectId)?.get(foldKey(w)) ?? !w.done;
+}
+
+function setOpen(projectId: number, ws: StepWork[], open: boolean): void {
+  setFolds((m) => {
+    const mine = new Map(m.get(projectId) ?? []);
+    for (const w of ws) {
+      mine.set(foldKey(w), open);
+    }
+    return new Map(m).set(projectId, mine);
+  });
+}
+
+// Space on the Plan: the step under the cursor folds or unfolds. False when
+// it has nothing under it.
+export function toggleStep(reading: PlanReading, projectId: number): boolean {
+  const w = reading.work[planCursor(projectId, reading.work.length)];
+  if (!w || !hasBody(w)) {
+    return false;
+  }
+  setOpen(projectId, [w], !stepOpen(projectId, w));
+  return true;
+}
+
+// p,z: every step folds when any is open, else every step unfolds.
+export function toggleAllSteps(
+  reading: PlanReading,
+  projectId: number,
+): boolean {
+  const ws = reading.work.filter(hasBody);
+  if (!ws.length) {
+    return false;
+  }
+  setOpen(projectId, ws, !ws.some((w) => stepOpen(projectId, w)));
+  return true;
+}
 
 export function projectTab(projectId: number): ProjectTab {
   return tabs().get(projectId) ?? ProjectTab.chat;
@@ -239,6 +290,9 @@ export function PlanTab(props: {
         {(l) => (
           <PlanLineView
             line={l.line}
+            open={
+              l.line.kind === "step" && stepOpen(props.projectId, l.line.work)
+            }
             id={stepId(props.projectId, l.step)}
             cursor={l.step >= 0 && l.step === cursor()}
             focused={isPaneFocused("canvas")}
@@ -277,6 +331,8 @@ export function PlanTab(props: {
         <KeyHints
           hints={[
             ["enter", "select the step's task"],
+            [key(Commands.CANVAS_UNFOLD), "fold / unfold the step"],
+            [key(Commands.PLAN_FOLD_ALL), "fold / unfold all"],
             [key(Commands.PLAN_EDIT), "edit the plan"],
             [key(Commands.PROJECT_TALK), "chat"],
           ]}
@@ -295,6 +351,8 @@ export function PlanTab(props: {
 
 function PlanLineView(props: {
   line: PlanLine;
+  // A step's brief or body shows under it.
+  open: boolean;
   id: string;
   cursor: boolean;
   focused: boolean;
@@ -321,37 +379,56 @@ function PlanLineView(props: {
               ? "ticked, not done"
               : "done, not ticked"
             : "";
+        const body = () => s().body;
         return (
-          <text
-            id={props.id}
-            bg={bg()}
-            wrapMode="word"
-            onMouseDown={onPress(props.onPress)}
-          >
-            <span style={{ fg: fg(theme.textMuted) }}>
-              {`${lit() ? "▸" : " "} `}
-            </span>
-            <span
-              style={{
-                fg: fg(s().disagrees ? theme.warning : theme.textMuted),
-              }}
+          <box flexDirection="column">
+            <text
+              id={props.id}
+              bg={bg()}
+              wrapMode="word"
+              onMouseDown={onPress(props.onPress)}
             >
-              {work().step.checked ? "[x] " : "[ ] "}
-            </span>
-            <span
-              style={{ fg: fg(work().done ? theme.textMuted : theme.text) }}
-            >
-              {work().step.text}
-            </span>
-            <For each={props.chips(work())}>
-              {(c) => <span style={{ fg: fg(c.color) }}>{`  ${c.text}`}</span>}
-            </For>
-            <Show when={disagree()}>
+              <span style={{ fg: fg(theme.textMuted) }}>
+                {`${lit() ? "▸" : " "} `}
+              </span>
               <span
-                style={{ fg: fg(theme.warning) }}
-              >{`  · ${disagree()}`}</span>
+                style={{
+                  fg: fg(s().disagrees ? theme.warning : theme.textMuted),
+                }}
+              >
+                {work().step.checked ? "[x] " : "[ ] "}
+              </span>
+              <span
+                style={{ fg: fg(work().done ? theme.textMuted : theme.text) }}
+              >
+                {work().step.text}
+              </span>
+              <For each={props.chips(work())}>
+                {(c) => (
+                  <span style={{ fg: fg(c.color) }}>{`  ${c.text}`}</span>
+                )}
+              </For>
+              <Show when={disagree()}>
+                <span
+                  style={{ fg: fg(theme.warning) }}
+                >{`  · ${disagree()}`}</span>
+              </Show>
+              <Show when={body().length > 0 && !props.open}>
+                <span style={{ fg: fg(theme.textMuted) }}>{"  …"}</span>
+              </Show>
+            </text>
+            <Show when={body().length > 0 && props.open}>
+              <box flexDirection="column" paddingLeft={6}>
+                <For each={body()}>
+                  {(b) => (
+                    <text fg={theme.textMuted} wrapMode="word">
+                      {b || " "}
+                    </text>
+                  )}
+                </For>
+              </box>
             </Show>
-          </text>
+          </box>
         );
       }}
     </Show>

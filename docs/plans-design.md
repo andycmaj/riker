@@ -5,7 +5,8 @@ line per version. Of phase 2, the wakes, `plans` edges and `plan_revert`
 are built; the mtime watch is not (a file edited outside Riker becomes a
 version when it is next read). Phase 3 is built but the Docs tab
 listing plans; the goal tables and `projects.brief` stay until a
-migration drops them. Phase 4 is a plan.
+migration drops them. Phase 4 is a plan. Phase 5 is built; a mirror's
+expanded plan is `mirrorPlan`, for phase 4 to write out.
 
 ## Problem
 
@@ -185,6 +186,9 @@ says how to write a plan.
    likes. Task PRs never carry plan churn, and the owner's checkout is
    never touched. To look into: a write grant for the manager on exactly
    the plan docs the owner okayed, instead of Riker writing the copy.
+5. **Steps and their briefs** (below): the fenced Steps section, step
+   files, `new --step` and `step`, the Steps-only `plan` write, briefs
+   expanded in every reader and folded on the Plan tab.
 
 ## Related work
 
@@ -199,3 +203,103 @@ says how to write a plan.
 
 1. Phase 4: does a manager write grant on okayed plan docs replace
    Riker writing the repo copy?
+
+## Steps and their briefs
+
+Decided with the owner and built (phase 5 above). It changes "The plan
+file", "What each reader gets" and the TUI above where they differ.
+
+A step used to be one checklist line and a link, its what, where and why
+in its task's brief (`tasks.summary`), so the plan alone said what was
+planned, not what it meant. Now the plan composes the steps' briefs: each
+step's description lives in one place of its own, and every reader of
+the plan shows it under its step.
+
+### The plan file
+
+- `plan.md` holds any text the owner or the manager wants: the opening,
+  notes, links to the design. Design lives in its own doc, which the plan
+  links, decoupled from the steps.
+- One **Steps section**, between `<!-- riker:steps -->` and
+  `<!-- /riker:steps -->` (invisible when rendered, like the journal's
+  markers), holds the checklist. Riker reads steps only inside it;
+  headings inside it (slices, phases) are its sections. A plan without
+  the markers has no steps.
+- A made step's title links its brief, other links are outside work:
+
+  ```markdown
+  <!-- riker:steps -->
+  ## Slice 1: ingest
+
+  - [ ] [Poll issues](steps/412.md) [pr](https://github.com/o/r/pull/9)
+  - [ ] Decide on Linear
+
+    What to change
+    Read Linear's API and say whether it replaces issue polling.
+
+  <!-- /riker:steps -->
+  ```
+
+  `steps/N.md` is task N: Riker reads it where it read `task:N` (still
+  read, for older plans), and `gf` in vim opens it from the plan.
+- A step with no task yet, or whose work is only a URL outside Riker,
+  keeps its description as an indented body under its line, inside the
+  fence.
+
+### Step files
+
+- A planned task's brief is `RIKER_HOME/projects/<slug>/steps/N.md`, the
+  source of truth for its step. Only planned steps have one: a bucket's
+  task, and an open task no step links, keep `tasks.summary` as their
+  brief. A planned task's summary keeps only where it came from (the
+  thread, triage's words).
+- `new --step "<step text>"` makes the task and moves the step's indented
+  body out of the plan into its file, leaving the title's link.
+- `step <ref> --step "<step text>"` links an existing task into a step:
+  its file is written once from the step's body, else from the task's
+  summary.
+- A step file has no history: the file as it stands is the record, kept
+  after its work is done and after its step leaves the plan. The last
+  write wins.
+
+### Writes
+
+- The manager's `plan` move replaces the Steps section only, spliced
+  between the markers of the file as it is now, and a draft crosses only
+  when the Steps section changed since its base: the owner's edits to
+  prose never cross it. `plan --whole` writes the whole file and checks
+  the whole version, as before.
+- A planned task's brief file is written by the `brief` move, the owner's
+  edit-brief key ($EDITOR on the file) and the task's own agent (its own
+  file only, and that wakes the manager).
+- When anyone but its agent changes a step's brief after the agent
+  started, Riker leaves the agent a note with the new text (the record,
+  in the task's data) and types it into the live session, so the agent
+  steers now.
+- A task finishing wakes the manager with its `done` write-up (did,
+  decisions, learned, next), not one line. The manager adds an Outcome
+  paragraph under the step, keeps the brief, and makes `--next` items
+  steps or edits to later steps.
+
+### What each reader gets
+
+- **A task's brief**: its own step file whole, the other steps in its
+  section one line each with their state, the plan's opening and
+  outline, and where the plan and its step file are.
+- **The manager**: the plan with each open step's brief under its line;
+  a done step folded to its line and Outcome (the file holds the rest).
+- **A mirror** (phase 4): the plan with every brief expanded under its
+  step, addresses translated.
+- **The Plan tab**: each brief or indented body under its step,
+  collapsed to a `…` mark. Space toggles the step under the cursor,
+  `p,z` toggles all; done steps start collapsed; what is open is
+  remembered per project for the session.
+- **A planned task's own view** (its detail, `riker-tools task`): "From
+  the plan" (its step file) first, then "Came from".
+
+### Order
+
+Built after goals and briefs are retired (phase 3): both change
+`projectContext` and `managerSystem`. Phase 4 needs only the expanded
+briefs. Once built, the manager backfills each plan: it fences the Steps
+section and links each task with `step`, moving its summary to its file.

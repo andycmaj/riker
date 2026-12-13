@@ -75,9 +75,11 @@ export function movesHelp(
       const flags = Object.entries(spec.args)
         .filter(([name]) => name !== spec.positional)
         .map(([name, arg]) =>
-          arg.required
-            ? `--${name} <${arg.help}>`
-            : `[--${name} <${arg.help}>]`,
+          arg.flag
+            ? `[--${name}: ${arg.help}]`
+            : arg.required
+              ? `--${name} <${arg.help}>`
+              : `[--${name} <${arg.help}>]`,
         )
         .join(" ");
       return `- move ${verb}${positional}${flags ? ` ${flags}` : ""}: ${spec.help}`;

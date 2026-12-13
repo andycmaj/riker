@@ -49,10 +49,17 @@ import {
   planFile,
   revertPlan,
   planSeed,
+  linkStep,
+  stepBrief,
   writePlan,
+  writeStepFile,
+  writeSteps,
   type PlanRevert,
   type PlanWrite,
+  type StepLink,
 } from "./plan";
+import { queueWakes } from "./manager";
+import { noteRef } from "./task-notes";
 import { Drafts, editPending, sendPending } from "./outbound";
 import * as repos from "./repos";
 import type { PathNeed } from "./repos";
@@ -416,12 +423,18 @@ export class Desk {
     return briefEditable(taskId);
   }
 
-  // `force`: its own chat agent, on the owner's word, after it started.
+  // `force`: its own chat agent, on the owner's word, after it started. A
+  // task with a step brief has its file rewritten instead, at any time
+  // (writeStepBrief); `own` says its own agent wrote it.
   editBrief(
     taskId: number,
     text: string,
-    opts: { force?: boolean } = {},
+    opts: { force?: boolean; by?: string; own?: boolean } = {},
   ): boolean {
+    const task = store.getTask(taskId);
+    if (task && stepBrief(task)) {
+      return this.writeStepBrief(task, text, opts.by ?? "you", opts.own);
+    }
     if (!text.trim() || (!opts.force && !this.briefEditable(taskId))) {
       return false;
     }
@@ -429,6 +442,77 @@ export class Desk {
       store.updateTask(taskId, { summary: text.trim() }),
     );
     return true;
+  }
+
+  // A planned task's brief: its step's file (core/plan.ts), or null.
+  stepBrief(taskId: number): { file: string; text: string } | null {
+    const task = store.getTask(taskId);
+    return task ? stepBrief(task) : null;
+  }
+
+  // A step's brief rewritten. Its own agent's rewrite wakes the manager to
+  // read it against the plan; anyone else's, once the agent has started,
+  // reaches the agent: a note holding the new text, and a line typed into
+  // its session when it runs, so it steers now.
+  private writeStepBrief(
+    task: TaskRow,
+    text: string,
+    by: string,
+    own = false,
+  ): boolean {
+    const project = task.project_id ? store.getProject(task.project_id) : null;
+    const had = stepBrief(task);
+    if (!project || !had || !text.trim()) {
+      return false;
+    }
+    if (had.text === text.trim()) {
+      return true;
+    }
+    const ref = store.taskRef(task.id);
+    return this.cannot(
+      "brief",
+      "a step's brief is a file with no history",
+      () => {
+        writeStepFile(project, task.id, text);
+        store.addTurn({
+          taskId: task.id,
+          role: TurnRole.trigger,
+          body: `${by} rewrote its step's brief (${had.file})`,
+        });
+        const manager = store.managerOf(project.id);
+        if (own) {
+          if (manager?.status === TaskStatus.open) {
+            queueWakes(
+              new Map([
+                [manager.id, [`${ref}'s agent rewrote its step's brief`]],
+              ]),
+              Date.now(),
+            );
+          }
+          return true;
+        }
+        if (!store.latestSession(task.id)) {
+          return true;
+        }
+        const note = this.leaveNote(
+          task.id,
+          `Your step's brief (${had.file}) was rewritten by ${by}. It now reads:\n\n${text.trim()}`,
+          by,
+          null,
+        );
+        if (
+          task.status === TaskStatus.open &&
+          this.drivers.for(task).isLive(task)
+        ) {
+          void this.say(
+            task.id,
+            `${by} rewrote your step's brief (${had.file}; note ${noteRef(note.id)} holds it). Read it again and steer by it from here:\n\n${text.trim()}`,
+            by,
+          );
+        }
+        return true;
+      },
+    );
   }
 
   // ── the task's agent ──────────────────────────────────────────────────
@@ -1427,17 +1511,25 @@ export class Desk {
   // A whole new plan, drafted from version `base`. Its manager hears of a
   // rewrite it did not make; one drafted from an older version lands as a
   // task for the owner instead (core/plan.ts).
+  // `steps`: the text is the Steps section only, laid into the plan as it
+  // is now (writeSteps).
   writePlan(
     projectId: number,
     text: string,
     by: string,
     base: number,
+    opts: { steps?: boolean } = {},
   ): PlanWrite | null {
     const project = store.getProject(projectId);
     if (!project) {
       return null;
     }
-    const wrote = writePlan(project, text, by, base);
+    const wrote = (opts.steps ? writeSteps : writePlan)(
+      project,
+      text,
+      by,
+      base,
+    );
     const manager = store.managerOf(projectId);
     const rewrote = wrote.ok && wrote.version.n !== base;
     if (rewrote && manager && !by.startsWith("manager ")) {
@@ -1448,6 +1540,47 @@ export class Desk {
       });
     }
     return wrote;
+  }
+
+  // Links a task into a step of its project's plan: the step's title links
+  // the task's brief file, written from the step's body or the task's
+  // summary, and a summary moved there leaves the task (core/plan.ts).
+  linkStep(
+    taskId: number,
+    words: string,
+    by: string,
+    brief?: string,
+  ): StepLink {
+    const task = store.getTask(taskId);
+    const project = task?.project_id ? store.getProject(task.project_id) : null;
+    if (!task || !project) {
+      return {
+        ok: false,
+        why: `${task ? store.taskRef(task.id) : "that task"} is in no project: put it in one first (move project)`,
+      };
+    }
+    return this.cannot(
+      "step",
+      "a step's brief is a file with no history",
+      () => {
+        const linked = linkStep(project, task, words, by, brief);
+        if (!linked.ok) {
+          return linked;
+        }
+        if (linked.from === "summary") {
+          store.updateTask(task.id, { summary: "" });
+        }
+        const manager = store.managerOf(project.id);
+        if (manager && !by.startsWith("manager ")) {
+          store.addTurn({
+            taskId: manager.id,
+            role: TurnRole.trigger,
+            body: `${by} linked ${store.taskRef(task.id)} into the step "${words}" (plan version ${linked.version.n}).`,
+          });
+        }
+        return linked;
+      },
+    );
   }
 
   // Version `n` of the plan put back as a new version. Its manager hears of

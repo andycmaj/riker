@@ -853,7 +853,9 @@ function moveCommand(verb: string) {
     args[name] =
       name === spec.positional
         ? { type: "positional", required, description: arg.help }
-        : { type: "string", required, description: arg.help };
+        : arg.flag
+          ? { type: "boolean", description: arg.help }
+          : { type: "string", required, description: arg.help };
   }
   return defineCommand({
     meta: { name: verb, description: spec.help },
@@ -869,7 +871,7 @@ function moveCommand(verb: string) {
       const values: Record<string, string> = {};
       for (const name of Object.keys(args)) {
         const value = given[name];
-        if (value !== undefined && value !== "") {
+        if (value !== undefined && value !== "" && value !== false) {
           values[name] = String(value);
         }
       }

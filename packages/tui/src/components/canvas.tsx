@@ -87,6 +87,8 @@ import {
   ProjectTabBar,
   setProjectTab,
   stepTask,
+  toggleAllSteps,
+  toggleStep,
 } from "./plan-tab";
 import { ActionCard, ChatTurn } from "./chat-turn";
 import { ChatBubbles, talksInBubbles } from "./chat-bubbles";
@@ -288,6 +290,10 @@ export function Canvas(props: {
           scrollRef?.scrollTo(scrollRef.scrollHeight),
         ),
         [Commands.OPEN]: openStep,
+        [Commands.PLAN_FOLD_ALL]: () => {
+          const p = shownPlan();
+          return p && toggleAllSteps(p.reading, p.id) ? undefined : false;
+        },
         [Commands.SCROLL_PAGEDOWN]: () => scrollRef?.scrollBy(0.8, "viewport"),
         [Commands.SCROLL_PAGEUP]: () => scrollRef?.scrollBy(-0.8, "viewport"),
         [Commands.BACK_TO_RAIL]: leave,
@@ -295,6 +301,10 @@ export function Canvas(props: {
         [Commands.CANVAS_TAB_2]: () => showTab(TaskTab.notes),
         [Commands.CANVAS_TAB_3]: () => showTab(TaskTab.updates),
         [Commands.CANVAS_UNFOLD]: () => {
+          const p = shownPlan();
+          if (p) {
+            return toggleStep(p.reading, p.id) ? undefined : false;
+          }
           const t = task();
           if (!t || !tabbed() || tabFor(riker, t.id) !== TaskTab.updates) {
             return false;

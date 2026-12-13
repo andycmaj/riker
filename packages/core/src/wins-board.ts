@@ -311,5 +311,9 @@ export function eventWords(e: TaskEventRow): string {
       return "agent finished";
     case TaskEventKind.ended:
       return "session ended";
+    case TaskEventKind.blocked:
+      return e.detail ? `blocked by ${e.detail}` : "blocked";
+    case TaskEventKind.unblocked:
+      return "unblocked";
   }
 }

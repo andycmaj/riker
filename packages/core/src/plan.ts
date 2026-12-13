@@ -368,6 +368,24 @@ export function outline(plan: Plan): string {
     .join("\n");
 }
 
+// The step that links a task: by `task:N`, or by the URL of a Subject the
+// task holds, closed or not (a merged PR's task has closed by then).
+export function stepFor(plan: Plan, task: TaskRow): PlanStep | undefined {
+  const me = taskNode(task.id);
+  let held: Set<string> | null = null;
+  const holds = (address: string): boolean => {
+    const key = subjectKey(address);
+    if (!key) {
+      return false;
+    }
+    held ??= new Set(store.edgesOfTask(task.id).map((e) => e.to_key));
+    return held.has(key);
+  };
+  return plan.steps.find((s) =>
+    s.addresses.some((a) => a === me || (!TASK_ADDRESS.test(a) && holds(a))),
+  );
+}
+
 // The plan as a task in the project reads it: what the project is for, the
 // section that links the task, the outline, and where the rest is.
 export function planForTask(task: TaskRow, project: ProjectRow): string {
@@ -376,10 +394,7 @@ export function planForTask(task: TaskRow, project: ProjectRow): string {
     return "";
   }
   const plan = parsePlan(text);
-  const me = taskNode(task.id);
-  const mine = plan.steps.find((s) =>
-    s.addresses.some((a) => a === me || taskOfAddress(a)?.id === task.id),
-  );
+  const mine = stepFor(plan, task);
   const lines = text.split("\n");
   const section = mine
     ? [...plan.sections]

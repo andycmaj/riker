@@ -606,7 +606,7 @@ export class Desk {
     const before = snapshot(taskId, day);
     return this.undos.trackAsync(
       () => {
-        taskClosed(taskId);
+        taskClosed(taskId, this.undos.by());
         return this.drivers.for(task).close(task);
       },
       (r) =>

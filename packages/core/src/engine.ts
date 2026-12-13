@@ -17,6 +17,7 @@ import { Drivers } from "./driver";
 import { checkMerge, checkMerges } from "./merge";
 import { ReviewMergeAct, settleMergedReviews } from "./review-merge";
 import { journalTick } from "./journal";
+import { dueWakes, queueWakes, wakeLines } from "./manager";
 import { errorMessage, logger } from "./log";
 import { count, measure, perfStart } from "./perf";
 import { recoverAtBoot } from "./lifecycle";
@@ -38,7 +39,13 @@ import {
   type Triaged,
   type TriageEffect,
 } from "./plugins";
-import { AgentState, SessionKind, type TaskRow } from "./types";
+import {
+  AgentState,
+  SessionKind,
+  TaskStatus,
+  TurnRole,
+  type TaskRow,
+} from "./types";
 
 export type { ConnectorState, ConnectorStatus } from "./plugins";
 
@@ -63,6 +70,7 @@ export interface EngineOptions {
 }
 
 const EVENTS_CURSOR = "actions.events";
+const WAKE_CURSOR = "manager.wake.events";
 
 // task_events kinds that are action triggers: an agent's finished work
 // (sessions.result, set only by workFinished) is ready for review.
@@ -241,6 +249,7 @@ export class Engine {
     this.timers.push(
       setInterval(() => {
         this.fireEventActions();
+        this.wakeManagers();
         void this.writeJournals();
         for (const id of this.turnEnds()) {
           void this.recheckMerge(id);
@@ -468,6 +477,39 @@ export class Engine {
     }
     store.kvSet(EVENTS_CURSOR, String(events.at(-1)!.id));
     return queued;
+  }
+
+  // Task events a plan's manager should hear, on their own cursor, held
+  // for one turn per batch (core/manager.ts); then the batches now due.
+  // The first look starts at the newest event. Returns the managers woken.
+  wakeManagers(at = Date.now()): number[] {
+    const cursor = store.kvGet(WAKE_CURSOR);
+    if (cursor === null) {
+      store.kvSet(WAKE_CURSOR, String(store.lastTaskEventId()));
+    } else {
+      const events = store.taskEventsAfter(Number(cursor));
+      if (events.length) {
+        queueWakes(wakeLines(events), at);
+        store.kvSet(WAKE_CURSOR, String(events.at(-1)!.id));
+      }
+    }
+    const woken: number[] = [];
+    for (const { managerId, reason } of dueWakes(at, (id) =>
+      this.pool.isRunning(id),
+    )) {
+      const manager = store.getTask(managerId);
+      if (!manager || manager.status !== TaskStatus.open) {
+        continue;
+      }
+      store.addTurn({
+        taskId: managerId,
+        role: TurnRole.trigger,
+        body: reason,
+      });
+      this.drivers.for(manager).wake(manager, reason);
+      woken.push(managerId);
+    }
+    return woken;
   }
 
   // Task events into project journals and stories (core/journal.ts), on

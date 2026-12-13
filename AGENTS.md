@@ -344,7 +344,7 @@ Tests live beside their package (`packages/<name>/test/`).
   unmapped repo is said on the task, never guessed; Start asks.
 - **Wins history is `task_events`** (triggers in `core/db.ts`, read by
   `core/wins-board.ts`): what happened to a task, kept after its columns
-  move on. The Board's tab 1 (`components/wins-tab.tsx`) shows a day's
+  move on; `blocked` and `unblocked` come from `task_blockers`. The Board's tab 1 (`components/wins-tab.tsx`) shows a day's
   Wins and what else got done (docs/rail-status-design.md, Wins).
 - **What an agent made is linked to its task by a hook** (`core/made.ts`):
   a coding session's PostToolUse `made` hook (`hookSettings`, matcher
@@ -508,7 +508,12 @@ Tests live beside their package (`packages/<name>/test/`).
   resumed session), asking as `manager RIKER-0000`, which `runMove` scopes
   to its project's tasks and the ones it made (`managerRefuses`,
   `MANAGER_DENIED`). It writes `projects.standing` (`project_standing`),
-  which the project's detail, Canvas and journal status show. The rail's
+  which the project's detail, Canvas and journal status show. A task its
+  plan links (`stepFor`) done, dropped, merged, blocked or unblocked wakes
+  it by `riker` (`engine.wakeManagers`, `wakeLines`): events within
+  `WAKE_BATCH_MS` of the first are one turn, the batch held in kv, and
+  one the manager made itself (its asker in the event's detail) wakes
+  nothing. The rail's
   project row wears its mark (`managerMark`, from the task's state and
   `updated_at`, never sessions, which every step bumps).
 - **A finished session is written up once** (`core/digests.ts`,

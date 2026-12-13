@@ -206,6 +206,8 @@ const EVENT_WORDS: Partial<Record<TaskEventKind, (e: TaskEventRow) => string>> =
     [TaskEventKind.finished]: (e) =>
       `agent finished${e.detail ? `: ${e.detail}` : ""}`,
     [TaskEventKind.ended]: () => "session ended",
+    [TaskEventKind.blocked]: () => "blocked",
+    [TaskEventKind.unblocked]: () => "unblocked",
   };
 
 export function renderLine(

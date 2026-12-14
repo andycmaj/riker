@@ -16,7 +16,6 @@ import {
   describeRule,
   inTimerFilter,
   kindWord,
-  parseWhen,
   rowWhen,
   TIMER_FILTERS,
   TimerFilter,
@@ -24,6 +23,7 @@ import {
   TimerStage,
   type TimerListRow,
 } from "@riker/core/timers";
+import { readLocally, type TimerReading } from "@riker/core/timer-words";
 import { TimerKind } from "@riker/core/types";
 import type { HelpCtx } from "../keymap";
 import type { Actions, Dialogs } from "./actions";
@@ -101,36 +101,89 @@ export function useTimersTab(opts: {
   const label = (r: TimerListRow) =>
     `${timerRef(r.timerId)} (${kindWord(r.kind)} on ${taskRef(r.taskId)})`;
 
-  const edit = (r: TimerListRow) => {
-    if (r.kind === TimerKind.schedule) {
-      opts.dialogs.show(() => (
-        <PromptModal
-          title={`New rule for ${label(r)}`}
-          hint="Days and a local time: daily 7am, weekdays 09:00, mon,thu 14:30."
-          initial={r.rule ?? ""}
-          onSubmit={(text) =>
-            attempt(() => {
-              const t = riker.desk.retime(r.timerId, { rule: text });
-              return `${timerRef(t.id)} ${describeRule(t.rule ?? text)}, next ${stamp(t.due_at)}`;
-            })
-          }
-          onClose={opts.dialogs.close}
-        />
-      ));
-      return;
-    }
+  // T,e: when, in the owner's words. Words the timers' own grammar reads
+  // ("2h", "weekdays 09:00") are read at once; anything else goes to the
+  // scheduler model (core/timer-words.ts). Either way the reading is said
+  // back for a yes before anything moves.
+  const edit = (r: TimerListRow, initial = "") => {
+    const schedule = r.kind === TimerKind.schedule;
     opts.dialogs.show(() => (
       <PromptModal
-        title={`Move ${label(r)}`}
-        hint={`Now ${stamp(r.at)}. How long from now (30m, 3h, 1d, 2w), or a date and time (2026-12-20T09:00).`}
-        onSubmit={(text) =>
-          attempt(() => {
-            const t = riker.desk.retime(r.timerId, {
-              at: parseWhen(text, riker.now()),
-            });
-            return `${timerRef(t.id)} now ${stamp(t.due_at)}`;
-          })
+        title={`When should ${label(r)} ${schedule ? "run" : "fire"}?`}
+        hint={
+          schedule
+            ? `Now ${r.rule ? describeRule(r.rule) : "a schedule"}. In your words: "every weekday at 9", "mondays and thursdays after lunch".`
+            : `Now ${stamp(r.at)}. In your words: "tomorrow after lunch", "friday morning", "in 3 hours".`
         }
+        initial={initial}
+        onSubmit={(text) => riker.spawn("readTimerWords", () => read(r, text))}
+        onClose={opts.dialogs.close}
+      />
+    ));
+  };
+
+  // Words the grammar reads are said back at once; others wait on the
+  // model under a dialog of their own, which Esc leaves (the answer is then
+  // dropped).
+  const read = async (r: TimerListRow, text: string) => {
+    const local = readLocally(r.kind, text, riker.now());
+    if (local) {
+      confirm(r, text, local);
+      return;
+    }
+    // The shell swaps a dialog only through close, so the answer closes
+    // this one first; `settled` keeps that close from reading as Esc.
+    let left = false;
+    let settled = false;
+    opts.dialogs.show(() => (
+      <ChoiceModal
+        title={`Reading "${truncate(text, 40)}"…`}
+        hint={`The scheduler model (${riker.desk.config().brain.schedulerModel || "haiku"}) is reading it; nothing changes until you say yes.`}
+        choices={[{ label: "Never mind", run: () => {} }]}
+        onClose={() => {
+          if (!settled) {
+            left = true;
+            opts.dialogs.close();
+          }
+        }}
+      />
+    ));
+    let reading: TimerReading | null = null;
+    let failed: unknown = null;
+    try {
+      reading = await riker.desk.readTimerWords(r.timerId, text);
+    } catch (err) {
+      failed = err;
+    }
+    settled = true;
+    if (left) {
+      return;
+    }
+    opts.dialogs.close();
+    if (reading) {
+      confirm(r, text, reading);
+    } else {
+      edit(r, text);
+      showToast(errorMessage(failed), 5000, "error");
+    }
+  };
+
+  const confirm = (r: TimerListRow, text: string, reading: TimerReading) => {
+    opts.dialogs.show(() => (
+      <ChoiceModal
+        title={`${timerRef(r.timerId)}: ${reading.said}?`}
+        hint={`You said "${text}"${reading.byModel ? ", read by the scheduler model" : ""}.`}
+        choices={[
+          {
+            label: "Yes",
+            run: () =>
+              attempt(() => {
+                const t = riker.desk.retimeTo(r.timerId, reading);
+                return `${timerRef(t.id)} now ${t.rule ? `${describeRule(t.rule)}, next ` : ""}${stamp(t.due_at)}`;
+              }),
+          },
+          { label: "No, say it again", run: () => edit(r, text) },
+        ]}
         onClose={opts.dialogs.close}
       />
     ));

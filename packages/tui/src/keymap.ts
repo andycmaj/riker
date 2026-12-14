@@ -1134,7 +1134,7 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       key: "T,e",
       cmd: Commands.TIMERS_EDIT,
       help: "change",
-      desc: "Timers: change when it fires (a schedule: its rule)",
+      desc: "Timers: change when it fires (a schedule: its rule), in your words",
       relevant: (c) => onTimer(c) && !c.timerRang,
     },
     {

@@ -553,7 +553,11 @@ Tests live beside their package (`packages/<name>/test/`).
   the owner opens it; an agent's own follow-up only wakes the agent. The Canvas header and the
   Inbox's `timers` filter show them. The Board's tab 7 (`g,T`,
   `components/timers-tab.tsx`, rows from `timerRows`) lists every one
-  set and every one still ringing. It changes one through the desk's
+  set and every one still ringing. `T,e` takes the owner's words: the
+  timers' own grammar is read at once, anything else by
+  `brain.schedulerModel` (`core/timer-words.ts`, also `retime --when`),
+  whose answer stands only if those parsers take it, and the tab says the
+  reading back for a yes. It changes one through the desk's
   `retime` and `snooze`, which the moves of those names run too, and
   cancels one with `cancelTimer` (`unschedule` for a follow-up or
   schedule; a reminder's task comes back). A moved timer keeps its id

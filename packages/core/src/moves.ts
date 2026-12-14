@@ -166,6 +166,17 @@ function ownTimer(store: Store, task: TaskRow, value: string): TimerRow {
 }
 
 // A timer's words (a rule, a time) that do not parse are the caller's to fix.
+async function timerArgAsync<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err instanceof TimerError) {
+      throw new MoveError(err.message);
+    }
+    throw err;
+  }
+}
+
 function timerArg<T>(fn: () => T): T {
   try {
     return fn();
@@ -615,16 +626,26 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   retime: {
     example: "RIKER-0012 --timer T3 --in 1d",
-    help: "Move one of the task's timers (--timer T3): a follow-up or reminder to --in or --at, a schedule to a new --rule",
+    help: "Move one of the task's timers (--timer T3): a follow-up or reminder to --in or --at, a schedule to a new --rule, or any of them --when in your words",
     task: true,
     args: {
       timer: { help: "the one to change (T3)", required: true },
       in: { help: "a follow-up or reminder: how long from now (30m, 3h, 1d)" },
       at: { help: "or when: an ISO date and time (2026-11-24T09:00)" },
       rule: { help: "a schedule: its new days and time (weekdays 09:00)" },
+      when: {
+        help: 'or in your words, read by the scheduler model: "tomorrow after lunch", "every weekday at 9"',
+      },
     },
-    run(desk, task, args) {
+    async run(desk, task, args) {
       const timer = ownTimer(desk.store, task!, args.timer);
+      if (args.when?.trim()) {
+        const reading = await timerArgAsync(() =>
+          desk.readTimerWords(timer.id, args.when),
+        );
+        const changed = timerArg(() => desk.retimeTo(timer.id, reading));
+        return `${timerRef(changed.id)}: ${ref(task)} ${timerLine(changed, desk.now())}`;
+      }
       if (args.in?.trim() && args.at?.trim()) {
         throw new MoveError("retime takes --in or --at, not both");
       }

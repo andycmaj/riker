@@ -160,6 +160,7 @@ import {
   type TaskRow,
   type TimerRow,
 } from "./types";
+import { readTimerWords, type TimerReading } from "./timer-words";
 import {
   addFollowup,
   addSchedule,
@@ -2279,6 +2280,26 @@ export class Desk {
       this.moveTimer(timer, at);
       return this.store.getTimer(timerId)!;
     });
+  }
+
+  // The owner's words for a timer's new time, read (core/timer-words.ts).
+  // Nothing changes until retime, after their yes.
+  async readTimerWords(timerId: number, text: string): Promise<TimerReading> {
+    const timer = this.pendingTimer(timerId);
+    return readTimerWords(timer, text, {
+      store: this.store,
+      seams: this.seams,
+      model: this.config().brain.schedulerModel || "haiku",
+      now: this.now(),
+    });
+  }
+
+  // A reading put on its timer.
+  retimeTo(timerId: number, reading: TimerReading): TimerRow {
+    return this.retime(
+      timerId,
+      reading.kind === "rule" ? { rule: reading.rule } : { at: reading.at },
+    );
   }
 
   // Pushed back: a follow-up or reminder by `byMs` from when it was due, a

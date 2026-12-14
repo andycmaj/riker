@@ -90,6 +90,9 @@ export interface RikerConfig {
     // A project's manager (core/manager.ts); unset or empty is
     // assistantModel.
     projectManagerModel?: string;
+    // Reads a timer's new time from the owner's words
+    // (core/timer-words.ts); unset or empty is haiku.
+    schedulerModel?: string;
   };
   // How many agents may be working at once, chat and coding alike. Past it,
   // chat turns Riker starts by itself and your coding Starts wait their turn;
@@ -221,6 +224,7 @@ export const DEFAULT_CONFIG: RikerConfig = {
     agentModel: "sonnet",
     assistantModel: "sonnet",
     assistantSimpleModel: "haiku",
+    schedulerModel: "haiku",
   },
   maxActiveAgents: 4,
   spend: { capEnabled: true, dailyUsd: 25 },

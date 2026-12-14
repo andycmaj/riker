@@ -208,7 +208,8 @@ The configuration file is `~/.riker/config.json`. Every key is optional. The
     "assistantModel": "sonnet",
     "assistantSimpleModel": "haiku",
     "assistantEffort": "",
-    "projectManagerModel": "sonnet"
+    "projectManagerModel": "sonnet",
+    "schedulerModel": "haiku"
   },
   "opener": "open",
   "maxActiveAgents": 4,
@@ -309,6 +310,12 @@ miss on the session that it reaches.
 that oversees one project) runs on. If it is unset, the manager uses
 `assistantModel`. A manager's session also keeps its model. If you change it,
 each manager starts a new session at its next turn.
+
+`brain.schedulerModel` (haiku by default) reads a timer's new time from your
+own words on the Board's Timers tab (`T,e`: "tomorrow after lunch", "every
+weekday at 9") and from `move retime --when`. Words Riker reads itself
+("3h", "weekdays 09:00") never reach it, and the tab says what it read back
+for your yes before anything moves.
 
 `triage.escalate` says what else can become a task without you. On GitHub,
 that is the listed notification reasons (by default, assigned to you, a

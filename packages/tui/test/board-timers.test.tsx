@@ -14,6 +14,8 @@ import type { Engine } from "@riker/core/engine";
 import { type Store, taskRef } from "@riker/core/store";
 import { fireDue, routeTimer, TimerFilter, timerRef } from "@riker/core/timers";
 import { Kind, TaskStatus, TimerKind, TimerState } from "@riker/core/types";
+import type { Brain, BrainCall } from "@riker/core/brain";
+import { localStamp, sayWhen } from "@riker/core/timer-words";
 import { setBoardTab } from "../src/components/board-tab";
 import { setTimersFilter } from "../src/components/timers-tab";
 import { BoardTab } from "../src/keymap";
@@ -38,10 +40,26 @@ afterEach(() => {
   }
 });
 
+// The scheduler model: each call kept, answered by the test's `answer`.
+let calls: BrainCall[] = [];
+let answer: (call: BrainCall) => unknown = () => null;
+const brain: Brain = async (call) => {
+  calls.push(call);
+  return {
+    text: "",
+    structured: answer(call),
+    sessionId: null,
+    durationMs: 1,
+    isError: false,
+  };
+};
+
 async function boot(seed: (engine: Engine) => void) {
+  calls = [];
+  answer = () => null;
   home = mkdtempSync(join(tmpdir(), "riker-board-timers-"));
   process.env.RIKER_HOME = home;
-  const engine = installFixture("demo");
+  const engine = installFixture("demo", { brain });
   store = engine.store;
   seed(engine);
   const setup = await testRender(() => <App engine={engine} />, {
@@ -61,8 +79,8 @@ async function boot(seed: (engine: Engine) => void) {
     for (const k of keys) {
       if (k === "return") {
         setup.mockInput.pressEnter();
-      } else if (k === "backspace") {
-        setup.mockInput.pressBackspace();
+      } else if (k === "escape") {
+        setup.mockInput.pressEscape();
       } else {
         pressKeys(setup.mockInput, k);
       }
@@ -120,46 +138,83 @@ test("lists every timer set: kind, task, when and note", () =>
     expect(frame()).not.toContain("Quarterly vendor");
   }));
 
-test("T,e moves a follow-up; ctrl+z puts it back", () =>
+// Tomorrow at this hour, the owner's time.
+function tomorrowAt(h: number): Date {
+  const d = new Date(TEST_NOW);
+  d.setDate(d.getDate() + 1);
+  d.setHours(h, 0, 0, 0);
+  return d;
+}
+
+test("T,e reads the owner's words, says them back, and moves on yes; ctrl+z puts it back", () =>
   withClock(TEST_NOW, async () => {
     let seeded!: ReturnType<typeof seedFollowup>;
-    const { press, type, line, engine } = await boot((e) => {
+    const { press, type, frame, line, engine } = await boot((e) => {
       seeded = seedFollowup(e);
+      answer = () => ({
+        ok: true,
+        at: localStamp(tomorrowAt(13)),
+      });
     });
+    const ref = timerRef(seeded.timer.id);
     await press("g,T", "T,e");
-    await type("2h");
+    expect(frame()).toContain(`When should ${ref}`);
+    await type("tomorrow after lunch");
+    expect(calls).toHaveLength(1);
+    expect(frame()).toContain(`${ref}: ${sayWhen(tomorrowAt(13))}?`);
+    expect(frame()).toContain("read by the scheduler");
+    // Nothing moves before the yes.
+    expect(store.getTimer(seeded.timer.id)!.due_at).toBe(seeded.timer.due_at);
+
+    await press("return");
     expect(store.getTimer(seeded.timer.id)!.due_at).toBe(
-      at(2 * HOUR).toISOString(),
+      tomorrowAt(13).toISOString(),
     );
-    expect(line(timerRef(seeded.timer.id), "follow-up")).toContain("in 2h");
+    expect(line(ref, "follow-up")).toContain("in 1d");
 
     expect((await engine.desk.run(engine.desk.undo())).ok).toBe(true);
     expect(store.getTimer(seeded.timer.id)!.due_at).toBe(seeded.timer.due_at);
   }));
 
-test("T,e on a schedule takes a rule; words it cannot read are a toast", () =>
+test("T,e on a schedule: its own grammar needs no model; No asks again; the model's no is a toast", () =>
   withClock(TEST_NOW, async () => {
     let id = 0;
     const { press, type, frame } = await boot((e) => {
       const task = e.desk.newTask("Standups", Kind.general);
       id = e.desk.schedule(task.id, "daily 00:01", "notes").id;
+      answer = () => ({
+        ok: false,
+        why: "a schedule is days of the week and a time, not every other week",
+      });
     });
     await press("g,T", "T,f", "T,f");
     expect(frame()).toContain("every day at 00:01");
+
     await press("T,e");
-    // The prompt opens on the rule as it is: clear it first.
-    for (let i = 0; i < 12; i++) {
-      await press("backspace");
-    }
-    await type("fortnightly 9am");
-    expect(frame()).toContain('"fortnightly" is neither');
+    await type("mon,thu 14:30");
+    expect(calls).toHaveLength(0);
+    expect(frame()).toContain("every mon,thu at 14:30 (next ");
+    expect(frame()).not.toContain("read by the scheduler");
+    // No, say it again: the prompt is back with their words in it.
+    await press("j", "return");
+    expect(frame()).toContain(`When should ${timerRef(id)}`);
+    expect(frame()).toContain("mon,thu 14:30");
+    await press("escape");
     expect(store.getTimer(id)!.rule).toBe("daily 00:01");
 
     await press("T,e");
-    for (let i = 0; i < 12; i++) {
-      await press("backspace");
-    }
+    await type("every other tuesday");
+    expect(calls).toHaveLength(1);
+    // The model's why, over the prompt back with their words: Esc takes
+    // the toast, then the prompt.
+    expect(frame()).toContain("not every other week");
+    expect(frame()).toContain("every other tuesday");
+    await press("escape", "escape");
+    expect(store.getTimer(id)!.rule).toBe("daily 00:01");
+
+    await press("T,e");
     await type("mon,thu 14:30");
+    await press("return");
     expect(store.getTimer(id)!.rule).toBe("mon,thu 14:30");
   }));
 

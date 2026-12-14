@@ -694,6 +694,8 @@ export const SpendRole = {
   digest: "digest",
   // A task's next step, when nothing written says it (core/next-step.ts).
   nextStep: "next-step",
+  // A timer's new time read from the owner's words (core/timer-words.ts).
+  scheduler: "scheduler",
   // The review activity generator's planted changes (fixtures gen).
   gen: "gen",
   other: "other",

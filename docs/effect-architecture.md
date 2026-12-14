@@ -83,6 +83,47 @@ exists, but the read model already gives Solid what it needs.
 Write and Edit), so it stays on plain functions over the store. It never
 builds the engine's layers.
 
+### Why the store stays synchronous
+
+The store's synchronous calls are what make it correct and what let the
+views read it, and making them async would buy nothing.
+
+- **Atomicity.** A synchronous call runs to completion, so a read and the
+  write it guards cannot be interleaved by anything else in the process.
+  The rule: never put an `await` between a read and the write it guards.
+  Read, decide and write inside one `Effect.sync` or one `batch()`
+  transaction (`BEGIN IMMEDIATE`, 69 callers), as the lifecycle
+  transitions do today. Where a write must follow a long `await` (a model
+  call, the owner's input), check a version instead: `WHERE version = ?`,
+  and retry or refuse when `changes() = 0`. Plans (a write names the
+  `plan_versions` row it was drafted from) and undo (it refuses when the
+  task changed since) already work this way. A task row's version does not
+  guard a rule across rows: `addEdge`'s "a PR is held by one open task"
+  reads `holderOf()` over other tasks' edges, so it stays inside one
+  synchronous call until it gets a design of its own.
+- **The views.** The TUI reads through the read model inside Solid
+  memos (`createMemo(() => reads.rail(...))` and about 30 more in
+  `context/riker.tsx`), re-run synchronously when a tracked table's
+  version moves. A memo cannot await; an async store would make each one
+  a resource with loading states and re-entrant refreshes.
+- **No gain.** On the owner's home (`riker-tools perf`), `read.task` is
+  0.3ms at p50 over 19k calls, `read.latestSession` 0.3ms over 111k, and
+  the heaviest, `read.rail`, 10ms at p50 and 53ms at most. There is no I/O
+  to overlap; bun:sqlite is synchronous underneath, and
+  `@effect/sql-sqlite-bun` only wraps the same calls and runs them one at
+  a time.
+
+What changes is the handle: the module-level `Database` becomes the `Db`
+service, opened and closed by its scope, and Effect code calls the store
+through `Effect.sync`. A `batch` that returns an Effect can fail with a
+tagged `DbLocked`.
+
+The cost of staying synchronous: while another process (a hook,
+riker-tools) holds the write lock, a write waits out `busy_timeout`
+(5000ms) on the event loop and the TUI freezes. An async wrapper blocks
+the same way. The fix is to keep engine writes off the TUI's thread, a
+follow-up in §5.
+
 ## 4. Proof: a spike on Bun 1.3.6 with effect 4.2.1
 
 The spike is in `~/.riker/work/423/effect-spike/` (`engine.ts`,
@@ -143,6 +184,14 @@ shippable, and each stage ends with `bun test`, lint and typecheck green.
 Leave the store, read model, rail, plan, triage rules, TUI components and
 `riker-tools` as plain functions. Effect calls them.
 
+Follow-up, with the headless engine: **engine writes off the TUI's
+thread.** Once the engine runs as its own process (`riker serve`, §9), its
+writes and their lock waits happen there, and the TUI reads and asks for
+moves over the bus, so a write lock held by a hook no longer freezes it.
+Until then, an engine in-process could do the same by running its writes
+in a Bun worker with its own connection. Do it in the daemon if the
+daemon comes first.
+
 ## 6. Costs
 
 - **Learning curve.** Generators, the error and requirement channels,
@@ -157,8 +206,8 @@ Leave the store, read model, rail, plan, triage rules, TUI components and
   and the TUI at a `ManagedRuntime` boundary is what limits the spread.
 - **Lint.** An Effect that is built and never yielded does nothing, which
   is Effect's floating promise. oxlint's type-aware rules do not know
-  this. Effect's language service plugin has a check for it in the editor; a `riker/*`
-  lint rule would need to catch it in CI.
+  this. Effect's language service plugin has a check for it in the
+  editor; a `riker/*` lint rule would need to catch it in CI.
 - **Size and start.** These are measured in §4: +0.5% binary, about
   +10ms per process start. Fiber overhead does not matter for an
   I/O-bound engine.

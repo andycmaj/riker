@@ -1152,6 +1152,13 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       relevant: onTimer,
     },
     {
+      key: "T,n",
+      cmd: Commands.TIMERS_NEW,
+      help: "new",
+      desc: "Timers: set a new follow-up, schedule or reminder on a task, in your words",
+      relevant: onTimers,
+    },
+    {
       key: "T,f",
       cmd: Commands.TIMERS_FILTER,
       help: "filter",

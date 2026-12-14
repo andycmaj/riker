@@ -312,8 +312,9 @@ that oversees one project) runs on. If it is unset, the manager uses
 each manager starts a new session at its next turn.
 
 `brain.schedulerModel` (haiku by default) reads a timer's new time from your
-own words on the Board's Timers tab (`T,e`: "tomorrow after lunch", "every
-weekday at 9") and from `move retime --when`. Words Riker reads itself
+own words on the Board's Timers tab (`T,n` sets a new one, `T,e` changes
+one: "tomorrow after lunch", "every weekday at 9") and from
+`move retime --when`. Words Riker reads itself
 ("3h", "weekdays 09:00") never reach it, and the tab says what it read back
 for your yes before anything moves.
 

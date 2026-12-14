@@ -553,7 +553,9 @@ Tests live beside their package (`packages/<name>/test/`).
   the owner opens it; an agent's own follow-up only wakes the agent. The Canvas header and the
   Inbox's `timers` filter show them. The Board's tab 7 (`g,T`,
   `components/timers-tab.tsx`, rows from `timerRows`) lists every one
-  set and every one still ringing. `T,e` takes the owner's words: the
+  set and every one still ringing. `T,n` sets a new one on a task (the
+  cursor row's to start with: its kind, when, its note, then a yes,
+  `desk.setTimer`), and `T,e` changes one; both take the owner's words: the
   timers' own grammar is read at once, anything else by
   `brain.schedulerModel` (`core/timer-words.ts`, also `retime --when`),
   whose answer stands only if those parsers take it, and the tab says the

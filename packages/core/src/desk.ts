@@ -2294,6 +2294,54 @@ export class Desk {
     });
   }
 
+  // The owner's words for a new timer of this kind on a task.
+  async readNewTimerWords(
+    taskId: number,
+    kind: TimerKind,
+    text: string,
+  ): Promise<TimerReading> {
+    return readTimerWords({ kind, task_id: taskId }, text, {
+      store: this.store,
+      seams: this.seams,
+      model: this.config().brain.schedulerModel || "haiku",
+      now: this.now(),
+    });
+  }
+
+  // A new timer from a reading: a follow-up or schedule with its note, or
+  // the task put away until then.
+  setTimer(
+    taskId: number,
+    kind: TimerKind,
+    reading: TimerReading,
+    note: string,
+    by = this.undos.by(),
+  ): TimerRow {
+    const task = this.store.getTask(taskId);
+    if (!task || task.kind === Kind.home || task.kind === Kind.manager) {
+      throw new TimerError(`no task ${taskRef(taskId)} to set it on`);
+    }
+    if (kind === TimerKind.schedule) {
+      if (reading.kind !== "rule") {
+        throw new TimerError("a schedule needs days and a time");
+      }
+      return this.schedule(taskId, reading.rule, note, by);
+    }
+    if (reading.kind !== "at") {
+      throw new TimerError(`a ${kindWord(kind)} fires once: give it a time`);
+    }
+    if (kind === TimerKind.followup) {
+      return this.followup(taskId, reading.at, note, by);
+    }
+    const at = reading.at.toISOString();
+    return this.onTask("remind", taskId, () => {
+      this.store.remindAt(taskId, at, by);
+      return this.store
+        .timersForTask(taskId)
+        .find((t) => t.kind === TimerKind.remind)!;
+    });
+  }
+
   // A reading put on its timer.
   retimeTo(timerId: number, reading: TimerReading): TimerRow {
     return this.retime(

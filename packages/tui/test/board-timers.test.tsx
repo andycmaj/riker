@@ -81,6 +81,8 @@ async function boot(seed: (engine: Engine) => void) {
         setup.mockInput.pressEnter();
       } else if (k === "escape") {
         setup.mockInput.pressEscape();
+      } else if (k === "backspace") {
+        setup.mockInput.pressBackspace();
       } else {
         pressKeys(setup.mockInput, k);
       }
@@ -95,12 +97,15 @@ async function boot(seed: (engine: Engine) => void) {
     await settle();
   };
   const frame = () => setup.captureCharFrame();
+  // The frame as one line, borders and wrapping gone: for words a dialog
+  // may wrap.
+  const flat = () => frame().replace(/[\s▏▕┃]+/g, " ");
   // The first line with every one of these words.
   const line = (...words: string[]) =>
     frame()
       .split("\n")
       .find((l) => words.every((w) => l.includes(w))) ?? "";
-  return { engine, press, type, frame, line };
+  return { engine, press, type, frame, flat, line };
 }
 
 // A task with a follow-up due before anything the demo set, so it is the
@@ -149,7 +154,7 @@ function tomorrowAt(h: number): Date {
 test("T,e reads the owner's words, says them back, and moves on yes; ctrl+z puts it back", () =>
   withClock(TEST_NOW, async () => {
     let seeded!: ReturnType<typeof seedFollowup>;
-    const { press, type, frame, line, engine } = await boot((e) => {
+    const { press, type, frame, flat, line, engine } = await boot((e) => {
       seeded = seedFollowup(e);
       answer = () => ({
         ok: true,
@@ -161,8 +166,9 @@ test("T,e reads the owner's words, says them back, and moves on yes; ctrl+z puts
     expect(frame()).toContain(`When should ${ref}`);
     await type("tomorrow after lunch");
     expect(calls).toHaveLength(1);
-    expect(frame()).toContain(`${ref}: ${sayWhen(tomorrowAt(13))}?`);
-    expect(frame()).toContain("read by the scheduler");
+    expect(frame()).toContain(`Change ${ref}?`);
+    expect(frame()).toContain(`${sayWhen(tomorrowAt(13))}. You said`);
+    expect(flat()).toContain("scheduler model.");
     // Nothing moves before the yes.
     expect(store.getTimer(seeded.timer.id)!.due_at).toBe(seeded.timer.due_at);
 
@@ -179,7 +185,7 @@ test("T,e reads the owner's words, says them back, and moves on yes; ctrl+z puts
 test("T,e on a schedule: its own grammar needs no model; No asks again; the model's no is a toast", () =>
   withClock(TEST_NOW, async () => {
     let id = 0;
-    const { press, type, frame } = await boot((e) => {
+    const { press, type, frame, flat } = await boot((e) => {
       const task = e.desk.newTask("Standups", Kind.general);
       id = e.desk.schedule(task.id, "daily 00:01", "notes").id;
       answer = () => ({
@@ -193,8 +199,9 @@ test("T,e on a schedule: its own grammar needs no model; No asks again; the mode
     await press("T,e");
     await type("mon,thu 14:30");
     expect(calls).toHaveLength(0);
+    expect(frame()).toContain(`Change ${timerRef(id)}?`);
     expect(frame()).toContain("every mon,thu at 14:30 (next ");
-    expect(frame()).not.toContain("read by the scheduler");
+    expect(flat()).not.toContain("scheduler model");
     // No, say it again: the prompt is back with their words in it.
     await press("j", "return");
     expect(frame()).toContain(`When should ${timerRef(id)}`);
@@ -280,4 +287,74 @@ test("a reminder that rang leads the list; T,s puts its task away again", () =>
     // Put away again, it no longer rings.
     expect(store.ringingTimers().has(taskId)).toBe(false);
     expect(line("Renew the zebra cert")).toContain("reminder");
+  }));
+
+test("T,n sets a schedule on the cursor row's task, in words the grammar reads", () =>
+  withClock(TEST_NOW, async () => {
+    let seeded!: ReturnType<typeof seedFollowup>;
+    const { press, type, frame } = await boot((e) => {
+      seeded = seedFollowup(e);
+      answer = () => null;
+    });
+    const ref = taskRef(seeded.task.id);
+    await press("g,T", "T,n");
+    expect(frame()).toContain("New timer: on which task?");
+    expect(frame()).toContain(ref);
+    await press("return");
+    expect(frame()).toContain(`New timer on ${ref}`);
+    await press("j", "return");
+    expect(frame()).toContain(`When? A new schedule on ${ref}`);
+    await type("weekdays 9am");
+    expect(frame()).toContain(`What should ${ref}'s agent do each time?`);
+    await type("standup notes");
+    expect(frame()).toContain(`New schedule on ${ref}?`);
+    expect(frame()).toContain("every weekday at 09:00 (next");
+    expect(frame()).toContain("Then: standup notes");
+    await press("return");
+    expect(calls).toHaveLength(0);
+    const set = store
+      .timersForTask(seeded.task.id)
+      .find((t) => t.kind === TimerKind.schedule);
+    expect(set).toMatchObject({
+      rule: "weekdays 09:00",
+      note: "standup notes",
+    });
+    expect(frame()).toContain("every weekday at 09:00 · standup notes");
+  }));
+
+test("T,n asks again for a task it cannot find, and reads a follow-up's time by the model", () =>
+  withClock(TEST_NOW, async () => {
+    let other = 0;
+    const { press, type, frame } = await boot((e) => {
+      seedFollowup(e);
+      other = e.desk.newTask("Renew the zebra cert", Kind.general).id;
+      answer = () => ({ ok: true, at: localStamp(tomorrowAt(13)) });
+    });
+    await press("g,T", "T,n");
+    for (let i = 0; i < 12; i++) {
+      await press("backspace");
+    }
+    await type("9999");
+    expect(frame()).toContain("No task 9999 to set it on");
+    // Esc takes the toast; the prompt is back with the words.
+    await press("escape");
+    expect(frame()).toContain("New timer: on which task?");
+    for (let i = 0; i < 4; i++) {
+      await press("backspace");
+    }
+    await type(String(other));
+    await press("return");
+    await type("tomorrow after lunch");
+    expect(calls).toHaveLength(1);
+    await type("check the renewal");
+    expect(frame()).toContain(`New follow-up on ${taskRef(other)}?`);
+    expect(frame()).toContain(`${sayWhen(tomorrowAt(13))}. You said`);
+    await press("return");
+    expect(store.timersForTask(other)).toMatchObject([
+      {
+        kind: TimerKind.followup,
+        due_at: tomorrowAt(13).toISOString(),
+        note: "check the renewal",
+      },
+    ]);
   }));

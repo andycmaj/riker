@@ -10,7 +10,7 @@ import { Commands } from "../commands";
 import { useRiker } from "../context/riker";
 import { useToast } from "../context/toast";
 import { errorMessage } from "@riker/core/log";
-import { taskRef } from "@riker/core/rows";
+import { parseTaskRef, taskRef } from "@riker/core/rows";
 import {
   DAY_MS,
   describeRule,
@@ -24,7 +24,7 @@ import {
   type TimerListRow,
 } from "@riker/core/timers";
 import { readLocally, type TimerReading } from "@riker/core/timer-words";
-import { TimerKind } from "@riker/core/types";
+import { Kind, TimerKind } from "@riker/core/types";
 import type { HelpCtx } from "../keymap";
 import type { Actions, Dialogs } from "./actions";
 import {
@@ -124,11 +124,17 @@ export function useTimersTab(opts: {
 
   // Words the grammar reads are said back at once; others wait on the
   // model under a dialog of their own, which Esc leaves (the answer is then
-  // dropped).
-  const read = async (r: TimerListRow, text: string) => {
-    const local = readLocally(r.kind, text, riker.now());
+  // dropped). A refusal is a toast over the words' prompt again.
+  const readThen = async (
+    kind: TimerKind,
+    text: string,
+    ask: () => Promise<TimerReading>,
+    retry: () => void,
+    then: (reading: TimerReading) => void,
+  ) => {
+    const local = readLocally(kind, text, riker.now());
     if (local) {
-      confirm(r, text, local);
+      then(local);
       return;
     }
     // The shell swaps a dialog only through close, so the answer closes
@@ -151,7 +157,7 @@ export function useTimersTab(opts: {
     let reading: TimerReading | null = null;
     let failed: unknown = null;
     try {
-      reading = await riker.desk.readTimerWords(r.timerId, text);
+      reading = await ask();
     } catch (err) {
       failed = err;
     }
@@ -161,18 +167,160 @@ export function useTimersTab(opts: {
     }
     opts.dialogs.close();
     if (reading) {
-      confirm(r, text, reading);
+      then(reading);
     } else {
-      edit(r, text);
+      retry();
       showToast(errorMessage(failed), 5000, "error");
     }
+  };
+
+  const read = (r: TimerListRow, text: string) =>
+    readThen(
+      r.kind,
+      text,
+      () => riker.desk.readTimerWords(r.timerId, text),
+      () => edit(r, text),
+      (reading) => confirm(r, text, reading),
+    );
+
+  // T,n: a new timer. Which task (the cursor row's to start with), which
+  // kind, when in the owner's words, what to do then, and a yes.
+  const create = (initial = "") => {
+    const r = row();
+    opts.dialogs.show(() => (
+      <PromptModal
+        title="New timer: on which task?"
+        hint="Its ref, as RIKER-0012 or 12."
+        initial={initial || (r ? taskRef(r.taskId) : "")}
+        onSubmit={(text) => {
+          const id = parseTaskRef(text) ?? (Number(text) || null);
+          const task = id ? riker.task(id) : null;
+          if (!task || task.kind === Kind.home || task.kind === Kind.manager) {
+            showToast(`No task ${text} to set it on`, 4000, "error");
+            create(text);
+            return;
+          }
+          pickKind(task.id);
+        }}
+        onClose={opts.dialogs.close}
+      />
+    ));
+  };
+
+  const pickKind = (taskId: number) => {
+    const pick = (label: string, kind: TimerKind) => ({
+      label,
+      run: () => askWhen(taskId, kind),
+    });
+    opts.dialogs.show(() => (
+      <ChoiceModal
+        title={`New timer on ${taskRef(taskId)}`}
+        hint={riker.task(taskId)?.title}
+        choices={[
+          pick(
+            "Follow-up: once, waking its agent with a note",
+            TimerKind.followup,
+          ),
+          pick(
+            "Schedule: every time its days and time come round",
+            TimerKind.schedule,
+          ),
+          pick("Reminder: put the task away until then", TimerKind.remind),
+        ]}
+        onClose={opts.dialogs.close}
+      />
+    ));
+  };
+
+  const askWhen = (taskId: number, kind: TimerKind, initial = "") => {
+    const schedule = kind === TimerKind.schedule;
+    opts.dialogs.show(() => (
+      <PromptModal
+        title={`When? A new ${kindWord(kind)} on ${taskRef(taskId)}`}
+        hint={
+          schedule
+            ? 'In your words: "every weekday at 9", "mondays and thursdays after lunch".'
+            : 'In your words: "tomorrow after lunch", "friday morning", "in 3 hours".'
+        }
+        initial={initial}
+        onSubmit={(text) =>
+          riker.spawn("readTimerWords", () =>
+            readThen(
+              kind,
+              text,
+              () => riker.desk.readNewTimerWords(taskId, kind, text),
+              () => askWhen(taskId, kind, text),
+              (reading) =>
+                kind === TimerKind.remind
+                  ? confirmNew(taskId, kind, text, reading, "")
+                  : askNote(taskId, kind, text, reading),
+            ),
+          )
+        }
+        onClose={opts.dialogs.close}
+      />
+    ));
+  };
+
+  const askNote = (
+    taskId: number,
+    kind: TimerKind,
+    text: string,
+    reading: TimerReading,
+  ) => {
+    opts.dialogs.show(() => (
+      <PromptModal
+        title={`What should ${taskRef(taskId)}'s agent do ${kind === TimerKind.schedule ? "each time" : "then"}?`}
+        hint={`${reading.said}. The note it wakes with.`}
+        onSubmit={(note) => confirmNew(taskId, kind, text, reading, note)}
+        onClose={opts.dialogs.close}
+      />
+    ));
+  };
+
+  const confirmNew = (
+    taskId: number,
+    kind: TimerKind,
+    text: string,
+    reading: TimerReading,
+    note: string,
+  ) => {
+    opts.dialogs.show(() => (
+      <ChoiceModal
+        title={`New ${kindWord(kind)} on ${taskRef(taskId)}?`}
+        hint={[
+          `${reading.said}. You said "${text}"${reading.byModel ? ", read by the scheduler model" : ""}.`,
+          note ? `Then: ${note}` : null,
+          kind === TimerKind.remind
+            ? "The task leaves the rail until then."
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        choices={[
+          {
+            label: "Yes",
+            run: () =>
+              attempt(() => {
+                const t = riker.desk.setTimer(taskId, kind, reading, note);
+                return `${timerRef(t.id)} set on ${taskRef(taskId)}: ${t.rule ? `${describeRule(t.rule)}, next ` : ""}${stamp(t.due_at)}`;
+              }),
+          },
+          {
+            label: "No, say it again",
+            run: () => askWhen(taskId, kind, text),
+          },
+        ]}
+        onClose={opts.dialogs.close}
+      />
+    ));
   };
 
   const confirm = (r: TimerListRow, text: string, reading: TimerReading) => {
     opts.dialogs.show(() => (
       <ChoiceModal
-        title={`${timerRef(r.timerId)}: ${reading.said}?`}
-        hint={`You said "${text}"${reading.byModel ? ", read by the scheduler model" : ""}.`}
+        title={`Change ${timerRef(r.timerId)}?`}
+        hint={`${reading.said}. You said "${text}"${reading.byModel ? ", read by the scheduler model" : ""}.`}
         choices={[
           {
             label: "Yes",
@@ -331,6 +479,12 @@ export function useTimersTab(opts: {
     ),
     [Commands.TIMERS_SNOOZE]: onRow(snooze),
     [Commands.TIMERS_CANCEL]: onRow(cancel),
+    [Commands.TIMERS_NEW]: () => {
+      if (!opts.active()) {
+        return false;
+      }
+      create();
+    },
     [Commands.TIMERS_FILTER]: () => {
       if (!opts.active()) {
         return false;
@@ -428,7 +582,7 @@ function TimersView(props: {
             count: props.counts.get(f.filter) ?? 0,
             on: f.filter === props.filter,
           }))}
-          hint={`${key(Commands.TIMERS_FILTER)} next · ${key(Commands.TIMERS_EDIT)} change · ${key(Commands.TIMERS_SNOOZE)} snooze · ${key(Commands.TIMERS_CANCEL)} cancel`}
+          hint={`${key(Commands.TIMERS_FILTER)} next · ${key(Commands.TIMERS_NEW)} new · ${key(Commands.TIMERS_EDIT)} change · ${key(Commands.TIMERS_SNOOZE)} snooze · ${key(Commands.TIMERS_CANCEL)} cancel`}
           onPill={props.onPill}
         />
       </box>
@@ -437,7 +591,7 @@ function TimersView(props: {
         fallback={
           <text fg={theme.textMuted}>
             {props.total === 0
-              ? "Nothing set. t,r puts a task away until a day; move followup and move schedule set the others."
+              ? `Nothing set. ${key(Commands.TIMERS_NEW)} sets a follow-up, schedule or reminder on a task, in your words.`
               : "Nothing under this filter. The next one cycles back to all."}
           </text>
         }

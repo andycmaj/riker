@@ -103,10 +103,16 @@ interface Answer {
   why?: string;
 }
 
-function prompt(timer: TimerRow, text: string, now: Date): string {
+// The timer the words are for: one already set, or a new one of a kind on
+// a task (no due_at yet).
+export type WordsFor = Pick<TimerRow, "kind" | "task_id"> &
+  Partial<Pick<TimerRow, "due_at" | "rule" | "note">>;
+
+function prompt(timer: WordsFor, text: string, now: Date): string {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const current =
-    timer.kind === TimerKind.schedule && timer.rule
+  const current = !timer.due_at
+    ? "new, not set yet"
+    : timer.kind === TimerKind.schedule && timer.rule
       ? `rule "${timer.rule}"`
       : `due ${localStamp(new Date(timer.due_at))}`;
   return [
@@ -122,7 +128,7 @@ function prompt(timer: TimerRow, text: string, now: Date): string {
 // What the owner's words mean for this timer. Throws TimerError, in words
 // to show them, when neither the parsers nor the model can place it.
 export async function readTimerWords(
-  timer: TimerRow,
+  timer: WordsFor,
   text: string,
   opts: {
     store: Store;

@@ -142,6 +142,7 @@ export const Commands = {
   TIMERS_SNOOZE: "timers.snooze",
   TIMERS_CANCEL: "timers.cancel",
   TIMERS_FILTER: "timers.filter",
+  TIMERS_NEW: "timers.new",
   DOCUMENTS_EXPAND: "documents.expand",
   DOCUMENTS_KIND: "documents.kind",
   DOCUMENTS_PROJECT: "documents.project",

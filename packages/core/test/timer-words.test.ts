@@ -7,7 +7,13 @@ import { Engine } from "../src/engine";
 import { type Store, taskRef } from "../src/store";
 import { localStamp } from "../src/timer-words";
 import { timerRef } from "../src/timers";
-import { Kind, SpendRole, type TimerRow } from "../src/types";
+import {
+  Kind,
+  SpendRole,
+  TaskStatus,
+  TimerKind,
+  type TimerRow,
+} from "../src/types";
 import type { BrainCall } from "../src/brain";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
@@ -153,5 +159,77 @@ describe("other words", () => {
     });
     expect(out.ok).toBe(true);
     expect(store.getTimer(follow.id)!.due_at).toBe(tomorrowAt(9).toISOString());
+  });
+});
+
+describe("a new timer", () => {
+  test("reads words for a kind not yet set, and sets it on yes", async () => {
+    const task = engine.desk.newTask("Renew the cert", Kind.general);
+    answer = { ok: true, at: localStamp(tomorrowAt(13)) };
+    const reading = await engine.desk.readNewTimerWords(
+      task.id,
+      TimerKind.followup,
+      "tomorrow after lunch",
+    );
+    expect(calls[0]!.prompt).toContain("a follow-up, new, not set yet");
+    expect(store.timersForTask(task.id)).toEqual([]);
+
+    const t = engine.desk.setTimer(
+      task.id,
+      TimerKind.followup,
+      reading,
+      "check the renewal went through",
+    );
+    expect(t).toMatchObject({
+      kind: TimerKind.followup,
+      due_at: tomorrowAt(13).toISOString(),
+      note: "check the renewal went through",
+      by: "you",
+    });
+  });
+
+  test("a schedule takes a rule, a reminder puts its task away; ctrl+z undoes", async () => {
+    const task = engine.desk.newTask("Standups", Kind.general);
+    const rule = await engine.desk.readNewTimerWords(
+      task.id,
+      TimerKind.schedule,
+      "weekdays 9am",
+    );
+    const s = engine.desk.setTimer(task.id, TimerKind.schedule, rule, "notes");
+    expect(s.rule).toBe("weekdays 09:00");
+
+    const at = await engine.desk.readNewTimerWords(
+      task.id,
+      TimerKind.remind,
+      "2d",
+    );
+    const r = engine.desk.setTimer(task.id, TimerKind.remind, at, "");
+    expect(r.kind).toBe(TimerKind.remind);
+    expect(store.getTask(task.id)).toMatchObject({
+      status: TaskStatus.later,
+      remind_at: r.due_at,
+    });
+    expect(calls).toHaveLength(0);
+
+    expect((await engine.desk.run(engine.desk.undo())).ok).toBe(true);
+    expect(store.getTask(task.id)!.status).toBe(TaskStatus.open);
+    expect(store.timersForTask(task.id).map((t) => t.kind)).toEqual([
+      TimerKind.schedule,
+    ]);
+  });
+
+  test("refuses a reading of the wrong shape, and Home", async () => {
+    const task = engine.desk.newTask("t", Kind.general);
+    const once = await engine.desk.readNewTimerWords(
+      task.id,
+      TimerKind.followup,
+      "3h",
+    );
+    expect(() =>
+      engine.desk.setTimer(task.id, TimerKind.schedule, once, "x"),
+    ).toThrow("a schedule needs days and a time");
+    expect(() =>
+      engine.desk.setTimer(store.homeTask().id, TimerKind.followup, once, "x"),
+    ).toThrow("to set it on");
   });
 });

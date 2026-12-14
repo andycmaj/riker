@@ -801,7 +801,10 @@ read them, not your memory of v3.
   and the drivers. Code they reach takes `this.runner`, never
   `setInterval`, `setTimeout` or `void promise`. `plainRunner()` is
   today's timers; `engineLayer` (`core/engine-layer.ts`) forks each into
-  a `FiberSet` in its scope.
+  a `FiberSet` in its scope. The moves watch, the tmux tick and the
+  due-timers look are on it; the rest of `Engine.start`'s `setInterval`s
+  (`this.timers`) and the connectors' `every` move one at a time, each
+  with a test, and the start-up call beside a loop stays as it is.
 - **A seam is a service.** `class Brain extends Context.Service<Brain,
   BrainFn>()("riker/Brain")`, with a `live` layer that reads today's
   global and a `layer(impl)` that sets it (`setBrain`, `setMux`, `useDb`)
@@ -829,9 +832,12 @@ read them, not your memory of v3.
   ```
 
   `engineTest(mux)` uses `freshHome()`'s config and database and
-  `fakeBrain()`'s brain, so those still run in `beforeEach`. Wait for a
-  promise with `yield* Effect.promise(() => p)`, and use plain `expect`.
-  Never `Bun.sleep` in an Effect test.
+  `fakeBrain()`'s brain, so those (and `setMux(fake)`) still run in
+  `beforeEach`; `packages/core/test/engine-timers.test.ts` is a whole
+  file to copy. The layer has started the engine before the body runs,
+  so its start-up work is done: make tasks, moves and timers inside the
+  body. Wait for a promise with `yield* Effect.promise(() => p)`, and use
+  plain `expect`. Never `Bun.sleep` in an Effect test.
 
 Gotchas:
 
@@ -842,7 +848,8 @@ Gotchas:
   deeper down is not counted, so move it onto the runner.
 - `TestClock` moves Effect's clock only. `Date.now()`, `Bun.sleep` and
   SQLite's `'now'` do not move, so `frozenClock()`/`withClock()` still
-  name the date.
+  name the date. A loop that reads `new Date()` (the due-timers look)
+  needs both moved: `advanceClock(ms)`, then `TestClock.adjust(ms)`.
 - A forked loop's first step is scheduled, not run inline. `every`
   delays its first run by `ms`, as `setInterval` does.
 - An Effect that is built and never yielded does nothing. oxlint's promise

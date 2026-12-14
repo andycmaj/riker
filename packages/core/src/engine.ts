@@ -4,6 +4,13 @@
 // drain and the tmux watch. The owner's moves themselves live on its desk.
 
 import { advisorDue, runAdvisor } from "./advisor";
+import {
+  failedLine,
+  markAutoFailed,
+  readyStep,
+  startedLine,
+  type StepVerdict,
+} from "./auto-start";
 import { runDocPass } from "./doc-pass";
 import { indexInBackground } from "./knowledge-search";
 import { AgentPool, type CodingLaunch } from "./agents";
@@ -17,10 +24,17 @@ import { Drivers } from "./driver";
 import { checkMerge, checkMerges } from "./merge";
 import { ReviewMergeAct, settleMergedReviews } from "./review-merge";
 import { journalTick } from "./journal";
-import { dueWakes, queueWakes, wakeLines, wakesPending } from "./manager";
+import {
+  dueWakes,
+  queueWakes,
+  wakeLines,
+  wakePendingFor,
+  wakesPending,
+} from "./manager";
+import { parsePlan, readPlan, stepFor } from "./plan";
 import { errorMessage, logger } from "./log";
 import { count, measure, perfStart } from "./perf";
-import { recoverAtBoot } from "./lifecycle";
+import { holdForStart, recoverAtBoot } from "./lifecycle";
 import { drainMoves, runMove, type MoveOutcome } from "./moves";
 import * as projects from "./projects";
 import * as store from "./store";
@@ -41,9 +55,12 @@ import {
 } from "./plugins";
 import {
   AgentState,
+  ProjectEventKind,
   SessionKind,
+  TaskEventKind,
   TaskStatus,
   TurnRole,
+  type ProjectRow,
   type TaskRow,
 } from "./types";
 
@@ -71,6 +88,18 @@ export interface EngineOptions {
 
 const EVENTS_CURSOR = "actions.events";
 const WAKE_CURSOR = "manager.wake.events";
+const AUTO_CURSOR = "auto.events";
+const AUTO_PROJECTS_CURSOR = "auto.projects";
+
+// What may move a plan forward: a step done or dropped, unblocked, its
+// agent finished or its session over.
+const AUTO_KINDS: ReadonlySet<string> = new Set([
+  TaskEventKind.done,
+  TaskEventKind.dropped,
+  TaskEventKind.unblocked,
+  TaskEventKind.finished,
+  TaskEventKind.ended,
+]);
 
 // task_events kinds that are action triggers: an agent's finished work
 // (sessions.result, set only by workFinished) is ready for review.
@@ -239,6 +268,7 @@ export class Engine {
       log.error("plan upkeep failed", { error: errorMessage(err) });
     }
     this.recoverSessions();
+    this.checkAllAuto();
     void this.reconcile();
     this.timers.push(
       setInterval(() => {
@@ -454,6 +484,7 @@ export class Engine {
           } catch (err) {
             log.error("manager wake failed", { error: errorMessage(err) });
           }
+          void this.autoStartTick();
           return dataVersion();
         });
         if (v === seen || this.draining) {
@@ -539,6 +570,190 @@ export class Engine {
       woken.push(managerId);
     }
     return woken;
+  }
+
+  // ── a plan that starts its next step (core/auto-start.ts) ────────────
+  //
+  // A project is checked after something moved its plan: a task its plan
+  // links done, dropped, unblocked, finished or ended, the owner turning
+  // auto-start on, and Riker's start. Never on a timer. A check waits while
+  // the project's manager has a turn running or a wake held, so it reads
+  // the plan as that turn left it. One start per check; a project whose
+  // check found no free slot is checked again when any session ends.
+
+  private autoDue = new Set<number>();
+  private slotWait = new Set<number>();
+  private autoBusy = false;
+
+  // Every project with auto-start on, checked once: at Riker's start.
+  checkAllAuto(): void {
+    for (const p of store.listProjects()) {
+      if (p.auto_start) {
+        this.autoDue.add(p.id);
+      }
+    }
+  }
+
+  // Task and project events since the last look, each on its own cursor,
+  // as projects to check. The first look starts at the newest.
+  private autoSeen = "";
+  private markAutoChecks(): void {
+    const seen = `${tableVersion(Table.taskEvents)}/${tableVersion(Table.projectEvents)}`;
+    if (seen === this.autoSeen) {
+      return;
+    }
+    this.autoSeen = seen;
+    const cursor = store.kvGet(AUTO_CURSOR);
+    if (cursor === null) {
+      store.kvSet(AUTO_CURSOR, String(store.lastTaskEventId()));
+    } else {
+      const events = store.taskEventsAfter(Number(cursor));
+      if (events.length) {
+        const auto = store.listProjects().filter((p) => p.auto_start);
+        const plans = auto.map((p) => ({ p, plan: parsePlan(readPlan(p)) }));
+        for (const e of events) {
+          if (e.kind === TaskEventKind.ended) {
+            for (const id of this.slotWait) {
+              this.autoDue.add(id);
+            }
+          }
+          if (!AUTO_KINDS.has(e.kind)) {
+            continue;
+          }
+          const task = store.getTask(e.task_id);
+          for (const { p, plan } of plans) {
+            if (task && stepFor(plan, task)) {
+              this.autoDue.add(p.id);
+            }
+          }
+        }
+        store.kvSet(AUTO_CURSOR, String(events.at(-1)!.id));
+      }
+    }
+    const pcursor = store.kvGet(AUTO_PROJECTS_CURSOR);
+    if (pcursor === null) {
+      store.kvSet(AUTO_PROJECTS_CURSOR, String(store.lastProjectEventId()));
+      return;
+    }
+    const toggles = store.projectEventsAfter(Number(pcursor));
+    for (const e of toggles) {
+      if (e.kind === ProjectEventKind.autoOn) {
+        this.autoDue.add(e.project_id);
+      } else {
+        this.autoDue.delete(e.project_id);
+        this.slotWait.delete(e.project_id);
+      }
+    }
+    if (toggles.length) {
+      store.kvSet(AUTO_PROJECTS_CURSOR, String(toggles.at(-1)!.id));
+    }
+  }
+
+  // Checks every project due whose manager is not mid-turn, starting at
+  // most one step in each. Returns the tasks started.
+  async autoStartTick(): Promise<number[]> {
+    if (this.autoBusy) {
+      return [];
+    }
+    this.autoBusy = true;
+    const started: number[] = [];
+    try {
+      this.markAutoChecks();
+      // A copy: a failed start puts its project back for the next tick, and
+      // a Set's loop would visit it again in this one.
+      for (const id of Array.from(this.autoDue)) {
+        const project = store.getProject(id);
+        if (!project?.auto_start) {
+          this.autoDue.delete(id);
+          continue;
+        }
+        const manager = store.managerOf(id);
+        if (
+          manager &&
+          (this.pool.isRunning(manager.id) ||
+            this.pool.isWaiting(manager.id) ||
+            wakePendingFor(manager.id))
+        ) {
+          continue;
+        }
+        this.autoDue.delete(id);
+        const taskId = await this.autoCheck(project);
+        if (taskId !== null) {
+          started.push(taskId);
+        }
+      }
+    } catch (err) {
+      log.error("auto-start failed", { error: errorMessage(err) });
+    } finally {
+      this.autoBusy = false;
+    }
+    return started;
+  }
+
+  private async autoCheck(project: ProjectRow): Promise<number | null> {
+    const config = this.options.config.get();
+    const slotFree = this.pool.active() < config.maxActiveAgents;
+    const reading = await readyStep(project, { config, slotFree });
+    if (!slotFree) {
+      this.slotWait.add(project.id);
+    } else {
+      this.slotWait.delete(project.id);
+    }
+    const v = reading.ready;
+    if (!v?.task) {
+      return null;
+    }
+    const task = v.task;
+    let result = await this.desk.startAgent(task.id, { by: "auto" });
+    if (result.type === "needs" && result.need.what === "branch") {
+      result = await this.desk.startAgent(task.id, {
+        by: "auto",
+        branch: result.need.suggested,
+      });
+    }
+    log.info("auto-start", {
+      project: project.id,
+      task: task.id,
+      result: result.type,
+    });
+    switch (result.type) {
+      case "started":
+        this.tellManager(project, startedLine(reading, v));
+        return task.id;
+      case "queued":
+        // Never left to run later with nobody looking: back to waiting for
+        // a Start, and checked again when a session ends.
+        this.pool.stop(task.id);
+        holdForStart(task.id);
+        this.slotWait.add(project.id);
+        return null;
+      case "starting":
+        return null;
+      case "needs":
+      case "failed": {
+        const why =
+          result.type === "needs"
+            ? `it needs a ${result.need.what}`
+            : result.error;
+        this.autoFailed(project, v, why);
+        return null;
+      }
+    }
+  }
+
+  private autoFailed(project: ProjectRow, v: StepVerdict, why: string): void {
+    markAutoFailed(v.task!.id, why);
+    this.tellManager(project, failedLine(v, why));
+    // The next ready step may go now that this one is skipped.
+    this.autoDue.add(project.id);
+  }
+
+  // A line in the manager's chat, read by its next turn; it wakes nothing.
+  private tellManager(project: ProjectRow, line: string): void {
+    const manager = store.managerOf(project.id);
+    if (manager && manager.status === TaskStatus.open) {
+      store.addTurn({ taskId: manager.id, role: TurnRole.trigger, body: line });
+    }
   }
 
   // Task events into project journals and stories (core/journal.ts), on

@@ -45,6 +45,7 @@ import {
   type SpendByTask,
   type SpendRole,
   type SpendTotal,
+  type ProjectEventRow,
   type TaskEventKind,
   type TaskEventRow,
   type CorrectionRow,
@@ -2512,6 +2513,21 @@ export function addTaskEvent(
       "INSERT INTO task_events (task_id, kind, detail, at) VALUES (?, ?, ?, ?)",
     )
     .run(taskId, kind, detail, now());
+}
+
+export function projectEventsAfter(id: number): ProjectEventRow[] {
+  return db()
+    .query<ProjectEventRow, [number]>(
+      "SELECT * FROM project_events WHERE id > ? ORDER BY id LIMIT 200",
+    )
+    .all(id);
+}
+
+export function lastProjectEventId(): number {
+  return (
+    one<{ id: number | null }>("SELECT MAX(id) AS id FROM project_events")
+      ?.id ?? 0
+  );
 }
 
 export function lastTaskEventId(): number {

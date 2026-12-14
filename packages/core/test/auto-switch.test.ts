@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { db } from "../src/db";
 import { Engine } from "../src/engine";
+import { managerSystem } from "../src/manager";
 import { managerAsker } from "../src/moves";
 import { setMux } from "../src/mux";
 import {
@@ -103,6 +104,17 @@ describe("the auto-start switch", () => {
         "assistant",
       ),
     ).toMatchObject({ ok: true });
+  });
+
+  test("the manager is told, while it is on, that Riker starts the next step", () => {
+    const p = project();
+    const off = managerSystem(config(), store.getProject(p.id)!);
+    expect(off).not.toContain("Auto-start is on");
+    expect(off).toContain("Hold any step whose work is a decision");
+    engine.desk.setAutoStart(p.id, true);
+    expect(managerSystem(config(), store.getProject(p.id)!)).toContain(
+      "Auto-start is on: after your turn on a wake, Riker starts",
+    );
   });
 
   test("p,a toggles it on the desk", () => {

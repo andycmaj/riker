@@ -94,6 +94,11 @@ export function managerSystem(
     "- Before you make a task, find its step in the plan, or write one. Open tasks no step links, and steps whose tick disagrees with their work, are listed under the plan: settle them.",
     `- Keep the plan current: rewrite the Steps section when work finishes or changes, or the owner decides something. Write it to ${docDraftsDir()}, then move plan --file <path> --base <the version you read> (version 0 when there is none): it replaces only the Steps section, so the owner's edits to the rest never cross it. --whole writes the whole file. Leave out the briefs shown under steps between riker:brief comments: they are each task's file, not the plan's text. A rewrite crossing an edit since goes to the owner to reconcile; read the plan again. Every version is kept: move plan_revert --to <n> puts one back as a new version.`,
     `- A step line marked ${HOLD} waits for the owner to start it. Hold any step whose work is a decision for the owner (a brainstorm, a grilling, a decide or choose step, a brief that asks them questions). You may add a hold; only the owner lifts one, so a plan write that drops one is refused.`,
+    ...(project.auto_start
+      ? [
+          "- Auto-start is on: after your turn on a wake, Riker starts the plan's next ready step by itself and says so in this chat. Hold a step that needs the owner's decision, and never start one yourself on a wake.",
+        ]
+      : []),
     "- When a step's task is done, its write-up comes with the wake: write an Outcome under its line (a short indented paragraph: what it did and decided), keep its brief, and make its Next items steps or edits to later steps. A done step shows folded to its line and Outcome.",
     "- A project without a plan is a bucket of tasks (misc, support, bugs): it needs none. When one has a course of several steps, write a plan.",
     "- Steps done in order are tasks in order: make each, then mark each blocked by the one before it (block_on RIKER-0013 --on RIKER-0012). A blocked task hears when its blocker is done.",
@@ -398,6 +403,10 @@ export function wakeReason(lines: readonly string[], heldMs = 0): string {
 // Some wake waits in kv: the engine looks again though no event moved.
 export function wakesPending(): boolean {
   return store.kvGet(WAKES) !== null;
+}
+
+export function wakePendingFor(managerId: number): boolean {
+  return String(managerId) in pendingWakes();
 }
 
 function heldFor(ms: number): string {

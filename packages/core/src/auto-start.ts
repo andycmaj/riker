@@ -13,6 +13,7 @@
 // reached. Every reason is kept in words, for the Plan tab and the manager.
 
 import type { RikerConfig } from "./config";
+import { HELD_FOR_START } from "./lifecycle";
 import { mux as currentMux, type Mux } from "./mux";
 import {
   parsePlan,
@@ -35,6 +36,9 @@ export interface StepVerdict {
   step: PlanStep;
   // The step's own task, when its title links one.
   task: TaskRow | null;
+  // The step before it in its section, by its tasks' refs or its words;
+  // null for a section's first.
+  after: string | null;
   // Why it does not start by itself, in words; empty when it is ready.
   why: string[];
   // Its turn in its section: every step before it there is done.
@@ -294,6 +298,12 @@ function stepName(step: PlanStep, tasks: TaskRow[]): string {
     : `"${step.text}"`;
 }
 
+function stepRefs(step: PlanStep, tasks: TaskRow[]): string {
+  return tasks.length
+    ? tasks.map((t) => store.taskRef(t.id)).join(", ")
+    : `"${step.text}"`;
+}
+
 // Every reason the step is not ready that the store and its brief say,
 // overlap aside.
 function reasons(
@@ -319,12 +329,11 @@ function reasons(
     }
     if (task.kind !== Kind.coding) {
       why.push(`a ${task.kind} task: no agent to start`);
-    } else if (task.agent_state === AgentState.queued) {
+    } else if (store.latestSession(task.id)) {
+      why.push("its agent ran before: yours to resume");
+    } else if (task.agent_state === AgentState.queued && !heldForStart(task)) {
       why.push("already waiting for a slot");
-    } else if (
-      task.agent_state !== AgentState.none ||
-      store.latestSession(task.id)
-    ) {
+    } else if (task.agent_state !== AgentState.none && !heldForStart(task)) {
       why.push("its agent ran before: yours to resume");
     }
     const blockers = store.blockersOf(task.id);
@@ -363,14 +372,19 @@ function repoKeys(project: ProjectRow): string[] {
   return store.projectRepos(project);
 }
 
-// A plan agent at work: running, or idle or asking at its prompt. One that
-// said done (ready) or was stopped does not count.
+// A new coding task waits for a Start: queued, but nothing in the queue.
+const heldForStart = (t: TaskRow) =>
+  t.agent_state === AgentState.queued && t.queue_reason === HELD_FOR_START;
+
+// A plan agent at work: running, idle or asking at its prompt, or waiting
+// for a slot. One that said done (ready) or was stopped does not count.
 function runningAgent(tasks: TaskRow[]): TaskRow | null {
   return (
     tasks.find(
       (t) =>
         t.status === TaskStatus.open &&
-        (LIVE.includes(t.agent_state) || t.agent_state === AgentState.queued),
+        (LIVE.includes(t.agent_state) ||
+          (t.agent_state === AgentState.queued && !heldForStart(t))),
     ) ?? null
   );
 }
@@ -392,9 +406,11 @@ export async function readyStep(
     }
     const task = step.task !== null ? store.getTask(step.task) : null;
     const before = all.slice(0, i);
+    const prev = before.filter((b) => sameSection(b.step, step)).at(-1);
     steps.push({
       step,
       task,
+      after: prev ? stepRefs(prev.step, prev.tasks) : null,
       why: reasons(fresh, step, task, before),
       next: before.every(
         (b) => !sameSection(b.step, step) || doneForNext(b.step, b.tasks),
@@ -437,4 +453,32 @@ export async function readyStep(
         : null;
   const ready = blocked ? null : (steps.find((v) => !v.why.length) ?? null);
   return { on: true, ready, steps, blocked };
+}
+
+// ── what Riker says of a start ──────────────────────────────────────────
+
+const named = (v: StepVerdict) =>
+  v.task ? `${store.taskRef(v.task.id)} (${v.step.text})` : `"${v.step.text}"`;
+
+// The next held step after `v`, in plan order.
+function nextHold(reading: AutoReading, v: StepVerdict): StepVerdict | null {
+  const at = reading.steps.indexOf(v);
+  return reading.steps.slice(at + 1).find((s) => s.step.hold) ?? null;
+}
+
+// The manager's trigger line for a start by itself: why it went, and where
+// the plan stops next.
+export function startedLine(reading: AutoReading, v: StepVerdict): string {
+  const hold = nextHold(reading, v);
+  return [
+    `Started ${named(v)} by itself: ${v.after ? `${v.after} done` : "first in its section"}, nothing blocks it, its brief has what, where and why.`,
+    hold
+      ? `Next hold: ${hold.step.text}.`
+      : "No hold after it: the plan runs on to its end.",
+    "p,a turns auto-start off.",
+  ].join(" ");
+}
+
+export function failedLine(v: StepVerdict, why: string): string {
+  return `Could not start ${named(v)} by itself: ${why}. It is skipped until the owner starts it.`;
 }

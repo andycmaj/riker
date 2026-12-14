@@ -60,6 +60,7 @@ import {
   type StepLink,
 } from "./plan";
 import { queueWakes } from "./manager";
+import { clearAutoFailed } from "./auto-start";
 import { noteRef } from "./task-notes";
 import { Drafts, editPending, sendPending } from "./outbound";
 import * as repos from "./repos";
@@ -584,6 +585,11 @@ export class Desk {
           const result = await driver.start(task, withReview);
           if (result.type === "started" && !live) {
             store.addTaskEvent(taskId, TaskEventKind.started, by);
+          }
+          // Its start by itself failed before: started now, it is no
+          // longer skipped.
+          if (result.type === "started" && by !== "auto") {
+            clearAutoFailed(taskId);
           }
           return result;
         },

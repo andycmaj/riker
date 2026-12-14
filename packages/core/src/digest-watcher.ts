@@ -27,10 +27,15 @@ const INPUT_CHARS = 200;
 
 const CHANGING_TOOLS = new Set(["Edit", "MultiEdit", "Write", "NotebookEdit"]);
 
+// `git commit`, `git -C <dir> commit`.
+const GIT_COMMIT = /\bgit(\s+-C\s+\S+)?\s+commit\b/;
+
 export interface TranscriptSlice {
   text: string;
   // An edit, a write, or a git commit ran in it.
   changed: boolean;
+  // How many git commits ran in it.
+  commits: number;
   // Byte offset it read up to.
   end: number;
 }
@@ -66,9 +71,14 @@ function toolLine(p: Part): string {
 
 // What a transcript says from byte `from` on: the owner's words, the
 // agent's words, and one line per tool call.
-export function sliceText(jsonl: string): { text: string; changed: boolean } {
+export function sliceText(jsonl: string): {
+  text: string;
+  changed: boolean;
+  commits: number;
+} {
   const out: string[] = [];
   let changed = false;
+  let commits = 0;
   for (const line of jsonl.split("\n")) {
     if (!line.trim()) {
       continue;
@@ -103,9 +113,10 @@ export function sliceText(jsonl: string): { text: string; changed: boolean } {
       if (
         p.name === "Bash" &&
         typeof p.input?.command === "string" &&
-        /\bgit\s+commit\b/.test(p.input.command)
+        GIT_COMMIT.test(p.input.command)
       ) {
         changed = true;
+        commits++;
       }
     }
   }
@@ -113,6 +124,7 @@ export function sliceText(jsonl: string): { text: string; changed: boolean } {
   return {
     text: text.length > SLICE_CHARS ? `…\n${text.slice(-SLICE_CHARS)}` : text,
     changed,
+    commits,
   };
 }
 

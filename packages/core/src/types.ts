@@ -382,6 +382,10 @@ export interface SessionRow {
   model: string | null;
   // Claude's transcript of it, as its hooks last said (the watcher reads it).
   transcript_path: string | null;
+  // Commits the agent made since its last write-up (done or the watcher),
+  // as of its last Stop, and the transcript byte that count read up to.
+  unwritten_commits: number;
+  commits_read_to: number | null;
 }
 
 export const NoteLabel = {

@@ -1060,6 +1060,14 @@ export function stepFor(plan: Plan, task: TaskRow): PlanStep | undefined {
   );
 }
 
+// Some project's plan has a step this task does.
+export function inAPlan(task: TaskRow): boolean {
+  return store.listProjects().some((p) => {
+    const text = readPlan(p);
+    return text.trim() !== "" && stepFor(parsePlan(text), task) !== undefined;
+  });
+}
+
 // The plan as a task in the project reads it: what the project is for,
 // the other steps in its own step's section a line each, the outline, and
 // where the plan and its step's brief are. Its brief itself is the task's.

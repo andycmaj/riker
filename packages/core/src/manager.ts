@@ -26,7 +26,7 @@ import {
   SHELL_HOWTO,
 } from "./capabilities";
 import type { RikerConfig } from "./config";
-import { writeUp } from "./digests";
+import { watchedOf, writeUp } from "./digests";
 import { statusLines } from "./journal";
 import { projectDetail, taskDetail } from "./lookup";
 import { mentionedTasks } from "./mentions";
@@ -54,10 +54,13 @@ import { TOOLS_NAME, toolsEnv } from "./self";
 import * as store from "./store";
 import { transcript } from "./transcript";
 import {
+  DigestBy,
+  SessionKind,
   TaskEventKind,
   TaskStatus,
   TurnRole,
   type ProjectRow,
+  type SessionRow,
   type TaskEventRow,
   type TaskRow,
   type TurnRow,
@@ -246,6 +249,12 @@ export function managerCall(
 // so a restart keeps them, and wake it once that turn ends, the reason
 // saying how long they waited.
 // A manager does not wake for what it did itself.
+//
+// A done task carries its last session's write-up. When its agent never
+// called done, the owner's close ends the session in the same write as
+// the done event, and the watcher writes it up from the journal tick a
+// moment later: the wake waits for the watcher's say (a digest, or why
+// none), at most WRITE_UP_WAIT_MS, and never on a session still running.
 
 const WAKE_KINDS: ReadonlySet<string> = new Set([
   TaskEventKind.done,
@@ -260,9 +269,34 @@ const WAKES = "manager.wakes";
 // A wake held past this says so in its reason.
 const HELD_NOTE_MS = 5_000;
 
+// The watcher is one cheap call after the journal's next tick; past this
+// something is wrong, and the manager hears without it.
+export const WRITE_UP_WAIT_MS = 120_000;
+
+const NO_WRITE_UP = "No write-up: ";
+
+// A done line waiting on the watcher's say about a session's end.
+interface WriteUpWait {
+  taskId: number;
+  // The session's `ended` event.
+  ended: number;
+  since: number;
+}
+
 interface Wake {
   heard: number;
   lines: string[];
+  // By the done line (its head alone until the write-up is in).
+  waits?: Record<string, WriteUpWait>;
+  // Held behind a manager's turn at some point: the reason says so.
+  behind?: boolean;
+}
+
+// What to add to a manager's next wake: lines, and the write-ups some of
+// them wait for.
+export interface WakeNews {
+  lines: string[];
+  waits?: Record<string, WriteUpWait>;
 }
 
 function pendingWakes(): Record<string, Wake> {
@@ -281,10 +315,56 @@ function keepWakes(wakes: Record<string, Wake>): void {
   }
 }
 
+// The agent wrote this run of the session up with done: a digest of its
+// since the run before ended (a resumed session keeps its id).
+function doneThisRun(session: SessionRow, endedId: number): boolean {
+  const before = store.sessionEndedBefore(session.id, endedId)?.at ?? "";
+  return store
+    .digestsForSession(session.id)
+    .some((d) => d.by === DigestBy.agent && d.at > before);
+}
+
+// What a done task's wake says of its last session: the write-up, or the
+// session end whose write-up it waits for. Only a session the watcher
+// reads (tmux) is waited on.
+function doneWriteUp(
+  task: TaskRow,
+):
+  | { text: string | null; ended?: undefined }
+  | { text?: undefined; ended: number } {
+  const session = store.latestSession(task.id);
+  if (!session || session.kind !== SessionKind.tmux) {
+    return { text: writeUp(task.id) };
+  }
+  if (!session.ended_at) {
+    return {
+      text: doneThisRun(session, Number.MAX_SAFE_INTEGER)
+        ? writeUp(task.id)
+        : `${NO_WRITE_UP}its session is still running`,
+    };
+  }
+  const ended = store.sessionEndedBefore(session.id, Number.MAX_SAFE_INTEGER);
+  if (!ended || doneThisRun(session, ended.id)) {
+    return { text: writeUp(task.id) };
+  }
+  const seen = watchedOf(ended.id);
+  return seen ? { text: watchedText(task.id, seen.why) } : { ended: ended.id };
+}
+
+function watchedText(taskId: number, why: string | null): string {
+  if (why === null) {
+    return writeUp(taskId) ?? `${NO_WRITE_UP}it says nothing`;
+  }
+  return `${NO_WRITE_UP}${why.replace(/^not written up: /, "")}`;
+}
+
 // Each open manager whose project's plan links one of these events' tasks,
 // with a line per event. Plans are read once per call.
-export function wakeLines(events: TaskEventRow[]): Map<number, string[]> {
-  const out = new Map<number, string[]>();
+export function wakeLines(
+  events: TaskEventRow[],
+  at = Date.now(),
+): Map<number, WakeNews> {
+  const out = new Map<number, WakeNews>();
   const wanted = events.filter((e) => WAKE_KINDS.has(e.kind));
   if (!wanted.length) {
     return out;
@@ -310,28 +390,43 @@ export function wakeLines(events: TaskEventRow[]): Map<number, string[]> {
       if (mine || !stepFor(plan, task)) {
         continue;
       }
-      const up = e.kind === TaskEventKind.done ? writeUp(task.id) : null;
-      const line = `${store.taskRef(task.id)} ${e.kind}${up ? `\n${up}` : ""}`;
-      const lines = out.get(manager.id) ?? [];
-      if (!lines.includes(line)) {
-        out.set(manager.id, [...lines, line]);
+      const head = `${store.taskRef(task.id)} ${e.kind}`;
+      const up = e.kind === TaskEventKind.done ? doneWriteUp(task) : null;
+      const news = out.get(manager.id) ?? { lines: [] };
+      if (up?.ended !== undefined) {
+        news.waits = {
+          ...news.waits,
+          [head]: { taskId: task.id, ended: up.ended, since: at },
+        };
       }
+      const line = up?.text ? `${head}\n${up.text}` : head;
+      if (!news.lines.includes(line)) {
+        news.lines.push(line);
+      }
+      out.set(manager.id, news);
     }
   }
   return out;
 }
 
 // Adds lines to each manager's next wake; `heard` is when the first was.
-export function queueWakes(lines: Map<number, string[]>, at: number): void {
-  if (!lines.size) {
+export function queueWakes(
+  news: Map<number, string[] | WakeNews>,
+  at: number,
+): void {
+  if (!news.size) {
     return;
   }
   const wakes = pendingWakes();
-  for (const [id, said] of lines) {
+  for (const [id, n] of news) {
+    const { lines, waits } = Array.isArray(n) ? { lines: n, waits: {} } : n;
     const had = wakes[id] ?? { heard: at, lines: [] };
     wakes[id] = {
-      heard: had.heard,
-      lines: [...had.lines, ...said.filter((l) => !had.lines.includes(l))],
+      ...had,
+      lines: [...had.lines, ...lines.filter((l) => !had.lines.includes(l))],
+      ...(had.waits || (waits && Object.keys(waits).length)
+        ? { waits: { ...had.waits, ...waits } }
+        : {}),
     };
   }
   keepWakes(wakes);
@@ -343,8 +438,30 @@ export interface DueWake {
   heldMs: number;
 }
 
-// Every queued wake whose manager is not `busy`, taken off the queue, as
-// its reason; `held` counts the ones left for a turn to end.
+// A wake's lines with each write-up it waited for filled in, or null while
+// one is still to come.
+function filledLines(wake: Wake, at: number): string[] | null {
+  let waiting = false;
+  const lines = wake.lines.map((line) => {
+    const w = wake.waits?.[line];
+    if (!w) {
+      return line;
+    }
+    const seen = watchedOf(w.ended);
+    if (seen) {
+      return `${line}\n${watchedText(w.taskId, seen.why)}`;
+    }
+    if (at - w.since < WRITE_UP_WAIT_MS) {
+      waiting = true;
+      return line;
+    }
+    return `${line}\n${NO_WRITE_UP}none came from the watcher in ${WRITE_UP_WAIT_MS / 60_000}m`;
+  });
+  return waiting ? null : lines;
+}
+
+// Every queued wake whose manager is not `busy` and whose write-ups are
+// in, taken off the queue, as its reason; `held` counts the ones left.
 export function dueWakes(
   at: number,
   busy: (managerId: number) => boolean,
@@ -352,24 +469,40 @@ export function dueWakes(
   const wakes = pendingWakes();
   const due: DueWake[] = [];
   let held = 0;
+  let changed = false;
   for (const [id, wake] of Object.entries(wakes)) {
     const managerId = Number(id);
     if (busy(managerId)) {
       held++;
+      if (!wake.behind) {
+        wake.behind = true;
+        changed = true;
+      }
+      continue;
+    }
+    const lines = filledLines(wake, at);
+    if (!lines) {
+      held++;
       continue;
     }
     delete wakes[id];
+    changed = true;
     const heldMs = Math.max(0, at - wake.heard);
-    due.push({ managerId, reason: wakeReason(wake.lines, heldMs), heldMs });
+    due.push({
+      managerId,
+      reason: wakeReason(lines, wake.behind ? heldMs : 0),
+      heldMs,
+    });
   }
-  if (due.length) {
+  if (changed) {
     keepWakes(wakes);
   }
   return { due, held };
 }
 
 // A line's first line says what happened; the rest follows the reason
-// whole: a done task's write-up, or what to do about it.
+// whole: a done task's write-up (or why it has none), or what to do
+// about it.
 const DONE_LINE = /^\S+ done$/;
 
 export function wakeReason(lines: readonly string[], heldMs = 0): string {
@@ -378,19 +511,27 @@ export function wakeReason(lines: readonly string[], heldMs = 0): string {
       ? ` (held ${heldFor(heldMs)} behind another turn)`
       : "";
   const heads = lines.map((l) => l.split("\n")[0]);
-  const said = lines.filter((l) => l.includes("\n"));
-  const ups = said
-    .filter((l) => DONE_LINE.test(l.split("\n")[0]))
+  const split = lines
+    .filter((l) => l.includes("\n"))
     .map((l) => {
       const [head, ...rest] = l.split("\n");
-      return `${head.split(" ")[0]}'s write-up:\n${rest.join("\n")}`;
+      return { head, rest: rest.join("\n"), done: DONE_LINE.test(head) };
     });
-  const asks = said
-    .filter((l) => !DONE_LINE.test(l.split("\n")[0]))
-    .map((l) => l.split("\n").slice(1).join("\n"));
+  const ref = (head: string) => head.split(" ")[0];
+  const nones = split
+    .filter((l) => l.done && l.rest.startsWith(NO_WRITE_UP))
+    .map(
+      (l) =>
+        `${ref(l.head)} has no write-up: ${l.rest.slice(NO_WRITE_UP.length)}.`,
+    );
+  const ups = split
+    .filter((l) => l.done && !l.rest.startsWith(NO_WRITE_UP))
+    .map((l) => `${ref(l.head)}'s write-up:\n${l.rest}`);
+  const asks = split.filter((l) => !l.done).map((l) => l.rest);
   return [
     `${heads.join(", ")}${held}: revise the plan`,
     ...asks,
+    ...nones,
     ...(ups.length
       ? [
           ...ups,

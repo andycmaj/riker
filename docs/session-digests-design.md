@@ -57,8 +57,8 @@ Made by:
 - `riker-tools done`, with optional flags, each given once per item:
   `--goal`, `--did`, `--decision`, `--learned`, `--next`, `--blocked`,
   `--question`, and `--outcome`. `--summary` stays required and is `did`
-  when `--did` is left out. With both features off for the task, no
-  digest is kept. The digest records how long the transcript was (from
+  when `--did` is left out. With both features off for the task and the
+  task no plan's step, no digest is kept. The digest records how long the transcript was (from
   the Stop hook's `transcript_path`, kept on `sessions`).
 - the watcher, when a coding session ends (SessionEnd; not a Riker
   restart) and `done` did not write up this run of it. A resumed session
@@ -69,7 +69,16 @@ Made by:
   text (the owner's and the agent's words, one line per tool call with
   its file or command, never tool output), with no tools, gets the fields
   above as JSON, and records spend under the role `digest`. Past the
-  daily spend cap it asks nothing.
+  daily spend cap it asks nothing. What it made of each `ended` event (a
+  digest, or why none) is kept in kv (`noteWatched`) for a plan's done
+  wake, which waits on it (docs/plans-design.md, Waking the manager).
+
+Nothing makes an agent call `done`, and an agent idle at its prompt never
+ends its session. Each Stop counts the `git commit` calls its transcript
+shows since the session's last write-up (`sessions.unwritten_commits`,
+read from `commits_read_to` on; `done` starts it again), and an idle
+agent with any says "finished? no done yet" on its rail row, so the owner
+sees it before closing the task.
 
 The coding brief asks for the flags when either feature is on for the
 task.

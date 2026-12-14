@@ -549,13 +549,21 @@ Tests live beside their package (`packages/<name>/test/`).
   a manager mid-turn or waiting for a slot gets no second, its events
   held in kv until that turn ends and the reason saying how long; and
   one the manager made itself (its asker in the event's detail) wakes
-  nothing. The rail's
+  nothing. A done task whose agent never called done waits, up to
+  `WRITE_UP_WAIT_MS`, for the watcher's say on the session its close
+  ended (`noteWatched` in `core/digests.ts`: a digest, or why none), so
+  the wake carries the write-up or says why there is none; a session
+  still running is never waited on. The rail's
   project row wears its mark (`managerMark`, from the task's state and
   `updated_at`, never sessions, which every step bumps).
 - **A finished session is written up once** (`core/digests.ts`,
   docs/session-digests-design.md): a `digests` row from `riker-tools done`'s
   flags, or from the haiku watcher (`core/digest-watcher.ts`) for a coding
-  session that ended without `done` but changed something. Two readers,
+  session that ended without `done` but changed something (and for a
+  plan's step whatever the switches say: the journal tick runs while any
+  project has an open manager). Each Stop counts commits since the last
+  write-up (`sessions.unwritten_commits`); an idle agent with some says
+  "finished? no done yet" on the rail. Two readers,
   both off by default: the project journal (`core/journal.ts`, a file
   under `RIKER_HOME/projects/<slug>/`; the engine is its only writer, from
   `task_events`, and writes only between its markers) and the task's story

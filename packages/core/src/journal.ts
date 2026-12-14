@@ -17,6 +17,7 @@ import type { RikerConfig } from "./config";
 import {
   digestLinks,
   digestWanted,
+  noteWatched,
   journalSwitch,
   lines,
   storySwitch,
@@ -526,16 +527,24 @@ async function heard(config: RikerConfig, e: TaskEventRow): Promise<void> {
 
   if (e.kind === TaskEventKind.ended) {
     const session = e.detail ? store.getSession(e.detail) : null;
-    if (!session || session.end_reason === EndReason.restart) {
+    if (!session) {
+      noteWatched(e.id, "its session is gone");
+      return;
+    }
+    if (session.end_reason === EndReason.restart) {
+      noteWatched(e.id, "its session ended on a restart");
       return;
     }
     if (doneSince(session.id, e)) {
+      noteWatched(e.id, null);
       return;
     }
     if (!digestWanted(config, task)) {
+      noteWatched(e.id, "no write-up is wanted");
       return;
     }
     const watched = await watchSession(config, task, session);
+    noteWatched(e.id, watched.digest ? null : watched.why);
     if (watched.digest && storySwitch(config, task).on) {
       storyFromDigest(watched.digest);
     }
@@ -611,9 +620,9 @@ function cursorAt(key: string, newest: () => number): number | null {
 // Task events and plan versions since the last look, each with its own
 // cursor, written in the order they happened. One at a time; a watcher
 // call in the middle holds the rest until it is back. With both features
-// off everywhere it writes nothing, and forgets its cursors once: what
-// happens while off is never written up, and turning one on is a first
-// look again.
+// off everywhere and no plan's manager to write steps up for, it writes
+// nothing, and forgets its cursors once: what happens while off is never
+// written up, and turning one on is a first look again.
 export async function journalTick(config: RikerConfig): Promise<number> {
   if (running) {
     return 0;
@@ -623,7 +632,8 @@ export async function journalTick(config: RikerConfig): Promise<number> {
     if (
       !config.journal.enabled &&
       !config.story.enabled &&
-      !store.anyDigestSwitchOn()
+      !store.anyDigestSwitchOn() &&
+      !store.anyOpenManager()
     ) {
       for (const key of [CURSOR, PLAN_CURSOR, PROJECT_CURSOR]) {
         if (store.kvGet(key) !== null) {
@@ -647,6 +657,9 @@ export async function journalTick(config: RikerConfig): Promise<number> {
               task: e.task_id,
               err: err instanceof Error ? err.name : "error",
             });
+            if (e.kind === TaskEventKind.ended) {
+              noteWatched(e.id, "the write-up failed");
+            }
           }
           store.kvSet(CURSOR, String(e.id));
         },

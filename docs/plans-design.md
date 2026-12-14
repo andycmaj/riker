@@ -153,6 +153,16 @@ revise the plan". Several events within a few minutes are one turn. Only a
 project with a manager and a plan. No cap of its own; project budgets are
 a later feature.
 
+A done task's wake carries its last session's write-up. When the agent
+never called `done`, the owner's close ends its session in the same write
+as the `done` event, and the watcher writes it up from the journal tick a
+moment later (it runs whenever a project has an open manager, journal and
+story off or not). The wake waits for the watcher's say on that session's
+end, a digest or why there is none ("nothing changed", "no transcript to
+read"), at most two minutes, and then goes with what it has: "RIKER-0412
+has no write-up: nothing changed." It never waits on a session still
+running, and asks no model of its own.
+
 The turn runs on `managerModel(config)`, never a cheaper model: it resumes
 the manager's own session, and the prompt cache is per model, so another
 model would read the whole session uncached and cost more.

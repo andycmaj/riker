@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
+import { sessionStarted } from "@riker/core/lifecycle";
 import * as store from "@riker/core/store";
+import { SessionKind } from "@riker/core/types";
 import { frozenClock } from "@riker/core/test/support/clock";
 
 const NOW = frozenClock();
@@ -103,6 +105,27 @@ test("a merged task whose agent still works says merged", async () => {
   });
   await settle();
   expect(row()[1]).toContain("merged, agent working");
+});
+
+// An idle agent that committed with no done says so before the owner
+// closes it: closing writes no write-up of its own.
+test("an idle agent with commits since its last write-up asks whether it finished", async () => {
+  const { settle, row } = await boot();
+  sessionStarted({
+    id: "sess-unwritten",
+    taskId: ID,
+    kind: SessionKind.tmux,
+    cwd: "/w",
+    startedBy: "owner",
+  });
+  store.updateTask(ID, { agent_state: "idle" });
+  await settle();
+  expect(row()[1]).not.toContain("no done yet");
+  store.updateSession("sess-unwritten", { unwritten_commits: 2 });
+  await settle();
+  expect(row()[0]).toContain("◇");
+  expect(row()[1]).toContain("finished? no done yet");
+  expect(row()[2]).toMatch(/\sRIKER-0005 \S+\s*$/);
 });
 
 // The ▸ on the selected row sits beside its lane mark, not over it, so a

@@ -346,22 +346,29 @@ export function dueWakes(
   return { due, held };
 }
 
-// A line's first line says what happened; the rest is a done task's
-// write-up, which follows the reason whole.
+// A line's first line says what happened; the rest follows the reason
+// whole: a done task's write-up, or what to do about it.
+const DONE_LINE = /^\S+ done$/;
+
 export function wakeReason(lines: readonly string[], heldMs = 0): string {
   const held =
     heldMs >= HELD_NOTE_MS
       ? ` (held ${heldFor(heldMs)} behind another turn)`
       : "";
   const heads = lines.map((l) => l.split("\n")[0]);
-  const ups = lines
-    .filter((l) => l.includes("\n"))
+  const said = lines.filter((l) => l.includes("\n"));
+  const ups = said
+    .filter((l) => DONE_LINE.test(l.split("\n")[0]))
     .map((l) => {
       const [head, ...rest] = l.split("\n");
       return `${head.split(" ")[0]}'s write-up:\n${rest.join("\n")}`;
     });
+  const asks = said
+    .filter((l) => !DONE_LINE.test(l.split("\n")[0]))
+    .map((l) => l.split("\n").slice(1).join("\n"));
   return [
     `${heads.join(", ")}${held}: revise the plan`,
+    ...asks,
     ...(ups.length
       ? [
           ...ups,

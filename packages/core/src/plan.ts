@@ -264,6 +264,72 @@ export function spliceSteps(text: string, section: string): string {
   );
 }
 
+// A plan with no Steps section, its checklist fenced into one: from the
+// heading over its first checklist line (that line, when only the title is
+// above it) to the end of the last one's body, so the sections around it
+// stay prose. Null when it has a Steps section or no checklist line.
+export function fenceSteps(text: string): string | null {
+  if (parsePlan(text).stepsAt) {
+    return null;
+  }
+  const lines = text.split("\n");
+  let fenced = false;
+  let titled = false;
+  let heading: number | null = null;
+  let open: number | null = null;
+  let last = -1;
+  lines.forEach((raw, i) => {
+    if (FENCE.test(raw)) {
+      fenced = !fenced;
+      return;
+    }
+    if (fenced) {
+      return;
+    }
+    const h = raw.match(HEADING);
+    if (h) {
+      if (h[1].length === 1 && !titled && heading === null) {
+        titled = true;
+      } else {
+        heading = i;
+      }
+      return;
+    }
+    if (STEP.test(raw)) {
+      open ??= heading ?? i;
+      last = i;
+    }
+  });
+  if (open === null) {
+    return null;
+  }
+  const indent = indentOf(lines[last]);
+  let end = last;
+  for (let j = last + 1; j < lines.length; j++) {
+    const raw = lines[j];
+    if (raw.trim() && (indentOf(raw) <= indent || HEADING.test(raw))) {
+      break;
+    }
+    if (raw.trim()) {
+      end = j;
+    }
+  }
+  const head = lines.slice(0, open).join("\n").trimEnd();
+  const steps = lines
+    .slice(open, end + 1)
+    .join("\n")
+    .replace(/^\n+/, "")
+    .trimEnd();
+  const tail = lines
+    .slice(end + 1)
+    .join("\n")
+    .trim();
+  return (
+    [head, STEPS_OPEN, steps, STEPS_CLOSE, tail].filter(Boolean).join("\n\n") +
+    "\n"
+  );
+}
+
 // What a manager's draft says the Steps section is: the text between its
 // markers when it has them, else all of it.
 export function draftedSteps(text: string): string {
@@ -312,14 +378,16 @@ export function withBrief(text: string, brief: string): string {
   return [head, said, rest].filter(Boolean).join("\n\n") + "\n";
 }
 
-// What the owner's editor opens on: the plan, or for a bucket with a brief,
-// a first plan whose opening is that brief.
+// What the owner's editor opens on: the plan, or for a bucket a first plan,
+// its opening the bucket's brief if it has one, and an empty Steps section
+// for its steps.
 export function planSeed(project: ProjectRow): string {
   const text = readPlan(project);
-  if (text.trim() || !project.brief.trim()) {
+  if (text.trim()) {
     return text;
   }
-  return withBrief(`# ${project.name}\n`, project.brief);
+  const empty = `# ${project.name}\n\n${STEPS_OPEN}\n\n${STEPS_CLOSE}\n`;
+  return withBrief(empty, project.brief);
 }
 
 // The version the file holds now. A file changed outside Riker since its

@@ -498,7 +498,7 @@ $ bun run eval:review report evals/runs/&lt;name&gt;</pre>
     <div class="tbl ftree"><table><tbody id="ftree"></tbody></table></div>
   </section>
 
-  <footer class="stamp">Checked against andycmaj/riker at 1bdf3f2. Published to GitHub Pages by <code>bun run docs:site</code>.</footer>
+  <footer class="stamp">Checked against andycmaj/riker at 1f9ec0e. Published to GitHub Pages by <code>bun run docs:site</code>.</footer>
 </div>
 
 <script>
@@ -582,7 +582,7 @@ const N = {
     rules:["Its commits bump PRAGMA data_version and table_versions; the engine and TUI notice.","Run from a worktree, Riker hands agents the main checkout's riker-tools (lastingEntry); RIKER_TOOLS_ENTRY pins one.","riker-tools pane [--zoom] [--wait] -- cmd splits the agent's own window, so a diff viewer shows in the viewer.","riker-tools gh-get <path> [--jq] is an agent's GitHub read: always a GET through client.ts, never GraphQL or a flag."] },
   projects: { c:4, r:2, layer:"core", t:"Projects", s:"projects.ts · TmuxDriver", files:["core/projects.ts","core/project-doc.ts","core/plan.ts","core/lookup.ts","core/repos.ts"],
     d:"A project is one tmux session; each coding task gets one window, one worktree and one interactive claude. Keeps the DB in step with what tmux reports. A project also carries docs, and a plan (core/plan.ts) whose opening says what it is for and whose fenced Steps section holds its steps; a made step's title links its brief, steps/N.md, which is task N's brief. Every task in it reads both.",
-    rules:["Never trusts a name over a tag.","Every coding start checks the repo's checkout path first (core/repos.ts); nothing is mapped unless you pick it.","Steps are read only between the riker:steps markers; a step not made keeps its description as an indented body, which new --step moves into its file.","A plan-driven project's tasks read their step's brief as their own, the other steps beside it, the plan's opening and outline; a bucket's, its brief from before plans until you drop it."] },
+    rules:["Never trusts a name over a tag.","Every coding start checks the repo's checkout path first (core/repos.ts); nothing is mapped unless you pick it.","Steps are read only between the riker:steps markers (an older plan's checklist is fenced into them at start); a step not made keeps its description as an indented body, which new --step moves into its file.","A plan-driven project's tasks read their step's brief as their own, the other steps beside it, the plan's opening and outline; a bucket's, its brief from before plans until you drop it."] },
   mux: { c:4, r:3, layer:"core", t:"Mux", s:"mux.ts · libtmux · wt", files:["core/mux.ts","core/checkouts.ts"],
     d:"The only door to tmux and wt, and the only importer of libtmux (alpha, pinned exactly). Identity is the @riker_project and @riker_task user options; @riker_tools tells pane scripts how to call riker-tools.",
     rules:["Tests use packages/core/test/support/fake-mux.ts.","Real tmux checks use a private -L server, never the default one.","Reads also take aug's @aug_* options (optionFormat), so windows tagged before the rename keep their identity."] },

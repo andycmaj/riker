@@ -262,14 +262,18 @@ describe("a brief goes into the plan's opening", () => {
     expect(store.latestPlanVersion(said.id)!.n).toBe(1);
   });
 
-  test("a bucket's first plan opens on its brief in the owner's editor", () => {
+  test("a bucket's first plan opens on its brief and an empty Steps section", () => {
     const p = ledger();
     store.updateProject(p.id, { brief: "Ship it." });
     expect(engine.desk.plan(p.id)).toMatchObject({
-      text: "# Ledger\n\nShip it.\n",
+      text: `# Ledger\n\nShip it.\n\n${STEPS_OPEN}\n\n${STEPS_CLOSE}\n`,
       version: 0,
     });
     expect(hasPlan(store.getProject(p.id)!)).toBe(false);
+    store.updateProject(p.id, { brief: "" });
+    expect(engine.desk.plan(p.id)!.text).toBe(
+      `# Ledger\n\n${STEPS_OPEN}\n\n${STEPS_CLOSE}\n`,
+    );
   });
 });
 

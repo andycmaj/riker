@@ -56,14 +56,17 @@ Markdown, read by `core/plan.ts` (`parsePlan(text)`, pure):
 
 ```markdown
 # riker-misc
+
 What this project is for, and how we get there.
 
 ## Ingest
+
 - [ ] Poll issues [work](task:412)
 - [x] Parse labels [work](https://github.com/andycmaj/riker/pull/88)
 - [ ] Decide on Linear
 
 ## Triage
+
 Prose about the approach.
 ```
 
@@ -139,7 +142,7 @@ address is translated on the way.
   the opening and the outline. A task in a bucket gets nothing from its
   project but its name.
 - **Home** (`whereSection`): one line a plan-driven project, `riker-misc:
-  plan 4/9 steps done, 2 unplanned tasks`.
+plan 4/9 steps done, 2 unplanned tasks`.
 
 ## Waking the manager
 
@@ -234,6 +237,7 @@ the plan shows it under its step.
 
   ```markdown
   <!-- riker:steps -->
+
   ## Slice 1: ingest
 
   - [ ] [Poll issues](steps/412.md) [pr](https://github.com/o/r/pull/9)
@@ -247,6 +251,7 @@ the plan shows it under its step.
 
   `steps/N.md` is task N: Riker reads it where it read `task:N` (still
   read, for older plans), and `gf` in vim opens it from the plan.
+
 - A step with no task yet, or whose work is only a URL outside Riker,
   keeps its description as an indented body under its line, inside the
   fence.
@@ -328,20 +333,23 @@ first build task makes it a rule, whatever this option becomes.
 1. **The switch is the project's, and only the owner's.** A project has
    one plan, so per project and per plan are the same thing; the
    difference is where it lives. It lives in a projects column
-   (`auto_start`: `off`, `on`, `paused`, with `auto_why` and `auto_at`),
-   never in the plan text, which the manager writes: a manager must not be
-   able to turn on its own autonomy. The owner sets it with `p,a` on the
-   project's row or Plan tab, the project doc's `Auto-start:` line, or an
-   owner-only move `auto <project> on|off|pause|resume`, which
-   `MANAGER_DENIED` and `AGENT_MOVES` leave out. Home's Assistant may set
-   it when the owner asks.
-2. **A step can opt out, never in.** A step line marked
+   (`auto_start`, on or off), never in the plan text, which the manager
+   writes: a manager must not be able to turn on its own autonomy. The
+   owner toggles it with `p,a` on the project's row or Plan tab, the
+   project doc's `Auto-start:` line, or an owner-only move `auto
+   <project> on|off`, which `MANAGER_DENIED` and `AGENT_MOVES` leave out.
+   Home's Assistant may set it when the owner asks. Two states, no pause
+   between them: off is the pause.
+2. **A step can say "stop and wait here".** A step line marked
    `<!-- riker:hold -->` (invisible when rendered; the Plan tab shows
-   `hold`) never starts by itself. The owner and the manager may add one;
-   only the owner removes one: a manager's `plan` write that drops a hold
-   the version before had is refused ("a hold is the owner's to lift"),
-   like a stale base. There is no per-step "auto" mark: the default for a
-   step under an `on` project is to go, and the exceptions are explicit.
+   `hold`) never starts by itself: the plan runs up to it and waits for
+   the owner to start it. This is the whole guard on how far a plan runs
+   unattended: the owner puts a hold where they want to look before going
+   on. The owner and the manager may add one; only the owner removes one:
+   a manager's `plan` write that drops a hold the version before had is
+   refused ("a hold is the owner's to lift"), like a stale base. There is
+   no per-step "go" mark: under an `on` project a step goes unless it is
+   held or caught below.
 3. **Riker starts the agent, not the manager.** The readiness check is
    code (`core/auto-start.ts`, pure over the plan reading and the store),
    run by the engine. The manager's judgment comes before it: the event
@@ -360,16 +368,17 @@ first build task makes it a rule, whatever this option becomes.
 
 A step is ready to start by itself when all of these hold:
 
-- The project's `auto_start` is `on`.
+- The project's `auto_start` is on.
 - It is made (its title links `steps/N.md`), and task N is open, not
   `later`, coding, with no agent session yet (agent state `none` and no
   session row). A step that ran before and was stopped is the owner's to
   resume.
 - Nothing blocks task N (`task_blockers` empty) and it waits on no person
   (`waiting_on` null).
-- Every step before it in its own section is done (`stepWork().done`:
-  done or merged). Order across sections is what blockers say; within a
-  section, plan order is the order.
+- Every step before it in its own section is done: each of its tasks'
+  status is `done`, not merely merged, since a task with several PRs can
+  be part merged. Order across sections is what blockers say (they clear
+  on done too); within a section, plan order is the order.
 - Its brief is complete: the step file is there and has What to change,
   Where and Why under their labels (`BRIEF_STYLE`), Where naming at least
   one path or repo.
@@ -390,9 +399,12 @@ Of the steps ready, the first in plan order starts. One per check.
   repo) against every live coding agent's worktree in the same repo, any
   project: the files it changed since its merge base (`git diff
   --name-only`, through the Mux's checkouts). A path in both, or a
-  directory holding a changed file, holds the start, with the other task
+  directory holding a changed file, keeps it waiting, with the other task
   named. Where naming a repo but no path counts as touching every file in
   it.
+- **One whose start by itself failed** (it needs a repo, a path, a
+  branch): said on the Plan tab and in the manager's chat, and skipped
+  until the owner starts it, answering the need as any start's.
 - **Outside the project's own tasks**: a step linking a task in another
   project, or only an outside URL, is never started.
 
@@ -402,8 +414,8 @@ Under `on`, a plan runs at most one agent of its own at a time: the check
 passes only when no task the plan links has a live agent that is working
 or idle at its prompt. A step agent that said `done` (state `ready`,
 waiting for the owner to read it, its PR in review) does not count; the
-next step still waits on it being done or merged by the step-order rule,
-so the two never overlap on one branch of work.
+next step still waits on its task being done, so the two never overlap on
+one branch of work.
 
 Riker's own limit (`maxActiveAgents`) still holds: an auto-start never
 queues. With no slot free it does not start, and the check runs again
@@ -414,49 +426,36 @@ queued start would run later with nobody looking.
 
 Only after something that moves the plan forward: a manager wake turn
 ending (the events in `wakeLines`), a plan task's session ending, the
-owner's `resume` or turning the option on, and Riker's start (a missed
-check). Never on a timer: a plan that does not move starts nothing.
+owner turning the option on, and Riker's start (a missed check). Never on
+a timer: a plan that does not move starts nothing.
 
 ### The cost guard
 
-Coding agents in tmux are not in `spend`, so the guard is in counts and
-in the cap Riker already has:
+Coding agents in tmux are not in `spend`, so there is no dollar figure to
+cap them by. What bounds them:
 
-- **A run**: at most `autoStart.run` (config, default 2) starts in a row
-  with no owner touch between them. The owner's touch is anything that
-  says they looked: a key on one of the plan's tasks, a line to its
-  manager, `resume`. Reaching it pauses the project ("run of 2 reached:
-  p,a resumes").
+- **Holds**: the plan stops at each one and waits for the owner. No run
+  or streak count beside them.
+- **One agent at a time** per plan, and never past `maxActiveAgents`.
 - **The day's cap**: past `spend.dailyUsd` (with `capEnabled`), nothing
-  starts by itself, as Riker's own chat turns wait; the project pauses
-  with that reason.
-- **The owner stopping** an agent Riker started by itself pauses the
-  project: a stop reads as "not this one".
-- **A start that fails** (needs a repo, a path, a branch) pauses it with
-  the need; the owner answers it as any start's.
-
-Later, an auto-started session's cost could be read from its jsonl's
-`cost-state` (`core/session-log.ts`) and counted against the run; not in
-the first build.
+  starts by itself, as Riker's own chat turns wait; the Plan tab says so.
 
 ### Seeing it and stopping it
 
 - **The Plan tab** opens with one line about it: `auto-start on · next:
-  Poll issues when RIKER-0426 is done`, or `auto-start paused: run of 2
-  reached · p,a resumes`, or nothing when off. A step that would be next
-  but is held says why on its row (`held: touches core/plan.ts, RIKER-0430
-  is changing it`).
-- **The journal** gets a line per auto-start, per pause and its reason,
-  and per owner switch. A start is a new `task_events` kind, `started`,
-  its detail who started it (`owner`, `manager RIKER-N`, `auto`), so the
-  Wins history and every reader see it too.
-- **The project's row** wears a small mark while `on` (and the warning
-  color while `paused`), so it shows without opening the project.
-- **Stopping**: `p,a` toggles (on: pause; paused or off: on, after a
-  confirm naming the run limit). Pausing never stops a running agent;
-  stopping one is its own key. `off` forgets the run count.
-- **ctrl+z** undoes the owner's switch (`onTask`-style on the project);
-  an auto-start is `cannot` (outside effects), named in the undo list.
+  Poll issues when RIKER-0426 is done`, or `auto-start on · waiting at
+  hold: Decide on Linear`, or nothing when off. A step that would be next
+  but cannot go says why on its row (`touches core/plan.ts, RIKER-0430 is
+  changing it`).
+- **The journal** gets a line per auto-start and per owner toggle. A
+  start is a new `task_events` kind, `started`, its detail who started it
+  (`owner`, `manager RIKER-N`, `auto`), so the Wins history and every
+  reader see it too.
+- **The project's row** wears a small mark while on, so it shows without
+  opening the project.
+- **Stopping**: `p,a` toggles on and off. Off never stops a running
+  agent; stopping one is its own key, and a stopped step is not started
+  again by itself.
 
 ### What the manager says
 
@@ -464,10 +463,9 @@ Riker writes the start into the manager's chat as a trigger line, the
 same place a wake shows, and the manager's next turn reads it:
 
 > Started RIKER-0427 (Poll issues) by itself: RIKER-0426 done, nothing
-> blocks it, its brief has what, where and why. Auto-start 1 of 2 in this
-> run; p,a pauses.
+> blocks it, its brief has what, where and why. Next hold: Decide on
+> Linear. p,a turns auto-start off.
 
-The pause line is the same shape: what stopped it and what resumes it.
 The manager's system prompt gains, when the option is on, one line: Riker
 starts the next ready step after your wake turn; hold a step that needs
 the owner's decision, and never start one yourself on a wake.
@@ -479,29 +477,21 @@ the owner's decision, and never start one yourself on a wake.
    answers the owner. `managerSystem`'s start line says to name the ready
    step and ask. A `started` task event with who started it, and its
    journal line. Needed with the option off.
-2. **The switch and holds.** `projects.auto_start|auto_why|auto_at`, the
-   owner-only `auto` move, the project doc line, `p,a`; `riker:hold`
-   parsed onto `PlanStep.hold`, shown on the Plan tab; a manager plan
-   write that drops a hold refused.
+2. **The switch and holds.** `projects.auto_start`, the owner-only
+   `auto` move, the project doc line, `p,a`; `riker:hold` parsed onto
+   `PlanStep.hold`, shown on the Plan tab; a manager plan write that drops
+   a hold refused.
 3. **The readiness check.** `core/auto-start.ts`: `readyStep(project)`
    with each reason a step is not ready, the brief-completeness and
    overlap rules (the worktree diff through the Mux), unit tests over a
    plan and the store.
 4. **The engine runs it.** After a manager wake turn, a plan task's
-   session end, a resume; one start per check, through the desk as
-   `auto`; no queueing past `maxActiveAgents`; the trigger line in the
-   manager's chat; the run count, the spend cap and owner stops pausing
-   it.
-5. **Seeing it.** The Plan tab's line and held reasons, the journal's
-   pause and switch lines, the project row's mark.
+   session end, the owner turning it on; one start per check, through the
+   desk as `auto`; no queueing past `maxActiveAgents`; nothing past the
+   spend cap; a failed start skipped until the owner starts it; the
+   trigger line in the manager's chat.
+5. **Seeing it.** The Plan tab's line and why-not reasons, the journal's
+   toggle lines, the project row's mark.
 
 1 stands alone and comes first. 2 and 3 can go side by side; 4 needs
 both; 5 needs 2 and reads what 4 writes.
-
-### Open questions
-
-1. Should the run limit count per day as well as per run, for a plan of
-   many small steps started overnight?
-2. When the step before is `ready` (its agent done, PR in review), should
-   an owner be able to choose "start the next on finished" rather than
-   on done or merged, for stacked work?

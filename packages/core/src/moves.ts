@@ -15,6 +15,8 @@ import {
   parseAt,
   parseIn,
   parseTimerRef,
+  parseWhen,
+  DAY_MS,
   TimerError,
   timerLine,
   timerRef,
@@ -52,6 +54,7 @@ import {
   type MoveRow,
   type ProjectRow,
   type TaskRow,
+  type TimerRow,
 } from "./types";
 
 const log = logger("moves");
@@ -148,6 +151,18 @@ function remindDays(value: string): number {
     throw new MoveError(`days must be a number from 1: got ${value}`);
   }
   return days;
+}
+
+// A timer named by its ref (T3), and on this task.
+function ownTimer(store: Store, task: TaskRow, value: string): TimerRow {
+  const id = parseTimerRef(value);
+  const timer = id === null ? null : store.getTimer(id);
+  if (!timer || timer.task_id !== task.id) {
+    throw new MoveError(
+      `${ref(task)} has no timer ${value}: its timers are on its header (T3)`,
+    );
+  }
+  return timer;
 }
 
 // A timer's words (a rule, a time) that do not parse are the caller's to fix.
@@ -596,6 +611,48 @@ export const MOVES: Record<string, MoveSpec> = {
         );
       }
       return `cancelled ${gone.map((t) => timerRef(t.id)).join(", ")} on ${ref(task)}`;
+    },
+  },
+  retime: {
+    example: "RIKER-0012 --timer T3 --in 1d",
+    help: "Move one of the task's timers (--timer T3): a follow-up or reminder to --in or --at, a schedule to a new --rule",
+    task: true,
+    args: {
+      timer: { help: "the one to change (T3)", required: true },
+      in: { help: "a follow-up or reminder: how long from now (30m, 3h, 1d)" },
+      at: { help: "or when: an ISO date and time (2026-11-24T09:00)" },
+      rule: { help: "a schedule: its new days and time (weekdays 09:00)" },
+    },
+    run(desk, task, args) {
+      const timer = ownTimer(desk.store, task!, args.timer);
+      if (args.in?.trim() && args.at?.trim()) {
+        throw new MoveError("retime takes --in or --at, not both");
+      }
+      const when = args.in?.trim() || args.at?.trim();
+      const changed = timerArg(() =>
+        desk.retime(timer.id, {
+          at: when ? parseWhen(when, new Date()) : undefined,
+          rule: args.rule?.trim() || undefined,
+        }),
+      );
+      return `${timerRef(changed.id)}: ${ref(task)} ${timerLine(changed, new Date())}`;
+    },
+  },
+  snooze: {
+    example: "RIKER-0012 --timer T3 --by 3h",
+    help: "Push one of the task's timers back (--timer T3): a follow-up or reminder by --by (default 1d) from when it was due, a schedule past its next time",
+    task: true,
+    args: {
+      timer: { help: "the one to push back (T3)", required: true },
+      by: { help: "how long: 30m, 3h, 1d, 2w (default 1d)" },
+    },
+    run(desk, task, args) {
+      const timer = ownTimer(desk.store, task!, args.timer);
+      const by = args.by?.trim()
+        ? timerArg(() => parseIn(args.by, new Date(0)).getTime())
+        : DAY_MS;
+      const changed = timerArg(() => desk.snooze(timer.id, by));
+      return `${timerRef(changed.id)}: ${ref(task)} ${timerLine(changed, new Date())}`;
     },
   },
   start: {
@@ -1757,6 +1814,8 @@ export const AGENT_MOVES: ReadonlySet<string> = new Set([
   "priority",
   "remind",
   "followup",
+  "retime",
+  "snooze",
   "unschedule",
   "link",
   "unlink",

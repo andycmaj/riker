@@ -139,6 +139,7 @@ import {
 import type { HeadInput, ReviewStart } from "./pr-head";
 import {
   AgentState,
+  Channel,
   IdeaStatus,
   Kind,
   MessageState,
@@ -159,7 +160,18 @@ import {
   type TaskRow,
   type TimerRow,
 } from "./types";
-import { addFollowup, addSchedule } from "./timers";
+import {
+  addFollowup,
+  addSchedule,
+  DAY_MS,
+  kindWord,
+  nextAfter,
+  parseRule,
+  ruleText,
+  snoozedTo,
+  TimerError,
+  timerRef,
+} from "./timers";
 import {
   journalSwitch,
   storySwitch,
@@ -2220,8 +2232,95 @@ export class Desk {
     );
   }
 
+  // A timer still to fire, or why not: a move or a key names it by T3.
+  private pendingTimer(timerId: number): TimerRow {
+    const timer = this.store.getTimer(timerId);
+    if (!timer || timer.state !== TimerState.pending) {
+      throw new TimerError(`no timer ${timerRef(timerId)} still to fire`);
+    }
+    return timer;
+  }
+
+  // A follow-up or reminder at another time, or a schedule on another rule
+  // (from its first slot after now). The timer keeps its id.
+  retime(timerId: number, change: { at?: Date; rule?: string }): TimerRow {
+    const timer = this.pendingTimer(timerId);
+    const ref = timerRef(timerId);
+    if (timer.kind === TimerKind.schedule) {
+      if (!change.rule?.trim()) {
+        throw new TimerError(`${ref} is a schedule: give it a rule`);
+      }
+      const text = ruleText(parseRule(change.rule));
+      return this.onTask("retime", timer.task_id, () => {
+        this.store.retimeTimer(
+          timerId,
+          nextAfter(text, new Date()).toISOString(),
+          text,
+        );
+        return this.store.getTimer(timerId)!;
+      });
+    }
+    if (!change.at) {
+      throw new TimerError(
+        `${ref} is a ${kindWord(timer.kind)}: give it a time`,
+      );
+    }
+    if (change.at.getTime() <= Date.now()) {
+      throw new TimerError(`${ref}: that time is in the past`);
+    }
+    const at = change.at.toISOString();
+    return this.onTask("retime", timer.task_id, () => {
+      this.moveTimer(timer, at);
+      return this.store.getTimer(timerId)!;
+    });
+  }
+
+  // Pushed back: a follow-up or reminder by `byMs` from when it was due, a
+  // schedule past its next time.
+  snooze(timerId: number, byMs = DAY_MS): TimerRow {
+    const timer = this.pendingTimer(timerId);
+    const at = snoozedTo(timer, byMs, new Date());
+    return this.onTask("snooze", timer.task_id, () => {
+      this.moveTimer(timer, at);
+      return this.store.getTimer(timerId)!;
+    });
+  }
+
+  // A reminder's day is on its task too (remind_at), for the rail.
+  private moveTimer(timer: TimerRow, at: string): void {
+    this.store.batch(() => {
+      this.store.retimeTimer(timer.id, at, timer.rule);
+      if (timer.kind === TimerKind.remind) {
+        this.store.updateTask(timer.task_id, { remind_at: at });
+      }
+    });
+  }
+
+  // One timer off: a follow-up or schedule cancelled; a reminder's task
+  // brought back now, since a put-away task with no day would be lost.
+  cancelTimer(timerId: number): TimerRow {
+    const timer = this.pendingTimer(timerId);
+    if (timer.kind !== TimerKind.remind) {
+      this.unschedule(timer.task_id, timerId);
+      return timer;
+    }
+    this.onTask("bring back", timer.task_id, () =>
+      this.store.reopen(timer.task_id),
+    );
+    return timer;
+  }
+
+  // A fired timer stops ringing (off the rail's Due) without opening its
+  // task.
+  dismissRang(messageId: number): void {
+    const message = this.store.getMessage(messageId);
+    if (message?.channel === Channel.timer && !message.read_at) {
+      this.store.markMessageRead(messageId);
+    }
+  }
+
   // Its follow-ups and schedules, or one of them, cancelled. A reminder is
-  // the owner's put-away: d brings the task back instead.
+  // the owner's put-away: cancelTimer brings the task back instead.
   unschedule(taskId: number, timerId?: number): TimerRow[] {
     return this.onTask("unschedule", taskId, () => {
       const gone = this.store

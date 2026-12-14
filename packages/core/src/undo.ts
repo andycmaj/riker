@@ -551,7 +551,8 @@ export async function revert(
         }
       }
     }
-    // A timer the move set is cancelled; one it cancelled is pending again.
+    // A timer the move set is cancelled; one it cancelled is pending again;
+    // one it moved is back at its time.
     if (has("timers")) {
       const kept = new Set(before.timers.map((t) => t.id));
       for (const t of now.timers) {
@@ -559,10 +560,17 @@ export async function revert(
           store.setTimerState(t.id, TimerState.cancelled);
         }
       }
-      const had = new Set(now.timers.map((t) => t.id));
+      const had = new Map(now.timers.map((t) => [t.id, t]));
       for (const t of before.timers) {
         if (!had.has(t.id)) {
           store.setTimerState(t.id, TimerState.pending);
+        }
+      }
+      // One the move retimed goes back to its time (and rule).
+      for (const t of before.timers) {
+        const moved = had.get(t.id);
+        if (moved && (moved.due_at !== t.due_at || moved.rule !== t.rule)) {
+          store.retimeTimer(t.id, t.due_at, t.rule);
         }
       }
     }

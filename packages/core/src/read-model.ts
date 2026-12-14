@@ -18,6 +18,7 @@ import { buildRail, localDay, type RailSection } from "./rail";
 import { spendReport } from "./spend";
 import { nextSteps } from "./next-step";
 import type { Store } from "./store";
+import { timerRows } from "./timers";
 import { winDetail, winsDay } from "./wins-board";
 import { Kind, SessionKind, type TaskRow } from "./types";
 
@@ -102,6 +103,9 @@ function searchSources(store: Store, taskIds: number[]) {
 
 const T = Table;
 
+// Past this many, the list is a backlog to clear, not one to read whole.
+const TIMER_LIST_MAX = 500;
+
 // What a read needs from the desk: whether a task's agent runs. A tmux one
 // is its latest session; a chat one is the pool, which moves with the task.
 export interface LiveCheck {
@@ -139,6 +143,16 @@ function reads(store: Store, desk: LiveCheck) {
     related: [[T.edges, T.subjects, T.tasks], store.related],
     timers: [[T.timers], store.timersForTask],
     pendingTimers: [[T.timers], store.pendingTimers],
+    // The Board's Timers tab: every timer set, and every one still ringing.
+    timerList: [
+      [T.timers, T.messages],
+      () =>
+        timerRows(
+          store.pendingTimers(TIMER_LIST_MAX),
+          store.ringingTimerMessages(),
+          store.getTimer,
+        ),
+    ],
     story: [[T.stories], store.currentStory],
     latestSession: [[T.sessions], store.latestSession],
     isLive: [[T.sessions, T.tasks], (task: TaskRow) => desk.isLive(task)],

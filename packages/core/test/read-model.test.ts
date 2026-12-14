@@ -220,6 +220,7 @@ describe("read model", () => {
       taskNotes: (r) => r.taskNotes(plain.id),
       followedThreads: (r) => r.followedThreads(plain.id),
       pendingTimers: (r) => r.pendingTimers(),
+      timerList: (r) => r.timerList(),
       story: (r) => r.story(plain.id),
       latestSession: (r) => r.latestSession(plain.id),
       isLive: (r) => r.isLive(plain),

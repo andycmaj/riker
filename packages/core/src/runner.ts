@@ -7,11 +7,16 @@
 // one file in src that may touch the raw timers and clock
 // (riker/no-raw-timer, riker/no-raw-clock).
 
+// `every` and `after` take a body that returns nothing, so one that returns
+// a Promise, an Effect or a value is a type error at the call: a returned
+// Promise or Effect would be dropped unrun. Async work goes through
+// `spawn`; a repeating Effect stays inside engine-layer.ts (Effect.repeat,
+// forkScoped, FiberSet.run) and never comes through this file.
 export interface Runner {
   // fn every `ms`, the first run `ms` after the call.
-  every(label: string, ms: number, fn: () => void): void;
+  every(label: string, ms: number, fn: () => undefined): void;
   // fn once after `ms`; the function returned cancels it.
-  after(ms: number, fn: () => void): () => void;
+  after(ms: number, fn: () => undefined): () => void;
   // Work nobody awaits (null: there was none to start). Its rejection is
   // the runner's to report.
   spawn(label: string, work: () => Promise<unknown> | null): void;

@@ -826,7 +826,15 @@ read them, not your memory of v3.
 - **What the engine does not await goes through its `Runner`**
   (`core/runner.ts`): `every(label, ms, fn)` for a loop, `after(ms, fn)`
   for a timeout (it returns the cancel), `spawn(label, () => promise)`
-  for work fired and forgotten, and `now()` for the time. The engine hands its runner to the desk
+  for work fired and forgotten, and `now()` for the time. A body for
+  `every` or `after` returns nothing (`() => undefined`): write
+  `() => { this.fireTimers(); }`, not `() => this.fireTimers()`. A body
+  that returns a Promise, an Effect or a value is a type error, because a
+  returned Promise or Effect would be dropped unrun. Async work goes
+  through `spawn`. A repeating Effect never goes through `core/runner.ts`,
+  which imports no `effect`: run it in the layer (`Effect.repeat`,
+  `forkScoped`, `FiberSet.run`), and give the `Engine` service an
+  `everyEffect` for it when code outside the layer needs one. The engine hands its runner to the desk
   and the drivers. Code they reach takes `this.runner`, never
   `setInterval`, `setTimeout` or `void promise`. `plainRunner()` is
   today's timers; `engineLayer` (`core/engine-layer.ts`) forks each into

@@ -783,6 +783,72 @@ Tests live beside their package (`packages/<name>/test/`).
 - Read Solid props lazily. Annotate `<Show>`/`<Match>` accessor children (they
   do not infer here).
 
+## Effect
+
+The engine's runtime shell is moving onto Effect (`effect`, pinned at
+4.2.1 in core; docs/effect-architecture.md). Today one file uses it:
+`core/engine-layer.ts`. Everything else stays plain TypeScript, and Effect
+calls it. Models know v3 better than v4: v3's `Context.Tag` is v4's
+`Context.Service`, `Effect.fork` is `Effect.forkChild`, and `TestClock`
+comes from `effect/testing`. Each module's doc comments
+(`node_modules/effect/src/<Module>.ts`) carry "When to use" and "Gotchas";
+read them, not your memory of v3.
+
+- **What the engine does not await goes through its `Runner`**
+  (`core/runner.ts`): `every(label, ms, fn)` for a loop, `after(ms, fn)`
+  for a timeout (it returns the cancel), `spawn(label, () => promise)`
+  for work fired and forgotten. The engine hands its runner to the desk
+  and the drivers. Code they reach takes `this.runner`, never
+  `setInterval`, `setTimeout` or `void promise`. `plainRunner()` is
+  today's timers; `engineLayer` (`core/engine-layer.ts`) forks each into
+  a `FiberSet` in its scope.
+- **A seam is a service.** `class Brain extends Context.Service<Brain,
+  BrainFn>()("riker/Brain")`, with a `live` layer that reads today's
+  global and a `layer(impl)` that sets it (`setBrain`, `setMux`, `useDb`)
+  and puts the old one back in its release (`Effect.acquireRelease`).
+- **The store stays synchronous.** Effect code calls it inside
+  `Effect.sync`, and nothing awaits between a read and the write it
+  guards.
+- **A failure in a loop or in spawned work is logged, and the loop goes
+  on**: `Effect.catchCause` with the `logged(label)` helper, as a throw in
+  a `setInterval` callback did.
+- **A test of the engine runs on its layer under `TestClock`**
+  (`test/support/effect.ts`):
+
+  ```ts
+  test("drains on its next look", () =>
+    runEngine(
+      engineTest(fake),
+      Effect.gen(function* () {
+        const { engine, idle, spawn } = yield* EngineService;
+        yield* TestClock.adjust("250 millis");
+        yield* idle;
+        expect(store.getMove(id)!.status).toBe(MoveStatus.done);
+      }),
+    ));
+  ```
+
+  `engineTest(mux)` uses `freshHome()`'s config and database and
+  `fakeBrain()`'s brain, so those still run in `beforeEach`. Wait for a
+  promise with `yield* Effect.promise(() => p)`, and use plain `expect`.
+  Never `Bun.sleep` in an Effect test.
+
+Gotchas:
+
+- `TestClock.adjust` returns once the fibers it woke have suspended. A
+  promise they started may still be running, so `yield* idle` before
+  asserting what it wrote.
+- `idle` waits only for work that went through `spawn`. A `void` call
+  deeper down is not counted, so move it onto the runner.
+- `TestClock` moves Effect's clock only. `Date.now()`, `Bun.sleep` and
+  SQLite's `'now'` do not move, so `frozenClock()`/`withClock()` still
+  name the date.
+- A forked loop's first step is scheduled, not run inline. `every`
+  delays its first run by `ms`, as `setInterval` does.
+- An Effect that is built and never yielded does nothing. oxlint's promise
+  rules cannot see that, so `riker/no-unyielded-effect` flags a statement
+  that builds one (`Effect.sleep(1);` with no `yield*`).
+
 ## Comments
 
 A comment is short and stays true with nothing but the file to read it by.

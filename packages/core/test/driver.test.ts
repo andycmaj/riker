@@ -4,7 +4,11 @@ import { sessionActivity } from "../src/lifecycle";
 import { setMux } from "../src/mux";
 import * as store from "../src/store";
 import { AgentState, Kind, TaskStatus, TurnRole } from "../src/types";
+import { Effect } from "effect";
+import { TestClock } from "effect/testing";
+import { Engine as EngineService } from "../src/engine-layer";
 import { FakeMux } from "./support/fake-mux";
+import { engineTest, runEngine } from "./support/effect";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 
 let engine: Engine;
@@ -220,41 +224,59 @@ describe("a coding task's driver", () => {
     expect(engine.desk.isStarting(task.id)).toBe(false);
   });
 
-  test("a start that never answers lets go of its task after the hold", async () => {
-    const task = engine.desk.newTask("Add a flag", Kind.coding, "", {
-      repo: "acme/api",
-    });
-    engine.desk.startHoldMs = 20;
-    const gates: (() => void)[] = [];
-    const newWindow = fake.newWindow.bind(fake);
-    fake.newWindow = async (w) => {
-      await new Promise<void>((resolve) => gates.push(resolve));
-      return newWindow(w);
-    };
-    const seen: number[][] = [];
-    const off = engine.desk.onStarting((ids) => seen.push([...ids]));
+  test("a start that never answers lets go of its task after the hold", () =>
+    runEngine(
+      engineTest(fake),
+      Effect.gen(function* () {
+        const { engine } = yield* EngineService;
+        const task = engine.desk.newTask("Add a flag", Kind.coding, "", {
+          repo: "acme/api",
+        });
+        engine.desk.startHoldMs = 20;
+        // Each start waits in newWindow until the test opens its gate;
+        // `reached(n)` is the n-th start arriving there.
+        const gates: (() => void)[] = [];
+        let arrived = (): void => {};
+        const reached = (n: number) =>
+          new Promise<void>((resolve) => {
+            const look = () =>
+              gates.length >= n ? resolve() : (arrived = look);
+            look();
+          });
+        const newWindow = fake.newWindow.bind(fake);
+        fake.newWindow = async (w) => {
+          await new Promise<void>((resolve) => {
+            gates.push(resolve);
+            arrived();
+          });
+          return newWindow(w);
+        };
+        const seen: number[][] = [];
+        const off = engine.desk.onStarting((ids) => seen.push([...ids]));
 
-    const stuck = engine.desk.startAgent(task.id, { branch: "flag" });
-    await Bun.sleep(5);
-    expect(engine.desk.isStarting(task.id)).toBe(true);
-    await Bun.sleep(40);
-    expect(engine.desk.isStarting(task.id)).toBe(false);
-    expect(seen).toEqual([[task.id], []]);
+        const stuck = engine.desk.startAgent(task.id, { branch: "flag" });
+        expect(engine.desk.isStarting(task.id)).toBe(true);
+        yield* TestClock.adjust("19 millis");
+        expect(engine.desk.isStarting(task.id)).toBe(true);
+        yield* TestClock.adjust("1 millis");
+        expect(engine.desk.isStarting(task.id)).toBe(false);
+        expect(seen).toEqual([[task.id], []]);
 
-    // s again is let through, and the stuck one answering late does not
-    // let go of the new one's hold.
-    engine.desk.startHoldMs = 60_000;
-    const again = engine.desk.startAgent(task.id, { branch: "flag" });
-    await Bun.sleep(5);
-    expect(engine.desk.isStarting(task.id)).toBe(true);
-    gates[0]!();
-    await stuck;
-    expect(engine.desk.isStarting(task.id)).toBe(true);
-    gates[1]!();
-    await again;
-    expect(engine.desk.isStarting(task.id)).toBe(false);
-    off();
-  });
+        // s again is let through, and the stuck one answering late does not
+        // let go of the new one's hold.
+        engine.desk.startHoldMs = 60_000;
+        const again = engine.desk.startAgent(task.id, { branch: "flag" });
+        expect(engine.desk.isStarting(task.id)).toBe(true);
+        yield* Effect.promise(() => reached(2));
+        gates[0]!();
+        yield* Effect.promise(() => stuck);
+        expect(engine.desk.isStarting(task.id)).toBe(true);
+        gates[1]!();
+        yield* Effect.promise(() => again);
+        expect(engine.desk.isStarting(task.id)).toBe(false);
+        off();
+      }),
+    ));
 
   test("a failed start clears the guard, so it can be tried again", async () => {
     const task = engine.desk.newTask("Add a flag", Kind.coding, "", {

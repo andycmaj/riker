@@ -21,7 +21,11 @@ import { setMux } from "../src/mux";
 import * as store from "../src/store";
 import { handleDone } from "../src/hooks";
 import { Kind, MoveStatus, SessionKind, TaskStatus } from "../src/types";
+import { Effect } from "effect";
+import { TestClock } from "effect/testing";
+import { Engine as EngineService } from "../src/engine-layer";
 import { FakeMux } from "./support/fake-mux";
+import { engineTest, runEngine } from "./support/effect";
 import { fakeBrain, freshHome, testConfig, config } from "./support/helpers";
 import { TEST_NOW, withClock } from "./support/clock";
 
@@ -140,14 +144,25 @@ describe("the moves bus", () => {
     expect(store.getTask(task.id)!.status).toBe(TaskStatus.open);
   });
 
-  test("waiting returns the result once the engine has run it", async () => {
-    const task = engine.desk.newTask("Later", Kind.general);
-    const move = ask("remind", { task: store.taskRef(task.id), days: "2" });
-    setTimeout(() => void engine.drainMoves(), 10);
-    const row = await waitForMove(move.id, { pollMs: 5 });
-    expect(row.status).toBe(MoveStatus.done);
-    expect(row.result).toStartWith(`${store.taskRef(task.id)} back on `);
-  });
+  test("waiting returns the result once the engine's next look has run it", () =>
+    runEngine(
+      engineTest(fake),
+      Effect.gen(function* () {
+        const { engine, idle } = yield* EngineService;
+        const task = engine.desk.newTask("Later", Kind.general);
+        const move = ask("remind", { task: store.taskRef(task.id), days: "2" });
+        const waiting = waitForMove(move.id, { pollMs: 5 });
+        yield* TestClock.adjust("249 millis");
+        yield* idle;
+        expect(store.getMove(move.id)!.status).toBe(MoveStatus.pending);
+        yield* TestClock.adjust("1 millis");
+        yield* idle;
+        expect(store.getMove(move.id)!.status).toBe(MoveStatus.done);
+        const row = yield* Effect.promise(() => waiting);
+        expect(row.status).toBe(MoveStatus.done);
+        expect(row.result).toStartWith(`${store.taskRef(task.id)} back on `);
+      }),
+    ));
 });
 
 // bun 1.3 reports rows changed by triggers in `.run().changes` (bun 1.4 does

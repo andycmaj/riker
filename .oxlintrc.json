@@ -8,6 +8,7 @@
     // Terminal code matches escape sequences on purpose.
     "no-control-regex": "off",
     "typescript/no-floating-promises": "error",
+    "riker/no-unyielded-effect": "error",
     "typescript/no-misused-promises": "error",
     "typescript/await-thenable": "error",
     "typescript/switch-exhaustiveness-check": [

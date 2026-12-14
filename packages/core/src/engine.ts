@@ -234,8 +234,9 @@ export class Engine {
     store.homeTask();
     try {
       this.desk.foldBriefs();
+      this.desk.fencePlans();
     } catch (err) {
-      log.error("brief fold failed", { error: errorMessage(err) });
+      log.error("plan upkeep failed", { error: errorMessage(err) });
     }
     this.recoverSessions();
     void this.reconcile();

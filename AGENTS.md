@@ -496,7 +496,10 @@ Tests live beside their package (`packages/<name>/test/`).
   Markdown file beside its journal; a project with one not empty is
   plan-driven, else a bucket. Steps are read only in its Steps section
   (between `<!-- riker:steps -->` markers): a checklist line there is a
-  step and its links are its work, never a `RIKER-` ref. A made step's
+  step and its links are its work, never a `RIKER-` ref. At start the
+  engine fences a plan with checklist lines and no markers
+  (`fenceSteps`, `desk.fencePlans`) and wakes its manager to link each
+  task with `step`; `p,E` seeds a first plan with empty markers. A made step's
   title links its brief, `steps/N.md` (task N; `task:N` reads the same),
   which is that task's brief (`taskBrief`, no history) and is expanded
   under its step for every reader (`expandSteps`); an unmade step keeps an

@@ -5,11 +5,12 @@ import { digestWanted } from "../src/digests";
 import { Engine } from "../src/engine";
 import { sessionStarted } from "../src/lifecycle";
 import { taskDetail } from "../src/lookup";
-import { projectPicture, wakesPending } from "../src/manager";
+import { projectPicture, wakeReason, wakesPending } from "../src/manager";
 import { managerAsker } from "../src/moves";
 import { setMux } from "../src/mux";
 import {
   currentPlan,
+  fenceSteps,
   mirrorPlan,
   parsePlan,
   planForTask,
@@ -453,5 +454,114 @@ describe("a done step wakes its manager with the write-up", () => {
     expect(
       existsSync(stepFile(store.getProject(task.project_id!)!, task.id)),
     ).toBe(true);
+  });
+});
+
+const LEGACY = [
+  "# Billing",
+  "Invoices onto Stripe.",
+  "",
+  "## Ingest",
+  "",
+  "- [x] Poll issues [work](task:1)",
+  "- [ ] Parse labels",
+  "  Read each label.",
+  "",
+  "## Cutover",
+  "",
+  "- [ ] Switch DNS",
+  "",
+  "# Notes",
+  "",
+  "Prose after the steps.",
+  "",
+].join("\n");
+
+describe("a plan from before Steps sections", () => {
+  test("its checklist is fenced from the first step's heading to the last step's body", () => {
+    expect(fenceSteps(LEGACY)).toBe(
+      [
+        "# Billing",
+        "Invoices onto Stripe.",
+        "",
+        STEPS_OPEN,
+        "",
+        "## Ingest",
+        "",
+        "- [x] Poll issues [work](task:1)",
+        "- [ ] Parse labels",
+        "  Read each label.",
+        "",
+        "## Cutover",
+        "",
+        "- [ ] Switch DNS",
+        "",
+        STEPS_CLOSE,
+        "",
+        "# Notes",
+        "",
+        "Prose after the steps.",
+        "",
+      ].join("\n"),
+    );
+    const plan = parsePlan(fenceSteps(LEGACY)!);
+    expect(plan.steps.map((s) => s.text)).toEqual([
+      "Poll issues",
+      "Parse labels",
+      "Switch DNS",
+    ]);
+    expect(plan.steps[1].body).toBe("Read each label.");
+    expect(plan.opening).toBe("Invoices onto Stripe.");
+  });
+
+  test("a checklist under only the title is fenced from its first line; nothing else is", () => {
+    expect(fenceSteps("# A\nWhy.\n\n- [ ] One\n- [ ] Two\n")).toBe(
+      `# A\nWhy.\n\n${STEPS_OPEN}\n\n- [ ] One\n- [ ] Two\n\n${STEPS_CLOSE}\n`,
+    );
+    expect(fenceSteps("# A\nNo checklist.\n")).toBeNull();
+    expect(fenceSteps("# A\n```\n- [ ] in code\n```\n")).toBeNull();
+    expect(fenceSteps(PLAN)).toBeNull();
+  });
+
+  test("Riker fences it at start, once, and wakes the manager to link each task", async () => {
+    const task = engine.desk.newTask("Poll issues", Kind.coding, "x", {});
+    const p = billing(LEGACY.replace("task:1", `task:${task.id}`));
+    store.updateTask(task.id, {
+      project_id: p.id,
+      summary: "Poll GitHub issues.",
+    });
+    const manager = store.ensureManager(p.id);
+    expect(parsePlan(readPlan(p)).steps).toHaveLength(0);
+
+    engine.desk.fencePlans();
+    expect(parsePlan(readPlan(p)).steps).toHaveLength(3);
+    expect(store.latestPlanVersion(p.id)).toMatchObject({ n: 2, by: "riker" });
+    engine.desk.fencePlans();
+    expect(store.latestPlanVersion(p.id)!.n).toBe(2);
+
+    expect(engine.wakeOnEvents()).toEqual([manager.id]);
+    const woke = lastTrigger(manager.id);
+    expect(woke).toContain(
+      "riker fenced the plan's checklist into its Steps section (version 2): revise the plan",
+    );
+    expect(woke).toContain(`run step RIKER-N --step "<the step's text>"`);
+    expect(woke).not.toContain("write-up");
+
+    const out = await engine.runMove(
+      "step",
+      { task: store.taskRef(task.id), step: "Poll issues" },
+      managerAsker(manager),
+    );
+    expect(out).toMatchObject({ ok: true });
+    expect(readFileSync(stepFile(p, task.id), "utf8")).toBe(
+      "Poll GitHub issues.\n",
+    );
+    expect(readPlan(p)).toContain(`- [x] [Poll issues](steps/${task.id}.md)`);
+  });
+
+  test("a wake line's rest that is no write-up is said as is", () => {
+    expect(wakeReason(["X happened\nDo this."])).toBe(
+      "X happened: revise the plan\n\nDo this.",
+    );
   });
 });

@@ -224,7 +224,11 @@ the plan shows it under its step.
   `<!-- /riker:steps -->` (invisible when rendered, like the journal's
   markers), holds the checklist. Riker reads steps only inside it;
   headings inside it (slices, phases) are its sections. A plan without
-  the markers has no steps.
+  the markers has no steps: at start Riker fences an older plan's
+  checklist into one (from the heading over its first checklist line to
+  the last one's body, a version by Riker) and wakes its manager to give
+  each linked task its step file with `step`. A first plan opened on
+  `p,E` starts with an empty Steps section.
 - A made step's title links its brief, other links are outside work:
 
   ```markdown

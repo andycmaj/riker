@@ -49,6 +49,7 @@ import {
   planFile,
   revertPlan,
   planSeed,
+  fenceSteps,
   linkStep,
   stepBrief,
   writePlan,
@@ -1624,6 +1625,38 @@ export class Desk {
       }
       const now = currentPlan(p);
       this.writePlan(p.id, now.text, "riker", now.version);
+    }
+  }
+
+  // A plan with checklist lines and no Steps section has none of them as
+  // steps: its checklist is fenced into one, a version by Riker, and its
+  // manager is woken to give each made step its brief file.
+  fencePlans(): void {
+    for (const p of store.listProjects()) {
+      if (p.status !== ProjectStatus.active || !hasPlan(p)) {
+        continue;
+      }
+      const now = currentPlan(p);
+      const fenced = fenceSteps(now.text);
+      if (fenced === null) {
+        continue;
+      }
+      const wrote = this.writePlan(p.id, fenced, "riker", now.version);
+      const manager = store.managerOf(p.id);
+      if (!wrote?.ok || manager?.status !== TaskStatus.open) {
+        continue;
+      }
+      queueWakes(
+        new Map([
+          [
+            manager.id,
+            [
+              `riker fenced the plan's checklist into its Steps section (version ${wrote.version.n})\nFor each step that links a task, run step RIKER-N --step "<the step's text>" so the step's title links its brief file, written from the task's summary; a task two steps link gets its file from the first.`,
+            ],
+          ],
+        ]),
+        Date.now(),
+      );
     }
   }
 

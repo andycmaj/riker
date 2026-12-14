@@ -30,10 +30,12 @@ import { storyFromDigest } from "./story";
 import * as store from "./store";
 import {
   DigestBy,
+  ProjectEventKind,
   TaskEventKind,
   TaskStatus,
   type DigestRow,
   type PlanVersionRow,
+  type ProjectEventRow,
   type ProjectRow,
   type TaskEventRow,
   type TaskRow,
@@ -574,6 +576,27 @@ function heardPlan(config: RikerConfig, v: PlanVersionRow): void {
   }
 }
 
+const PROJECT_CURSOR = "journal.projects";
+
+const PROJECT_WORDS: Record<ProjectEventKind, string> = {
+  [ProjectEventKind.autoOn]:
+    "auto-start turned on: the plan starts its next ready step by itself",
+  [ProjectEventKind.autoOff]:
+    "auto-start turned off: no step starts without you",
+};
+
+export function projectLine(e: ProjectEventRow): string {
+  return `${stamp(e.at)}  project  ${PROJECT_WORDS[e.kind] ?? e.kind}`;
+}
+
+// The owner's toggle of a project's switch, when its journal is on.
+function heardProject(config: RikerConfig, e: ProjectEventRow): void {
+  const project = store.getProject(e.project_id);
+  if (project && journalSwitch(config, project).on) {
+    writeJournal(project, projectLine(e), e.at);
+  }
+}
+
 // Where a cursor stands, or null on a first look, which starts it at the
 // newest row: history writes nothing.
 function cursorAt(key: string, newest: () => number): number | null {
@@ -602,7 +625,7 @@ export async function journalTick(config: RikerConfig): Promise<number> {
       !config.story.enabled &&
       !store.anyDigestSwitchOn()
     ) {
-      for (const key of [CURSOR, PLAN_CURSOR]) {
+      for (const key of [CURSOR, PLAN_CURSOR, PROJECT_CURSOR]) {
         if (store.kvGet(key) !== null) {
           store.kvDelete(key);
         }
@@ -611,6 +634,7 @@ export async function journalTick(config: RikerConfig): Promise<number> {
     }
     const events = cursorAt(CURSOR, store.lastTaskEventId);
     const versions = cursorAt(PLAN_CURSOR, store.lastPlanVersionId);
+    const toggles = cursorAt(PROJECT_CURSOR, store.lastProjectEventId);
     const items = [
       ...(events === null ? [] : store.taskEventsAfter(events)).map((e) => ({
         at: e.at,
@@ -641,6 +665,16 @@ export async function journalTick(config: RikerConfig): Promise<number> {
               });
             }
             store.kvSet(PLAN_CURSOR, String(v.id));
+            return Promise.resolve();
+          },
+        }),
+      ),
+      ...(toggles === null ? [] : store.projectEventsAfter(toggles)).map(
+        (e) => ({
+          at: e.at,
+          run: () => {
+            heardProject(config, e);
+            store.kvSet(PROJECT_CURSOR, String(e.id));
             return Promise.resolve();
           },
         }),

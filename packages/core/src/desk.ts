@@ -60,7 +60,12 @@ import {
   type StepLink,
 } from "./plan";
 import { queueWakes } from "./manager";
-import { clearAutoFailed } from "./auto-start";
+import {
+  autoView,
+  clearAutoFailed,
+  readyStep,
+  type AutoView,
+} from "./auto-start";
 import { noteRef } from "./task-notes";
 import { Drafts, editPending, sendPending } from "./outbound";
 import * as repos from "./repos";
@@ -1992,12 +1997,19 @@ export class Desk {
     if (!project) {
       throw new Error(`no project ${projectId}`);
     }
-    if (Boolean(project.auto_start) !== on) {
-      store.updateProject(projectId, { auto_start: on ? 1 : 0 });
-    }
+    store.setAutoStart(projectId, on);
     return on
       ? `${project.name}: auto-start on, its next ready step starts by itself; a step marked hold waits for you`
       : `${project.name}: auto-start off, no step starts without you`;
+  }
+
+  // What the Plan tab says of auto-start: its line and each step's why.
+  async autoView(projectId: number): Promise<AutoView | null> {
+    const project = store.getProject(projectId);
+    if (!project?.auto_start) {
+      return null;
+    }
+    return autoView(await readyStep(project, { config: this.config() }));
   }
 
   toggleAutoStart(projectId: number): string {

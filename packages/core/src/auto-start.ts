@@ -482,3 +482,45 @@ export function startedLine(reading: AutoReading, v: StepVerdict): string {
 export function failedLine(v: StepVerdict, why: string): string {
   return `Could not start ${named(v)} by itself: ${why}. It is skipped until the owner starts it.`;
 }
+
+// ── what the Plan tab shows ─────────────────────────────────────────────
+
+export interface AutoView {
+  // The line over the plan; null while auto-start is off.
+  line: string | null;
+  // Why a step whose turn it is cannot go, by its line in the file.
+  why: Map<number, string>;
+}
+
+const HELD = "held: yours to start";
+const WAITS = /^waits on (.+) being done$/;
+
+export function autoView(reading: AutoReading): AutoView {
+  const why = new Map<number, string>();
+  if (!reading.on) {
+    return { line: null, why };
+  }
+  for (const v of reading.steps) {
+    const said = v.why.filter((w) => w !== HELD);
+    if (v.next && said.length) {
+      why.set(v.step.line, said.join("; "));
+    }
+  }
+  // The step that goes next: one ready (held back only by the project's
+  // own wait, if any), else the plan's first not done.
+  const go = reading.steps.find((v) => !v.why.length);
+  const first = go ?? reading.steps[0];
+  const head = !first
+    ? "every step is done"
+    : go
+      ? `next: ${first.step.text}`
+      : first.step.hold
+        ? `waiting at hold: ${first.step.text}`
+        : first.why.length === 1 && WAITS.test(first.why[0])
+          ? `next: ${first.step.text} when ${first.why[0].match(WAITS)![1]} is done`
+          : `next: ${first.step.text}, not ready`;
+  return {
+    line: ["auto-start on", head, reading.blocked].filter(Boolean).join(" · "),
+    why,
+  };
+}

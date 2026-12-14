@@ -201,7 +201,7 @@ export interface ProjectRow {
   standing: string;
   standing_at: string | null;
   // 1: its plan starts its next ready step by itself (core/auto-start.ts).
-  // Only the owner sets it.
+  // Only the owner sets it, through store.setAutoStart.
   auto_start: number;
   created_at: string;
   updated_at: string;

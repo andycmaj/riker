@@ -519,7 +519,17 @@ Tests live beside their package (`packages/<name>/test/`).
   sees it on the project's Canvas, a Plan tab beside the manager's chat
   (`components/plan-tab.tsx`, `p,p`; a bucket has no tabs): each step a
   row with the rail's chip for its work (`planLines`), Enter selects its
-  task, `p,E` edits it.
+  task, `p,E` edits it. A step marked `<!-- riker:hold -->` waits for the
+  owner; a manager's write that drops a hold is refused.
+- **A plan can start its next step by itself** (`core/auto-start.ts`):
+  the owner's `projects.auto_start` (`auto` move, `p,a`, the project
+  doc's `Auto-start:` line; `store.setAutoStart` writes it with a
+  `project_events` row). `readyStep` says why each step is not ready;
+  the engine's `autoStartTick` starts the first ready one as `auto` after
+  the manager's wake turn, a plan task's session end, or the switch
+  turning on: one per check, never queued past `maxActiveAgents` or the
+  spend cap, a failed start skipped until the owner starts it. A manager
+  on a wake turn (asker `manager RIKER-N woken`) may never `start`.
 - **A project's manager is `core/manager.ts`**: a `kind: manager` task
   (`store.managerOf`, one per project), made by the owner's first line on
   the project's row (`desk.sayToProject`) or promoted from a task in it

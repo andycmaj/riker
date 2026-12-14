@@ -191,7 +191,7 @@ export function applyProjectDoc(
       next.autoStart !== null &&
       next.autoStart !== Boolean(project.auto_start)
     ) {
-      store.updateProject(projectId, { auto_start: next.autoStart ? 1 : 0 });
+      store.setAutoStart(projectId, next.autoStart);
       said.push(`auto-start ${next.autoStart ? "on" : "off"}`);
     }
     return said.length ? `${project.name}: ${said.join(", ")}` : "";

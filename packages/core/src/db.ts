@@ -207,7 +207,7 @@ CREATE TABLE IF NOT EXISTS plan_versions (
 );
 
 -- What happened to a project that is not one of its tasks': the owner
--- turning auto-start on or off (core/auto-start.ts). The journal reads it.
+-- turning auto-start on or off (store.setAutoStart). The journal reads it.
 CREATE TABLE IF NOT EXISTS project_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   project_id INTEGER NOT NULL REFERENCES projects(id),
@@ -658,15 +658,6 @@ CREATE TRIGGER IF NOT EXISTS ev_task_blocked AFTER INSERT ON task_blockers
 WHEN (SELECT COUNT(*) FROM task_blockers WHERE task_id = NEW.task_id) = 1
 BEGIN
   INSERT INTO task_events (task_id, kind, detail, at) VALUES (NEW.task_id, 'blocked', NEW.by, NEW.created_at);
-END;
-CREATE TRIGGER IF NOT EXISTS ev_project_auto AFTER UPDATE OF auto_start ON projects
-WHEN NEW.auto_start != OLD.auto_start
-BEGIN
-  INSERT INTO project_events (project_id, kind, at) VALUES (
-    NEW.id,
-    CASE WHEN NEW.auto_start THEN 'auto_on' ELSE 'auto_off' END,
-    ${SQL_NOW}
-  );
 END;
 CREATE TRIGGER IF NOT EXISTS ev_task_unblocked AFTER DELETE ON task_blockers
 WHEN NOT EXISTS (SELECT 1 FROM task_blockers WHERE task_id = OLD.task_id)

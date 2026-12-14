@@ -33,6 +33,7 @@ import {
   ActionState,
   AgentState,
   MoveStatus,
+  ProjectEventKind,
   ProjectStatus,
   STARTED_STATES,
   TaskStatus,
@@ -2513,6 +2514,24 @@ export function addTaskEvent(
       "INSERT INTO task_events (task_id, kind, detail, at) VALUES (?, ?, ?, ?)",
     )
     .run(taskId, kind, detail, now());
+}
+
+// The project's auto-start switch, and its toggle as a project event; the
+// same value again is no toggle.
+export function setAutoStart(projectId: number, on: boolean): void {
+  const project = getProject(projectId);
+  if (!project || Boolean(project.auto_start) === on) {
+    return;
+  }
+  batch(() => {
+    updateProject(projectId, { auto_start: on ? 1 : 0 });
+    run(
+      "INSERT INTO project_events (project_id, kind, at) VALUES (?, ?, ?)",
+      projectId,
+      on ? ProjectEventKind.autoOn : ProjectEventKind.autoOff,
+      now(),
+    );
+  });
 }
 
 export function projectEventsAfter(id: number): ProjectEventRow[] {

@@ -785,12 +785,22 @@ Tests live beside their package (`packages/<name>/test/`).
   `runner.now()`). `riker/no-raw-world` refuses `Bun.spawn`, `fetch` and
   `child_process` outside the one-door modules (`DOORS` in
   `packages/cli/script/lint-rules.ts`: mux, brain, embed, the gh client,
-  the Slack transports, the PTY). Each file may keep the sites that
-  `packages/cli/script/raw-baseline.json` counts for it, and one more
-  fails lint. Once you move a site onto a port, run `bun run
-  lint:baseline` and commit the lower count, or
-  `packages/cli/test/lint-rules.test.ts` fails. Never raise a count to
-  get past lint: add a port, or a door to `DOORS` when it really is one.
+  the Slack transports, the PTY).
+- **These three rules are a ratchet.** The 236 sites from before them
+  stay, but none is added. `packages/cli/script/raw-baseline.json` holds
+  each file's count per rule. A file may keep its count, and one more
+  site fails lint, naming every site in the file, since the rule cannot
+  tell which one is new.
+  - If lint names one, move your new site onto the port: the runner, an
+    `at` parameter, or a door's function. If the file really is a door,
+    add it to `DOORS`.
+  - Never raise a count to get past lint, and never hand-edit the file.
+  - If you move a site onto a port, run `bun run lint:baseline` and
+    commit the lower count in the same branch.
+    `packages/cli/test/lint-rules.test.ts` fails until the file matches
+    today's count, so a count only goes down.
+  - A file you are already changing for other work is a good place to
+    move one more site.
 - Never use `any`. Node/Bun types only.
 - Comments follow **Comments** below. No JSDoc.
 - Enums as `const X = {...} as const`, never TS `enum`.

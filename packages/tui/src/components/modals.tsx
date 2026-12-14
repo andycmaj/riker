@@ -39,13 +39,18 @@ export function PromptModal(props: {
   initial?: string;
   onSubmit: (text: string) => void;
   onClose: () => void;
+  // Esc only: a submit closes through onClose alone.
+  onCancel?: () => void;
 }) {
   const theme = useTheme();
   let value = props.initial ?? "";
   return (
     <Modal
       size="lg"
-      onClose={props.onClose}
+      onClose={() => {
+        props.onClose();
+        props.onCancel?.();
+      }}
       bindings={[
         { key: "return", cmd: ModalCommands.MODAL_SELECT, desc: "ok" },
       ]}
@@ -91,6 +96,8 @@ export function ChoiceModal(props: {
   // lg for choices with paths in them.
   wide?: boolean;
   onClose: () => void;
+  // Esc only: a pick closes through onClose alone.
+  onCancel?: () => void;
 }) {
   const theme = useTheme();
   const [selected, setSelected] = createSignal(0);
@@ -120,7 +127,10 @@ export function ChoiceModal(props: {
   return (
     <Modal
       size={props.wide ? "lg" : "md"}
-      onClose={props.onClose}
+      onClose={() => {
+        props.onClose();
+        props.onCancel?.();
+      }}
       bindings={bindings}
       commands={{
         [ModalCommands.MODAL_DOWN]: () => move(1),

@@ -117,7 +117,8 @@ interface TaskWord {
 export function useTaskWord(): (item: TaskItem) => TaskWord {
   const riker = useRiker();
   // What its lane says, with the one fact that lane is about: which tasks
-  // block it, why its agent stopped, that it landed while its agent works.
+  // block it, why its agent stopped, that its idle agent committed with no
+  // done, that it landed while its agent works.
   const laneWord = (item: TaskItem) => {
     if (item.lane === Lane.blocked) {
       const by = riker.blockers(item.task.id);
@@ -130,6 +131,14 @@ export function useTaskWord(): (item: TaskItem) => TaskWord {
       if (why) {
         return `stopped: ${why}`;
       }
+    }
+    // Its turn ended on commits nothing wrote up: likely finished, but with
+    // no done its plan's manager hears no write-up until the session ends.
+    if (
+      item.lane === Lane.idle &&
+      (riker.latestSession(item.task.id)?.unwritten_commits ?? 0) > 0
+    ) {
+      return "finished? no done yet";
     }
     // What review means here: read what it closed, or close it yourself.
     if (item.lane === Lane.ready) {

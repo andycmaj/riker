@@ -545,7 +545,7 @@ export class Engine {
     } else {
       const events = store.taskEventsAfter(Number(cursor));
       if (events.length) {
-        queueWakes(wakeLines(events), at);
+        queueWakes(wakeLines(events, at), at);
         store.kvSet(WAKE_CURSOR, String(events.at(-1)!.id));
       }
     }

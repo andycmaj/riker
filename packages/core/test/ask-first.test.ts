@@ -164,6 +164,6 @@ describe("ask first", () => {
       at: "2026-12-13T10:00:00.000Z",
     });
     expect(wakeLines([done(managerAsker(manager, true))]).size).toBe(0);
-    expect(wakeLines([done("owner")]).get(manager.id)).toHaveLength(1);
+    expect(wakeLines([done("owner")]).get(manager.id)?.lines).toHaveLength(1);
   });
 });

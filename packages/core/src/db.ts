@@ -817,6 +817,14 @@ const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
   // stays: tasks, turns, triage runs and edges still point at it.
   { table: "messages", column: "archived_at", ddl: "TEXT" },
   { table: "ideas", column: "archived_at", ddl: "TEXT" },
+  // Commits its transcript shows since its last write-up, counted at each
+  // Stop up to the byte it read (core/hooks.ts): "finished? no done yet".
+  {
+    table: "sessions",
+    column: "unwritten_commits",
+    ddl: "INTEGER NOT NULL DEFAULT 0",
+  },
+  { table: "sessions", column: "commits_read_to", ddl: "INTEGER" },
 ];
 
 // Agent states renamed or merged (docs/rail-status-design.md): blocked is

@@ -7,7 +7,7 @@ import { statSync } from "node:fs";
 import type { RikerConfig } from "./config";
 import { embedder } from "./embed";
 import { sameAsFiled } from "./knowledge-search";
-import { stepBrief } from "./plan";
+import { inAPlan, stepBrief } from "./plan";
 import { taskPr } from "./pr";
 import * as store from "./store";
 import { subjectKey } from "./subjects";
@@ -94,8 +94,47 @@ export function digestWanted(config: RikerConfig, task: TaskRow): boolean {
   return (
     storySwitch(config, task).on ||
     journalOn(config, task) ||
-    stepBrief(task) !== null
+    stepBrief(task) !== null ||
+    inAPlan(task)
   );
+}
+
+// What the watcher made of a session's end, by its `ended` event: written
+// up (a digest, its own or the agent's), or why not. A done wake waits on
+// it (core/manager.ts). Only the newest are kept: a wait outlives no more.
+const WATCHED = "digest.watched";
+const WATCHED_KEPT = 50;
+
+function watchedMap(): Record<string, string | null> {
+  try {
+    return JSON.parse(store.kvGet(WATCHED) ?? "{}") as Record<
+      string,
+      string | null
+    >;
+  } catch {
+    return {};
+  }
+}
+
+export function noteWatched(endedEventId: number, why: string | null): void {
+  const map: Record<string, string | null> = {
+    ...watchedMap(),
+    [String(endedEventId)]: why,
+  };
+  const kept = Object.keys(map)
+    .sort((a, b) => Number(b) - Number(a))
+    .slice(0, WATCHED_KEPT);
+  store.kvSet(
+    WATCHED,
+    JSON.stringify(Object.fromEntries(kept.map((id) => [id, map[id]]))),
+  );
+}
+
+// null while the watcher has not had its say; `why` null when it is
+// written up.
+export function watchedOf(endedEventId: number): { why: string | null } | null {
+  const map = watchedMap();
+  return endedEventId in map ? { why: map[endedEventId] } : null;
 }
 
 // A task's last write-up as its manager reads it on a done wake: what it
@@ -333,7 +372,7 @@ function knowledgeFrom(
 
 // How far the transcript had got at done, so a watcher on a later run of
 // the same session reads only what came after.
-function transcriptSize(session: SessionRow | null): number | null {
+export function transcriptSize(session: SessionRow | null): number | null {
   if (!session?.transcript_path) {
     return null;
   }

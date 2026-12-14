@@ -3111,6 +3111,15 @@ export function digestsForSession(sessionId: string): DigestRow[] {
   );
 }
 
+// Some project has an open manager: its plan's steps are written up.
+export function anyOpenManager(): boolean {
+  return (
+    one<{ x: number }>(
+      "SELECT 1 AS x FROM tasks WHERE kind = 'manager' AND status = 'open' LIMIT 1",
+    ) !== null
+  );
+}
+
 // Some project or task has its journal or story turned on by hand.
 export function anyDigestSwitchOn(): boolean {
   return (

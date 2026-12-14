@@ -4,7 +4,7 @@
 // task through the agent states. A turn runs from the prompt to Stop: idle
 // after it, unless it ended on a question (waiting on you).
 
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { describeStep } from "./brain";
 import {
   checkBackground,
@@ -22,7 +22,13 @@ import {
   type AgentRef,
 } from "./lifecycle";
 import type { RikerConfig } from "./config";
-import { digestFromDone, storySwitch, type DigestArgs } from "./digests";
+import {
+  digestFromDone,
+  storySwitch,
+  transcriptSize,
+  type DigestArgs,
+} from "./digests";
+import { readSlice } from "./digest-watcher";
 import { storyFromDigest } from "./story";
 import { EdgeKind } from "./edges";
 import { MADE_TOOLS, madeLink, type MadeLink, type MadeOptions } from "./made";
@@ -89,6 +95,7 @@ export function handleHook(
     }
     case "stop":
       keepTranscript(env, payload);
+      countCommits(env);
       turnEnded(env, endedAsking(lastMessage(payload)));
       // A turn that left a build or a watcher running will wake on its own:
       // say so now, not at the next reconcile.
@@ -119,6 +126,46 @@ function keepTranscript(env: HookEnv, payload: HookPayload): void {
     return;
   }
   store.updateSession(env.sessionId, { transcript_path: path });
+}
+
+// `commits_read_to` when done came before any Stop said where the
+// transcript is: the next Stop counts from the transcript's end.
+const READ_FROM_END = -1;
+
+// The commits its transcript shows since the last write-up, counted from
+// where the last Stop read to. A write-up past that point (the watcher's,
+// on a session resumed after it) starts the count again.
+function countCommits(env: HookEnv): void {
+  const session = store.getSession(env.sessionId);
+  const path = session?.transcript_path;
+  if (!session || !path) {
+    return;
+  }
+  if (session.commits_read_to === READ_FROM_END) {
+    let size: number;
+    try {
+      size = statSync(path).size;
+    } catch {
+      return;
+    }
+    store.updateSession(session.id, { commits_read_to: size });
+    return;
+  }
+  const written = Math.max(
+    0,
+    ...store.digestsForSession(session.id).map((d) => d.covers_to ?? 0),
+  );
+  const readTo = session.commits_read_to ?? 0;
+  const from = Math.max(readTo, written);
+  const slice = readSlice(path, from);
+  if (!slice) {
+    return;
+  }
+  const before = written > readTo ? 0 : session.unwritten_commits;
+  store.updateSession(session.id, {
+    unwritten_commits: before + slice.commits,
+    commits_read_to: slice.end,
+  });
 }
 
 function isIdleNotice(payload: HookPayload): boolean {
@@ -254,7 +301,8 @@ export interface DoneArgs {
   reply?: string;
   close?: "issue" | "merge" | "approve";
   // What the session did, learned and left, for its digest
-  // (core/digests.ts); kept only when the journal or the story is on.
+  // (core/digests.ts); kept only when the journal or the story is on, or
+  // the task is a plan's step.
   digest?: Omit<DigestArgs, "summary">;
 }
 
@@ -317,6 +365,12 @@ export function handleDone(
       : null;
     if (digest && config && storySwitch(config, task).on) {
       storyFromDigest(digest);
+    }
+    if (session) {
+      store.updateSession(session.id, {
+        unwritten_commits: 0,
+        commits_read_to: transcriptSize(session) ?? READ_FROM_END,
+      });
     }
     workFinished(env, {
       summary: args.summary,

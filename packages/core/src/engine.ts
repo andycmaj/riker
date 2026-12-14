@@ -285,7 +285,7 @@ export class Engine {
     });
     this.watchTmux();
     this.fireTimers();
-    this.timers.push(setInterval(() => this.fireTimers(), 30_000));
+    this.runner.every("engine.timers", 30_000, () => this.fireTimers());
     this.expireInbox();
     this.timers.push(setInterval(() => this.expireInbox(), 60 * 60_000));
     this.watchMoves();

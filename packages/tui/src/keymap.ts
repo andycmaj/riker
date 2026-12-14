@@ -596,6 +596,13 @@ const taskActions: BindingSpec<HelpCtx>[] = [
     relevant: inProject,
   },
   {
+    key: "p,a",
+    cmd: Commands.AUTO_START,
+    help: "auto-start",
+    desc: "auto-start on/off: the plan starts its next ready step by itself, stopping at holds",
+    relevant: inProject,
+  },
+  {
     key: "x,a",
     cmd: Commands.PROJECT_ARCHIVE,
     help: "archive",

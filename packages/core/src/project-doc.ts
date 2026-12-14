@@ -19,6 +19,8 @@ import type { ProjectRow } from "./types";
 
 const REPOS = "## Repos";
 const DOCS = "## Docs";
+const AUTO_START = "Auto-start:";
+const AUTO_LINE = /^auto-start:\s*(on|off)\s*$/i;
 
 export function renderProjectDoc(p: ProjectRow, config: RikerConfig): string {
   const links = store.linksForProject(p.id);
@@ -43,9 +45,13 @@ export function renderProjectDoc(p: ProjectRow, config: RikerConfig): string {
       : []),
     "     Repos: owner/repo, then where it is checked out (every project shares",
     "     it); coding tasks default to the first.",
-    "     Docs: one URL a line, with what it is in front. -->",
+    "     Docs: one URL a line, with what it is in front.",
+    "     Auto-start: on starts the plan's next ready step by itself when the",
+    "     one before it is done; a step marked riker:hold waits for you. -->",
     "",
     ...(p.brief ? [p.brief, ""] : []),
+    `${AUTO_START} ${p.auto_start ? "on" : "off"}`,
+    "",
     REPOS,
     ...store.projectRepos(p).map(repoLine),
     "",
@@ -73,6 +79,8 @@ export interface ParsedProject {
   // Null when the file has no Repos heading: the repos are left alone.
   repos: ParsedRepo[] | null;
   docs: ParsedDoc[];
+  // Null when the file has no Auto-start line: the switch is left alone.
+  autoStart: boolean | null;
 }
 
 const REPO_LINE = /^[-*]\s*([\w.-]+\/[\w.-]+)(?:\s+(\S.*))?$/;
@@ -83,6 +91,7 @@ export function parseProjectDoc(text: string): ParsedProject {
   const docs: ParsedDoc[] = [];
   let repos: ParsedRepo[] | null = null;
   let name: string | null = null;
+  let autoStart: boolean | null = null;
   let part: "brief" | "repos" | "docs" | "other" = "brief";
   const body = text.replace(/<!--[\s\S]*?-->/g, "");
   for (const raw of body.split("\n")) {
@@ -95,6 +104,8 @@ export function parseProjectDoc(text: string): ParsedProject {
       part = "docs";
     } else if (line.startsWith("## ")) {
       part = "other";
+    } else if (part === "brief" && AUTO_LINE.test(line)) {
+      autoStart = line.match(AUTO_LINE)![1].toLowerCase() === "on";
     } else if (part === "brief") {
       if (brief.length === 0 && name === null && line.startsWith("# ")) {
         name = line.slice(2).trim() || null;
@@ -113,7 +124,13 @@ export function parseProjectDoc(text: string): ParsedProject {
       }
     }
   }
-  return { name, brief: brief.join("\n").trim(), repos, docs };
+  return {
+    name,
+    brief: brief.join("\n").trim(),
+    repos,
+    docs,
+    autoStart,
+  };
 }
 
 // Writes what changed and says it in words for a toast.
@@ -169,6 +186,13 @@ export function applyProjectDoc(
     }
     if (next.repos) {
       said.push(...applyRepos(config, projectId, next.repos));
+    }
+    if (
+      next.autoStart !== null &&
+      next.autoStart !== Boolean(project.auto_start)
+    ) {
+      store.setAutoStart(projectId, next.autoStart);
+      said.push(`auto-start ${next.autoStart ? "on" : "off"}`);
     }
     return said.length ? `${project.name}: ${said.join(", ")}` : "";
   });

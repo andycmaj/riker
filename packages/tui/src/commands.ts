@@ -92,6 +92,7 @@ export const Commands = {
   INFO: "item.info",
   STORY_SWITCH: "task.story",
   JOURNAL_SWITCH: "project.journal",
+  AUTO_START: "project.auto",
   STORY_READ: "task.story.read",
   JOURNAL_READ: "project.journal.read",
   PLAN_TAB: "project.plan",

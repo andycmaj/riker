@@ -200,9 +200,27 @@ export interface ProjectRow {
   // when that was written.
   standing: string;
   standing_at: string | null;
+  // 1: its plan starts its next ready step by itself (core/auto-start.ts).
+  // Only the owner sets it, through store.setAutoStart.
+  auto_start: number;
   created_at: string;
   updated_at: string;
   archived_at: string | null;
+}
+
+export const ProjectEventKind = {
+  autoOn: "auto_on",
+  autoOff: "auto_off",
+} as const;
+export type ProjectEventKind =
+  (typeof ProjectEventKind)[keyof typeof ProjectEventKind];
+
+export interface ProjectEventRow {
+  id: number;
+  project_id: number;
+  kind: ProjectEventKind;
+  detail: string | null;
+  at: string;
 }
 
 // A task's or project's links, as its refs edges say them: the Subject's
@@ -699,6 +717,9 @@ export const TaskEventKind = {
   // It came to wait on another task, or stopped waiting on any.
   blocked: "blocked",
   unblocked: "unblocked",
+  // Its agent was started; detail is who started it (`owner`, `manager
+  // RIKER-N`, `auto`, an agent or the Assistant by its asker).
+  started: "started",
 } as const;
 export type TaskEventKind = (typeof TaskEventKind)[keyof typeof TaskEventKind];
 
@@ -707,7 +728,7 @@ export interface TaskEventRow {
   task_id: number;
   kind: TaskEventKind;
   // done/dropped: who closed it; finished: the agent's summary; created:
-  // kind; ended: the session id; blocked: who blocked it.
+  // kind; ended: the session id; blocked and started: who did it.
   detail: string | null;
   at: string;
 }

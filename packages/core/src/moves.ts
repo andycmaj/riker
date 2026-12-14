@@ -1412,6 +1412,23 @@ export const MOVES: Record<string, MoveSpec> = {
       return desk.setProjectSwitch(project.id, which, switchValue(args.to));
     },
   },
+  auto: {
+    help: "Turn a project's auto-start on or off: on, its plan starts its next ready step by itself once the one before it is done, stopping at steps marked hold. The owner's switch: only on their word",
+    task: false,
+    positional: "project",
+    args: {
+      project: { help: "the project's name", required: true },
+      to: { help: "on | off", required: true },
+    },
+    run(desk, _task, args) {
+      const project = projectNamed(args.project);
+      const to = args.to.trim().toLowerCase();
+      if (to !== "on" && to !== "off") {
+        throw new MoveError(`auto takes on or off, not ${args.to}`);
+      }
+      return desk.setAutoStart(project.id, to === "on");
+    },
+  },
   project_link: {
     help: "Attach a doc to a project (a Notion page, a spec); its tasks see it",
     task: false,
@@ -1556,18 +1573,29 @@ const ANY_TASK_MOVES: ReadonlySet<string> = new Set(["note", "unnote"]);
 
 // A project's manager asks as `manager RIKER-0301` (RIKER_ASKED_BY): its
 // project's tasks are its to run, Riker's own settings and other projects
-// stay the owner's and the Assistant's.
-export const managerAsker = (manager: TaskRow): string =>
-  `manager ${store.taskRef(manager.id)}`;
+// stay the owner's and the Assistant's. A turn nothing the owner said
+// started (a wake) asks as `manager RIKER-0301 woken`, which may not start
+// an agent: only the owner's yes does.
+const WOKEN = " woken";
+
+export const managerAsker = (manager: TaskRow, woken = false): string =>
+  `manager ${store.taskRef(manager.id)}${woken ? WOKEN : ""}`;
+
+export const managerWoken = (by: string): boolean =>
+  by.startsWith("manager ") && by.endsWith(WOKEN);
 
 export function askingManager(by: string): TaskRow | null {
   if (!by.startsWith("manager ")) {
     return null;
   }
-  const id = store.parseTaskRef(by.slice("manager ".length));
+  const [named = ""] = by.slice("manager ".length).split(" ");
+  const id = store.parseTaskRef(named);
   const task = id ? store.getTask(id) : null;
   return task?.kind === Kind.manager && task.project_id !== null ? task : null;
 }
+
+// Moves that run an agent the owner did not ask for.
+const STARTS: ReadonlySet<string> = new Set(["start"]);
 
 export const MANAGER_DENIED: ReadonlySet<string> = new Set([
   "noise",
@@ -1579,12 +1607,15 @@ export const MANAGER_DENIED: ReadonlySet<string> = new Set([
   "adopt",
   "project_archive",
   "manager",
+  // A manager must not turn on its own autonomy.
+  "auto",
 ]);
 
 // Why a manager may not make this move, or null. A move that names a
 // project gets the manager's own when it names none.
 function managerRefuses(
   manager: TaskRow,
+  woken: boolean,
   verb: string,
   spec: MoveSpec,
   task: TaskRow | null,
@@ -1596,6 +1627,9 @@ function managerRefuses(
   }
   if (MANAGER_DENIED.has(verb)) {
     return `${verb} is the owner's move: ask them to make it in Home`;
+  }
+  if (woken && STARTS.has(verb)) {
+    return "ask the owner first: name the step that is ready and wait for their yes";
   }
   const outside = (t: TaskRow) =>
     t.project_id !== project.id && t.from_task_id !== manager.id;
@@ -1675,7 +1709,14 @@ export async function runMove(
   }
   const manager = askingManager(by);
   if (manager) {
-    const refused = managerRefuses(manager, verb, spec, task, args);
+    const refused = managerRefuses(
+      manager,
+      managerWoken(by),
+      verb,
+      spec,
+      task,
+      args,
+    );
     if (refused) {
       return { ok: false, result: refused };
     }

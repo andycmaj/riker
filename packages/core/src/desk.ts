@@ -60,6 +60,12 @@ import {
   type StepLink,
 } from "./plan";
 import { queueWakes } from "./manager";
+import {
+  autoView,
+  clearAutoFailed,
+  readyStep,
+  type AutoView,
+} from "./auto-start";
 import { noteRef } from "./task-notes";
 import { Drafts, editPending, sendPending } from "./outbound";
 import * as repos from "./repos";
@@ -129,6 +135,7 @@ import {
   Priority,
   ProjectStatus,
   SessionKind,
+  TaskEventKind,
   TaskStatus,
   TimerKind,
   TimerState,
@@ -187,6 +194,11 @@ export interface DeskOptions {
   guards?: readonly MoveGuard[];
   // Where the guide reads a PR's context, on a review asked of the owner.
   reviews?: ReviewSource;
+}
+
+// Who a start event names: the owner's keys ask as "you".
+function startedBy(by: string): string {
+  return by === "you" ? "owner" : by;
 }
 
 export class Desk {
@@ -567,10 +579,25 @@ export class Desk {
       };
     }
     const review = opts.review ?? this.reviewStart(task);
-    const withReview = review ? { ...opts, review } : opts;
+    const by = startedBy(opts.by ?? this.undos.by());
+    const withReview = { ...opts, by, ...(review ? { review } : {}) };
+    const driver = this.drivers.for(task);
     return this.startOnce(taskId, () =>
       this.undos.trackAsync(
-        () => this.drivers.for(task).start(task, withReview),
+        async () => {
+          // A live agent only hears the note: nothing started.
+          const live = driver.isLive(task);
+          const result = await driver.start(task, withReview);
+          if (result.type === "started" && !live) {
+            store.addTaskEvent(taskId, TaskEventKind.started, by);
+          }
+          // Its start by itself failed before: started now, it is no
+          // longer skipped.
+          if (result.type === "started" && by !== "auto") {
+            clearAutoFailed(taskId);
+          }
+          return result;
+        },
         (r) =>
           r.type === "started" || r.type === "queued"
             ? {
@@ -1960,6 +1987,37 @@ export class Desk {
         return `${project.name}: its tasks' stories ${said} unless a task says otherwise`;
       },
     );
+  }
+
+  // The project's plan starts its next ready step by itself, or stops
+  // doing so. The owner's only (no manager or agent move reaches it), and
+  // two states with no undo: off is the pause, and on again is a toggle.
+  setAutoStart(projectId: number, on: boolean): string {
+    const project = store.getProject(projectId);
+    if (!project) {
+      throw new Error(`no project ${projectId}`);
+    }
+    store.setAutoStart(projectId, on);
+    return on
+      ? `${project.name}: auto-start on, its next ready step starts by itself; a step marked hold waits for you`
+      : `${project.name}: auto-start off, no step starts without you`;
+  }
+
+  // What the Plan tab says of auto-start: its line and each step's why.
+  async autoView(projectId: number): Promise<AutoView | null> {
+    const project = store.getProject(projectId);
+    if (!project?.auto_start) {
+      return null;
+    }
+    return autoView(await readyStep(project, { config: this.config() }));
+  }
+
+  toggleAutoStart(projectId: number): string {
+    const project = store.getProject(projectId);
+    if (!project) {
+      throw new Error(`no project ${projectId}`);
+    }
+    return this.setAutoStart(projectId, !project.auto_start);
   }
 
   // The owner's line on a task's story, or one taken off. Each is a new

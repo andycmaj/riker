@@ -7,7 +7,8 @@ version when it is next read). Phase 3 is built but the Docs tab
 listing plans; the goal tables and `projects.brief` stay until a
 migration drops them. Phase 4 is a plan. Phase 5 is built; a mirror's
 expanded plan is `mirrorPlan`, for phase 4 to write out.
-Plans that progress themselves (the last section) are a design.
+Plans that progress themselves (the last section) are built
+(core/auto-start.ts).
 
 ## Problem
 
@@ -316,17 +317,10 @@ section and links each task with `step`, moving its summary to its file.
 
 ## Plans that progress themselves
 
-A design, not built. An option, off by default, for a plan to start its
-next ready step's agent when the step before it is done, without the
-owner's yes each time. Asking first stays the default: agents cost money,
-and the owner decides what runs.
-
-### Today
-
-`managerSystem` tells the manager to "start a task's agent when you judge
-it ready", and `start` is not in `MANAGER_DENIED`, so a wake turn can
-start an agent nobody asked for. Ask-first is only a line of prose. The
-first build task makes it a rule, whatever this option becomes.
+An option, off by default, for a plan to start its next ready step's
+agent when the step before it is done, without the owner's yes each time.
+Asking first stays the default: agents cost money, and the owner decides
+what runs.
 
 ### Decisions
 
@@ -470,28 +464,19 @@ The manager's system prompt gains, when the option is on, one line: Riker
 starts the next ready step after your wake turn; hold a step that needs
 the owner's decision, and never start one yourself on a wake.
 
-### Build tasks
+### Where it lives
 
-1. **Ask first, enforced.** A manager's `start` on a wake turn is
-   refused ("ask the owner first"); the turn's asker carries whether it
-   answers the owner. `managerSystem`'s start line says to name the ready
-   step and ask. A `started` task event with who started it, and its
-   journal line. Needed with the option off.
-2. **The switch and holds.** `projects.auto_start`, the owner-only
-   `auto` move, the project doc line, `p,a`; `riker:hold` parsed onto
-   `PlanStep.hold`, shown on the Plan tab; a manager plan write that drops
-   a hold refused.
-3. **The readiness check.** `core/auto-start.ts`: `readyStep(project)`
-   with each reason a step is not ready, the brief-completeness and
-   overlap rules (the worktree diff through the Mux), unit tests over a
-   plan and the store.
-4. **The engine runs it.** After a manager wake turn, a plan task's
-   session end, the owner turning it on; one start per check, through the
-   desk as `auto`; no queueing past `maxActiveAgents`; nothing past the
-   spend cap; a failed start skipped until the owner starts it; the
-   trigger line in the manager's chat.
-5. **Seeing it.** The Plan tab's line and why-not reasons, the journal's
-   toggle lines, the project row's mark.
-
-1 stands alone and comes first. 2 and 3 can go side by side; 4 needs
-both; 5 needs 2 and reads what 4 writes.
+- **Ask first**: a manager turn with nothing the owner said in it asks
+  as `manager RIKER-N woken` (`managerAsker`, `answersOwner`), and
+  `runMove` refuses its `start`. Every start is a `started` task event
+  whose detail is who started it.
+- **The switch**: `projects.auto_start`, written only by
+  `store.setAutoStart` with a `project_events` row (`auto_on`,
+  `auto_off`) that the journal writes a line for; the `auto` move, the
+  project doc's `Auto-start:` line, `p,a`.
+- **Holds**: `PlanStep.hold`; `droppedHolds` and the refusal in
+  `core/plan.ts`'s `land` and `revertPlan`.
+- **The check**: `readyStep` in `core/auto-start.ts`, its words for the
+  Plan tab (`autoView`) and the manager (`startedLine`, `failedLine`);
+  the overlap reads `Mux.changedFiles`.
+- **The engine**: `autoStartTick`, on the 250ms watch after the wakes.

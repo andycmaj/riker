@@ -5,7 +5,10 @@
 // the steps (j/k), Enter selects the step's task. Under each step is its
 // brief or indented body, folded to a `…` mark: space folds or unfolds the
 // step under the cursor, p,z every step; a done step starts folded. A
-// bucket has no plan, so no tabs.
+// step marked riker:hold says `hold`: it waits for the owner's start. With
+// auto-start on, a line over the plan says what goes next or where it
+// waits, and a step whose turn it is but cannot go says why. A bucket has
+// no plan, so no tabs.
 //
 // The tab, the cursor and what is unfolded are kept per project for the
 // session; a project not yet switched opens on its chat.
@@ -13,6 +16,7 @@
 import {
   createEffect,
   createMemo,
+  createResource,
   createSignal,
   For,
   on,
@@ -274,6 +278,17 @@ export function PlanTab(props: {
 
   const unplanned = () => props.reading.unplanned;
 
+  // Read again whenever the plan's reading or the switch moves.
+  const [auto] = createResource(
+    () => ({
+      id: props.projectId,
+      on: Boolean(riker.project(props.projectId)?.auto_start),
+      reading: props.reading,
+    }),
+    ({ id, on }) => (on ? riker.desk.autoView(id) : Promise.resolve(null)),
+  );
+  const autoLine = () => auto.latest?.line ?? null;
+
   return (
     <scrollbox
       ref={(r: ScrollBoxRenderable) => {
@@ -286,10 +301,18 @@ export function PlanTab(props: {
       paddingRight={2}
       paddingTop={1}
     >
+      <Show when={autoLine()}>
+        {(line: () => string) => (
+          <text fg={theme.accent} wrapMode="word" marginBottom={1}>
+            {line()}
+          </text>
+        )}
+      </Show>
       <For each={lines()}>
         {(l) => (
           <PlanLineView
             line={l.line}
+            why={auto.latest?.why.get(l.line.line) ?? ""}
             open={
               l.line.kind === "step" && stepOpen(props.projectId, l.line.work)
             }
@@ -334,6 +357,7 @@ export function PlanTab(props: {
             [key(Commands.CANVAS_UNFOLD), "fold / unfold the step"],
             [key(Commands.PLAN_FOLD_ALL), "fold / unfold all"],
             [key(Commands.PLAN_EDIT), "edit the plan"],
+            [key(Commands.AUTO_START), "auto-start on/off"],
             [key(Commands.PROJECT_TALK), "chat"],
           ]}
         />
@@ -351,6 +375,8 @@ export function PlanTab(props: {
 
 function PlanLineView(props: {
   line: PlanLine;
+  // Why the step, whose turn it is, does not start by itself.
+  why: string;
   // A step's brief or body shows under it.
   open: boolean;
   id: string;
@@ -403,11 +429,19 @@ function PlanLineView(props: {
               >
                 {work().step.text}
               </span>
+              <Show when={work().step.hold}>
+                <span style={{ fg: fg(theme.warning) }}>{"  hold"}</span>
+              </Show>
               <For each={props.chips(work())}>
                 {(c) => (
                   <span style={{ fg: fg(c.color) }}>{`  ${c.text}`}</span>
                 )}
               </For>
+              <Show when={props.why}>
+                <span
+                  style={{ fg: fg(theme.warning) }}
+                >{`  · ${props.why}`}</span>
+              </Show>
               <Show when={disagree()}>
                 <span
                   style={{ fg: fg(theme.warning) }}

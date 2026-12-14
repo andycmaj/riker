@@ -206,6 +206,16 @@ CREATE TABLE IF NOT EXISTS plan_versions (
   UNIQUE (project_id, n)
 );
 
+-- What happened to a project that is not one of its tasks': the owner
+-- turning auto-start on or off (store.setAutoStart). The journal reads it.
+CREATE TABLE IF NOT EXISTS project_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES projects(id),
+  kind TEXT NOT NULL,
+  detail TEXT,
+  at TEXT NOT NULL
+);
+
 -- Moves asked for from another process (riker-tools, run by the Assistant or
 -- an agent). The engine claims each one, runs it, and writes the result back.
 CREATE TABLE IF NOT EXISTS moves (
@@ -554,6 +564,7 @@ export const Table = {
   projects: "projects",
   goals: "project_goals",
   planVersions: "plan_versions",
+  projectEvents: "project_events",
   moves: "moves",
   prStatus: "pr_status",
   proposals: "doc_proposals",
@@ -790,6 +801,12 @@ const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
   { table: "hub", column: "superseded_by", ddl: "INTEGER REFERENCES hub(id)" },
   { table: "projects", column: "standing", ddl: "TEXT NOT NULL DEFAULT ''" },
   { table: "projects", column: "standing_at", ddl: "TEXT" },
+  // Its plan starts its next ready step by itself (core/auto-start.ts).
+  {
+    table: "projects",
+    column: "auto_start",
+    ddl: "INTEGER NOT NULL DEFAULT 0",
+  },
   // A note left on another task for its agent, and one taken off it.
   { table: "notes", column: "for_task_id", ddl: "INTEGER" },
   { table: "notes", column: "removed_at", ddl: "TEXT" },

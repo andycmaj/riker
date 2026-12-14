@@ -166,6 +166,10 @@ export interface Mux {
   // origin's, whichever is ahead), null when git cannot say. A squash merge
   // still counts its commits.
   branchAhead(repoPath: string, branch: string): Promise<number | null>;
+  // The files a checkout changed since its merge base with the base (origin's
+  // when there is one, else the local one), committed or not, untracked
+  // ones too; null when git cannot say.
+  changedFiles(path: string): Promise<string[] | null>;
   // What is at a path: gone, a checkout and its GitHub repos, a worktree.
   inspectCheckout(path: string): CheckoutState;
   // Main checkouts under the roots, depth folders down.
@@ -1213,6 +1217,31 @@ export class TmuxMux implements Mux {
     }
     const count = await git("rev-list", "--count", `${baseTip}..${tip}`);
     return count === null ? null : Number(count);
+  }
+
+  async changedFiles(path: string): Promise<string[] | null> {
+    const git = gitIn(path);
+    const read = await baseTips(git, []);
+    const baseTip = read?.remote ?? read?.local;
+    if (!baseTip) {
+      return null;
+    }
+    const since = await git("merge-base", "HEAD", baseTip);
+    if (!since) {
+      return null;
+    }
+    const [diff, untracked] = await Promise.all([
+      git("diff", "--name-only", since),
+      git("ls-files", "--others", "--exclude-standard"),
+    ]);
+    if (diff === null || untracked === null) {
+      return null;
+    }
+    return [
+      ...new Set(
+        [...diff.split("\n"), ...untracked.split("\n")].filter(Boolean),
+      ),
+    ];
   }
 
   inspectCheckout(path: string): CheckoutState {

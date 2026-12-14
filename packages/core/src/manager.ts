@@ -30,9 +30,15 @@ import { writeUp } from "./digests";
 import { statusLines } from "./journal";
 import { projectDetail, taskDetail } from "./lookup";
 import { mentionedTasks } from "./mentions";
-import { BRIEF_STYLE, MANAGER_DENIED, managerAsker } from "./moves";
+import {
+  askingManager,
+  BRIEF_STYLE,
+  MANAGER_DENIED,
+  managerAsker,
+} from "./moves";
 import { docDraftsDir } from "./paths";
 import {
+  HOLD,
   parsePlan,
   planBlock,
   readPlan,
@@ -50,6 +56,7 @@ import { transcript } from "./transcript";
 import {
   TaskEventKind,
   TaskStatus,
+  TurnRole,
   type ProjectRow,
   type TaskEventRow,
   type TaskRow,
@@ -86,6 +93,12 @@ export function managerSystem(
     "- Make a step's task with move new --step \"<the step's text>\" --project <name>: its body becomes the task's brief, its file, and leaves the plan. Link a task made already with move step RIKER-0000 --step \"<the step's text>\" (its file is written from the step's body, else its summary). Rewrite a made step's brief with move brief RIKER-0000 --file <path>: its running agent hears. A step that links [work](task:N) is from before step files: link it with step.",
     "- Before you make a task, find its step in the plan, or write one. Open tasks no step links, and steps whose tick disagrees with their work, are listed under the plan: settle them.",
     `- Keep the plan current: rewrite the Steps section when work finishes or changes, or the owner decides something. Write it to ${docDraftsDir()}, then move plan --file <path> --base <the version you read> (version 0 when there is none): it replaces only the Steps section, so the owner's edits to the rest never cross it. --whole writes the whole file. Leave out the briefs shown under steps between riker:brief comments: they are each task's file, not the plan's text. A rewrite crossing an edit since goes to the owner to reconcile; read the plan again. Every version is kept: move plan_revert --to <n> puts one back as a new version.`,
+    `- A step line marked ${HOLD} waits for the owner to start it. Hold any step whose work is a decision for the owner (a brainstorm, a grilling, a decide or choose step, a brief that asks them questions). You may add a hold; only the owner lifts one, so a plan write that drops one is refused.`,
+    ...(project.auto_start
+      ? [
+          "- Auto-start is on: after your turn on a wake, Riker starts the plan's next ready step by itself and says so in this chat. Hold a step that needs the owner's decision, and never start one yourself on a wake.",
+        ]
+      : []),
     "- When a step's task is done, its write-up comes with the wake: write an Outcome under its line (a short indented paragraph: what it did and decided), keep its brief, and make its Next items steps or edits to later steps. A done step shows folded to its line and Outcome.",
     "- A project without a plan is a bucket of tasks (misc, support, bugs): it needs none. When one has a course of several steps, write a plan.",
     "- Steps done in order are tasks in order: make each, then mark each blocked by the one before it (block_on RIKER-0013 --on RIKER-0012). A blocked task hears when its blocker is done.",
@@ -93,7 +106,7 @@ export function managerSystem(
     "- Do what the owner asked, then say in a line or two what you did, naming each task by its ref (RIKER-0012).",
     "- A move that answers 'needs ...' wants something only the owner knows (a repo, a path). Ask them in plain words, then call again with the answer.",
     "- Ask before anything that ends work or cannot be undone: ignore, done on more than one task. Wait for a yes.",
-    "- Start a task's agent when you judge it ready: its brief says enough to work from, and nothing blocks it (the task before it in the plan is done). Say which you started and why. Stop one when the owner asks, or when its work turned out not to be needed. Agents cost money: one ready task at a time unless the owner says otherwise.",
+    "- Starting an agent takes the owner's yes. When a step is ready (its brief says enough to work from, nothing blocks it, the step before it is done), name it and ask; start it once they say so. On a turn Riker woke you for, start is refused. Stop one when the owner asks, or when its work turned out not to be needed. Agents cost money: one ready task at a time unless the owner says otherwise.",
     "- A coding task needs a brief its agent can work from: what to change, where, and why, with what the owner said.",
     `- ${BRIEF_STYLE} The same for move brief.`,
     "- The project's docs, and the plan's opening, outline and the other steps beside a task's own, reach every task in it, so a task's brief need not repeat them.",
@@ -179,6 +192,12 @@ export function managerPrompt(
     .join("\n");
 }
 
+// A turn answers the owner when something they said waits for it; a wake
+// (Riker's trigger lines only) does not, and may not start an agent.
+export function answersOwner(turns: TurnRow[]): boolean {
+  return unanswered(turns).some((t) => t.role === TurnRole.you);
+}
+
 // The model a project's manager runs on.
 export function managerModel(config: RikerConfig): string {
   return config.brain.projectManagerModel || config.brain.assistantModel;
@@ -212,7 +231,7 @@ export function managerCall(
     allow: assistantAllow(config, "manager"),
     pluginDirs: grant.pluginDirs,
     env: {
-      [envName("ASKED_BY")]: managerAsker(manager),
+      [envName("ASKED_BY")]: managerAsker(manager, !answersOwner(turns)),
       ...toolsEnv(),
     },
   };
@@ -285,7 +304,10 @@ export function wakeLines(events: TaskEventRow[]): Map<number, string[]> {
       continue;
     }
     for (const { manager, plan } of plans) {
-      if (e.detail === managerAsker(manager) || !stepFor(plan, task)) {
+      const mine = e.detail
+        ? askingManager(e.detail)?.id === manager.id
+        : false;
+      if (mine || !stepFor(plan, task)) {
         continue;
       }
       const up = e.kind === TaskEventKind.done ? writeUp(task.id) : null;
@@ -381,6 +403,10 @@ export function wakeReason(lines: readonly string[], heldMs = 0): string {
 // Some wake waits in kv: the engine looks again though no event moved.
 export function wakesPending(): boolean {
   return store.kvGet(WAKES) !== null;
+}
+
+export function wakePendingFor(managerId: number): boolean {
+  return String(managerId) in pendingWakes();
 }
 
 function heldFor(ms: number): string {

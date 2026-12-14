@@ -884,6 +884,7 @@ function RailRow(props: RowProps) {
             manager && manager !== ManagerMark.asleep
               ? MANAGER_WORD[manager]
               : "",
+            item.project.auto_start ? "» auto" : "",
             `${item.open} open`,
             item.working ? `${item.working} working` : "",
             asks ? `${LANE_META.waiting.mark} ${asks}` : "",

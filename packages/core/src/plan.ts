@@ -24,6 +24,11 @@
 // (`addVersion`); the journal writes a line for each from the rows
 // (core/journal.ts).
 //
+// A step line marked `<!-- riker:hold -->` never starts by itself: a
+// project that starts its next ready step (core/auto-start.ts) waits there
+// for the owner. The owner and the manager may add one; only the owner
+// lifts one, so a manager's write that drops a hold does not land.
+//
 // A project's brief (written before it had a plan) goes into the plan's
 // opening on the plan's next write, and the brief is cleared: the opening
 // says what the project is for.
@@ -61,6 +66,8 @@ export interface PlanStep {
   body: string;
   // The bullet's own indent, in characters.
   indent: number;
+  // Marked `<!-- riker:hold -->`: it waits for the owner's start.
+  hold: boolean;
 }
 
 export interface PlanSection {
@@ -91,6 +98,8 @@ const LINK = /\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g;
 const FENCE = /^\s*(```|~~~)/;
 const TASK_ADDRESS = /^task:(\d+)$/;
 const STEP_FILE = /^(?:\.\/)?steps\/(\d+)\.md$/;
+export const HOLD = "<!-- riker:hold -->";
+const HOLD_MARK = /<!--\s*riker:hold\s*-->/g;
 
 // A link's address as the plan means it: a step file is its task.
 function address(raw: string): string {
@@ -185,12 +194,13 @@ export function parsePlan(text: string): Plan {
       opening.push(raw);
     }
     if (step) {
-      const links = [...step[3].matchAll(LINK)];
+      const said = step[3].replace(HOLD_MARK, " ");
+      const links = [...said.matchAll(LINK)];
       const file = links.find((m) => STEP_FILE.test(m[2]));
       const made: PlanStep = {
         line,
         end: line,
-        text: step[3]
+        text: said
           .replace(LINK, (whole, words: string, to: string) =>
             STEP_FILE.test(to) ? words : "",
           )
@@ -204,6 +214,7 @@ export function parsePlan(text: string): Plan {
         task: file ? Number(file[2].match(STEP_FILE)![1]) : null,
         body: "",
         indent: step[1].length,
+        hold: step[3] !== said,
       };
       steps.push(made);
       bodies.set(made, []);
@@ -495,6 +506,34 @@ export function writeSteps(
   return land(project, spliceSteps(now.text, section), by, now);
 }
 
+// A held step's name: its task once made, else its words.
+const stepKey = (s: PlanStep) =>
+  s.task !== null ? `task:${s.task}` : said(s.text);
+
+// The steps held in `before` that `after` no longer holds (or has dropped),
+// by their text in `before`.
+export function droppedHolds(before: string, after: string): string[] {
+  const kept = new Set(
+    parsePlan(after)
+      .steps.filter((s) => s.hold)
+      .map(stepKey),
+  );
+  return parsePlan(before)
+    .steps.filter((s) => s.hold && !kept.has(stepKey(s)))
+    .map((s) => s.text);
+}
+
+// A hold is the owner's to lift: anyone else's write that drops one.
+function liftsHold(by: string, before: string, after: string): string | null {
+  if (!by.startsWith("manager ")) {
+    return null;
+  }
+  const dropped = droppedHolds(before, after);
+  return dropped.length
+    ? `a hold is the owner's to lift: keep ${HOLD} on ${dropped.map((t) => `"${t}"`).join(", ")}`
+    : null;
+}
+
 function land(
   project: ProjectRow,
   text: string,
@@ -502,6 +541,10 @@ function land(
   now: { text: string; version: number },
 ): PlanWrite {
   const next = withBrief(text, project.brief).trimEnd() + "\n";
+  const lifted = liftsHold(by, now.text, next);
+  if (lifted) {
+    return { ok: false, why: lifted };
+  }
   const last = store.latestPlanVersion(project.id);
   return store.batch((): PlanWrite => {
     if (project.brief) {
@@ -539,6 +582,10 @@ export function revertPlan(
     };
   }
   const now = currentPlan(project);
+  const lifted = liftsHold(by, now.text, old.text);
+  if (lifted) {
+    return { ok: false, why: lifted };
+  }
   if (now.text === old.text) {
     return {
       ok: false,

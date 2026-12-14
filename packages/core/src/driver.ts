@@ -17,6 +17,7 @@ import * as store from "./store";
 import {
   Kind,
   SessionKind,
+  TaskEventKind,
   TurnRole,
   type ProjectRow,
   type TaskRow,
@@ -31,6 +32,8 @@ export interface StartOptions {
   noWorktree?: boolean;
   // Coding, a PR asked of the owner: brought to its head first.
   review?: ReviewStart;
+  // Who asked for it, for its `started` event: `owner`, `auto`, an asker.
+  by?: string;
 }
 
 // What a coding start still needs from the owner before it can run. The
@@ -227,6 +230,8 @@ export class TmuxDriver implements AgentDriver {
       );
       if (result.type !== "started") {
         this.startFailed(task, result);
+      } else {
+        store.addTaskEvent(task.id, TaskEventKind.started, opts.by ?? "owner");
       }
       return result;
     });

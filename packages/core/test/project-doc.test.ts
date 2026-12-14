@@ -290,6 +290,7 @@ describe("the project file the owner edits", () => {
       brief: "",
       repos: [],
       docs: [{ url: notion, title: "the plan" }],
+      autoStart: false,
     });
     expect(applyProjectDoc(testConfig(), p.id, text, "you")).toBe("");
   });
@@ -298,7 +299,9 @@ describe("the project file the owner edits", () => {
     const p = ledger();
     store.updateProject(p.id, { brief: "Ship the ledger export." });
     const text = renderProjectDoc(store.getProject(p.id)!, config());
-    expect(text).toContain("-->\n\nShip the ledger export.\n\n## Repos");
+    expect(text).toContain(
+      "-->\n\nShip the ledger export.\n\nAuto-start: off\n\n## Repos",
+    );
     expect(applyProjectDoc(testConfig(), p.id, text, "you")).toBe("");
     expect(
       applyProjectDoc(

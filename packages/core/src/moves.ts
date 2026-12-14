@@ -631,11 +631,11 @@ export const MOVES: Record<string, MoveSpec> = {
       const when = args.in?.trim() || args.at?.trim();
       const changed = timerArg(() =>
         desk.retime(timer.id, {
-          at: when ? parseWhen(when, new Date()) : undefined,
+          at: when ? parseWhen(when, desk.now()) : undefined,
           rule: args.rule?.trim() || undefined,
         }),
       );
-      return `${timerRef(changed.id)}: ${ref(task)} ${timerLine(changed, new Date())}`;
+      return `${timerRef(changed.id)}: ${ref(task)} ${timerLine(changed, desk.now())}`;
     },
   },
   snooze: {
@@ -652,7 +652,7 @@ export const MOVES: Record<string, MoveSpec> = {
         ? timerArg(() => parseIn(args.by, new Date(0)).getTime())
         : DAY_MS;
       const changed = timerArg(() => desk.snooze(timer.id, by));
-      return `${timerRef(changed.id)}: ${ref(task)} ${timerLine(changed, new Date())}`;
+      return `${timerRef(changed.id)}: ${ref(task)} ${timerLine(changed, desk.now())}`;
     },
   },
   start: {

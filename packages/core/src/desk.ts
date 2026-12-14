@@ -2232,6 +2232,12 @@ export class Desk {
     );
   }
 
+  // Now, on the runner's clock (core/runner.ts): what a move reads the
+  // owner's "in 3h" from.
+  now(): Date {
+    return new Date(this.runner.now());
+  }
+
   // A timer still to fire, or why not: a move or a key names it by T3.
   private pendingTimer(timerId: number): TimerRow {
     const timer = this.store.getTimer(timerId);
@@ -2254,7 +2260,7 @@ export class Desk {
       return this.onTask("retime", timer.task_id, () => {
         this.store.retimeTimer(
           timerId,
-          nextAfter(text, new Date()).toISOString(),
+          nextAfter(text, this.now()).toISOString(),
           text,
         );
         return this.store.getTimer(timerId)!;
@@ -2265,7 +2271,7 @@ export class Desk {
         `${ref} is a ${kindWord(timer.kind)}: give it a time`,
       );
     }
-    if (change.at.getTime() <= Date.now()) {
+    if (change.at.getTime() <= this.runner.now()) {
       throw new TimerError(`${ref}: that time is in the past`);
     }
     const at = change.at.toISOString();
@@ -2279,7 +2285,7 @@ export class Desk {
   // schedule past its next time.
   snooze(timerId: number, byMs = DAY_MS): TimerRow {
     const timer = this.pendingTimer(timerId);
-    const at = snoozedTo(timer, byMs, new Date());
+    const at = snoozedTo(timer, byMs, this.now());
     return this.onTask("snooze", timer.task_id, () => {
       this.moveTimer(timer, at);
       return this.store.getTimer(timerId)!;

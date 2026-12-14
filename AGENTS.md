@@ -551,7 +551,13 @@ Tests live beside their package (`packages/<name>/test/`).
   a follow-up or schedule the owner or the Assistant set, stays unread,
   which lists its task under the rail's **Due** (first under Home) until
   the owner opens it; an agent's own follow-up only wakes the agent. The Canvas header and the
-  Inbox's `timers` filter show them.
+  Inbox's `timers` filter show them. The Board's tab 7 (`g,T`,
+  `components/timers-tab.tsx`, rows from `timerRows`) lists every one
+  set and every one still ringing. It changes one through the desk's
+  `retime` and `snooze`, which the moves of those names run too, and
+  cancels one with `cancelTimer` (`unschedule` for a follow-up or
+  schedule; a reminder's task comes back). A moved timer keeps its id
+  (`T3`), and ctrl+z puts it back at its time.
 - **ctrl+z is `core/undo.ts`**: the desk keeps this session's moves (the
   owner's keys and the Assistant's verbs, never a task's own agent's),
   newest first, 50 deep, in memory. A desk method that changes a task wraps

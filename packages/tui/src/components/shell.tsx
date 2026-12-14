@@ -177,6 +177,7 @@ export function useShell(opts: {
       [Commands.BOARD_TAB_4]: unlessTyping(() => toBoard(BoardTab.inbox)),
       [Commands.BOARD_TAB_5]: unlessTyping(() => toBoard(BoardTab.cost)),
       [Commands.BOARD_TAB_6]: unlessTyping(() => toBoard(BoardTab.docs)),
+      [Commands.BOARD_TAB_7]: unlessTyping(() => toBoard(BoardTab.timers)),
       [Commands.POLL_NOW]: pollNow,
       [Commands.DOCS_OPEN]: unlessTyping(actions.docs),
       [Commands.STATUS_OPEN]: unlessTyping(() => openModal("status")),

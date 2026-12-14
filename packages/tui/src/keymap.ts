@@ -33,7 +33,16 @@ import {
 // What the footer needs to know to show only the moves that apply.
 export interface HelpCtx {
   // message, fyi and idea are Inbox rows (the Board's tab), never the rail's.
-  item: "task" | "message" | "fyi" | "idea" | "project" | "doc" | "pr" | null;
+  item:
+    | "task"
+    | "message"
+    | "fyi"
+    | "idea"
+    | "project"
+    | "doc"
+    | "pr"
+    | "timer"
+    | null;
   kind: string | null;
   hasDraft: boolean;
   live: boolean;
@@ -89,6 +98,10 @@ export interface HelpCtx {
   docOwned?: boolean;
   // A Docs row someone attached, so it can be taken off.
   docRemovable?: boolean;
+  // A Timers row that already fired and still rings (not one still set).
+  timerRang?: boolean;
+  // A Timers row that can be pushed back: not a schedule that rang.
+  timerSnoozable?: boolean;
   // A project's row, or a task filed under a project: the project's keys
   // reach it.
   inProject?: boolean;
@@ -101,7 +114,7 @@ export interface HelpCtx {
   linkTitles?: string[];
 }
 
-// In tab order (g,w g,o g,k g,i g,$ g,d): Wins first.
+// In tab order (g,w g,o g,k g,i g,$ g,d g,T): Wins first.
 export const BoardTab = {
   wins: "wins",
   columns: "columns",
@@ -109,6 +122,7 @@ export const BoardTab = {
   inbox: "inbox",
   cost: "cost",
   docs: "docs",
+  timers: "timers",
 } as const;
 export type BoardTab = (typeof BoardTab)[keyof typeof BoardTab];
 
@@ -183,6 +197,7 @@ export const KEY_GROUPS: KeyGroups = {
   i: "inbox",
   w: "wins",
   D: "docs",
+  T: "timers",
   r: "riker",
   [LINK_PREFIX]: "links",
 };
@@ -333,6 +348,8 @@ const onInbox = (c: HelpCtx) => c.board === BoardTab.inbox;
 const onWins = (c: HelpCtx) => c.board === BoardTab.wins;
 const onDocs = (c: HelpCtx) => c.board === BoardTab.docs;
 const onDoc = (c: HelpCtx) => onDocs(c) && c.item === "doc";
+const onTimers = (c: HelpCtx) => c.board === BoardTab.timers;
+const onTimer = (c: HelpCtx) => onTimers(c) && c.item === "timer";
 // An Inbox message (an FYI or not), not an idea.
 const inboxMessage = (c: HelpCtx) =>
   onInbox(c) && (c.item === "message" || c.item === "fyi");
@@ -774,6 +791,12 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       help: "docs",
       desc: "go to the Board: Docs",
     },
+    {
+      key: "g,T",
+      cmd: Commands.BOARD_TAB_7,
+      help: "timers",
+      desc: "go to the Board: Timers (reminders, follow-ups, schedules)",
+    },
     { key: "t,n", cmd: Commands.NEW_TASK, help: "new task", desc: "new task" },
     // r: Riker itself.
     {
@@ -958,12 +981,13 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       desc: "right: the next column; Wins: a day later (never past today)",
       relevant: (c) => onColumns(c) || (onWins(c) && !c.winsToday),
     },
-    // Enter opens the card in Chat; on the Inbox, Wins and Docs it opens the
-    // row in place (how triage routed it, that day's events, the address).
+    // Enter opens the card in Chat; on the Inbox, Wins, Docs and Timers it
+    // opens the row in place (how triage routed it, that day's events, the
+    // address, the whole note).
     {
       key: "return",
       cmd: Commands.OPEN,
-      desc: "open: the task in Chat; an Inbox, Wins or Docs row in place",
+      desc: "open: the task in Chat; an Inbox, Wins, Docs or Timers row in place",
       help: "open",
       relevant: (c) => c.item !== null,
     },
@@ -982,7 +1006,8 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       relevant: (c) =>
         (onWins(c) && c.item !== null) ||
         (onInbox(c) && Boolean(c.inboxTask)) ||
-        (onDoc(c) && Boolean(c.docOwned)),
+        (onDoc(c) && Boolean(c.docOwned)) ||
+        onTimer(c),
     },
     ...agentKeys(
       (c) => !c.live && (isWork(c) || (onInbox(c) && Boolean(c.inboxWork))),
@@ -1103,6 +1128,35 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       help: "group",
       desc: "Docs: group by project, or one list",
       relevant: onDocs,
+    },
+    // Timers: every reminder, follow-up and schedule set, and what rang.
+    {
+      key: "T,e",
+      cmd: Commands.TIMERS_EDIT,
+      help: "change",
+      desc: "Timers: change when it fires (a schedule: its rule)",
+      relevant: (c) => onTimer(c) && !c.timerRang,
+    },
+    {
+      key: "T,s",
+      cmd: Commands.TIMERS_SNOOZE,
+      help: "snooze",
+      desc: "Timers: push it back (a schedule skips its next time; one that rang: set it again)",
+      relevant: (c) => onTimer(c) && Boolean(c.timerSnoozable),
+    },
+    {
+      key: "T,x",
+      cmd: Commands.TIMERS_CANCEL,
+      help: "cancel",
+      desc: "Timers: cancel it (a reminder brings its task back now; one that rang stops ringing)",
+      relevant: onTimer,
+    },
+    {
+      key: "T,f",
+      cmd: Commands.TIMERS_FILTER,
+      help: "filter",
+      desc: "Timers: next filter (follow-ups, schedules, reminders, rang)",
+      relevant: onTimers,
     },
     // The Inbox: every message triage saw and every Advisor idea.
     {

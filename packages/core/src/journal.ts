@@ -209,7 +209,15 @@ const EVENT_WORDS: Partial<Record<TaskEventKind, (e: TaskEventRow) => string>> =
     [TaskEventKind.ended]: () => "session ended",
     [TaskEventKind.blocked]: () => "blocked",
     [TaskEventKind.unblocked]: () => "unblocked",
+    [TaskEventKind.started]: (e) =>
+      e.detail === "auto"
+        ? "agent started by itself"
+        : `agent started by ${starter(e.detail ?? "owner")}`,
   };
+
+function starter(by: string): string {
+  return by === "owner" ? "the owner" : writer(by);
+}
 
 export function renderLine(
   task: TaskRow,

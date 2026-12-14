@@ -129,6 +129,7 @@ import {
   Priority,
   ProjectStatus,
   SessionKind,
+  TaskEventKind,
   TaskStatus,
   TimerKind,
   TimerState,
@@ -187,6 +188,11 @@ export interface DeskOptions {
   guards?: readonly MoveGuard[];
   // Where the guide reads a PR's context, on a review asked of the owner.
   reviews?: ReviewSource;
+}
+
+// Who a start event names: the owner's keys ask as "you".
+function startedBy(by: string): string {
+  return by === "you" ? "owner" : by;
 }
 
 export class Desk {
@@ -567,10 +573,20 @@ export class Desk {
       };
     }
     const review = opts.review ?? this.reviewStart(task);
-    const withReview = review ? { ...opts, review } : opts;
+    const by = startedBy(opts.by ?? this.undos.by());
+    const withReview = { ...opts, by, ...(review ? { review } : {}) };
+    const driver = this.drivers.for(task);
     return this.startOnce(taskId, () =>
       this.undos.trackAsync(
-        () => this.drivers.for(task).start(task, withReview),
+        async () => {
+          // A live agent only hears the note: nothing started.
+          const live = driver.isLive(task);
+          const result = await driver.start(task, withReview);
+          if (result.type === "started" && !live) {
+            store.addTaskEvent(taskId, TaskEventKind.started, by);
+          }
+          return result;
+        },
         (r) =>
           r.type === "started" || r.type === "queued"
             ? {

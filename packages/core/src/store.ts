@@ -45,6 +45,7 @@ import {
   type SpendByTask,
   type SpendRole,
   type SpendTotal,
+  type TaskEventKind,
   type TaskEventRow,
   type CorrectionRow,
   type ProjectMove,
@@ -2497,6 +2498,20 @@ export function taskEventsAfter(id: number): TaskEventRow[] {
       "SELECT * FROM task_events WHERE id > ? ORDER BY id LIMIT 200",
     )
     .all(id);
+}
+
+// An event no column change says: a start, which leaves no row of its own
+// that names who asked for it.
+export function addTaskEvent(
+  taskId: number,
+  kind: TaskEventKind,
+  detail: string | null,
+): void {
+  db()
+    .query(
+      "INSERT INTO task_events (task_id, kind, detail, at) VALUES (?, ?, ?, ?)",
+    )
+    .run(taskId, kind, detail, now());
 }
 
 export function lastTaskEventId(): number {

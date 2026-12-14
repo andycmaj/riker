@@ -30,7 +30,12 @@ import { writeUp } from "./digests";
 import { statusLines } from "./journal";
 import { projectDetail, taskDetail } from "./lookup";
 import { mentionedTasks } from "./mentions";
-import { BRIEF_STYLE, MANAGER_DENIED, managerAsker } from "./moves";
+import {
+  askingManager,
+  BRIEF_STYLE,
+  MANAGER_DENIED,
+  managerAsker,
+} from "./moves";
 import { docDraftsDir } from "./paths";
 import {
   parsePlan,
@@ -50,6 +55,7 @@ import { transcript } from "./transcript";
 import {
   TaskEventKind,
   TaskStatus,
+  TurnRole,
   type ProjectRow,
   type TaskEventRow,
   type TaskRow,
@@ -93,7 +99,7 @@ export function managerSystem(
     "- Do what the owner asked, then say in a line or two what you did, naming each task by its ref (RIKER-0012).",
     "- A move that answers 'needs ...' wants something only the owner knows (a repo, a path). Ask them in plain words, then call again with the answer.",
     "- Ask before anything that ends work or cannot be undone: ignore, done on more than one task. Wait for a yes.",
-    "- Start a task's agent when you judge it ready: its brief says enough to work from, and nothing blocks it (the task before it in the plan is done). Say which you started and why. Stop one when the owner asks, or when its work turned out not to be needed. Agents cost money: one ready task at a time unless the owner says otherwise.",
+    "- Starting an agent takes the owner's yes. When a step is ready (its brief says enough to work from, nothing blocks it, the step before it is done), name it and ask; start it once they say so. On a turn Riker woke you for, start is refused. Stop one when the owner asks, or when its work turned out not to be needed. Agents cost money: one ready task at a time unless the owner says otherwise.",
     "- A coding task needs a brief its agent can work from: what to change, where, and why, with what the owner said.",
     `- ${BRIEF_STYLE} The same for move brief.`,
     "- The project's docs, and the plan's opening, outline and the other steps beside a task's own, reach every task in it, so a task's brief need not repeat them.",
@@ -179,6 +185,12 @@ export function managerPrompt(
     .join("\n");
 }
 
+// A turn answers the owner when something they said waits for it; a wake
+// (Riker's trigger lines only) does not, and may not start an agent.
+export function answersOwner(turns: TurnRow[]): boolean {
+  return unanswered(turns).some((t) => t.role === TurnRole.you);
+}
+
 // The model a project's manager runs on.
 export function managerModel(config: RikerConfig): string {
   return config.brain.projectManagerModel || config.brain.assistantModel;
@@ -212,7 +224,7 @@ export function managerCall(
     allow: assistantAllow(config, "manager"),
     pluginDirs: grant.pluginDirs,
     env: {
-      [envName("ASKED_BY")]: managerAsker(manager),
+      [envName("ASKED_BY")]: managerAsker(manager, !answersOwner(turns)),
       ...toolsEnv(),
     },
   };
@@ -285,7 +297,10 @@ export function wakeLines(events: TaskEventRow[]): Map<number, string[]> {
       continue;
     }
     for (const { manager, plan } of plans) {
-      if (e.detail === managerAsker(manager) || !stepFor(plan, task)) {
+      const mine = e.detail
+        ? askingManager(e.detail)?.id === manager.id
+        : false;
+      if (mine || !stepFor(plan, task)) {
         continue;
       }
       const up = e.kind === TaskEventKind.done ? writeUp(task.id) : null;

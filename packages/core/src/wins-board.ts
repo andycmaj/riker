@@ -315,5 +315,11 @@ export function eventWords(e: TaskEventRow): string {
       return e.detail ? `blocked by ${e.detail}` : "blocked";
     case TaskEventKind.unblocked:
       return "unblocked";
+    case TaskEventKind.started:
+      return e.detail === "auto"
+        ? "started by itself"
+        : e.detail
+          ? `started by ${e.detail}`
+          : "started";
   }
 }

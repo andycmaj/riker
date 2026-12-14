@@ -699,6 +699,9 @@ export const TaskEventKind = {
   // It came to wait on another task, or stopped waiting on any.
   blocked: "blocked",
   unblocked: "unblocked",
+  // Its agent was started; detail is who started it (`owner`, `manager
+  // RIKER-N`, `auto`, an agent or the Assistant by its asker).
+  started: "started",
 } as const;
 export type TaskEventKind = (typeof TaskEventKind)[keyof typeof TaskEventKind];
 
@@ -707,7 +710,7 @@ export interface TaskEventRow {
   task_id: number;
   kind: TaskEventKind;
   // done/dropped: who closed it; finished: the agent's summary; created:
-  // kind; ended: the session id; blocked: who blocked it.
+  // kind; ended: the session id; blocked and started: who did it.
   detail: string | null;
   at: string;
 }

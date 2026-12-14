@@ -255,6 +255,14 @@ export class FakeMux implements Mux {
     return this.ahead.get(branch) ?? null;
   }
 
+  // Files each checkout changed past its base, by path; one not set, git
+  // cannot say.
+  changed = new Map<string, string[]>();
+
+  async changedFiles(path: string): Promise<string[] | null> {
+    return this.changed.get(path) ?? null;
+  }
+
   inspectCheckout(path: string): CheckoutState {
     if (this.gone.has(path)) {
       return { kind: "missing" };

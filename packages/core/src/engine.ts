@@ -85,8 +85,8 @@ export interface EngineOptions {
   onLearned?: (line: string) => void;
   // What other packages add (core/plugins.ts): triage, connections.
   plugins?: readonly RikerPlugin[];
-  // Runs the moves watch, the tmux tick and the desk's start hold, and the
-  // work they fire (core/runner.ts). Plain timers unless engine-layer.ts
+  // Runs the engine's loops, the desk's start hold and the work they fire,
+  // and says what time it is (core/runner.ts). Plain timers unless engine-layer.ts
   // hands in fibers.
   runner?: Runner;
 }
@@ -326,7 +326,7 @@ export class Engine {
   // Due timers become messages on the inbox (core/timers.ts); the worker
   // routes them to their tasks like any other. One missed while Riker was
   // closed fires once, here at start.
-  fireTimers(at = new Date()): number {
+  fireTimers(at = new Date(this.runner.now())): number {
     let fired = 0;
     try {
       fired = measure("engine.timers", () => fireDue(at).length);

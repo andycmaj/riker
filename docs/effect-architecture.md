@@ -58,6 +58,16 @@ Not replaced: `bun:sqlite`'s synchronous store, the read model's
 `Result` can become Effect's `Result` later), the TUI's Solid components,
 and opentui-app.
 
+opentui-app stays plain TypeScript for three reasons. Other apps use it
+(tilt-tui, kube-tui), and a dependency on Effect would put a framework and
+a shared runtime copy on each of them. Its work is rendering, focus, keys
+and Solid reactivity, which Solid's own scheduler drives synchronously.
+Effect's gains are for long-running background work, and that is
+Riker's engine. Its own timers (the chord and escape windows, toast
+expiry) stay on Bun's fake timers in tests. If they need virtual time,
+opentui-app takes an optional plain scheduler interface, and Riker passes
+one that its runner backs.
+
 ## 3. Layers mapped onto today's modules
 
 | Service | From | Live layer | Test layer |
@@ -82,6 +92,31 @@ exists, but the read model already gives Solid what it needs.
 `riker-tools` starts a process per hook (the `made` hook fires on every
 Write and Edit), so it stays on plain functions over the store. It never
 builds the engine's layers.
+
+### Ports, not Effect types, below the layer
+
+Code below the layer takes a plain TypeScript interface, a port, and the
+layer implements that port with Effect. The spike's port is the `Runner`
+(`core/runner.ts`): `every`, `after`, `spawn` and `now`. The engine, the
+desk and the drivers call it without importing `effect`. `plainRunner()`
+is today's timers and `Date.now()`, and `engineLayer` is fibers and
+Effect's `Clock`. A test of the desk or the drivers still steps them on
+one virtual clock, and nothing above the layer changes color.
+
+A port gives scheduling, time, tracked work and, behind an interface,
+retry policies (stages 2 and 4). It does not give Effect's types. A
+missing fake is a type error, and a signature says what can fail, only
+where a function returns an `Effect` or a layer requires a service. So
+Effect types go only to the edges where checked wiring or typed failures
+are the point (stages 1 and 3), and each such edge is a decision of its
+own.
+
+A port holds only what goes through it, so lint holds the rest
+(`riker/no-raw-timer`, `no-raw-clock` and `no-raw-world`, §5). A raw
+`setTimeout`, `Date.now()`, `Bun.spawn` or `fetch` in `packages/*/src`
+fails lint, outside `core/runner.ts` and the one-door modules. Each file
+keeps the sites it had (`raw-baseline.json`), and the counts only go
+down.
 
 ### Why the store stays synchronous
 
@@ -201,7 +236,8 @@ What was built:
   `FiberSet.awaitEmpty` over the work only.
 - On the runner: the moves watch (250ms), the tmux tick (30s), the
   due-timers look (30s, the fresh agent's change), the desk's start hold
-  and the chat driver's three unawaited turns.
+  and the chat driver's three unawaited turns. The due-timers look reads
+  the time from `runner.now()`, so its test moves one clock.
 - Three tests on `TestClock` and `idle`: the start hold
   (`driver.test.ts`), the moves drain (`moves.test.ts`) and Start on Home
   (`home.test.ts`, the absence after a sleep). A fourth, from the fresh
@@ -209,6 +245,12 @@ What was built:
 - `riker/no-unyielded-effect`: an oxlint rule that flags a statement that
   builds an Effect and drops it. A probe showed that oxlint's type-aware
   promise rules miss this case.
+- `riker/no-raw-timer`, `no-raw-clock` and `no-raw-world`: oxlint rules
+  that refuse raw timers, clock reads, process spawns and `fetch` in
+  `packages/*/src`, as a ratchet. `raw-baseline.json` holds today's 236
+  sites in 84 files. A file that gains a site fails lint, and a test
+  fails until a file that loses one lowers its count
+  (`bun run lint:baseline`).
 - An Effect section in AGENTS.md.
 
 The converted tests are stronger, not only steadier. Five one-line
@@ -235,9 +277,10 @@ Findings for the later stages:
   driver's `void` calls moved onto the runner, the Home test caught its
   mutation by the event loop's order, not by tracking. Stage 2 must move
   every `void` call, and the lint rule for `void` promises is part of it.
-- `TestClock` moves Effect's clock only. A loop that reads `new Date()`
-  needs `advanceClock` too, and SQLite's `'now'` does not move. The
-  fresh agent found this from the code, and AGENTS.md now says it.
+- `TestClock` moves Effect's clock only. The fresh agent's loop read
+  `new Date()`, so its test first needed `advanceClock` too. The loop now
+  reads `runner.now()`, and the test moves one clock. SQLite's `'now'`
+  still does not move.
 - `freshHome()` uses an in-memory database, so a second connection
   cannot bump `data_version`. The moves test proves the first look only.
   The path where riker-tools writes from another process needs a file
@@ -271,8 +314,9 @@ daemon comes first.
   and the TUI at a `ManagedRuntime` boundary is what limits the spread.
 - **Lint.** An Effect that is built and never yielded does nothing, which
   is Effect's floating promise. oxlint's type-aware rules do not know
-  this. Effect's language service plugin has a check for it in the
-  editor; a `riker/*` lint rule would need to catch it in CI.
+  this, so `riker/no-unyielded-effect` catches the statement form in CI.
+  It is syntactic: an Effect passed where a value is ignored still gets
+  past it. Effect's language service plugin catches more in the editor.
 - **Size and start.** These are measured in §4: +0.5% binary, about
   +10ms per process start. Fiber overhead does not matter for an
   I/O-bound engine.

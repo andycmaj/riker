@@ -1,0 +1,275 @@
+{
+  "packages/cli/src/riker-tools.ts": {
+    "no-raw-clock": 4
+  },
+  "packages/code-review-plannotator/src/ask.ts": {
+    "no-raw-clock": 2,
+    "no-raw-world": 1
+  },
+  "packages/code-review-plannotator/src/batches.ts": {
+    "no-raw-world": 2
+  },
+  "packages/code-review-plannotator/src/cli.ts": {
+    "no-raw-world": 1
+  },
+  "packages/code-review-plannotator/src/eval/cli.ts": {
+    "no-raw-clock": 1
+  },
+  "packages/code-review-plannotator/src/eval/git.ts": {
+    "no-raw-world": 2
+  },
+  "packages/code-review-plannotator/src/eval/matrix.ts": {
+    "no-raw-clock": 1,
+    "no-raw-world": 1
+  },
+  "packages/code-review-plannotator/src/guide.ts": {
+    "no-raw-clock": 3,
+    "no-raw-timer": 1,
+    "no-raw-world": 6
+  },
+  "packages/core/src/adopt.ts": {
+    "no-raw-world": 1
+  },
+  "packages/core/src/advisor.ts": {
+    "no-raw-clock": 1
+  },
+  "packages/core/src/agents.ts": {
+    "no-raw-clock": 1
+  },
+  "packages/core/src/assistant.ts": {
+    "no-raw-clock": 1
+  },
+  "packages/core/src/background.ts": {
+    "no-raw-world": 1
+  },
+  "packages/core/src/brain.ts": {
+    "no-raw-clock": 7
+  },
+  "packages/core/src/coalesce.ts": {
+    "no-raw-timer": 1
+  },
+  "packages/core/src/db.ts": {
+    "no-raw-clock": 4,
+    "no-raw-timer": 1
+  },
+  "packages/core/src/desk.ts": {
+    "no-raw-clock": 10
+  },
+  "packages/core/src/doc-pass.ts": {
+    "no-raw-clock": 2
+  },
+  "packages/core/src/doc-sync.ts": {
+    "no-raw-clock": 1
+  },
+  "packages/core/src/docs.ts": {
+    "no-raw-clock": 3
+  },
+  "packages/core/src/engine.ts": {
+    "no-raw-clock": 6,
+    "no-raw-timer": 7
+  },
+  "packages/core/src/files.ts": {
+    "no-raw-world": 1
+  },
+  "packages/core/src/inbox.ts": {
+    "no-raw-clock": 1
+  },
+  "packages/core/src/info.ts": {
+    "no-raw-clock": 1
+  },
+  "packages/core/src/knowledge-search.ts": {
+    "no-raw-world": 1
+  },
+  "packages/core/src/knowledge.ts": {
+    "no-raw-clock": 1,
+    "no-raw-world": 1
+  },
+  "packages/core/src/learn.ts": {
+    "no-raw-clock": 1
+  },
+  "packages/core/src/link-state.ts": {
+    "no-raw-timer": 1
+  },
+  "packages/core/src/log.ts": {
+    "no-raw-clock": 3
+  },
+  "packages/core/src/lookup.ts": {
+    "no-raw-clock": 1
+  },
+  "packages/core/src/moves.ts": {
+    "no-raw-clock": 7,
+    "no-raw-timer": 1
+  },
+  "packages/core/src/mux.ts": {
+    "no-raw-clock": 2,
+    "no-raw-timer": 1
+  },
+  "packages/core/src/notices.ts": {
+    "no-raw-clock": 2
+  },
+  "packages/core/src/pane.ts": {
+    "no-raw-timer": 1
+  },
+  "packages/core/src/perf.ts": {
+    "no-raw-clock": 17,
+    "no-raw-timer": 3
+  },
+  "packages/core/src/plan.ts": {
+    "no-raw-clock": 1
+  },
+  "packages/core/src/pr-head.ts": {
+    "no-raw-world": 1
+  },
+  "packages/core/src/projects.ts": {
+    "no-raw-timer": 1
+  },
+  "packages/core/src/proposals.ts": {
+    "no-raw-world": 2
+  },
+  "packages/core/src/read-model.ts": {
+    "no-raw-clock": 3
+  },
+  "packages/core/src/repos.ts": {
+    "no-raw-clock": 2
+  },
+  "packages/core/src/spend.ts": {
+    "no-raw-clock": 5
+  },
+  "packages/core/src/strays.ts": {
+    "no-raw-world": 1
+  },
+  "packages/core/src/timers.ts": {
+    "no-raw-clock": 2
+  },
+  "packages/core/src/turn-check.ts": {
+    "no-raw-clock": 1
+  },
+  "packages/fixtures/src/demo.ts": {
+    "no-raw-clock": 6,
+    "no-raw-timer": 1
+  },
+  "packages/fixtures/src/fake-claude.ts": {
+    "no-raw-timer": 1
+  },
+  "packages/fixtures/src/gen/cli.ts": {
+    "no-raw-clock": 2,
+    "no-raw-timer": 1,
+    "no-raw-world": 5
+  },
+  "packages/fixtures/src/gen/donor.ts": {
+    "no-raw-world": 1
+  },
+  "packages/fixtures/src/gen/github-target.ts": {
+    "no-raw-clock": 3
+  },
+  "packages/fixtures/src/gen/run.ts": {
+    "no-raw-clock": 1
+  },
+  "packages/fixtures/src/sim/checkout.ts": {
+    "no-raw-world": 3
+  },
+  "packages/fixtures/src/sim/events.ts": {
+    "no-raw-clock": 1,
+    "no-raw-timer": 1
+  },
+  "packages/fixtures/src/sim/github.ts": {
+    "no-raw-clock": 3
+  },
+  "packages/fixtures/src/sim/index.ts": {
+    "no-raw-clock": 1,
+    "no-raw-timer": 1
+  },
+  "packages/github/src/client.ts": {
+    "no-raw-clock": 1
+  },
+  "packages/github/src/connector.ts": {
+    "no-raw-clock": 4
+  },
+  "packages/github/src/my-prs.ts": {
+    "no-raw-clock": 2,
+    "no-raw-world": 1
+  },
+  "packages/github/src/pr-status.ts": {
+    "no-raw-clock": 3,
+    "no-raw-world": 2
+  },
+  "packages/slack/src/claude-mcp.ts": {
+    "no-raw-clock": 1,
+    "no-raw-timer": 1
+  },
+  "packages/slack/src/confirm.ts": {
+    "no-raw-clock": 3
+  },
+  "packages/slack/src/remote.ts": {
+    "no-raw-clock": 7
+  },
+  "packages/slack/src/token.ts": {
+    "no-raw-clock": 3
+  },
+  "packages/triage/src/triage.ts": {
+    "no-raw-clock": 2
+  },
+  "packages/triage/src/worker.ts": {
+    "no-raw-clock": 1
+  },
+  "packages/tui/src/components/actions.tsx": {
+    "no-raw-clock": 2,
+    "no-raw-timer": 1
+  },
+  "packages/tui/src/components/agent-terminal.tsx": {
+    "no-raw-timer": 1
+  },
+  "packages/tui/src/components/canvas.tsx": {
+    "no-raw-timer": 1
+  },
+  "packages/tui/src/components/chat-turn.tsx": {
+    "no-raw-clock": 1
+  },
+  "packages/tui/src/components/connector-line.tsx": {
+    "no-raw-clock": 1
+  },
+  "packages/tui/src/components/expand-list.tsx": {
+    "no-raw-timer": 1
+  },
+  "packages/tui/src/components/link-mark.tsx": {
+    "no-raw-timer": 1
+  },
+  "packages/tui/src/components/plan-tab.tsx": {
+    "no-raw-timer": 1
+  },
+  "packages/tui/src/components/ui.tsx": {
+    "no-raw-clock": 2
+  },
+  "packages/tui/src/components/use-doc-review.tsx": {
+    "no-raw-timer": 1
+  },
+  "packages/tui/src/components/use-editor.tsx": {
+    "no-raw-timer": 2
+  },
+  "packages/tui/src/components/use-pr-dash.tsx": {
+    "no-raw-timer": 1
+  },
+  "packages/tui/src/context/render-perf.ts": {
+    "no-raw-clock": 2
+  },
+  "packages/tui/src/context/riker.tsx": {
+    "no-raw-clock": 6,
+    "no-raw-timer": 4
+  },
+  "packages/tui/src/context/terminals.tsx": {
+    "no-raw-timer": 1
+  },
+  "packages/tui/src/context/toast.tsx": {
+    "no-raw-timer": 1
+  },
+  "packages/tui/src/index.tsx": {
+    "no-raw-clock": 1
+  },
+  "packages/tui/src/terminal/pty-session.ts": {
+    "no-raw-clock": 2,
+    "no-raw-timer": 2
+  },
+  "packages/tui/src/terminal/viewport-terminal.ts": {
+    "no-raw-clock": 2
+  }
+}

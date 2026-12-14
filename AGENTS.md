@@ -777,6 +777,20 @@ Tests live beside their package (`packages/<name>/test/`).
   `default`. oxfmt (`.oxfmtrc.json`) is prettier's style at 80 columns and
   leaves Markdown and template literal contents alone. `bun run format`
   fixes the braces and the formatting; the rest is by hand.
+- `packages/*/src` reaches time and the world through ports, so a test
+  can hold them. `riker/no-raw-timer` refuses `setTimeout`,
+  `setInterval`, `setImmediate` and `Bun.sleep` (use the engine's
+  `Runner`, below). `riker/no-raw-clock` refuses `Date.now()`, `new
+  Date()` and `performance.now()` (take `at` from the caller, or
+  `runner.now()`). `riker/no-raw-world` refuses `Bun.spawn`, `fetch` and
+  `child_process` outside the one-door modules (`DOORS` in
+  `packages/cli/script/lint-rules.ts`: mux, brain, embed, the gh client,
+  the Slack transports, the PTY). Each file may keep the sites that
+  `packages/cli/script/raw-baseline.json` counts for it, and one more
+  fails lint. Once you move a site onto a port, run `bun run
+  lint:baseline` and commit the lower count, or
+  `packages/cli/test/lint-rules.test.ts` fails. Never raise a count to
+  get past lint: add a port, or a door to `DOORS` when it really is one.
 - Never use `any`. Node/Bun types only.
 - Comments follow **Comments** below. No JSDoc.
 - Enums as `const X = {...} as const`, never TS `enum`.
@@ -794,10 +808,15 @@ comes from `effect/testing`. Each module's doc comments
 (`node_modules/effect/src/<Module>.ts`) carry "When to use" and "Gotchas";
 read them, not your memory of v3.
 
+- **Plain ports inside, Effect at the layer.** Code below the layer
+  takes a plain TypeScript interface and never imports `effect`; the
+  layer implements it with fibers and Effect's `Clock`. The engine, the
+  desk and the drivers stay plain this way, and a test still steps them
+  on one virtual clock.
 - **What the engine does not await goes through its `Runner`**
   (`core/runner.ts`): `every(label, ms, fn)` for a loop, `after(ms, fn)`
   for a timeout (it returns the cancel), `spawn(label, () => promise)`
-  for work fired and forgotten. The engine hands its runner to the desk
+  for work fired and forgotten, and `now()` for the time. The engine hands its runner to the desk
   and the drivers. Code they reach takes `this.runner`, never
   `setInterval`, `setTimeout` or `void promise`. `plainRunner()` is
   today's timers; `engineLayer` (`core/engine-layer.ts`) forks each into
@@ -846,9 +865,11 @@ Gotchas:
   asserting what it wrote.
 - `idle` waits only for work that went through `spawn`. A `void` call
   deeper down is not counted, so move it onto the runner.
-- `TestClock` moves Effect's clock only. `Date.now()`, `Bun.sleep` and
+- `TestClock` moves Effect's clock and `runner.now()`, which
+  `engineTest` starts at `TEST_NOW`. `Date.now()`, `Bun.sleep` and
   SQLite's `'now'` do not move, so `frozenClock()`/`withClock()` still
-  name the date. A loop that reads `new Date()` (the due-timers look)
+  name the date for code that reads `Date`. A loop under test reads
+  `runner.now()` (`fireTimers` does). One that still reads `new Date()`
   needs both moved: `advanceClock(ms)`, then `TestClock.adjust(ms)`.
 - A forked loop's first step is scheduled, not run inline. `every`
   delays its first run by `ms`, as `setInterval` does.

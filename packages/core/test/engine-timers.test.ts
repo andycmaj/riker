@@ -6,7 +6,7 @@ import { setMux } from "../src/mux";
 import * as store from "../src/store";
 import { addFollowup } from "../src/timers";
 import { Channel, Kind } from "../src/types";
-import { advanceClock, frozenClock, TEST_NOW } from "./support/clock";
+import { frozenClock, TEST_NOW } from "./support/clock";
 import { engineTest, runEngine } from "./support/effect";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome } from "./support/helpers";
@@ -38,12 +38,9 @@ describe("the engine's due-timers look", () => {
           "look again",
           "you",
         );
-        // The look reads Date, which TestClock does not move.
-        advanceClock(29_999);
         yield* TestClock.adjust("29999 millis");
         yield* idle;
         expect(timerMessages()).toHaveLength(0);
-        advanceClock(1);
         yield* TestClock.adjust("1 millis");
         yield* idle;
         expect(timerMessages()).toHaveLength(1);

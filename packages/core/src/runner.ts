@@ -1,8 +1,11 @@
-// How the engine and its desk run what nobody awaits: a loop, a timeout,
-// and work fired and forgotten. The plain runner is setInterval, setTimeout
-// and `void`, which is what Riker runs today. engine-layer.ts gives the
-// engine an Effect runner instead: each becomes a fiber in the engine's
-// scope, so a test steps its clock and waits for its work to finish.
+// How the engine and its desk reach time: a loop, a timeout, work fired
+// and forgotten, and the time now. The plain runner is setInterval,
+// setTimeout, `void` and Date.now, which is what Riker runs today.
+// engine-layer.ts gives the engine an Effect runner instead: each becomes
+// a fiber in the engine's scope and `now` reads Effect's Clock, so a test
+// steps one clock and waits for the engine's work to finish. This is the
+// one file in src that may touch the raw timers and clock
+// (riker/no-raw-timer, riker/no-raw-clock).
 
 export interface Runner {
   // fn every `ms`, the first run `ms` after the call.
@@ -14,6 +17,8 @@ export interface Runner {
   spawn(label: string, work: () => Promise<unknown> | null): void;
   // Stops every loop. Work already spawned runs on.
   stop(): void;
+  // Epoch milliseconds, on the same clock as every, after and spawn.
+  now(): number;
 }
 
 export function plainRunner(): Runner {
@@ -34,6 +39,9 @@ export function plainRunner(): Runner {
         clearInterval(t);
       }
       loops = [];
+    },
+    now() {
+      return Date.now();
     },
   };
 }

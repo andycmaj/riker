@@ -100,3 +100,37 @@ covers each one:
 - The layer starts the engine before the test body runs.
 - There was no whole test file to copy.
 - The section did not say whether the other `setInterval`s were to move.
+
+## The time port and the raw-access rules
+
+The due-timers look now reads `runner.now()`, and `engineTest` starts
+TestClock at `TEST_NOW`. Its test moves one clock and no longer calls
+`advanceClock`. The test depends on the port:
+
+```
+fireTimers(at = new Date()):                   0 pass  1 fail
+fireTimers(at = new Date(this.runner.now())):  1 pass  0 fail
+```
+
+`riker/no-raw-timer`, `no-raw-clock` and `no-raw-world` run in
+`bun run lint`. `bun run lint:baseline` counted 236 sites in 84 files.
+A probe added one `setTimeout` and one `fetch` to `core/desk.ts`, and lint
+named both:
+
+```
+riker(no-raw-timer): A raw timer runs off the engine's clock: use the
+  Runner's every, after or spawn (core/runner.ts) (1 in this file, its
+  baseline allows 0)
+riker(no-raw-world): A process or the network outside a one-door module:
+  call the door (core/mux.ts, core/brain.ts, @riker/github client.ts,
+  ...) or add one (1 in this file, its baseline allows 0)
+```
+
+`packages/cli/test/lint-rules.test.ts` holds each rule's flagged and
+allowed cases. It also holds the exemptions (scripts, tests,
+`core/runner.ts`, a door), the ratchet at a file's count and one past
+it, and the baseline against today's count: 17 pass.
+
+After these changes, the 50-run stress of the four engine tests passed
+50 of 50 (200 test passes). The whole suite passed 2048, with one
+failure: the same `note.test.ts` poll budget flake (12.1s).

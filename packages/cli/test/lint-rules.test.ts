@@ -3,13 +3,15 @@
 
 import { describe, expect, test } from "bun:test";
 import {
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { BASELINE, rawCounts } from "../script/raw-baseline";
 
 const ROOT = join(import.meta.dir, "../../..");
 const PLUGIN = join(ROOT, "packages/cli/script/lint-rules.ts");
@@ -51,10 +53,13 @@ const EFFECT_FLAGGED = [
   "FiberSet.clear(set);",
 ];
 
+// `place` puts case i at a path under the scratch dir: the raw rules read
+// only packages/<name>/src/.
 function lint(
   cases: string[],
   rule = "no-wall-clock",
   prefix = "",
+  place: (i: number) => string = (i) => `case${i}.ts`,
 ): Map<string, number> {
   // oxlint names files by their real path, and macOS's tmpdir is a link.
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "riker-lint-")));
@@ -67,7 +72,8 @@ function lint(
     }),
   );
   const files = cases.map((code, i) => {
-    const file = join(dir, `case${i}.ts`);
+    const file = join(dir, place(i));
+    mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, `${prefix}${code}\n`);
     return file;
   });
@@ -136,5 +142,120 @@ describe("riker/no-unyielded-effect", () => {
   test("lint turns it on everywhere", () => {
     const rc = readFileSync(join(ROOT, ".oxlintrc.json"), "utf8");
     expect(rc).toContain('"riker/no-unyielded-effect": "error"');
+  });
+});
+
+const inSrc = (i: number) => `packages/demo/src/case${i}.ts`;
+
+const RAW: Record<string, { flagged: string[]; allowed: string[] }> = {
+  "no-raw-timer": {
+    flagged: [
+      "setTimeout(() => {}, 1);",
+      "setInterval(() => {}, 1);",
+      "setImmediate(() => {});",
+      "globalThis.setTimeout(() => {}, 1);",
+      "await Bun.sleep(1);",
+    ],
+    allowed: [
+      "runner.after(1, () => {});",
+      "clearTimeout(t);",
+      "queue.setTimeout(1);",
+    ],
+  },
+  "no-raw-clock": {
+    flagged: [
+      "const t = Date.now();",
+      "const d = new Date();",
+      "const s = Date();",
+      "const p = performance.now();",
+    ],
+    allowed: [
+      'const d = new Date("2026-11-13T09:00:00Z");',
+      "const t = runner.now();",
+      "const p = Date.parse(s);",
+    ],
+  },
+  "no-raw-world": {
+    flagged: [
+      'Bun.spawn(["ls"]);',
+      'Bun.spawnSync(["ls"]);',
+      "await fetch(url);",
+      'import { spawn } from "node:child_process";',
+    ],
+    allowed: ["await mux().state();", "store.fetch(1);", "Bun.file(path);"],
+  },
+};
+
+describe("riker/no-raw-timer, no-raw-clock, no-raw-world", () => {
+  for (const [rule, { flagged, allowed }] of Object.entries(RAW)) {
+    test(`${rule} flags a raw site in src`, () => {
+      for (const [code, hits] of lint(flagged, rule, "", inSrc)) {
+        expect({ code, hits }).toEqual({ code, hits: 1 });
+      }
+    });
+
+    test(`${rule} leaves ports and look-alikes alone`, () => {
+      for (const [code, hits] of lint(allowed, rule, "", inSrc)) {
+        expect({ code, hits }).toEqual({ code, hits: 0 });
+      }
+    });
+  }
+
+  test("only src is held: a script, a test and core/runner.ts are not", () => {
+    const places = [
+      "packages/demo/script/x.ts",
+      "packages/demo/src/x.test.ts",
+      "packages/core/src/runner.ts",
+    ];
+    const hits = lint(
+      places.map((_, i) => `setTimeout(() => {}, ${i});`),
+      "no-raw-timer",
+      "",
+      (i) => places[i]!,
+    );
+    expect([...hits.values()]).toEqual([0, 0, 0]);
+  });
+
+  test("a one-door module may spawn", () => {
+    const hits = lint(
+      ['Bun.spawn(["tmux"]);'],
+      "no-raw-world",
+      "",
+      () => "packages/core/src/mux.ts",
+    );
+    expect([...hits.values()]).toEqual([0]);
+  });
+
+  test("a file may keep its baseline's count, and one more names every site", () => {
+    const baseline = JSON.parse(readFileSync(BASELINE, "utf8")) as Record<
+      string,
+      Record<string, number>
+    >;
+    const [file, n] = Object.entries(baseline)
+      .map(([f, rules]) => [f, rules["no-raw-timer"] ?? 0] as const)
+      .find(([, count]) => count > 0)!;
+    const timers = (count: number) =>
+      Array.from({ length: count }, () => "setTimeout(() => {}, 1);").join(
+        "\n",
+      );
+    const hits = lint(
+      [timers(n), timers(n + 1)],
+      "no-raw-timer",
+      "",
+      (i) => `${i}/${file}`,
+    );
+    expect([...hits.values()]).toEqual([0, n + 1]);
+  });
+
+  test("the baseline is today's count, so a file that lost a site lowers it", () => {
+    const committed = JSON.parse(readFileSync(BASELINE, "utf8")) as unknown;
+    expect(rawCounts()).toEqual(committed as ReturnType<typeof rawCounts>);
+  });
+
+  test("lint turns them on", () => {
+    const rc = readFileSync(join(ROOT, ".oxlintrc.json"), "utf8");
+    for (const rule of Object.keys(RAW)) {
+      expect(rc).toContain(`"riker/${rule}": "error"`);
+    }
   });
 });

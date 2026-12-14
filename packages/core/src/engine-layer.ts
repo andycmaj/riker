@@ -8,7 +8,7 @@
 // AGENTS.md, Effect, says which idioms Riker uses.
 
 import type { Database } from "bun:sqlite";
-import { Cause, Context, Effect, FiberSet, Layer } from "effect";
+import { Cause, Clock, Context, Effect, FiberSet, Layer } from "effect";
 import { currentBrain, setBrain, type Brain as BrainFn } from "./brain";
 import type { ConfigSource } from "./config";
 import { db, useDb } from "./db";
@@ -117,6 +117,7 @@ export const engineLayer = (
       const work = yield* FiberSet.make();
       const forkLoop = yield* FiberSet.runtime(loops)();
       const forkWork = yield* FiberSet.runtime(work)();
+      const clock = yield* Clock.Clock;
       const spawn = (label: string, run: () => Promise<unknown> | null) => {
         forkWork(
           Effect.tryPromise(async () => run()).pipe(
@@ -148,6 +149,7 @@ export const engineLayer = (
         stop() {
           Effect.runFork(FiberSet.clear(loops));
         },
+        now: () => clock.currentTimeMillisUnsafe(),
       };
       const engine = new RikerEngine({ ...options, config, runner });
       // Released before the sets: the scope closes in reverse order.

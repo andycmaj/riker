@@ -1412,6 +1412,23 @@ export const MOVES: Record<string, MoveSpec> = {
       return desk.setProjectSwitch(project.id, which, switchValue(args.to));
     },
   },
+  auto: {
+    help: "Turn a project's auto-start on or off: on, its plan starts its next ready step by itself once the one before it is done, stopping at steps marked hold. The owner's switch: only on their word",
+    task: false,
+    positional: "project",
+    args: {
+      project: { help: "the project's name", required: true },
+      to: { help: "on | off", required: true },
+    },
+    run(desk, _task, args) {
+      const project = projectNamed(args.project);
+      const to = args.to.trim().toLowerCase();
+      if (to !== "on" && to !== "off") {
+        throw new MoveError(`auto takes on or off, not ${args.to}`);
+      }
+      return desk.setAutoStart(project.id, to === "on");
+    },
+  },
   project_link: {
     help: "Attach a doc to a project (a Notion page, a spec); its tasks see it",
     task: false,
@@ -1590,6 +1607,8 @@ export const MANAGER_DENIED: ReadonlySet<string> = new Set([
   "adopt",
   "project_archive",
   "manager",
+  // A manager must not turn on its own autonomy.
+  "auto",
 ]);
 
 // Why a manager may not make this move, or null. A move that names a

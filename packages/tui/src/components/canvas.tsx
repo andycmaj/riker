@@ -1135,6 +1135,7 @@ function ProjectView(props: {
           [key(Commands.PROJECT_ARCHIVE), "archive"],
           [key(Commands.JOURNAL_READ), "journal"],
           [key(Commands.JOURNAL_SWITCH), "journal on/off"],
+          [key(Commands.AUTO_START), "auto-start on/off"],
           [key(Commands.INFO), "info"],
         ]}
       />

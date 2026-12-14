@@ -200,9 +200,27 @@ export interface ProjectRow {
   // when that was written.
   standing: string;
   standing_at: string | null;
+  // 1: its plan starts its next ready step by itself (core/auto-start.ts).
+  // Only the owner sets it.
+  auto_start: number;
   created_at: string;
   updated_at: string;
   archived_at: string | null;
+}
+
+export const ProjectEventKind = {
+  autoOn: "auto_on",
+  autoOff: "auto_off",
+} as const;
+export type ProjectEventKind =
+  (typeof ProjectEventKind)[keyof typeof ProjectEventKind];
+
+export interface ProjectEventRow {
+  id: number;
+  project_id: number;
+  kind: ProjectEventKind;
+  detail: string | null;
+  at: string;
 }
 
 // A task's or project's links, as its refs edges say them: the Subject's

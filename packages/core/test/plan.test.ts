@@ -120,6 +120,7 @@ describe("parsePlan", () => {
         task: null,
         body: "",
         indent: 0,
+        hold: false,
       },
       {
         line: 7,
@@ -131,6 +132,7 @@ describe("parsePlan", () => {
         task: null,
         body: "",
         indent: 0,
+        hold: false,
       },
       {
         line: 10,
@@ -142,6 +144,7 @@ describe("parsePlan", () => {
         task: null,
         body: "What to change\nCredit notes export as negative invoices.",
         indent: 0,
+        hold: false,
       },
       {
         line: 22,
@@ -153,6 +156,7 @@ describe("parsePlan", () => {
         task: 12,
         body: "",
         indent: 0,
+        hold: false,
       },
     ]);
   });

@@ -5,6 +5,7 @@
 // the steps (j/k), Enter selects the step's task. Under each step is its
 // brief or indented body, folded to a `…` mark: space folds or unfolds the
 // step under the cursor, p,z every step; a done step starts folded. A
+// step marked riker:hold says `hold`: it waits for the owner's start. A
 // bucket has no plan, so no tabs.
 //
 // The tab, the cursor and what is unfolded are kept per project for the
@@ -334,6 +335,7 @@ export function PlanTab(props: {
             [key(Commands.CANVAS_UNFOLD), "fold / unfold the step"],
             [key(Commands.PLAN_FOLD_ALL), "fold / unfold all"],
             [key(Commands.PLAN_EDIT), "edit the plan"],
+            [key(Commands.AUTO_START), "auto-start on/off"],
             [key(Commands.PROJECT_TALK), "chat"],
           ]}
         />
@@ -403,6 +405,9 @@ function PlanLineView(props: {
               >
                 {work().step.text}
               </span>
+              <Show when={work().step.hold}>
+                <span style={{ fg: fg(theme.warning) }}>{"  hold"}</span>
+              </Show>
               <For each={props.chips(work())}>
                 {(c) => (
                   <span style={{ fg: fg(c.color) }}>{`  ${c.text}`}</span>

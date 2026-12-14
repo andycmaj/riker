@@ -1799,6 +1799,13 @@ export function useActions(dialogs: Dialogs) {
         }
         flipJournal(id);
       },
+      [Commands.AUTO_START]: () => {
+        const id = projectOf();
+        if (id === null) {
+          return false;
+        }
+        showToast(desk.toggleAutoStart(id), 4000);
+      },
       [Commands.STORY_READ]: () => {
         const item = get();
         if (

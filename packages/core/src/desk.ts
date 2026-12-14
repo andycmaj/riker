@@ -1978,6 +1978,30 @@ export class Desk {
     );
   }
 
+  // The project's plan starts its next ready step by itself, or stops
+  // doing so. The owner's only (no manager or agent move reaches it), and
+  // two states with no undo: off is the pause, and on again is a toggle.
+  setAutoStart(projectId: number, on: boolean): string {
+    const project = store.getProject(projectId);
+    if (!project) {
+      throw new Error(`no project ${projectId}`);
+    }
+    if (Boolean(project.auto_start) !== on) {
+      store.updateProject(projectId, { auto_start: on ? 1 : 0 });
+    }
+    return on
+      ? `${project.name}: auto-start on, its next ready step starts by itself; a step marked hold waits for you`
+      : `${project.name}: auto-start off, no step starts without you`;
+  }
+
+  toggleAutoStart(projectId: number): string {
+    const project = store.getProject(projectId);
+    if (!project) {
+      throw new Error(`no project ${projectId}`);
+    }
+    return this.setAutoStart(projectId, !project.auto_start);
+  }
+
   // The owner's line on a task's story, or one taken off. Each is a new
   // version; story_undo steps back.
   pinStory(taskId: number, line: string, off: boolean): string {

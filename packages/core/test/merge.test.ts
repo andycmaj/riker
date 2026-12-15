@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Lane, laneOf } from "../src/lanes";
 import { Engine } from "../src/engine";
 import { checkMerges, unmergedWork } from "../src/merge";
-import { setMux, TmuxMux } from "../src/mux";
+import { TmuxMux } from "../src/mux";
 import type { Connector } from "../src/plugins";
 import { EdgeKind } from "../src/edges";
 import * as store from "../src/store";
@@ -19,6 +19,7 @@ import {
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { useMux } from "./support/seams";
 
 const NOW = frozenClock();
 
@@ -27,7 +28,7 @@ let fake: FakeMux;
 beforeEach(() => {
   freshHome({ repos: { "acme/api": "/src/api" } });
   fake = new FakeMux();
-  setMux(fake);
+  useMux(fake);
 });
 
 function branchTask(branch = "fix-export") {

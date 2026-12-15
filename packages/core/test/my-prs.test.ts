@@ -14,7 +14,6 @@ import {
   type MyPr,
 } from "../src/my-prs";
 import { prsByTask } from "../src/pr";
-import { setMux } from "../src/mux";
 import {
   baseKey,
   buildRail,
@@ -36,11 +35,12 @@ import {
 } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
+import { useMux } from "./support/seams";
 
 beforeEach(() => {
   freshHome({ repos: {} });
   fakeBrain(() => null);
-  setMux(new FakeMux());
+  useMux(new FakeMux());
 });
 
 const T0 = Date.parse("2026-12-01T10:00:00Z");

@@ -33,6 +33,10 @@ export function setSender(next: Sender | null): void {
   override = next;
 }
 
+export function currentSender(): Sender | null {
+  return override;
+}
+
 export class SendError extends Error {}
 
 // Every kind of draft the plugins brought (core/plugins.ts), by type. Core

@@ -14,21 +14,19 @@ import { guardScript, installHooks } from "../src/adopt";
 import { codingLaunch } from "../src/agents";
 import { envName } from "../src/brand";
 import { installState, InstallState, refreshInstalls } from "../src/install";
-import { setMux } from "../src/mux";
 import { startTask } from "../src/projects";
 import {
   lastingBun,
   lastingEntry,
-  setToolsEntry,
   toolsArgv,
   toolsCommand,
-  toolsEntry,
   toolsMissing,
 } from "../src/self";
 import * as store from "../src/store";
 import { Kind } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome } from "./support/helpers";
+import { useMux, useToolsEntry } from "./support/seams";
 
 const TOOLS = join("packages", "cli", "src", "riker-tools.ts");
 const PIN = envName("TOOLS_ENTRY");
@@ -37,7 +35,6 @@ let dir: string;
 let main: string;
 let wt: string;
 const before = {
-  entry: toolsEntry(),
   pin: process.env[PIN],
   claude: process.env.CLAUDE_CONFIG_DIR,
 };
@@ -84,7 +81,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  setToolsEntry(before.entry);
   if (before.pin === undefined) {
     delete process.env[PIN];
   } else {
@@ -154,7 +150,7 @@ describe("lastingBun", () => {
 
 describe("what briefs and hooks name", () => {
   test("Riker run from a worktree hands out the main checkout's riker-tools", () => {
-    setToolsEntry(lastingEntry(join(wt, TOOLS)));
+    useToolsEntry(lastingEntry(join(wt, TOOLS)));
     expect(toolsArgv()).toEqual([lastingBun(), join(main, TOOLS)]);
     expect(toolsCommand("done")).not.toContain(wt);
     expect(guardScript()).toContain(join(main, TOOLS));
@@ -174,7 +170,7 @@ describe("what briefs and hooks name", () => {
   });
 
   test("the worktree going away leaves them working", () => {
-    setToolsEntry(lastingEntry(join(wt, TOOLS)));
+    useToolsEntry(lastingEntry(join(wt, TOOLS)));
     git(main, "worktree", "remove", "--force", wt);
     expect(toolsMissing()).toBeNull();
   });
@@ -182,7 +178,7 @@ describe("what briefs and hooks name", () => {
 
 describe("a riker-tools that is gone", () => {
   beforeEach(() => {
-    setToolsEntry(join(wt, TOOLS));
+    useToolsEntry(join(wt, TOOLS));
     git(main, "worktree", "remove", "--force", wt);
   });
 
@@ -193,7 +189,7 @@ describe("a riker-tools that is gone", () => {
   test("a coding start refuses with words, not an agent whose every call fails", async () => {
     freshHome({ repos: { "acme/api": "/src/api" } });
     const fake = new FakeMux();
-    setMux(fake);
+    useMux(fake);
     const task = store.createTask({
       title: "Fix it",
       kind: Kind.coding,
@@ -210,9 +206,9 @@ describe("a riker-tools that is gone", () => {
 
   test("the refresh at start leaves installs alone rather than point them at it", () => {
     process.env.CLAUDE_CONFIG_DIR = join(dir, "claude");
-    setToolsEntry(join(main, TOOLS));
+    useToolsEntry(join(main, TOOLS));
     installHooks();
-    setToolsEntry(join(wt, TOOLS));
+    useToolsEntry(join(wt, TOOLS));
     expect(installState("hooks")).toBe(InstallState.stale);
     expect(refreshInstalls()).toEqual([]);
     expect(guardScript()).toContain(join(wt, TOOLS));

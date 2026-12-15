@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Engine } from "@riker/core/engine";
-import { setMux } from "@riker/core/mux";
 import * as store from "@riker/core/store";
 import { MessageState } from "@riker/core/types";
 import { FakeMux } from "@riker/core/test/support/fake-mux";
@@ -11,12 +10,13 @@ import {
 } from "@riker/core/test/support/helpers";
 import { slackPlugin } from "../src/index";
 import { EMPTY_CURSOR, type SlackTransport } from "../src/shared";
+import { useMux } from "@riker/core/test/support/seams";
 
 let engine: Engine | null = null;
 
 beforeEach(() => {
   freshHome();
-  setMux(new FakeMux());
+  useMux(new FakeMux());
 });
 
 afterEach(() => {

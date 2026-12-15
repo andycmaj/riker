@@ -6,7 +6,6 @@ import { DEFAULT_CONFIG, mergeConfig } from "../src/config";
 import {
   fillTemplate,
   parseWorktree,
-  setMux,
   windowCommand,
   worktreeArgv,
 } from "../src/mux";
@@ -37,6 +36,7 @@ import { AgentState, Kind, SessionKind } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, config } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { useMux } from "./support/seams";
 
 const NOW = frozenClock();
 
@@ -47,7 +47,7 @@ beforeEach(() => {
     repos: { "acme/api": "/src/api" },
   });
   fake = new FakeMux();
-  setMux(fake);
+  useMux(fake);
 });
 
 // A PR asked of the owner. Its head cannot be read (fake paths, no git),

@@ -7,7 +7,6 @@ import { sessionStarted } from "../src/lifecycle";
 import { taskDetail } from "../src/lookup";
 import { projectPicture, wakeReason, wakesPending } from "../src/manager";
 import { managerAsker } from "../src/moves";
-import { setMux } from "../src/mux";
 import {
   currentPlan,
   fenceSteps,
@@ -34,6 +33,7 @@ import {
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { useMux } from "./support/seams";
 
 frozenClock();
 
@@ -43,7 +43,7 @@ const config = () => testConfig().get();
 beforeEach(() => {
   freshHome({ repos: { "acme/api": "/src/api" } });
   fakeBrain(() => null);
-  setMux(new FakeMux());
+  useMux(new FakeMux());
   engine = new Engine({ config: testConfig() });
 });
 

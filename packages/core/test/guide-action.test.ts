@@ -22,13 +22,12 @@ import {
   repo,
   sh,
 } from "@riker/code-review-plannotator/test/support/repo";
-import { setBrain, type BrainResult } from "../src/brain";
+import { type BrainResult } from "../src/brain";
 import { Engine } from "../src/engine";
 import { OPEN_REVIEW_TITLE } from "../src/guide-turn";
 import { paths } from "../src/paths";
 import { keepFeedback, startAction } from "../src/run-action";
 import { actionNamed } from "../src/task-actions";
-import { setMux } from "../src/mux";
 import * as store from "../src/store";
 import { actionRailWord } from "../src/rows";
 import {
@@ -43,6 +42,7 @@ import {
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { useBrain, useMux } from "./support/seams";
 
 const NOW = frozenClock();
 
@@ -51,7 +51,7 @@ describe("the guide action", () => {
 
   beforeEach(() => {
     freshHome({ autostart: false });
-    setMux(new FakeMux());
+    useMux(new FakeMux());
     saved = [];
     setGuideTool({
       async save(file, cwd, pr) {
@@ -66,7 +66,7 @@ describe("the guide action", () => {
 
   function answering(text: string, denied?: string[]) {
     prompts = [];
-    setBrain(async (call): Promise<BrainResult> => {
+    useBrain(async (call): Promise<BrainResult> => {
       prompts.push(call.prompt);
       return {
         text,
@@ -150,7 +150,7 @@ describe("the guide action", () => {
     expect(engine.desk.hasGuideReview(task.id)).toBe(true);
 
     let asked = 0;
-    setBrain(async (): Promise<BrainResult> => {
+    useBrain(async (): Promise<BrainResult> => {
       asked++;
       return {
         text: "",
@@ -446,7 +446,7 @@ describe("the guide action", () => {
 
   test("a worktree that is gone is refused before the run spends anything", () => {
     let asked = 0;
-    setBrain(async (): Promise<BrainResult> => {
+    useBrain(async (): Promise<BrainResult> => {
       asked++;
       return {
         text: "",
@@ -497,7 +497,7 @@ describe("the guide action", () => {
         `${turn.status} | ${turn.progress} | ${actionRailWord(turn, NOW)!.text}`,
       );
     };
-    setBrain(async (call): Promise<BrainResult> => {
+    useBrain(async (call): Promise<BrainResult> => {
       look();
       await Bun.sleep(1);
       const job = /job: (.*)$/m.exec(call.prompt)![1]!;
@@ -556,7 +556,7 @@ describe("the guide action", () => {
   test("a failed guide keeps the stage it stopped at, and the rail says it failed", async () => {
     const dir = bigRepo(2);
     const { engine, task } = codingTask(dir);
-    setBrain(async (call): Promise<BrainResult> => {
+    useBrain(async (call): Promise<BrainResult> => {
       const job = /job: (.*)$/m.exec(call.prompt)![1]!;
       return {
         text: job.startsWith("notes")
@@ -597,7 +597,7 @@ describe("the guide action", () => {
     const dir = repo();
     const { engine, task } = codingTask(dir);
     const models: (string | undefined)[] = [];
-    setBrain(async (call): Promise<BrainResult> => {
+    useBrain(async (call): Promise<BrainResult> => {
       models.push(call.model);
       return {
         text: JSON.stringify(ANSWER),
@@ -640,7 +640,7 @@ describe("the guide action", () => {
     const dir = repo();
     const { engine, task } = codingTask(dir);
     const jobs: string[] = [];
-    setBrain(async (call): Promise<BrainResult> => {
+    useBrain(async (call): Promise<BrainResult> => {
       const job = /job: (.*)$/m.exec(call.prompt)![1]!;
       jobs.push(job);
       const text = job.startsWith("notes")
@@ -680,7 +680,7 @@ describe("the guide action", () => {
     const dir = bigRepo(2);
     const { engine, task } = codingTask(dir);
     const stages: (string | null)[] = [];
-    setBrain(async (call): Promise<BrainResult> => {
+    useBrain(async (call): Promise<BrainResult> => {
       stages.push(store.latestActionTurns().get(task.id)!.progress);
       const job = /job: (.*)$/m.exec(call.prompt)![1]!;
       const text = job.startsWith("notes")

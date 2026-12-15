@@ -7,10 +7,11 @@ import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import { setGuideTool } from "@riker/code-review-plannotator/guide";
 import { bigRepo } from "@riker/code-review-plannotator/test/support/repo";
-import { BrainError, setBrain, type BrainResult } from "@riker/core/brain";
+import { BrainError, type BrainResult } from "@riker/core/brain";
 import { isRunning } from "@riker/core/action-runs";
 import * as store from "@riker/core/store";
 import { TurnRole } from "@riker/core/types";
+import { useBrain } from "@riker/core/test/support/seams";
 
 const ID = 6; // CSV import fails on a BOM: a coding task in the demo
 
@@ -34,7 +35,7 @@ test("a,x on a task cancels the guide running there", async () => {
 
   // Every model call waits until it is aborted.
   let asked = 0;
-  setBrain(async (call): Promise<BrainResult> => {
+  useBrain(async (call): Promise<BrainResult> => {
     asked++;
     await new Promise<void>((r) =>
       call.signal?.addEventListener("abort", () => r()),

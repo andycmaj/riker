@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { Engine } from "@riker/core/engine";
 import { linkPr } from "@riker/core/feedback";
 import { GhBudget } from "../src/gate";
-import { setMux } from "@riker/core/mux";
 import type { PrFetch } from "../src/pr-status";
 import { githubPlugin } from "../src/index";
 import * as store from "@riker/core/store";
@@ -13,10 +12,11 @@ import {
   prStatusOf,
   testConfig,
 } from "@riker/core/test/support/helpers";
+import { useMux } from "@riker/core/test/support/seams";
 
 beforeEach(() => {
   freshHome();
-  setMux(new FakeMux());
+  useMux(new FakeMux());
 });
 
 function prTask(n: number) {

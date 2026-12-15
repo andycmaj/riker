@@ -67,8 +67,13 @@ export function scriptArgv(script: string, subcommand: string): string[] {
 // starts Riker (or riker-tools itself) says where it is.
 let entry: string | null = null;
 
-export function setToolsEntry(path: string): void {
+// null: none said yet.
+export function setToolsEntry(path: string | null): void {
   entry = path;
+}
+
+export function currentToolsEntry(): string | null {
+  return entry;
 }
 
 export function toolsEntry(): string {

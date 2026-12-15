@@ -17,7 +17,6 @@ import {
   waitForMove,
 } from "../src/moves";
 import { EdgeKind } from "../src/edges";
-import { setMux } from "../src/mux";
 import * as store from "../src/store";
 import { handleDone } from "../src/hooks";
 import { Kind, MoveStatus, SessionKind, TaskStatus } from "../src/types";
@@ -28,6 +27,7 @@ import { FakeMux } from "./support/fake-mux";
 import { engineTest, runEngine } from "./support/effect";
 import { fakeBrain, freshHome, testConfig, config } from "./support/helpers";
 import { TEST_NOW, withClock } from "./support/clock";
+import { useMux } from "./support/seams";
 
 let engine: Engine;
 let fake: FakeMux;
@@ -38,7 +38,7 @@ beforeEach(() => {
   });
   fakeBrain(() => null);
   fake = new FakeMux();
-  setMux(fake);
+  useMux(fake);
   engine = new Engine({ config: testConfig() });
 });
 

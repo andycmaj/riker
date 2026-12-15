@@ -9,17 +9,18 @@ import { join } from "node:path";
 import { setGuideTool } from "@riker/code-review-plannotator/guide";
 import { repo } from "@riker/code-review-plannotator/test/support/repo";
 import { codingLaunch } from "../src/agents";
-import { setBrain, type BrainResult } from "../src/brain";
+import { type BrainResult } from "../src/brain";
 import { EdgeKind } from "../src/edges";
 import { Engine } from "../src/engine";
 import { guideOffer } from "../src/guide-turn";
 import { runMove } from "../src/moves";
-import { setMux, type MadeWorktree, type Worktree } from "../src/mux";
+import { type MadeWorktree, type Worktree } from "../src/mux";
 import { toolsCommand } from "../src/self";
 import * as store from "../src/store";
 import { Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome, testConfig } from "./support/helpers";
+import { useBrain, useMux } from "./support/seams";
 
 const PR = "https://github.com/acme/api/pull/40";
 
@@ -53,10 +54,10 @@ let saved: number;
 beforeEach(() => {
   freshHome({ autostart: false, repos: { "acme/api": "/src/api" } });
   mux = new PrMux(repo());
-  setMux(mux);
+  useMux(mux);
   calls = 0;
   saved = 0;
-  setBrain(async (): Promise<BrainResult> => {
+  useBrain(async (): Promise<BrainResult> => {
     calls++;
     return {
       text: "",

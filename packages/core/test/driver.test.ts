@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { Engine } from "../src/engine";
 import { sessionActivity } from "../src/lifecycle";
-import { setMux } from "../src/mux";
 import * as store from "../src/store";
 import { AgentState, Kind, TaskStatus, TurnRole } from "../src/types";
 import { Effect } from "effect";
@@ -10,6 +9,7 @@ import { Engine as EngineService } from "../src/engine-layer";
 import { FakeMux } from "./support/fake-mux";
 import { engineTest, runEngine } from "./support/effect";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
+import { useMux } from "./support/seams";
 
 let engine: Engine;
 let fake: FakeMux;
@@ -20,7 +20,7 @@ beforeEach(() => {
   });
   fakeBrain(() => ({ about: "a", did: "b", next: "c", state: "done" }));
   fake = new FakeMux();
-  setMux(fake);
+  useMux(fake);
   engine = new Engine({ config: testConfig() });
 });
 
@@ -346,7 +346,7 @@ describe("Agents at once (maxActiveAgents)", () => {
       maxActiveAgents: 2,
     });
     fake = new FakeMux();
-    setMux(fake);
+    useMux(fake);
     engine = new Engine({ config: testConfig() });
   });
 

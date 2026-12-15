@@ -96,6 +96,9 @@
   "packages/core/src/lookup.ts": {
     "no-raw-clock": 1
   },
+  "packages/core/src/manager.ts": {
+    "no-raw-clock": 1
+  },
   "packages/core/src/moves.ts": {
     "no-raw-clock": 7,
     "no-raw-timer": 1

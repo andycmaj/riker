@@ -10,7 +10,8 @@ import { fileConfig } from "@riker/core/config";
 import { Engine } from "@riker/core/engine";
 import { claimHome, releaseHome } from "@riker/core/home-lock";
 import { configureLog, logCrashes, logger } from "@riker/core/log";
-import { setMux, TmuxMux } from "@riker/core/mux";
+import { timedMux, TmuxMux } from "@riker/core/mux";
+import { liveSeams } from "@riker/core/seams";
 import { startPerf, timing } from "@riker/core/perf";
 import { paths } from "@riker/core/paths";
 import { exitCode } from "@riker/core/restart";
@@ -56,8 +57,12 @@ if (cli.sim) {
   const { installFixture } = await import("@riker/fixtures/demo");
   engine = installFixture(cli.fixture);
 } else {
-  setMux(new TmuxMux(config.get().tmuxSocket));
-  engine = new Engine({ config, plugins: rikerPlugins() });
+  const tmux = timedMux(new TmuxMux(config.get().tmuxSocket));
+  engine = new Engine({
+    config,
+    seams: liveSeams({ mux: tmux }),
+    plugins: rikerPlugins(),
+  });
 }
 
 // Before the TUI takes the terminal, so the refusal is readable.

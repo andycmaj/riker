@@ -96,7 +96,7 @@ other way (a new package gets a line in its `ALLOWED`).
   `riker --version` says, `core/version.ts`) and tags vX.Y.Z, the binaries
   go up as the release's assets (`mise use -g github:andycmaj/riker`), and
   the opentui-apps site is told through the opentui-site-dispatch GitHub App once `SITE_APP_CLIENT_ID`/`SITE_APP_KEY` are set. The entry tells core where
-  riker-tools is (`setToolsEntry`, `core/self.ts`); core never reaches up for
+  riker-tools is (`setToolsCliPath`, `core/self.ts`); core never reaches up for
   it. Run from a linked worktree, it names the main checkout's copy
   (`lastingEntry`), since briefs and hooks outlive the worktree;
   `RIKER_TOOLS_ENTRY` pins one, and a start refuses when it is gone.
@@ -111,9 +111,20 @@ Tests live beside their package (`packages/<name>/test/`).
   the engine that ties them together and runs its plugins. Triage and the
   connections are plugin packages. Unit-test it in `packages/core/test/` with
   `freshHome()` and `fakeBrain()`.
-- **The brain is `claude -p`** (`core/brain.ts`), swappable with `setBrain` for
-  fixtures; a test hands one in with `fakeBrain()` or `useBrain()`. User settings are skipped (`--setting-sources ""`) so the
+- **The brain is `claude -p`** (`core/brain.ts`), a seam (below): a fixture
+  hands in its own, a test `fakeBrain()` or `useBrain()`. User settings are skipped (`--setting-sources ""`) so the
   user's hooks never leak into what triage reads back.
+- **What Riker reaches outside itself through is `core/seams.ts`**: one
+  `Seams` object (the brain, the mux, a sender in front of every draft,
+  the embedder, the stray claudes) that the entry point makes
+  (`liveSeams`) and hands the Engine, which hands it to its pool,
+  drivers, desk and plugins (`ConnectorContext.seams`, `Triage.next`).
+  Nothing reads a seam from a module global, so two engines in one
+  process never share one. A function that reaches a seam takes the
+  seams first (`seams: Pick<Seams, "mux">`); code that holds them reads
+  the field when it uses it, never at construction. Where riker-tools is
+  is not a seam: it calls nothing, and the entry point says it once
+  (`setToolsCliPath`).
 - **Coding agents run as interactive `claude` in tmux**, one window per task
   in its project's session (`core/projects.ts`), in a worktree made by `wt`.
   `core/agents.ts` builds the command line and the brief. The Canvas embeds a
@@ -883,13 +894,13 @@ read them, not your memory of v3.
   (`this.timers`) and the connectors' `every` move one at a time, each
   with a test, and the start-up call beside a loop stays as it is.
 - **A seam is a service.** `class Brain extends Context.Service<Brain,
-  BrainFn>()("riker/Brain")`, with a `live` layer that reads today's
-  global and a `layer(impl)` that sets it and puts the old one back in
-  its release (`swapping` in `core/engine-layer.ts`). The seams are
-  Brain, Mux, Sender, Embedder, StraySource and ToolsEntry (`Seams`);
-  `engineLayer` requires every one, so a layer that leaves one out does
-  not type-check. The globals they set (`setBrain`, `setMux`, ...) stay
-  until the code below the layer is handed its seams instead.
+  BrainFn>()("riker/Brain")`, with a `live` layer that is the real one
+  and a `layer(impl)` for a stand-in. The services are Brain, Mux,
+  Sender, Embedder and StraySource (`Seams` in `core/engine-layer.ts`);
+  `engineLayer` requires every one and gathers them into the plain
+  `Seams` object (`core/seams.ts`) it hands the engine, so a layer that
+  leaves one out does not type-check. Db still swaps the store's global
+  handle for its scope (`swapping`).
 - **The store stays synchronous.** Effect code calls it inside
   `Effect.sync`, and nothing awaits between a read and the write it
   guards.
@@ -1016,11 +1027,14 @@ if (task.status === "closed") {
 - A test starts with seams that reach nothing (`core/test/support/seams.ts`,
   reset before each test by the preload): a brain, a mux and a stray
   source that refuse, no sender of its own, no embedder, and the real
-  riker-tools path. Hand in a fake with `fakeBrain()`, `useBrain()`,
-  `useMux()`, `useSender()`, `useEmbedder()`, `useStrays()` or
-  `useToolsEntry()`, never a `set*` from src (`seams.test.ts` fails on
-  one). A test that called a refusing seam fails, even when the code
-  under test caught the throw.
+  riker-tools path. Hand an engine, a pool or a function `testSeams()`
+  (a test that leaves them out does not type-check), and put a fake in
+  them with `fakeBrain()`, `useBrain()`, `useMux()`, `useSender()`,
+  `useEmbedder()` or `useStrays()`; `useToolsCliPath()` names another
+  riker-tools. Never a `set*` from src (`seams.test.ts` fails on one).
+  A test that called a refusing seam fails, even when the code under
+  test caught the throw. `installFixture` takes seams a test puts in
+  place of the demo's.
 - A test run leaves nothing on the machine (`core/test/support/leaks.ts`,
   in the preload): its temp files go in one folder of its own
   (`TMPDIR`), removed at its end. A test fails that leaves `EDITOR`

@@ -5,12 +5,12 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { Engine } from "../src/engine";
 import { runMove } from "../src/moves";
-import { setMux } from "../src/mux";
 import type { DraftKind } from "../src/plugins";
 import * as store from "../src/store";
 import { transcript } from "../src/transcript";
 import { ActionState, Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
+import { testSeams, useMux } from "./support/seams";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 
 let engine: Engine | null = null;
@@ -27,11 +27,12 @@ const comment: DraftKind = {
 
 beforeEach(() => {
   freshHome();
-  setMux(new FakeMux());
+  useMux(new FakeMux());
   // The correction's learning call: nothing to learn here.
   fakeBrain(() => ({ line: null }));
   sent = [];
   engine = new Engine({
+    seams: testSeams(),
     config: testConfig(),
     offline: true,
     plugins: [{ name: "gh", drafts: [comment] }],

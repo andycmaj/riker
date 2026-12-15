@@ -45,7 +45,7 @@ import {
 } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome, prStatusOf, testConfig } from "./support/helpers";
-import { useBrain, useMux } from "./support/seams";
+import { testSeams, useBrain, useMux } from "./support/seams";
 
 let engine: Engine;
 let mux: FakeMux;
@@ -69,7 +69,7 @@ beforeEach(() => {
   });
   mux = new FakeMux();
   useMux(mux);
-  engine = new Engine({ config: testConfig() });
+  engine = new Engine({ seams: testSeams(), config: testConfig() });
 });
 
 function task(kind: Kind = Kind.coding, patch: Partial<TaskRow> = {}): TaskRow {
@@ -349,7 +349,7 @@ describe("running one", () => {
   test("output file: the answer is also under What it made", async () => {
     const c = withActions({ summarize: { output: "file" } });
     const source = { ...testConfig(), get: () => c };
-    const e = new Engine({ config: source });
+    const e = new Engine({ seams: testSeams(), config: source });
     const t = task(Kind.general);
     const started = e.desk.runAction(t.id, "summarize");
     if ("error" in started) {
@@ -439,7 +439,10 @@ describe("a pane action (quiz)", () => {
     process.env.CLAUDE_CONFIG_DIR = claude;
     try {
       const c = withActions({ quiz: { skill: "quiz-me" } });
-      const e = new Engine({ config: { ...testConfig(), get: () => c } });
+      const e = new Engine({
+        seams: testSeams(),
+        config: { ...testConfig(), get: () => c },
+      });
       const r = e.desk.runAction(codingTask().id, "quiz");
       expect("error" in r && r.error).toContain(
         join(claude, "skills", "quiz-me"),
@@ -465,7 +468,10 @@ describe("a bare user skill, headless", () => {
     userSkill("recap", "Read, Grep");
     try {
       const c = withActions({ recap: { skill: "recap", via: "headless" } });
-      const e = new Engine({ config: { ...testConfig(), get: () => c } });
+      const e = new Engine({
+        seams: testSeams(),
+        config: { ...testConfig(), get: () => c },
+      });
       const started = e.desk.runAction(task(Kind.general).id, "recap");
       if ("error" in started) {
         throw new Error(started.error);
@@ -486,7 +492,10 @@ describe("a bare user skill, headless", () => {
     userSkill("pusher", "Bash(git push:*)");
     try {
       const c = withActions({ pusher: { skill: "pusher", via: "headless" } });
-      const e = new Engine({ config: { ...testConfig(), get: () => c } });
+      const e = new Engine({
+        seams: testSeams(),
+        config: { ...testConfig(), get: () => c },
+      });
       const r = e.desk.runAction(task(Kind.general).id, "pusher");
       expect("error" in r && r.error).toContain("Bash(git push:*)");
     } finally {
@@ -591,7 +600,10 @@ describe("reading an answer again", () => {
 describe("triggers", () => {
   function engineWith(actions: Record<string, unknown>) {
     const c = withActions(actions);
-    return new Engine({ config: { ...testConfig(), get: () => c } });
+    return new Engine({
+      seams: testSeams(),
+      config: { ...testConfig(), get: () => c },
+    });
   }
 
   const reviewAsk = {
@@ -757,7 +769,10 @@ describe("triggers", () => {
     });
     const quiz = registeredActions(c).find((a) => a.name === "quiz")!;
     expect(quiz.on!.map((t) => t.event)).toEqual(["triaged"]);
-    const e = new Engine({ config: { ...testConfig(), get: () => c } });
+    const e = new Engine({
+      seams: testSeams(),
+      config: { ...testConfig(), get: () => c },
+    });
     const t = task(Kind.coding, {
       worktree: mkdtempSync(join(tmpdir(), "riker-wt-")),
     });

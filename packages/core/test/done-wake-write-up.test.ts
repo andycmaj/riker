@@ -16,7 +16,7 @@ import {
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock, TEST_NOW } from "./support/clock";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 frozenClock();
 
@@ -28,7 +28,7 @@ beforeEach(() => {
   freshHome({ repos: { "acme/api": "/src/api" } });
   fakeBrain(() => null);
   useMux(new FakeMux());
-  engine = new Engine({ config: testConfig() });
+  engine = new Engine({ seams: testSeams(), config: testConfig() });
 });
 
 const triggers = (managerId: number) =>
@@ -132,7 +132,11 @@ describe("a planned task marked done by the owner, its agent never having called
   test("a running engine wakes the manager with the write-up once the watcher is back", async () => {
     const { task, manager } = planned();
     fakeBrain(() => WATCHER);
-    engine = new Engine({ config: testConfig(), offline: true });
+    engine = new Engine({
+      seams: testSeams(),
+      config: testConfig(),
+      offline: true,
+    });
     // The journal's first look starts at the newest event.
     await engine.writeJournals();
     engine.start();

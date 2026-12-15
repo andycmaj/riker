@@ -3,8 +3,8 @@
 // client; Riker only tags what it made and reads the tags back. Identity is the
 // @riker_project / @riker_task user options, never a name, so renaming a
 // session or window breaks nothing. Only this file imports libtmux (alpha,
-// pinned exactly): its API churn and any macOS trouble stay here. Tests swap in
-// a fake with setMux.
+// pinned exactly): its API churn and any macOS trouble stay here. Code reaches
+// a Mux through its seams (core/seams.ts); tests hand in a fake.
 
 import { randomUUID } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
@@ -1381,13 +1381,11 @@ export function wtError(stderr: string, fallback: string): string {
   return [head, ...hints].join(". ");
 }
 
-const timed = new WeakSet<Mux>();
-
 // Every call to the real tmux is timed while perf is on, as mux.<method>.
 // watch is left alone: it runs until aborted, so its length says nothing.
 export function timedMux(inner: Mux): Mux {
   const wrapped = new Map<string, unknown>();
-  const proxy = new Proxy(inner, {
+  return new Proxy(inner, {
     get(target, prop, receiver) {
       const value: unknown = Reflect.get(target, prop, receiver);
       if (
@@ -1424,19 +1422,4 @@ export function timedMux(inner: Mux): Mux {
       return call;
     },
   });
-  timed.add(proxy);
-  return proxy;
-}
-
-let current: Mux | undefined;
-
-export function mux(): Mux {
-  current ??= timedMux(new TmuxMux());
-  return current;
-}
-
-// The real tmux is timed; a test's fake, or a mux already timed (one put
-// back), is used as given.
-export function setMux(next: Mux): void {
-  current = next instanceof TmuxMux && !timed.has(next) ? timedMux(next) : next;
 }

@@ -27,7 +27,7 @@ import { FakeMux } from "./support/fake-mux";
 import { engineTest, runEngine } from "./support/effect";
 import { fakeBrain, freshHome, testConfig, config } from "./support/helpers";
 import { TEST_NOW, withClock } from "./support/clock";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 let engine: Engine;
 let fake: FakeMux;
@@ -39,7 +39,7 @@ beforeEach(() => {
   fakeBrain(() => null);
   fake = new FakeMux();
   useMux(fake);
-  engine = new Engine({ config: testConfig() });
+  engine = new Engine({ seams: testSeams(), config: testConfig() });
 });
 
 function ask(verb: string, args: Record<string, string>) {
@@ -1436,7 +1436,7 @@ describe("the noise move", () => {
   // Against config.json itself: the move writes it, and what the engine
   // reads next is the file as it is now.
   beforeEach(() => {
-    engine = new Engine({ config: fileConfig() });
+    engine = new Engine({ seams: testSeams(), config: fileConfig() });
   });
 
   test("appends a rule triage reads, and saves it to config", async () => {
@@ -1486,7 +1486,7 @@ describe("the noise move", () => {
 
 describe("config the engine reads", () => {
   test("an edit to config.json while Riker runs is seen by the next move", async () => {
-    engine = new Engine({ config: fileConfig() });
+    engine = new Engine({ seams: testSeams(), config: fileConfig() });
     const file = paths.config();
     writeFileSync(file, JSON.stringify({ autostart: false }));
     utimesSync(file, 1_000, 1_000);

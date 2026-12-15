@@ -69,6 +69,7 @@ import { transcript } from "./transcript";
 import { digestWanted, storySwitch } from "./digests";
 import { labeled } from "./rows";
 import { storyBlock } from "./story";
+import type { Seams } from "./seams";
 import * as store from "./store";
 import {
   Kind,
@@ -336,6 +337,7 @@ export function turnPrompt(
 export interface PoolOptions {
   // Read at each turn, so maxActiveAgents and the models follow an edit.
   config: ConfigSource;
+  seams: Seams;
   // The plugins' kinds of draft, which make a turn's answer a draft.
   drafts?: Drafts;
   // The plugins' lines for the Assistant's system prompt.
@@ -670,7 +672,7 @@ export class AgentPool {
           resume: !!resume,
         });
       }
-      const result = await think({
+      const result = await think(this.options.seams, {
         ...call,
         cwd,
         ...(resume ? { resume } : { sessionId }),

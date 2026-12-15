@@ -12,7 +12,7 @@ import * as store from "../src/store";
 import { Kind, Verdict, type MessageRow } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 beforeEach(() => freshHome());
 
@@ -146,7 +146,7 @@ describe("inbox expiry", () => {
     freshHome({ inbox: { expireDays: 3 } });
     fakeBrain(() => null);
     useMux(new FakeMux());
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     message(day(1));
     message(day(4));
     expect(engine.expireInbox(new Date(day(5)))).toBe(1);

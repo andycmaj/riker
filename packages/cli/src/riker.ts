@@ -7,11 +7,11 @@ import { fileURLToPath } from "node:url";
 import {
   DEMO_AGENT_SUBCOMMAND,
   lastingEntry,
-  setToolsEntry,
+  setToolsCliPath,
   TOOLS_SUBCOMMAND,
 } from "@riker/core/self";
 
-setToolsEntry(
+setToolsCliPath(
   lastingEntry(fileURLToPath(new URL("./riker-tools.ts", import.meta.url))),
 );
 

@@ -42,6 +42,7 @@ import {
   rejectPair,
 } from "./people";
 import { paths } from "./paths";
+import type { Seams } from "./seams";
 import * as store from "./store";
 import {
   Kind,
@@ -355,6 +356,7 @@ const REDRAFT_SCHEMA = {
 // model call per doc, the proposal revised in place. A shipped version has
 // nobody to redraft it.
 export async function redraftProposals(
+  seams: Pick<Seams, "brain">,
   config: RikerConfig,
   taskId: number,
   notes: string,
@@ -383,7 +385,7 @@ export async function redraftProposals(
   for (const p of open) {
     const doc = p.doc as DocName;
     const now = readDoc(doc);
-    const result = await think({
+    const result = await think(seams, {
       prompt: [
         `## ${doc} as it is now`,
         now,

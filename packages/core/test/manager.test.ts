@@ -20,7 +20,7 @@ import {
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 const NOW = frozenClock();
 
@@ -31,7 +31,7 @@ beforeEach(() => {
   freshHome({ repos: { "acme/api": "/src/api" } });
   calls = fakeBrain(() => null, { costUsd: 0.01 });
   useMux(new FakeMux());
-  engine = new Engine({ config: testConfig() });
+  engine = new Engine({ seams: testSeams(), config: testConfig() });
 });
 
 function project(name = "Billing") {

@@ -10,7 +10,7 @@ import {
 } from "@riker/core/test/support/helpers";
 import { slackPlugin } from "../src/index";
 import { EMPTY_CURSOR, type SlackTransport } from "../src/shared";
-import { useMux } from "@riker/core/test/support/seams";
+import { testSeams, useMux } from "@riker/core/test/support/seams";
 
 let engine: Engine | null = null;
 
@@ -70,6 +70,7 @@ describe("the Slack poll", () => {
       transport: transport([slackMessage(1, "hi there, a question")]),
     });
     engine = new Engine({
+      seams: testSeams(),
       config: testConfig(),
       plugins: [slack],
       offline: true,
@@ -94,6 +95,7 @@ describe("the Slack poll", () => {
       transport: transport([slackMessage(1, "Why is the export short?")]),
     });
     engine = new Engine({
+      seams: testSeams(),
       config: testConfig(),
       plugins: [slack],
       offline: true,

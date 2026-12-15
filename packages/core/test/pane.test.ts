@@ -3,7 +3,7 @@ import { writeFileSync } from "node:fs";
 import { paneCommand } from "../src/mux";
 import { runInPane } from "../src/pane";
 import { FakeMux } from "./support/fake-mux";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 let fake: FakeMux;
 
@@ -13,7 +13,7 @@ beforeEach(() => {
 });
 
 test("without --wait it splits the caller's window and answers the pane", async () => {
-  const result = await runInPane({
+  const result = await runInPane(testSeams(), {
     paneId: "%3",
     cwd: "/repo",
     argv: ["revdiff", "HEAD"],
@@ -33,7 +33,7 @@ test("without --wait it splits the caller's window and answers the pane", async 
 });
 
 test("--wait blocks until the pane closes and passes its exit code on", async () => {
-  const running = runInPane({
+  const running = runInPane(testSeams(), {
     paneId: "%3",
     cwd: "/repo",
     argv: ["revdiff"],
@@ -50,7 +50,7 @@ test("--wait blocks until the pane closes and passes its exit code on", async ()
 });
 
 test("a pane killed before its command finished counts as a failure", async () => {
-  const running = runInPane({
+  const running = runInPane(testSeams(), {
     paneId: "%3",
     cwd: "/repo",
     argv: ["revdiff"],

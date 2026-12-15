@@ -6,12 +6,12 @@
 import { beforeEach, expect, test } from "bun:test";
 import { DocName } from "../src/docs";
 import { Engine } from "../src/engine";
-import { setMux } from "../src/mux";
 import { onboardBrief } from "../src/onboard";
 import { propose, redraftProposals } from "../src/proposals";
 import * as store from "../src/store";
 import { Kind, ProposalSource } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
+import { testSeams, useMux } from "./support/seams";
 import { freshHome, testConfig } from "./support/helpers";
 
 // A lone key letter as the old text spelled one: "e: read the diff",
@@ -21,7 +21,7 @@ const OLD_KEY =
 
 beforeEach(() => {
   freshHome();
-  setMux(new FakeMux());
+  useMux(new FakeMux());
 });
 
 test("a proposal's task names accept and reject, not keys", () => {
@@ -55,7 +55,7 @@ test("notes with nothing to redraft say accept or reject", async () => {
     kind: Kind.system,
     channel: "owner",
   });
-  await redraftProposals(testConfig().get(), task.id, "why?");
+  await redraftProposals(testSeams(), testConfig().get(), task.id, "why?");
   const said = store.turnsForTask(task.id).at(-1)!.body;
   expect(said).toContain("Nothing here to redraft");
   expect(said).not.toMatch(OLD_KEY);
@@ -74,7 +74,11 @@ test("the onboarding interview tells the owner the moves, not keys", () => {
 });
 
 test("Start on a System task with no agent names accept and reject", async () => {
-  const engine = new Engine({ config: testConfig(), offline: true });
+  const engine = new Engine({
+    seams: testSeams(),
+    config: testConfig(),
+    offline: true,
+  });
   const task = store.createTask({
     title: "docs",
     kind: Kind.system,

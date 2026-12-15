@@ -9,7 +9,7 @@ import { Engine as EngineService } from "../src/engine-layer";
 import { FakeMux } from "./support/fake-mux";
 import { engineTest, runEngine } from "./support/effect";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 let engine: Engine;
 let fake: FakeMux;
@@ -21,7 +21,7 @@ beforeEach(() => {
   fakeBrain(() => ({ about: "a", did: "b", next: "c", state: "done" }));
   fake = new FakeMux();
   useMux(fake);
-  engine = new Engine({ config: testConfig() });
+  engine = new Engine({ seams: testSeams(), config: testConfig() });
 });
 
 const ref = (id: number) => store.taskRef(id);
@@ -347,7 +347,7 @@ describe("Agents at once (maxActiveAgents)", () => {
     });
     fake = new FakeMux();
     useMux(fake);
-    engine = new Engine({ config: testConfig() });
+    engine = new Engine({ seams: testSeams(), config: testConfig() });
   });
 
   test("Starts pressed back to back never run more coding agents than the limit", async () => {

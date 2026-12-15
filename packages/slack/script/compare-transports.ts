@@ -7,6 +7,7 @@
 //
 //   SLACK_TOKEN=xoxp-... bun packages/slack/script/compare-transports.ts [--hours 6]
 
+import { claudeBrain } from "@riker/core/brain";
 import { loadConfig } from "@riker/core/config";
 import * as store from "@riker/core/store";
 import { TaskStatus } from "@riker/core/types";
@@ -52,6 +53,7 @@ const inbox = (list: Awaited<ReturnType<TokenTransport["poll"]>>) =>
   since(list.messages, from).filter((m) => m.meta?.channel !== own);
 
 const mcp = new ClaudeMcpTransport({
+  seams: { brain: claudeBrain },
   model: slack.model,
   server: slack.mcpServer,
 });

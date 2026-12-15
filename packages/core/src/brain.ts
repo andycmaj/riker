@@ -9,6 +9,7 @@
 import { logger } from "./log";
 import { learnMcpTools, unusedMcpTools } from "./mcp-tools";
 import { timing } from "./perf";
+import type { Seams } from "./seams";
 import { claudeEnv } from "./self";
 import {
   priorSessionCost,
@@ -125,18 +126,12 @@ export function tokenUsage(
 
 export type Brain = (call: BrainCall) => Promise<BrainResult>;
 
-let impl: Brain = claudeBrain;
-
-export function setBrain(next: Brain): void {
-  impl = next;
-}
-
-export function currentBrain(): Brain {
-  return impl;
-}
-
-// Every model call is traced here, whichever brain answers it.
-export async function think(call: BrainCall): Promise<BrainResult> {
+// Every model call is traced here, whichever brain answers it: the one in
+// the seams the caller was handed (core/seams.ts).
+export async function think(
+  seams: Pick<Seams, "brain">,
+  call: BrainCall,
+): Promise<BrainResult> {
   const fields = {
     model: call.model ?? null,
     resume: call.resume ?? call.sessionId ?? null,
@@ -156,7 +151,7 @@ export async function think(call: BrainCall): Promise<BrainResult> {
     );
   }
   try {
-    const result = await impl(call);
+    const result = await seams.brain(call);
     done({
       ok: !result.isError,
       durationMs: result.durationMs,

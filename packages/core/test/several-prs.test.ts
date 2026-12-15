@@ -16,7 +16,7 @@ import {
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome } from "./support/helpers";
 import { frozenClock } from "./support/clock";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 const NOW = frozenClock();
 
@@ -92,14 +92,16 @@ describe("a task with several PRs", () => {
     expect(await checkMerge(config(), t)).toBe(false);
     expect(store.getTask(t.id)!.merged_at).toBeNull();
     expect(unmergedPr(t)).toBe("PR #40 is open, not merged");
-    expect(await unmergedWork(config(), t)).toEqual({
+    expect(await unmergedWork(testSeams(), config(), t)).toEqual({
       why: "PR #40 is open, not merged",
     });
 
     read(WEB, PrState.closed);
     expect(await checkMerge(config(), t)).toBe(true);
     expect(store.getTask(t.id)!.merged_at).not.toBeNull();
-    expect(await unmergedWork(config(), store.getTask(t.id)!)).toBeNull();
+    expect(
+      await unmergedWork(testSeams(), config(), store.getTask(t.id)!),
+    ).toBeNull();
   });
 
   test("all closed is not merged", async () => {
@@ -107,7 +109,7 @@ describe("a task with several PRs", () => {
     read(API, PrState.closed);
     read(WEB, PrState.closed);
     expect(await checkMerge(config(), t)).toBe(false);
-    expect(await unmergedWork(config(), t)).toEqual({
+    expect(await unmergedWork(testSeams(), config(), t)).toEqual({
       why: "PR #12, #40 were closed, not merged",
     });
   });

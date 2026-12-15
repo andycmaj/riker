@@ -14,7 +14,7 @@ import {
   freshHome,
   testConfig,
 } from "@riker/core/test/support/helpers";
-import { useMux } from "@riker/core/test/support/seams";
+import { testSeams, useMux } from "@riker/core/test/support/seams";
 
 const local = (day: number, h: number, m = 0) => new Date(2026, 10, day, h, m);
 
@@ -29,6 +29,7 @@ beforeEach(() => {
     throw new Error("a timer never asks the model");
   });
   engine = new Engine({
+    seams: testSeams(),
     config: testConfig(),
     plugins: [triagePlugin()],
     offline: true,
@@ -224,6 +225,7 @@ describe("Riker died between firing and routing", () => {
     // Fired (the message is on the inbox), never triaged.
     expect(engine.fireTimers(local(21, 9))).toBe(1);
     const restarted = new Engine({
+      seams: testSeams(),
       config: testConfig(),
       plugins: [triagePlugin()],
       offline: true,

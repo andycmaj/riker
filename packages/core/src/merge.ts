@@ -9,11 +9,11 @@
 import type { RikerConfig } from "./config";
 import { mergeUndone, workMerged } from "./lifecycle";
 import { errorMessage, logger } from "./log";
-import { mux } from "./mux";
 import { rollupState, unmergedPr, workPrs } from "./pr";
 import { repoPath } from "./repos";
 import * as store from "./store";
 import { PrState, TaskStatus, type TaskRow } from "./types";
+import type { Seams } from "./seams";
 
 const log = logger("merge");
 
@@ -92,6 +92,7 @@ export interface NotMerged {
 }
 
 export async function unmergedWork(
+  seams: Pick<Seams, "mux">,
   config: RikerConfig,
   task: TaskRow,
 ): Promise<NotMerged | null> {
@@ -117,7 +118,7 @@ export async function unmergedWork(
     return { why: null };
   }
   try {
-    const ahead = await mux().branchAhead(path, task.branch);
+    const ahead = await seams.mux.branchAhead(path, task.branch);
     if (!ahead) {
       return { why: null };
     }

@@ -33,7 +33,7 @@ import {
 } from "@riker/core/types";
 import { freshHome, testConfig } from "@riker/core/test/support/helpers";
 import { frozenClock } from "@riker/core/test/support/clock";
-import { useBrain } from "@riker/core/test/support/seams";
+import { testSeams, useBrain } from "@riker/core/test/support/seams";
 
 const NOW = frozenClock();
 
@@ -120,6 +120,7 @@ beforeEach(async () => {
   ran = [];
   // The Slack plugin's hold, without its pollers: this test drives a Remote.
   engine = new Engine({
+    seams: testSeams(),
     config: testConfig(),
     plugins: [{ name: "slack", guards: [confirmGuard] }],
   });
@@ -324,7 +325,10 @@ describe("config and links", () => {
   test("no token is an error the status line shows", () => {
     const prior = process.env.SLACK_TOKEN;
     delete process.env.SLACK_TOKEN;
-    const link = remoteLink(mergeConfig({ remote: { enabled: true } }));
+    const link = remoteLink(
+      mergeConfig({ remote: { enabled: true } }),
+      testSeams(),
+    );
     expect("error" in link && link.error).toContain("SLACK_TOKEN");
     if (prior) {
       process.env.SLACK_TOKEN = prior;
@@ -337,6 +341,7 @@ describe("config and links", () => {
         slack: { transport: "claude-mcp" },
         remote: { enabled: true },
       }),
+      testSeams(),
     );
     if ("error" in link) {
       throw new Error(link.error);

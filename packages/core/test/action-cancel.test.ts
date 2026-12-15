@@ -14,7 +14,7 @@ import * as store from "../src/store";
 import { Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
-import { useBrain, useMux } from "./support/seams";
+import { testSeams, useBrain, useMux } from "./support/seams";
 
 // wt on pr:N checks out a real repo's feature branch, as a linked worktree
 // Riker may remove. `hold` keeps wt at work until it is released.
@@ -71,7 +71,7 @@ beforeEach(() => {
 afterEach(() => setGuideTool(null));
 
 function review() {
-  const engine = new Engine({ config: testConfig() });
+  const engine = new Engine({ seams: testSeams(), config: testConfig() });
   const t = engine.desk.newTask("Review acme/api#40", Kind.coding);
   store.updateTask(t.id, {
     repo: "acme/api",

@@ -19,7 +19,7 @@ import * as store from "../src/store";
 import { AgentState, SessionKind } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, config } from "./support/helpers";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 let fake: FakeMux;
 const git: GitInfo = {
@@ -40,7 +40,7 @@ async function projectWindow(): Promise<{
   projectId: number;
   windowId: string;
 }> {
-  const p = await createProject(config(), { name: "Ledger" });
+  const p = await createProject(testSeams(), config(), { name: "Ledger" });
   const session = fake.sessions.find((s) => s.projectId === p.id)!;
   const w = await fake.newWindow({
     sessionId: session.id,
@@ -87,6 +87,7 @@ describe("adoptHook", () => {
   test("the first prompt in an untagged project window makes a task", async () => {
     const { projectId, windowId } = await projectWindow();
     const env = await adoptHook(
+      testSeams(),
       "prompt",
       { session_id: "s1", prompt: "fix it", cwd: "/src/ledger.fix-bom" },
       windowId,
@@ -117,12 +118,14 @@ describe("adoptHook", () => {
   test("later hooks reuse the window's task; a new claude there joins it", async () => {
     const { windowId } = await projectWindow();
     const first = await adoptHook(
+      testSeams(),
       "prompt",
       { session_id: "s1" },
       windowId,
       probe,
     );
     await adoptHook(
+      testSeams(),
       "tool",
       {
         session_id: "s1",
@@ -132,9 +135,10 @@ describe("adoptHook", () => {
       windowId,
       probe,
     );
-    await adoptHook("end", { session_id: "s1" }, windowId, probe);
+    await adoptHook(testSeams(), "end", { session_id: "s1" }, windowId, probe);
     expect(store.getSession("s1")!.ended_at).not.toBeNull();
     const again = await adoptHook(
+      testSeams(),
       "prompt",
       { session_id: "s2" },
       windowId,
@@ -173,7 +177,13 @@ describe("adoptHook", () => {
   test("a claude that ends without working makes nothing", async () => {
     const { windowId } = await projectWindow();
     expect(
-      await adoptHook("end", { session_id: "s1" }, windowId, probe),
+      await adoptHook(
+        testSeams(),
+        "end",
+        { session_id: "s1" },
+        windowId,
+        probe,
+      ),
     ).toBeNull();
     expect(store.listTasks()).toHaveLength(0);
   });
@@ -188,12 +198,18 @@ describe("adoptHook", () => {
       argv: [],
     });
     expect(
-      await adoptHook("prompt", { session_id: "s1" }, w.id, probe),
+      await adoptHook(testSeams(), "prompt", { session_id: "s1" }, w.id, probe),
     ).toBeNull();
     const { projectId, windowId } = await projectWindow();
     store.archiveProject(projectId);
     expect(
-      await adoptHook("prompt", { session_id: "s2" }, windowId, probe),
+      await adoptHook(
+        testSeams(),
+        "prompt",
+        { session_id: "s2" },
+        windowId,
+        probe,
+      ),
     ).toBeNull();
     expect(store.listTasks()).toHaveLength(0);
   });
@@ -201,12 +217,13 @@ describe("adoptHook", () => {
   test("riker-tools by hand in an adopted window finds its task and session", async () => {
     const { windowId } = await projectWindow();
     const env = await adoptHook(
+      testSeams(),
       "prompt",
       { session_id: "s1" },
       windowId,
       probe,
     );
-    expect(await paneEnv(windowId)).toEqual(env);
+    expect(await paneEnv(testSeams(), windowId)).toEqual(env);
   });
 });
 

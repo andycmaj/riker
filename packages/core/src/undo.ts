@@ -25,6 +25,7 @@ import {
   type TaskRow,
   type TimerRow,
 } from "./types";
+import type { Seams } from "./seams";
 
 const FIELDS = [
   "status",
@@ -328,6 +329,7 @@ function words(parts: Part[]): string {
 // be undone or the task changed since; either way it leaves the stack, so
 // the next ctrl+z reaches the move before it.
 export async function revert(
+  seams: Pick<Seams, "mux">,
   config: RikerConfig,
   entry: UndoEntry,
 ): Promise<UndoResult> {
@@ -374,7 +376,7 @@ export async function revert(
     before.fields.project_id !== null &&
     store.latestSession(task.id)?.kind === SessionKind.tmux
   ) {
-    await projects.moveTask(config, task.id, before.fields.project_id);
+    await projects.moveTask(seams, config, task.id, before.fields.project_id);
   }
 
   store.batch(() => {

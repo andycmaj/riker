@@ -19,7 +19,7 @@ import { Kind, PrState, TaskStatus, TurnRole } from "../src/types";
 import { frozenClock } from "./support/clock";
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome, testConfig } from "./support/helpers";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 const THEIRS = "https://github.com/acme/api/pull/40";
 const MINE = "https://github.com/acme/api/pull/41";
@@ -44,7 +44,7 @@ beforeEach(() => {
     "ingest",
     now,
   );
-  engine = new Engine({ config: testConfig() });
+  engine = new Engine({ seams: testSeams(), config: testConfig() });
 });
 
 function source(title: string, edge: EdgeKind, url: string) {

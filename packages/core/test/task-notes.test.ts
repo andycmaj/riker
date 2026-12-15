@@ -17,7 +17,7 @@ import {
 import { Kind, TaskStatus } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 let engine: Engine;
 let fake: FakeMux;
@@ -27,7 +27,7 @@ beforeEach(() => {
   fakeBrain(() => null);
   fake = new FakeMux();
   useMux(fake);
-  engine = new Engine({ config: testConfig() });
+  engine = new Engine({ seams: testSeams(), config: testConfig() });
 });
 
 const ref = store.taskRef;

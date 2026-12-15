@@ -14,7 +14,6 @@ import {
   Mux,
   Sender,
   StraySource,
-  ToolsEntry,
 } from "../../src/engine-layer";
 import type { EngineOptions } from "../../src/engine";
 import type { Mux as MuxImpl } from "../../src/mux";
@@ -32,7 +31,9 @@ const clockAt = (at: Date) =>
 // FakeMux, set for the body and put back after.
 export function engineTest(
   mux: MuxImpl,
-  options: Omit<EngineOptions, "config" | "runner"> = { offline: true },
+  options: Omit<EngineOptions, "config" | "seams" | "runner"> = {
+    offline: true,
+  },
   at: Date = TEST_NOW,
 ) {
   return engineLayer(options).pipe(
@@ -45,7 +46,6 @@ export function engineTest(
         Sender.live,
         Embedder.live,
         StraySource.live,
-        ToolsEntry.live,
       ),
     ),
     Layer.provideMerge(clockAt(at)),

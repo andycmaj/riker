@@ -15,6 +15,7 @@ import { TokenTransport } from "../src/token";
 import { slackTransport } from "../src/transport";
 import { slackConfig } from "../src/config";
 import { fakeBrain, freshHome } from "@riker/core/test/support/helpers";
+import { testSeams } from "@riker/core/test/support/seams";
 
 const TOOLS = [
   "Read",
@@ -193,6 +194,7 @@ describe("claude-mcp transport", () => {
   test("the read session may only read; polls map to messages and move the cursor", async () => {
     const log = { argv: [] as string[][], asked: [] as string[] };
     const transport = new ClaudeMcpTransport({
+      seams: testSeams(),
       model: "haiku",
       listTools: async () => TOOLS,
       spawn: fakeProc(
@@ -265,6 +267,7 @@ describe("claude-mcp transport", () => {
     const search = "mcp__claude_ai_Slack__slack_search_messages";
     const read = "mcp__claude_ai_Slack__slack_read_channel";
     const transport = new ClaudeMcpTransport({
+      seams: testSeams(),
       model: "haiku",
       listTools: async () => TOOLS,
       spawn: fakeProc([], { argv: [], asked: [] }, [
@@ -285,7 +288,10 @@ describe("claude-mcp transport", () => {
   });
 
   test("the reader is asked for one round of lookups, my own DM lines among them", () => {
-    const argv = new ClaudeMcpTransport({ model: "haiku" }).readArgv({
+    const argv = new ClaudeMcpTransport({
+      seams: testSeams(),
+      model: "haiku",
+    }).readArgv({
       server: "claude_ai_Slack",
       read: ["mcp__claude_ai_Slack__slack_read_channel"],
       write: [],
@@ -301,6 +307,7 @@ describe("claude-mcp transport", () => {
   test("no Slack server: polling says how to fix it", async () => {
     let looks = 0;
     const transport = new ClaudeMcpTransport({
+      seams: testSeams(),
       model: "haiku",
       retryMs: 1,
       listTools: async () => {
@@ -322,6 +329,7 @@ describe("claude-mcp transport", () => {
   test("a connector still connecting on the first look is found on the next", async () => {
     let looks = 0;
     const transport = new ClaudeMcpTransport({
+      seams: testSeams(),
       model: "haiku",
       retryMs: 1,
       listTools: async () => (++looks === 1 ? ["Read"] : TOOLS),
@@ -334,6 +342,7 @@ describe("claude-mcp transport", () => {
   test("a send is its own call, allowed only the send tool, with the approved words", async () => {
     const calls = fakeBrain(() => ({ ok: true, ts: "1.2" }));
     const transport = new ClaudeMcpTransport({
+      seams: testSeams(),
       model: "haiku",
       listTools: async () => TOOLS,
     });
@@ -358,6 +367,7 @@ describe("claude-mcp transport", () => {
   test("a send Slack did not confirm is an error, not a receipt", async () => {
     fakeBrain(() => ({ ok: false, error: "channel_not_found" }));
     const transport = new ClaudeMcpTransport({
+      seams: testSeams(),
       model: "haiku",
       listTools: async () => TOOLS,
     });
@@ -387,10 +397,12 @@ describe("slack's section", () => {
 
 describe("transport selection", () => {
   test("from config; claude-mcp polls less often unless told", () => {
-    expect(slackTransport({ ...DEFAULT_CONFIG }).kind).toBe("token");
+    expect(slackTransport({ ...DEFAULT_CONFIG }, testSeams()).kind).toBe(
+      "token",
+    );
     const mcp = mergeConfig({ slack: { transport: "claude-mcp" } });
     expect(slackConfig.of(mcp).pollSeconds).toBe(180);
-    expect(slackTransport(mcp).kind).toBe("claude-mcp");
+    expect(slackTransport(mcp, testSeams()).kind).toBe("claude-mcp");
     expect(
       slackConfig.of(
         mergeConfig({ slack: { transport: "claude-mcp", pollSeconds: 90 } }),

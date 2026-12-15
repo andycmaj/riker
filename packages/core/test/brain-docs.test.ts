@@ -61,7 +61,7 @@ import { FakeMux } from "./support/fake-mux";
 import { askMove } from "./support/move-files";
 import { fakeBrain, freshHome, testConfig, config } from "./support/helpers";
 import { frozenClock } from "./support/clock";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 const NOW = frozenClock();
 
@@ -255,7 +255,12 @@ describe("proposals", () => {
       proposed: "# STYLE\n\nVery long.\n",
     });
     expect(
-      await redraftProposals(config(), p.task_id, "## STYLE.md:3\ntoo long"),
+      await redraftProposals(
+        testSeams(),
+        config(),
+        p.task_id,
+        "## STYLE.md:3\ntoo long",
+      ),
     ).toBe("redrafted STYLE.md");
     expect(store.getProposal(p.id)!.proposed).toBe("# STYLE\n\nTerse.\n");
     expect(calls[0].prompt).toContain("too long");
@@ -265,9 +270,9 @@ describe("proposals", () => {
     writeDoc(DocName.coding, "# CODING\n\nMine.\n");
     syncShipped();
     const [task] = systemTasks();
-    expect(await redraftProposals(config(), task.id, "why the change?")).toBe(
-      "nothing to redraft",
-    );
+    expect(
+      await redraftProposals(testSeams(), config(), task.id, "why the change?"),
+    ).toBe("nothing to redraft");
     const turns = store.turnsForTask(task.id);
     expect(turns.map((t) => t.role)).toEqual([TurnRole.you, TurnRole.trigger]);
   });
@@ -369,12 +374,20 @@ describe("budgets", () => {
 describe("the daily doc pass", () => {
   test("nothing new and nothing over budget: no model call", async () => {
     const calls = fakeBrain(() => ({ edits: [] }));
-    await runDocPass(config(), new Date("2026-11-13T09:00:00Z"));
+    await runDocPass(testSeams(), config(), new Date("2026-11-13T09:00:00Z"));
     expect(calls).toHaveLength(1);
-    const next = await runDocPass(config(), new Date("2026-11-14T10:00:00Z"));
+    const next = await runDocPass(
+      testSeams(),
+      config(),
+      new Date("2026-11-14T10:00:00Z"),
+    );
     expect(next.skipped).toBe("nothing new");
     expect(calls).toHaveLength(1);
-    const early = await runDocPass(config(), new Date("2026-11-14T11:00:00Z"));
+    const early = await runDocPass(
+      testSeams(),
+      config(),
+      new Date("2026-11-14T11:00:00Z"),
+    );
     expect(early.skipped).toBe("not due");
   });
 
@@ -392,7 +405,7 @@ describe("the daily doc pass", () => {
         { title: "Teach CODING.md to run lint", body: "Agents skip lint." },
       ],
     }));
-    const result = await runDocPass(config(), NOW);
+    const result = await runDocPass(testSeams(), config(), NOW);
     expect(result.proposed).toBe(1);
     expect(result.ideas).toBe(1);
     const [task] = systemTasks();
@@ -434,10 +447,12 @@ describe("the daily doc pass", () => {
     }));
     // Before its Watching lines are 30 days stale, which archives them.
     const at = new Date("2026-11-13T09:00:00Z");
-    expect((await runDocPass(config(), at, true)).proposed).toBe(1);
+    expect((await runDocPass(testSeams(), config(), at, true)).proposed).toBe(
+      1,
+    );
     const [task] = systemTasks();
 
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     const owners = "Suggest riker ideas when I hit friction";
     engine.desk.remember(owners);
     syncDocs();
@@ -475,7 +490,9 @@ describe("the daily doc pass", () => {
         },
       ],
     }));
-    expect((await runDocPass(config(), NOW, true)).proposed).toBe(0);
+    expect((await runDocPass(testSeams(), config(), NOW, true)).proposed).toBe(
+      0,
+    );
     fakeBrain(() => ({
       edits: [
         {
@@ -486,7 +503,9 @@ describe("the daily doc pass", () => {
         },
       ],
     }));
-    expect((await runDocPass(config(), NOW, true)).proposed).toBe(0);
+    expect((await runDocPass(testSeams(), config(), NOW, true)).proposed).toBe(
+      0,
+    );
     expect(systemTasks()).toHaveLength(0);
   });
 
@@ -528,7 +547,9 @@ describe("the daily doc pass", () => {
     fakeBrain(() => ({
       edits: [{ doc: "STYLE.md", text: "y".repeat(500), reason: "longer" }],
     }));
-    expect((await runDocPass(config(), NOW, true)).proposed).toBe(0);
+    expect((await runDocPass(testSeams(), config(), NOW, true)).proposed).toBe(
+      0,
+    );
   });
 });
 
@@ -549,7 +570,7 @@ describe("onboarding", () => {
     const offer = onboardingTask()!;
     expect(offer.title).toBe("Set up your docs: a short interview");
     expect(inTmux(offer)).toBe(true);
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     expect(engine.desk.acceptDocs(offer.id)).toBe(
       `the interview is starting in ${store.taskRef(offer.id)}`,
     );
@@ -576,7 +597,7 @@ describe("onboarding", () => {
 
   test("the interview's own agent may hand drafts in, and nothing else", async () => {
     offerOnboarding();
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     const offer = onboardingTask()!;
     const by = `agent ${store.taskRef(offer.id)}`;
     const ok = store.enqueueMove(
@@ -595,7 +616,7 @@ describe("onboarding", () => {
 
   test("y on the drafts closes the interview's window", async () => {
     offerOnboarding();
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     const offer = onboardingTask()!;
     engine.desk.acceptDocs(offer.id);
     await settle();
@@ -612,7 +633,7 @@ describe("onboarding", () => {
 
   test("the Assistant's drafts land on the onboarding task", async () => {
     offerOnboarding();
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     const offer = onboardingTask()!;
     for (const doc of ["PERSONA", "JOB"]) {
       store.enqueueMove(
@@ -639,7 +660,7 @@ describe("onboarding", () => {
 
   test("a whole doc handed in as a file, Markdown and all", async () => {
     offerOnboarding();
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     const offer = onboardingTask()!;
     const file = join(docDraftsDir(), "JOB.md");
     writeFileSync(file, REAL_JOB);
@@ -670,7 +691,7 @@ describe("onboarding", () => {
   });
 
   test("propose_doc takes a file anywhere, and keeps one outside drafts", async () => {
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     const outside = join(process.env.RIKER_HOME!, "work", "JOB.md");
     mkdirSync(dirname(outside), { recursive: true });
     writeFileSync(outside, "# JOB\n\nfrom a work folder\n");
@@ -703,7 +724,7 @@ describe("onboarding", () => {
   });
 
   test("the onboard move from the Assistant starts the interview's claude", async () => {
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     const move = store.enqueueMove("onboard", {}, "assistant");
     await engine.drainMoves();
     const task = onboardingTask()!;
@@ -716,7 +737,7 @@ describe("onboarding", () => {
 
   test("x on the offer skips it and the templates stay", () => {
     offerOnboarding();
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     expect(engine.desk.rejectDocs(onboardingTask()!.id)).toBe(
       "onboarding skipped: the templates stay",
     );

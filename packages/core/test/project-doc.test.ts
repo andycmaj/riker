@@ -28,7 +28,7 @@ import {
 import { Kind, TaskStatus } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig, config } from "./support/helpers";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 let engine: Engine;
 
@@ -36,7 +36,7 @@ beforeEach(() => {
   freshHome();
   fakeBrain(() => null);
   useMux(new FakeMux());
-  engine = new Engine({ config: testConfig() });
+  engine = new Engine({ seams: testSeams(), config: testConfig() });
 });
 
 const notion = "https://notion.so/ledger-plan";
@@ -281,7 +281,11 @@ describe("the project file the owner edits", () => {
   test("it renders repos and docs, no goals, and an unchanged file changes nothing", () => {
     const p = ledger();
     store.addProjectEdge(p.id, notion, "you", "the plan");
-    const text = renderProjectDoc(store.getProject(p.id)!, config());
+    const text = renderProjectDoc(
+      testSeams(),
+      store.getProject(p.id)!,
+      config(),
+    );
     expect(text).not.toMatch(/goal/i);
     expect(text).not.toContain("brief");
     expect(text).toContain(`## Docs\n- the plan ${notion}`);
@@ -292,19 +296,28 @@ describe("the project file the owner edits", () => {
       docs: [{ url: notion, title: "the plan" }],
       autoStart: false,
     });
-    expect(applyProjectDoc(testConfig(), p.id, text, "you")).toBe("");
+    expect(applyProjectDoc(testSeams(), testConfig(), p.id, text, "you")).toBe(
+      "",
+    );
   });
 
   test("a bucket's brief shows under the title until the owner deletes it", () => {
     const p = ledger();
     store.updateProject(p.id, { brief: "Ship the ledger export." });
-    const text = renderProjectDoc(store.getProject(p.id)!, config());
+    const text = renderProjectDoc(
+      testSeams(),
+      store.getProject(p.id)!,
+      config(),
+    );
     expect(text).toContain(
       "-->\n\nShip the ledger export.\n\nAuto-start: off\n\n## Repos",
     );
-    expect(applyProjectDoc(testConfig(), p.id, text, "you")).toBe("");
+    expect(applyProjectDoc(testSeams(), testConfig(), p.id, text, "you")).toBe(
+      "",
+    );
     expect(
       applyProjectDoc(
+        testSeams(),
         testConfig(),
         p.id,
         text.replace("Ship the ledger export.\n", ""),
@@ -317,6 +330,7 @@ describe("the project file the owner edits", () => {
   test("text under the title of a project without a brief is not kept", () => {
     const p = ledger();
     const said = applyProjectDoc(
+      testSeams(),
       testConfig(),
       p.id,
       "# Ledger\nShip it.\n## Goals\n- [ ] G1 old goal\n## Docs\n- https://example.com/spec",
@@ -334,7 +348,13 @@ describe("the project file the owner edits", () => {
   test("a doc line without a title clears the old one", () => {
     const p = ledger();
     store.addProjectEdge(p.id, notion, "you", "the plan");
-    applyProjectDoc(testConfig(), p.id, `## Docs\n- ${notion}`, "you");
+    applyProjectDoc(
+      testSeams(),
+      testConfig(),
+      p.id,
+      `## Docs\n- ${notion}`,
+      "you",
+    );
     expect(store.linksForProject(p.id).map((l) => l.title)).toEqual([null]);
   });
 });

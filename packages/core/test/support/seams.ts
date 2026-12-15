@@ -8,23 +8,19 @@
 // since the code under test may have swallowed the throw.
 
 import { fileURLToPath } from "node:url";
-import { setBrain, type Brain } from "../../src/brain";
+import type { Brain } from "../../src/brain";
 import {
   fixedEmbedder,
-  setEmbedderLoad,
   type Embedder as EmbedderImpl,
   type LoadEmbedder,
 } from "../../src/embed";
-import { setMux, type Mux } from "../../src/mux";
-import { setSender, type Sender as SenderFn } from "../../src/outbound";
-import { setToolsEntry } from "../../src/self";
-import {
-  setStrayFinder,
-  setStraySource,
-  type StraySource as Source,
-} from "../../src/strays";
+import type { Mux } from "../../src/mux";
+import type { Sender as SenderFn } from "../../src/outbound";
+import type { Seams } from "../../src/seams";
+import { setToolsCliPath } from "../../src/self";
+import type { StraySource as Source } from "../../src/strays";
 
-export const TOOLS_ENTRY = fileURLToPath(
+export const TOOLS_CLI_PATH = fileURLToPath(
   new URL("../../../cli/src/riker-tools.ts", import.meta.url),
 );
 
@@ -52,14 +48,30 @@ const noMux = new Proxy({} as Mux, {
 
 const noStrays = (): Source => refuse("stray source", "useStrays()");
 
+// One object for the whole run, its fields put back before each test: an
+// engine a file made earlier still reads this test's fakes.
+const seams: { -readonly [K in keyof Seams]: Seams[K] } = {
+  brain: noBrain,
+  mux: noMux,
+  sender: null,
+  embedder: fixedEmbedder(null),
+  strays: noStrays,
+};
+
+// What an engine, a pool or a function under test is handed: the seams as
+// this test set them.
+export function testSeams(): Seams {
+  return seams;
+}
+
 export function resetSeams(): void {
   refused.length = 0;
-  setBrain(noBrain);
-  setMux(noMux);
-  setSender(null);
-  setEmbedderLoad(fixedEmbedder(null));
-  setStrayFinder(noStrays);
-  setToolsEntry(TOOLS_ENTRY);
+  seams.brain = noBrain;
+  seams.mux = noMux;
+  seams.sender = null;
+  seams.embedder = fixedEmbedder(null);
+  seams.strays = noStrays;
+  setToolsCliPath(TOOLS_CLI_PATH);
 }
 
 // What refused since the last reset: the preload fails the test on any.
@@ -68,34 +80,34 @@ export function refusedCalls(): readonly string[] {
 }
 
 export function useBrain(brain: Brain): Brain {
-  setBrain(brain);
+  seams.brain = brain;
   return brain;
 }
 
 export function useMux<M extends Mux>(mux: M): M {
-  setMux(mux);
+  seams.mux = mux;
   return mux;
 }
 
 // null: drafts go out through the plugin whose kind they are.
 export function useSender(sender: SenderFn | null): void {
-  setSender(sender);
+  seams.sender = sender;
 }
 
 // null: no model, keyword search only.
 export function useEmbedder(embedder: EmbedderImpl | null): void {
-  setEmbedderLoad(fixedEmbedder(embedder));
+  useEmbedderLoad(fixedEmbedder(embedder));
 }
 
 export function useEmbedderLoad(load: LoadEmbedder): void {
-  setEmbedderLoad(load);
+  seams.embedder = load;
 }
 
 export function useStrays(source: Source): Source {
-  setStraySource(source);
+  seams.strays = () => source;
   return source;
 }
 
-export function useToolsEntry(path: string | null): void {
-  setToolsEntry(path);
+export function useToolsCliPath(path: string | null): void {
+  setToolsCliPath(path);
 }

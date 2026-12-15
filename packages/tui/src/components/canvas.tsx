@@ -91,6 +91,7 @@ import {
   toggleStep,
 } from "./plan-tab";
 import { ActionCard, ChatTurn } from "./chat-turn";
+import { useTaskStanding, type TaskItem } from "./rail-row-shell";
 import { ChatBubbles, talksInBubbles } from "./chat-bubbles";
 import { actionTermId, unlessTyping, type TaskActions } from "./task-actions";
 import { docReviewId } from "./use-doc-review";
@@ -516,12 +517,30 @@ export function Canvas(props: {
 function TaskHeader(props: { task: TaskRow; width: number }) {
   const theme = useTheme();
   const riker = useRiker();
-  const lane = () => {
+  const row = createMemo((): TaskItem | null => {
     const item = riker
       .items()
       .find((i) => i.type === "task" && i.task.id === props.task.id);
-    return item?.type === "task" ? item.lane : null;
-  };
+    return item?.type === "task" ? item : null;
+  });
+  const lane = () => row()?.lane ?? null;
+  // A coding task's line under its rail title (its next step, mostly), in
+  // the same words and color, with room here for two lines of it. Equal by
+  // what it says: a running spinner works it out again each frame.
+  const standing = useTaskStanding();
+  const detail = createMemo(
+    () => {
+      const item = row();
+      // A start in flight has the header's own line (says).
+      return props.task.kind === Kind.coding &&
+        item &&
+        !riker.isStarting(item.task.id)
+        ? (standing(item, theme).view.detail ?? null)
+        : null;
+    },
+    null,
+    { equals: (a, b) => a?.text === b?.text && a?.color === b?.color },
+  );
   const metaOf = useLaneMeta();
   const meta = () => (lane() ? metaOf(lane()!) : null);
   const came = createMemo(() => {
@@ -590,8 +609,9 @@ function TaskHeader(props: { task: TaskRow; width: number }) {
     if (riker.isStarting(t.id)) {
       return "starting the agent…";
     }
+    // Detail, when shown, says its question already.
     if (t.agent_state === AgentState.waiting && t.agent_says) {
-      return `agent ${t.agent_says}`;
+      return detail() ? null : `agent ${t.agent_says}`;
     }
     if (t.agent_state === AgentState.queued && t.queue_reason) {
       return `waiting to start: ${t.queue_reason}`;
@@ -665,6 +685,13 @@ function TaskHeader(props: { task: TaskRow; width: number }) {
         <text fg={theme.textMuted} wrapMode="word">
           {`${props.task.kind} · ${came()}${spent()}`}
         </text>
+        <Show when={detail()}>
+          {(d: Accessor<NonNullable<ReturnType<typeof detail>>>) => (
+            <text fg={d().color} wrapMode="word">
+              {truncate(d().text, Math.max(20, (props.width - 4) * 2 - 10))}
+            </text>
+          )}
+        </Show>
         <Show when={pr()}>
           {(p: Accessor<NonNullable<ReturnType<typeof pr>>>) => (
             <text fg={toneColor(theme, p().tone)}>{p().text}</text>

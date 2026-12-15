@@ -223,7 +223,8 @@ Tests live beside their package (`packages/<name>/test/`).
   "Next: ...", then the agent's last turn, all in one read the rows share
   (`riker.nextSteps`). Where none says, `NextStepAsker` asks
   `digests.watcherModel` once per new write-up, note or turn and keeps the
-  answer on the task (`tasks.next_step`, `next_step_from`). Every row draws through `components/rail-row-shell.tsx`. The Canvas's header shows them (marked
+  answer on the task (`tasks.next_step`, `next_step_from`). A coding
+  task's Canvas header shows the same line (`TaskHeader`). Every row draws through `components/rail-row-shell.tsx`. The Canvas's header shows them (marked
   stale when the last read failed). `P` opens ghdash in the Canvas
   (`components/use-pr-dash.tsx`) on the PR row under the cursor, else
   the task's one PR, else asks which.

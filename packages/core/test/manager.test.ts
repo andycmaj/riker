@@ -8,7 +8,6 @@ import { projectDetail, railProjects } from "../src/lookup";
 import { managerCall, managerSystem, overseerCandidates } from "../src/manager";
 import { SHELL_HOWTO } from "../src/capabilities";
 import { managerAsker } from "../src/moves";
-import { setMux } from "../src/mux";
 import { ManagerMark, managerMark } from "../src/rail";
 import * as store from "../src/store";
 import {
@@ -21,6 +20,7 @@ import {
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { useMux } from "./support/seams";
 
 const NOW = frozenClock();
 
@@ -30,7 +30,7 @@ let calls: BrainCall[];
 beforeEach(() => {
   freshHome({ repos: { "acme/api": "/src/api" } });
   calls = fakeBrain(() => null, { costUsd: 0.01 });
-  setMux(new FakeMux());
+  useMux(new FakeMux());
   engine = new Engine({ config: testConfig() });
 });
 

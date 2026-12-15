@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { setBrain, type BrainCall } from "../src/brain";
+import { type BrainCall } from "../src/brain";
 import { AgentPool } from "../src/agents";
 import { buildRail } from "../src/rail";
 import * as store from "../src/store";
@@ -12,6 +12,7 @@ import { engineTest, runEngine } from "./support/effect";
 import { FakeMux } from "./support/fake-mux";
 import { Effect } from "effect";
 import { Engine as EngineService } from "../src/engine-layer";
+import { useBrain } from "./support/seams";
 
 const NOW = frozenClock();
 
@@ -20,7 +21,7 @@ let calls: BrainCall[];
 beforeEach(() => {
   freshHome();
   calls = [];
-  setBrain(async (call) => {
+  useBrain(async (call) => {
     calls.push(call);
     return {
       text: "Made RIKER-0002 in riker-mvp.",
@@ -200,7 +201,7 @@ test("a general agent is told it has gh and how to write shell commands that are
 
 test("a denied call is kept on the turn, and the next turn is told not to repeat it", async () => {
   const denied = 'Bash B=/bin/bun; $B riker-tools.ts move link RIKER-0001 "u"';
-  setBrain(async (call) => {
+  useBrain(async (call) => {
     calls.push(call);
     return {
       text: "",
@@ -239,7 +240,7 @@ test("a denied call is kept on the turn, and the next turn is told not to repeat
 test("a denied Docs call says on the turn what to grant, and the next turn is told it", async () => {
   const denied =
     'mcp__claude_ai_Claude_Docs__batch {"container":{"kind":"project"}}';
-  setBrain(async (call) => {
+  useBrain(async (call) => {
     calls.push(call);
     return {
       text: "",
@@ -275,7 +276,7 @@ test("a denied Docs call says on the turn what to grant, and the next turn is to
 
 test("a doc a headless agent makes is linked to its task; Home links nothing by itself", async () => {
   const url = "https://claude.ai/artifact/doc123";
-  setBrain(async (call) => {
+  useBrain(async (call) => {
     calls.push(call);
     call.onTool?.({
       name: "mcp__claude_ai_Claude_Docs__batch",
@@ -314,7 +315,7 @@ test("a doc a headless agent makes is linked to its task; Home links nothing by 
 
 describe("a chat turn leaves a session the cache has lost, or Home's grown too big", () => {
   function contextBrain(context: number) {
-    setBrain(async (call) => {
+    useBrain(async (call) => {
       calls.push(call);
       return {
         text: "ok",

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { setBrain, type BrainCall } from "@riker/core/brain";
+import { type BrainCall } from "@riker/core/brain";
 import { mergeConfig } from "@riker/core/config";
 import { Engine } from "@riker/core/engine";
 import { claudeEnv } from "@riker/core/self";
@@ -33,6 +33,7 @@ import {
 } from "@riker/core/types";
 import { freshHome, testConfig } from "@riker/core/test/support/helpers";
 import { frozenClock } from "@riker/core/test/support/clock";
+import { useBrain } from "@riker/core/test/support/seams";
 
 const NOW = frozenClock();
 
@@ -105,7 +106,7 @@ async function settled(): Promise<void> {
 beforeEach(async () => {
   freshHome({ remote: { enabled: true, pollSeconds: 15, notify: [] } });
   calls = [];
-  setBrain(async (call) => {
+  useBrain(async (call) => {
     calls.push(call);
     return {
       text: "**Done.** Made RIKER-0002.",
@@ -227,7 +228,7 @@ describe("the Slack remote", () => {
     let release = () => {};
     const first = new Promise<void>((r) => (release = r));
     let n = 0;
-    setBrain(async (call) => {
+    useBrain(async (call) => {
       calls.push(call);
       if (n++ === 0) {
         await first;
@@ -362,7 +363,7 @@ describe("held moves from Slack", () => {
     args: Record<string, string>,
     says = "I'll do that.",
   ) {
-    setBrain(async (call) => {
+    useBrain(async (call) => {
       calls.push(call);
       const moved = await runMove(
         engine.desk,

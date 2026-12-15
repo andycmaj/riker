@@ -1,14 +1,15 @@
 import { beforeEach, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
-import { paneCommand, setMux } from "../src/mux";
+import { paneCommand } from "../src/mux";
 import { runInPane } from "../src/pane";
 import { FakeMux } from "./support/fake-mux";
+import { useMux } from "./support/seams";
 
 let fake: FakeMux;
 
 beforeEach(() => {
   fake = new FakeMux();
-  setMux(fake);
+  useMux(fake);
 });
 
 test("without --wait it splits the caller's window and answers the pane", async () => {

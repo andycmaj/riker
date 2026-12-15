@@ -1,17 +1,17 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { Engine } from "../src/engine";
-import { setMux } from "../src/mux";
 import { readFolds, writeFolds } from "../src/rail";
 import * as store from "../src/store";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
+import { useMux } from "./support/seams";
 
 let engine: Engine;
 
 beforeEach(() => {
   freshHome({ repos: {} });
   fakeBrain(() => null);
-  setMux(new FakeMux());
+  useMux(new FakeMux());
   engine = new Engine({ config: testConfig() });
 });
 

@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { Engine as EngineService } from "../src/engine-layer";
-import { setMux } from "../src/mux";
 import * as store from "../src/store";
 import { addFollowup } from "../src/timers";
 import { Channel, Kind } from "../src/types";
@@ -10,6 +9,7 @@ import { frozenClock, TEST_NOW } from "./support/clock";
 import { engineTest, runEngine } from "./support/effect";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome } from "./support/helpers";
+import { useMux } from "./support/seams";
 
 frozenClock();
 
@@ -19,7 +19,7 @@ beforeEach(() => {
   freshHome();
   fakeBrain(() => null);
   fake = new FakeMux();
-  setMux(fake);
+  useMux(fake);
 });
 
 const timerMessages = () =>

@@ -11,7 +11,6 @@ import { Engine } from "../src/engine";
 import { taskDetail } from "../src/lookup";
 import { managerSystem } from "../src/manager";
 import { BRIEF_OMITS, BRIEF_STYLE, MOVES } from "../src/moves";
-import { setMux } from "../src/mux";
 import { docDraftsDir } from "../src/paths";
 import { labeled } from "../src/rows";
 import * as store from "../src/store";
@@ -19,6 +18,7 @@ import { MoveStatus, NoteLabel } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { askMove } from "./support/move-files";
 import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
+import { useMux } from "./support/seams";
 
 const BRIEF = [
   "What to change",
@@ -37,7 +37,7 @@ let engine: Engine;
 beforeEach(() => {
   freshHome({ repos: { "acme/api": "/src/api" } });
   fakeBrain(() => null);
-  setMux(new FakeMux());
+  useMux(new FakeMux());
   engine = new Engine({ config: testConfig() });
 });
 

@@ -153,11 +153,23 @@ export function realSource(): StraySource {
   };
 }
 
-let current: (() => StraySource) | undefined;
+// Makes the source for one look: the real one reads ps afresh each time.
+export type StrayFinder = () => StraySource;
 
-// Tests swap in their own claudes, like setMux and setBrain.
+let current: StrayFinder = realSource;
+
+export function currentStrayFinder(): StrayFinder {
+  return current;
+}
+
+export function setStrayFinder(next: StrayFinder): void {
+  current = next;
+}
+
+// Tests swap in their own claudes, like setMux and setBrain; null puts the
+// real ones back.
 export function setStraySource(source: StraySource | null): void {
-  current = source ? () => source : undefined;
+  current = source ? () => source : realSource;
 }
 
 export interface Stray {
@@ -185,7 +197,7 @@ export function strayRef(s: Stray): string {
 // Running claudes that are nobody's task: not Riker's own, not in a window a
 // task already holds, and not the claude in the window Riker runs in.
 export async function findStrays(
-  source: StraySource = (current ?? realSource)(),
+  source: StraySource = current(),
 ): Promise<Stray[]> {
   const host = await mux().hostWindow();
   const strays: Stray[] = [];

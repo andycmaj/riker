@@ -23,6 +23,7 @@
     "bench:rail": "bun run --conditions=browser --preload @opentui/solid/preload ./packages/tui/script/rail-bench.tsx",
     "test": "bun test",
     "lint": "oxlint packages && oxfmt --check packages",
+    "lint:baseline": "bun run packages/cli/script/raw-baseline.ts",
     "format": "oxlint --fix packages; oxfmt packages",
     "check": "bun packages/cli/script/check.ts",
     "push": "bun packages/cli/script/check.ts push",

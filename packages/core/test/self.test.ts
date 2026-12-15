@@ -26,7 +26,7 @@ import * as store from "../src/store";
 import { Kind } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome } from "./support/helpers";
-import { testSeams, useMux, useToolsEntry } from "./support/seams";
+import { testSeams, useMux, useToolsCliPath } from "./support/seams";
 
 const TOOLS = join("packages", "cli", "src", "riker-tools.ts");
 const PIN = envName("TOOLS_ENTRY");
@@ -150,7 +150,7 @@ describe("lastingBun", () => {
 
 describe("what briefs and hooks name", () => {
   test("Riker run from a worktree hands out the main checkout's riker-tools", () => {
-    useToolsEntry(lastingEntry(join(wt, TOOLS)));
+    useToolsCliPath(lastingEntry(join(wt, TOOLS)));
     expect(toolsArgv()).toEqual([lastingBun(), join(main, TOOLS)]);
     expect(toolsCommand("done")).not.toContain(wt);
     expect(guardScript()).toContain(join(main, TOOLS));
@@ -170,7 +170,7 @@ describe("what briefs and hooks name", () => {
   });
 
   test("the worktree going away leaves them working", () => {
-    useToolsEntry(lastingEntry(join(wt, TOOLS)));
+    useToolsCliPath(lastingEntry(join(wt, TOOLS)));
     git(main, "worktree", "remove", "--force", wt);
     expect(toolsMissing()).toBeNull();
   });
@@ -178,7 +178,7 @@ describe("what briefs and hooks name", () => {
 
 describe("a riker-tools that is gone", () => {
   beforeEach(() => {
-    useToolsEntry(join(wt, TOOLS));
+    useToolsCliPath(join(wt, TOOLS));
     git(main, "worktree", "remove", "--force", wt);
   });
 
@@ -206,9 +206,9 @@ describe("a riker-tools that is gone", () => {
 
   test("the refresh at start leaves installs alone rather than point them at it", () => {
     process.env.CLAUDE_CONFIG_DIR = join(dir, "claude");
-    useToolsEntry(join(main, TOOLS));
+    useToolsCliPath(join(main, TOOLS));
     installHooks();
-    useToolsEntry(join(wt, TOOLS));
+    useToolsCliPath(join(wt, TOOLS));
     expect(installState("hooks")).toBe(InstallState.stale);
     expect(refreshInstalls()).toEqual([]);
     expect(guardScript()).toContain(join(wt, TOOLS));

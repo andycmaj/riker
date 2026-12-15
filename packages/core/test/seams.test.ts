@@ -21,10 +21,9 @@ import {
   Mux,
   Sender,
   StraySource,
-  ToolsEntry,
 } from "../src/engine-layer";
 import type { MuxState } from "../src/mux";
-import { toolsEntry } from "../src/self";
+import { toolsCliPath } from "../src/self";
 import { findStrays } from "../src/strays";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
@@ -32,7 +31,7 @@ import {
   refusedCalls,
   resetSeams,
   testSeams,
-  TOOLS_ENTRY,
+  TOOLS_CLI_PATH,
   useMux,
 } from "./support/seams";
 
@@ -52,7 +51,6 @@ function fakeSeams(sender: Layer.Layer<Sender> = Sender.live) {
     sender,
     Embedder.layer(fixedEmbedder(null)),
     StraySource.layer(testSeams().strays),
-    ToolsEntry.layer(TOOLS_ENTRY),
   );
 }
 
@@ -109,7 +107,6 @@ describe("the engine's layer", () => {
       Mux.layer(new FakeMux()),
       Embedder.layer(fixedEmbedder(null)),
       StraySource.layer(testSeams().strays),
-      ToolsEntry.layer(TOOLS_ENTRY),
     );
     // @ts-expect-error: Sender is not provided
     const engine: Layer.Layer<Engine> = engineLayer().pipe(
@@ -186,7 +183,7 @@ describe("a test's seams", () => {
   test("start with no embedder, no sender and the real riker-tools", async () => {
     expect(await testSeams().embedder({})).toBeNull();
     expect(testSeams().sender).toBeNull();
-    expect(toolsEntry()).toBe(TOOLS_ENTRY);
+    expect(toolsCliPath()).toBe(TOOLS_CLI_PATH);
   });
 
   test("take a fake through a use* helper", () => {
@@ -196,7 +193,7 @@ describe("a test's seams", () => {
 
   test("are set through support/seams.ts, never a set* from src", async () => {
     const SETTERS =
-      /\bset(Brain|Mux|Sender|Embedder|EmbedderLoad|StraySource|StrayFinder|ToolsEntry)\(/;
+      /\bset(Brain|Mux|Sender|Embedder|EmbedderLoad|StraySource|StrayFinder|ToolsCliPath)\(/;
     const wrong: string[] = [];
     for (const file of new Glob("packages/*/test/**/*.{ts,tsx}").scanSync(
       ROOT,

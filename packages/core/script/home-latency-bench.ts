@@ -24,7 +24,7 @@ import { ensureDocs } from "../src/docs";
 import { Engine } from "../src/engine";
 import { paths } from "../src/paths";
 import { liveSeams } from "../src/seams";
-import { setToolsEntry } from "../src/self";
+import { setToolsCliPath } from "../src/self";
 import * as store from "../src/store";
 import { Kind, SpendRole, TurnRole } from "../src/types";
 import { FakeMux } from "../test/support/fake-mux";
@@ -52,7 +52,7 @@ const asks = positionals.length ? positionals : SAMPLE;
 const grants = values.grants ? values.grants.split(",") : [];
 
 const TOOLS = resolve(import.meta.dir, "../../cli/src/riker-tools.ts");
-setToolsEntry(TOOLS);
+setToolsCliPath(TOOLS);
 
 process.env.RIKER_HOME = scratchHome("riker-home-bench-");
 removeAtExit(process.env.RIKER_HOME);
@@ -113,7 +113,7 @@ const brain: Brain = async (call) => {
   seen = await claudeBrain(call);
   return seen;
 };
-const seams = liveSeams({ mux: new FakeMux(), toolsEntry: TOOLS, brain });
+const seams = liveSeams({ mux: new FakeMux(), brain });
 
 interface Run {
   ask: string;

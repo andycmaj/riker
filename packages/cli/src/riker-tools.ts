@@ -74,14 +74,14 @@ import * as projects from "@riker/core/projects";
 import { repoReport, reportText } from "@riker/core/repos";
 import { reportLines, spendReport } from "@riker/core/spend";
 import * as store from "@riker/core/store";
-import { lastingEntry, setToolsEntry, toolsCommand } from "@riker/core/self";
+import { lastingEntry, setToolsCliPath, toolsCommand } from "@riker/core/self";
 import { MoveStatus, NoteLabel, type KnowledgeRow } from "@riker/core/types";
 import { defaultHome, homeUnmoved, legacyHome } from "@riker/core/paths";
 import { fileURLToPath } from "node:url";
 
 // Run on its own (hooks, agents), riker-tools is its own entry.
 const TOOLS = lastingEntry(fileURLToPath(import.meta.url));
-setToolsEntry(TOOLS);
+setToolsCliPath(TOOLS);
 
 // Before riker first starts after the rename, ~/.aug is still aug's: writing
 // would make an empty ~/.riker that the move then refuses to overwrite.
@@ -117,7 +117,6 @@ let made: Seams | null = null;
 function seams(): Seams {
   made ??= liveSeams({
     mux: timedMux(new TmuxMux(socketFromEnv() ?? loadConfig().tmuxSocket)),
-    toolsEntry: TOOLS,
   });
   return made;
 }

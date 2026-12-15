@@ -12,7 +12,6 @@ import { claimHome, releaseHome } from "@riker/core/home-lock";
 import { configureLog, logCrashes, logger } from "@riker/core/log";
 import { timedMux, TmuxMux } from "@riker/core/mux";
 import { liveSeams } from "@riker/core/seams";
-import { toolsEntry } from "@riker/core/self";
 import { startPerf, timing } from "@riker/core/perf";
 import { paths } from "@riker/core/paths";
 import { exitCode } from "@riker/core/restart";
@@ -61,7 +60,7 @@ if (cli.sim) {
   const tmux = timedMux(new TmuxMux(config.get().tmuxSocket));
   engine = new Engine({
     config,
-    seams: liveSeams({ mux: tmux, toolsEntry: toolsEntry() }),
+    seams: liveSeams({ mux: tmux }),
     plugins: rikerPlugins(),
   });
 }

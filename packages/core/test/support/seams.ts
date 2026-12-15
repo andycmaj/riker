@@ -17,10 +17,10 @@ import {
 import type { Mux } from "../../src/mux";
 import type { Sender as SenderFn } from "../../src/outbound";
 import type { Seams } from "../../src/seams";
-import { setToolsEntry } from "../../src/self";
+import { setToolsCliPath } from "../../src/self";
 import type { StraySource as Source } from "../../src/strays";
 
-export const TOOLS_ENTRY = fileURLToPath(
+export const TOOLS_CLI_PATH = fileURLToPath(
   new URL("../../../cli/src/riker-tools.ts", import.meta.url),
 );
 
@@ -56,7 +56,6 @@ const seams: { -readonly [K in keyof Seams]: Seams[K] } = {
   sender: null,
   embedder: fixedEmbedder(null),
   strays: noStrays,
-  toolsEntry: TOOLS_ENTRY,
 };
 
 // What an engine, a pool or a function under test is handed: the seams as
@@ -72,8 +71,7 @@ export function resetSeams(): void {
   seams.sender = null;
   seams.embedder = fixedEmbedder(null);
   seams.strays = noStrays;
-  seams.toolsEntry = TOOLS_ENTRY;
-  setToolsEntry(TOOLS_ENTRY);
+  setToolsCliPath(TOOLS_CLI_PATH);
 }
 
 // What refused since the last reset: the preload fails the test on any.
@@ -110,7 +108,6 @@ export function useStrays(source: Source): Source {
   return source;
 }
 
-export function useToolsEntry(path: string | null): void {
-  seams.toolsEntry = path ?? "";
-  setToolsEntry(path);
+export function useToolsCliPath(path: string | null): void {
+  setToolsCliPath(path);
 }

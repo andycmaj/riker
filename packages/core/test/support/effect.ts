@@ -14,7 +14,6 @@ import {
   Mux,
   Sender,
   StraySource,
-  ToolsEntry,
 } from "../../src/engine-layer";
 import type { EngineOptions } from "../../src/engine";
 import type { Mux as MuxImpl } from "../../src/mux";
@@ -47,7 +46,6 @@ export function engineTest(
         Sender.live,
         Embedder.live,
         StraySource.live,
-        ToolsEntry.live,
       ),
     ),
     Layer.provideMerge(clockAt(at)),

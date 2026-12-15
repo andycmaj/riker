@@ -175,11 +175,11 @@ test("a general agent may run Riker's lookups and the agent moves, nothing else"
 
 test("a general agent's riker-tools rules match the bun path written either way", async () => {
   const { generalAllow } = await import("../src/agents");
-  const { toolsCommand, toolsEntry } = await import("../src/self");
+  const { toolsCommand, toolsCliPath } = await import("../src/self");
   const allow = generalAllow(config());
   expect(allow).toContain("Bash(riker-tools move project:*)");
   expect(allow).toContain(`Bash(${toolsCommand("move", "project")}:*)`);
-  expect(allow).toContain(`Bash(bun ${toolsEntry()} move project:*)`);
+  expect(allow).toContain(`Bash(bun ${toolsCliPath()} move project:*)`);
 });
 
 test("riker-tools on a headless agent's PATH runs riker-tools", async () => {

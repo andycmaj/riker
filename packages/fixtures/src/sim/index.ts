@@ -32,11 +32,7 @@ import { taskPr } from "@riker/core/pr";
 import { setGuidePrReviews } from "@riker/core/run-action";
 import { paths } from "@riker/core/paths";
 import { liveSeams } from "@riker/core/seams";
-import {
-  DEMO_AGENT_SUBCOMMAND,
-  scriptArgv,
-  currentToolsEntry,
-} from "@riker/core/self";
+import { DEMO_AGENT_SUBCOMMAND, scriptArgv } from "@riker/core/self";
 import * as store from "@riker/core/store";
 import { Kind, SpendRole, type TaskRow } from "@riker/core/types";
 import { demoBrain, demoHome, useDemoHome } from "../demo";
@@ -233,7 +229,6 @@ export function installSim(opts: SimOptions): {
   };
   const seams = liveSeams({
     mux: tmux,
-    toolsEntry: currentToolsEntry() ?? "",
     brain: haiku ? claudeBrain : simBrain,
     sender,
   });

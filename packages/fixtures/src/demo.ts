@@ -28,11 +28,7 @@ import {
   removeAtExit,
   scratchHome,
 } from "@riker/core/scratch-home";
-import {
-  DEMO_AGENT_SUBCOMMAND,
-  scriptArgv,
-  currentToolsEntry,
-} from "@riker/core/self";
+import { DEMO_AGENT_SUBCOMMAND, scriptArgv } from "@riker/core/self";
 import { recordSpend } from "@riker/core/spend";
 import { EdgeKind } from "@riker/core/edges";
 import { setMyOpenPrs } from "@riker/core/my-prs";
@@ -1192,7 +1188,6 @@ export function installFixture(
   }
   const seams = liveSeams({
     mux: tmux,
-    toolsEntry: currentToolsEntry() ?? "",
     brain: demoBrain,
     sender: async () => {
       await sleep(300);

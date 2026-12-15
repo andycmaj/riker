@@ -1,7 +1,9 @@
 // What Riker reaches outside itself through, handed down from the entry
 // point: the brain (claude -p), the mux (tmux and wt), the sender a fixture
-// puts in front of every draft, the embedder, the claudes started outside
-// Riker and where riker-tools is. The engine gets one Seams and hands it to
+// puts in front of every draft, the embedder and the claudes started
+// outside Riker. Where riker-tools is is not a seam: it calls nothing, and
+// every engine in a process names the same file (setToolsCliPath,
+// core/self.ts). The engine gets one Seams and hands it to
 // its pool, drivers, desk and plugins; nothing reads a seam from a module
 // global, so two engines in one process (tests, the sim) never share one.
 // Code that holds a Seams reads a field when it uses it, never at
@@ -20,15 +22,11 @@ export interface Seams {
   readonly sender: Sender | null;
   readonly embedder: LoadEmbedder;
   readonly strays: StrayFinder;
-  // The riker-tools script an agent, a hook or a brief runs.
-  readonly toolsEntry: string;
 }
 
 // The real ones but for what only the entry point knows: which tmux
-// server, and where riker-tools is.
-export function liveSeams(
-  given: Pick<Seams, "mux" | "toolsEntry"> & Partial<Seams>,
-): Seams {
+// server.
+export function liveSeams(given: Pick<Seams, "mux"> & Partial<Seams>): Seams {
   return {
     brain: claudeBrain,
     sender: null,

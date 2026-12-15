@@ -22,7 +22,7 @@ import { Engine } from "../src/engine";
 import { simpleAsk } from "../src/home-model";
 import { paths } from "../src/paths";
 import { liveSeams } from "../src/seams";
-import { setToolsEntry } from "../src/self";
+import { setToolsCliPath } from "../src/self";
 import * as store from "../src/store";
 import {
   AgentState,
@@ -57,7 +57,7 @@ const asks = positionals.length ? positionals : SAMPLE;
 const models = values.models!.split(",");
 
 const TOOLS = resolve(import.meta.dir, "../../cli/src/riker-tools.ts");
-setToolsEntry(TOOLS);
+setToolsCliPath(TOOLS);
 
 function seed(): void {
   const rail = store.createProject({
@@ -158,7 +158,7 @@ async function once(model: string, ask: string): Promise<Run> {
     seen = await claudeBrain(call);
     return seen;
   };
-  const seams = liveSeams({ mux: new FakeMux(), toolsEntry: TOOLS, brain });
+  const seams = liveSeams({ mux: new FakeMux(), brain });
   const engine = new Engine({ config, seams });
   const drain = setInterval(() => void engine.drainMoves(), 100);
   const home = store.homeTask();

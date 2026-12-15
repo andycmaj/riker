@@ -858,11 +858,123 @@ the parts work together.
   `default`. oxfmt (`.oxfmtrc.json`) is prettier's style at 80 columns and
   leaves Markdown and template literal contents alone. `bun run format`
   fixes the braces and the formatting; the rest is by hand.
+- `packages/*/src` reaches time and the world through ports, so a test
+  can hold them. `riker/no-raw-timer` refuses `setTimeout`,
+  `setInterval`, `setImmediate` and `Bun.sleep` (use the engine's
+  `Runner`, below). `riker/no-raw-clock` refuses `Date.now()`, `new
+  Date()` and `performance.now()` (take `at` from the caller, or
+  `runner.now()`). `riker/no-raw-world` refuses `Bun.spawn`, `fetch` and
+  `child_process` outside the one-door modules (`DOORS` in
+  `packages/cli/script/lint-rules.ts`: mux, brain, embed, the gh client,
+  the Slack transports, the PTY).
+- **These three rules are a ratchet.** The 236 sites from before them
+  stay, but none is added. `packages/cli/script/raw-baseline.json` holds
+  each file's count per rule. A file may keep its count, and one more
+  site fails lint, naming every site in the file, since the rule cannot
+  tell which one is new.
+  - If lint names one, move your new site onto the port: the runner, an
+    `at` parameter, or a door's function. If the file really is a door,
+    add it to `DOORS`.
+  - Never raise a count to get past lint, and never hand-edit the file.
+  - If you move a site onto a port, run `bun run lint:baseline` and
+    commit the lower count in the same branch.
+    `packages/cli/test/lint-rules.test.ts` fails until the file matches
+    today's count, so a count only goes down.
+  - A file you are already changing for other work is a good place to
+    move one more site.
 - Never use `any`. Node/Bun types only.
 - Comments follow **Comments** below. No JSDoc.
 - Enums as `const X = {...} as const`, never TS `enum`.
 - Read Solid props lazily. Annotate `<Show>`/`<Match>` accessor children (they
   do not infer here).
+
+## Effect
+
+The engine's runtime shell is moving onto Effect (`effect`, pinned at
+4.2.1 in core; docs/effect-architecture.md). Today one file uses it:
+`core/engine-layer.ts`. Everything else stays plain TypeScript, and Effect
+calls it. Models know v3 better than v4: v3's `Context.Tag` is v4's
+`Context.Service`, `Effect.fork` is `Effect.forkChild`, and `TestClock`
+comes from `effect/testing`. Each module's doc comments
+(`node_modules/effect/src/<Module>.ts`) carry "When to use" and "Gotchas";
+read them, not your memory of v3.
+
+- **Plain ports inside, Effect at the layer.** Code below the layer
+  takes a plain TypeScript interface and never imports `effect`; the
+  layer implements it with fibers and Effect's `Clock`. The engine, the
+  desk and the drivers stay plain this way, and a test still steps them
+  on one virtual clock.
+- **What the engine does not await goes through its `Runner`**
+  (`core/runner.ts`): `every(label, ms, fn)` for a loop, `after(ms, fn)`
+  for a timeout (it returns the cancel), `spawn(label, () => promise)`
+  for work fired and forgotten, and `now()` for the time. A body for
+  `every` or `after` returns nothing (`() => undefined`): write
+  `() => { this.fireTimers(); }`, not `() => this.fireTimers()`. A body
+  that returns a Promise, an Effect or a value is a type error, because a
+  returned Promise or Effect would be dropped unrun. Async work goes
+  through `spawn`. A repeating Effect never goes through `core/runner.ts`,
+  which imports no `effect`: run it in the layer (`Effect.repeat`,
+  `forkScoped`, `FiberSet.run`), and give the `Engine` service an
+  `everyEffect` for it when code outside the layer needs one. The engine hands its runner to the desk
+  and the drivers. Code they reach takes `this.runner`, never
+  `setInterval`, `setTimeout` or `void promise`. `plainRunner()` is
+  today's timers; `engineLayer` (`core/engine-layer.ts`) forks each into
+  a `FiberSet` in its scope. The moves watch, the tmux tick and the
+  due-timers look are on it; the rest of `Engine.start`'s `setInterval`s
+  (`this.timers`) and the connectors' `every` move one at a time, each
+  with a test, and the start-up call beside a loop stays as it is.
+- **A seam is a service.** `class Brain extends Context.Service<Brain,
+  BrainFn>()("riker/Brain")`, with a `live` layer that reads today's
+  global and a `layer(impl)` that sets it (`setBrain`, `setMux`, `useDb`)
+  and puts the old one back in its release (`Effect.acquireRelease`).
+- **The store stays synchronous.** Effect code calls it inside
+  `Effect.sync`, and nothing awaits between a read and the write it
+  guards.
+- **A failure in a loop or in spawned work is logged, and the loop goes
+  on**: `Effect.catchCause` with the `logged(label)` helper, as a throw in
+  a `setInterval` callback did.
+- **A test of the engine runs on its layer under `TestClock`**
+  (`test/support/effect.ts`):
+
+  ```ts
+  test("drains on its next look", () =>
+    runEngine(
+      engineTest(fake),
+      Effect.gen(function* () {
+        const { engine, idle, spawn } = yield* EngineService;
+        yield* TestClock.adjust("250 millis");
+        yield* idle;
+        expect(store.getMove(id)!.status).toBe(MoveStatus.done);
+      }),
+    ));
+  ```
+
+  `engineTest(mux)` uses `freshHome()`'s config and database and
+  `fakeBrain()`'s brain, so those (and `setMux(fake)`) still run in
+  `beforeEach`; `packages/core/test/engine-timers.test.ts` is a whole
+  file to copy. The layer has started the engine before the body runs,
+  so its start-up work is done: make tasks, moves and timers inside the
+  body. Wait for a promise with `yield* Effect.promise(() => p)`, and use
+  plain `expect`. Never `Bun.sleep` in an Effect test.
+
+Gotchas:
+
+- `TestClock.adjust` returns once the fibers it woke have suspended. A
+  promise they started may still be running, so `yield* idle` before
+  asserting what it wrote.
+- `idle` waits only for work that went through `spawn`. A `void` call
+  deeper down is not counted, so move it onto the runner.
+- `TestClock` moves Effect's clock and `runner.now()`, which
+  `engineTest` starts at `TEST_NOW`. `Date.now()`, `Bun.sleep` and
+  SQLite's `'now'` do not move, so `frozenClock()`/`withClock()` still
+  name the date for code that reads `Date`. A loop under test reads
+  `runner.now()` (`fireTimers` does). One that still reads `new Date()`
+  needs both moved: `advanceClock(ms)`, then `TestClock.adjust(ms)`.
+- A forked loop's first step is scheduled, not run inline. `every`
+  delays its first run by `ms`, as `setInterval` does.
+- An Effect that is built and never yielded does nothing. oxlint's promise
+  rules cannot see that, so `riker/no-unyielded-effect` flags a statement
+  that builds one (`Effect.sleep(1);` with no `yield*`).
 
 ## Comments
 

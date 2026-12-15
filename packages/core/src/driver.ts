@@ -22,6 +22,7 @@ import {
   type ProjectRow,
   type TaskRow,
 } from "./types";
+import { plainRunner, type Runner } from "./runner";
 
 export interface StartOptions {
   // A line for the agent, typed with Start.
@@ -82,6 +83,8 @@ export interface DriverOptions {
   noWorktrees?: boolean;
   // Replaces the coding agent's command line (fixture mode's fake claude).
   launchOverride?: (task: TaskRow, launch: CodingLaunch) => CodingLaunch;
+  // Runs the turns a chat start, deliver or wake fires and does not await.
+  runner?: Runner;
 }
 
 // Whose agent is interactive claude in a tmux window: a coding task's, and
@@ -106,7 +109,10 @@ const log = logger("driver");
 
 // Headless claude turns: general, reply, task, and Home (the Assistant).
 export class ChatDriver implements AgentDriver {
-  constructor(private pool: AgentPool) {}
+  constructor(
+    private pool: AgentPool,
+    private runner: Runner = plainRunner(),
+  ) {}
 
   async start(task: TaskRow, opts: StartOptions = {}): Promise<StartResult> {
     // Home's agent answers what the owner says; Start would run it with
@@ -124,10 +130,11 @@ export class ChatDriver implements AgentDriver {
       });
     }
     this.heard(task);
-    void this.pool.request(
-      task.id,
-      note ? "the owner sent it with a note" : "the owner pressed Start",
-      "owner",
+    const reason = note
+      ? "the owner sent it with a note"
+      : "the owner pressed Start";
+    this.runner.spawn("chat start", () =>
+      this.pool.request(task.id, reason, "owner"),
     );
     return { type: "started", project: null };
   }
@@ -146,12 +153,16 @@ export class ChatDriver implements AgentDriver {
   // the next turn runs; typing starts one.
   async deliver(task: TaskRow): Promise<boolean> {
     this.heard(task);
-    void this.pool.request(task.id, "the owner typed in the chat", "owner");
+    this.runner.spawn("chat deliver", () =>
+      this.pool.request(task.id, "the owner typed in the chat", "owner"),
+    );
     return true;
   }
 
   wake(task: TaskRow, reason: string): void {
-    void this.pool.request(task.id, reason, SELF);
+    this.runner.spawn("chat wake", () =>
+      this.pool.request(task.id, reason, SELF),
+    );
   }
 
   isLive(task: TaskRow): boolean {
@@ -363,7 +374,7 @@ export class Drivers {
   private tmux: TmuxDriver;
 
   constructor(options: DriverOptions) {
-    this.chat = new ChatDriver(options.pool);
+    this.chat = new ChatDriver(options.pool, options.runner);
     this.tmux = new TmuxDriver(options);
   }
 

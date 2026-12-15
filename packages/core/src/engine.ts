@@ -43,6 +43,7 @@ import { ActionEvent } from "./task-actions";
 import { settleStaleTurns } from "./turn-check";
 import { checkBackground } from "./background";
 import { fireDue } from "./timers";
+import { plainRunner, type Runner } from "./runner";
 import { expireInbox } from "./inbox";
 import {
   offStatus,
@@ -85,6 +86,10 @@ export interface EngineOptions {
   onLearned?: (line: string) => void;
   // What other packages add (core/plugins.ts): triage, connections.
   plugins?: readonly RikerPlugin[];
+  // Runs the engine's loops, the desk's start hold and the work they fire,
+  // and says what time it is (core/runner.ts). Plain timers unless engine-layer.ts
+  // hands in fibers.
+  runner?: Runner;
 }
 
 const EVENTS_CURSOR = "actions.events";
@@ -118,6 +123,7 @@ export class Engine {
   readonly pool: AgentPool;
   readonly drivers: Drivers;
   readonly desk: Desk;
+  private readonly runner: Runner;
   private timers: ReturnType<typeof setInterval>[] = [];
   private statusListeners = new Set<(s: EngineStatus) => void>();
   status: EngineStatus = {
@@ -138,6 +144,7 @@ export class Engine {
 
   constructor(private options: EngineOptions) {
     const { config } = options;
+    this.runner = options.runner ?? plainRunner();
     const judges = (options.plugins ?? []).flatMap((p) =>
       p.triage ? [p.triage] : [],
     );
@@ -173,9 +180,11 @@ export class Engine {
       config,
       noWorktrees: options.noWorktrees,
       launchOverride: options.launchOverride,
+      runner: this.runner,
     });
     this.desk = new Desk({
       drivers: this.drivers,
+      runner: this.runner,
       config,
       offline: options.offline,
       onLearned: options.onLearned,
@@ -271,15 +280,15 @@ export class Engine {
     this.recoverSessions();
     this.checkAllAuto();
     void this.reconcile();
-    this.timers.push(
-      setInterval(() => {
-        void this.reconcile("tick");
-        this.watchTmux();
-      }, 30_000),
-    );
+    this.runner.every("engine.tick", 30_000, () => {
+      this.runner.spawn("reconcile", () => this.reconcile("tick"));
+      this.watchTmux();
+    });
     this.watchTmux();
     this.fireTimers();
-    this.timers.push(setInterval(() => this.fireTimers(), 30_000));
+    this.runner.every("engine.timers", 30_000, () => {
+      this.fireTimers();
+    });
     this.expireInbox();
     this.timers.push(setInterval(() => this.expireInbox(), 60 * 60_000));
     this.watchMoves();
@@ -321,7 +330,7 @@ export class Engine {
   // Due timers become messages on the inbox (core/timers.ts); the worker
   // routes them to their tasks like any other. One missed while Riker was
   // closed fires once, here at start.
-  fireTimers(at = new Date()): number {
+  fireTimers(at = new Date(this.runner.now())): number {
     let fired = 0;
     try {
       fired = measure("engine.timers", () => fireDue(at).length);
@@ -453,6 +462,7 @@ export class Engine {
       clearInterval(t);
     }
     this.timers = [];
+    this.runner.stop();
     this.watching?.abort();
     this.watching = null;
     for (const c of this.connectors) {
@@ -477,25 +487,23 @@ export class Engine {
   private draining = false;
   private watchMoves(): void {
     let seen = -1;
-    this.timers.push(
-      setInterval(() => {
-        const v = measure("engine.moves_tick", () => {
-          this.pool.drain();
-          try {
-            this.wakeOnEvents();
-          } catch (err) {
-            log.error("manager wake failed", { error: errorMessage(err) });
-          }
-          void this.autoStartTick();
-          return dataVersion();
-        });
-        if (v === seen || this.draining) {
-          return;
+    this.runner.every("engine.moves", 250, () => {
+      const v = measure("engine.moves_tick", () => {
+        this.pool.drain();
+        try {
+          this.wakeOnEvents();
+        } catch (err) {
+          log.error("manager wake failed", { error: errorMessage(err) });
         }
-        seen = v;
-        void this.drainMoves();
-      }, 250),
-    );
+        this.runner.spawn("auto start", () => this.autoStartTick());
+        return dataVersion();
+      });
+      if (v === seen || this.draining) {
+        return;
+      }
+      seen = v;
+      this.runner.spawn("drain moves", () => this.drainMoves());
+    });
   }
 
   // Task events since the last look, as action triggers. task_events is

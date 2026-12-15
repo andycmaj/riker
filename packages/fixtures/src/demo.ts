@@ -15,7 +15,7 @@ import { type BrainCall, type BrainResult } from "@riker/core/brain";
 import { DEFAULT_CONFIG, fixedConfig } from "@riker/core/config";
 import { localDay } from "@riker/core/rail";
 import { reviewBrief } from "@riker/triage/triage";
-import { openDb, useDb } from "@riker/core/db";
+import { openDb, bindDb } from "@riker/core/db";
 import { DocName, ensureDocs, readDoc, writeDoc } from "@riker/core/docs";
 import { Engine } from "@riker/core/engine";
 import type { MadeFile } from "@riker/core/files";
@@ -1171,7 +1171,7 @@ export function installFixture(
     throw new Error(`unknown fixture "${name}" (try: demo)`);
   }
   useDemoHome(demoHome());
-  useDb(openDb());
+  bindDb(openDb());
   // Coding agents run on a private tmux server, never your own.
   const config = fixedConfig({
     ...DEFAULT_CONFIG,

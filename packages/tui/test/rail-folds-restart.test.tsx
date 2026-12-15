@@ -6,7 +6,7 @@ import { rmSync } from "node:fs";
 import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
-import { openDb, useDb } from "@riker/core/db";
+import { openDb, bindDb } from "@riker/core/db";
 import { Engine } from "@riker/core/engine";
 import { DEFAULT_CONFIG, fixedConfig } from "@riker/core/config";
 import * as store from "@riker/core/store";
@@ -24,7 +24,7 @@ afterEach(() => {
 
 // A restart: the database opened again from disk, and a new engine over it.
 function restarted(): Engine {
-  useDb(openDb());
+  bindDb(openDb());
   return new Engine({
     seams: testSeams(),
     config: fixedConfig({ ...DEFAULT_CONFIG, autostart: false }),

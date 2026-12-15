@@ -212,6 +212,7 @@ describe("read model", () => {
       turns: (r) => r.turns(plain.id),
       pendingAction: (r) => r.pendingAction(plain.id),
       latestActionTurns: (r) => r.latestActionTurns(),
+      nextSteps: (r) => r.nextSteps(),
       messages: (r) => r.messages(withPr.id),
       message: (r) => r.message(message.id),
       taskLinks: (r) => r.taskLinks(plain.id),

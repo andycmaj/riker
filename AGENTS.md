@@ -214,9 +214,16 @@ Tests live beside their package (`packages/<name>/test/`).
   `reopen` or relink stays. Rows under
   Wins are `components/win-rail-row.tsx`: no project or channel on the
   sub line. A task row's sub line is its ref, age and source
-  (`taskSub`): the lane is its bar and mark, never a word there; what
-  the mark cannot say (blocked by, stopped: why, the guide's stage) is a
-  line under the title, above the sub line, only when there is one (`useTaskWord`, counted by `rowsOf`). Every row draws through `components/rail-row-shell.tsx`. The Canvas's header shows them (marked
+  (`taskSub`): the lane is its bar and mark, never a word there. The line
+  under the title, above the sub line, is what the mark cannot say
+  (blocked by, the guide's stage), else the task's next step, else the
+  lane's stock words ("ready: yours to close"), only when there is one
+  (`useTaskWord`, counted by `rowsOf`). Next steps are
+  `core/next-step.ts`: the last write-up's first Next item, a newer note's
+  "Next: ...", then the agent's last turn, all in one read the rows share
+  (`riker.nextSteps`). Where none says, `NextStepAsker` asks
+  `digests.watcherModel` once per new write-up, note or turn and keeps the
+  answer on the task (`tasks.next_step`, `next_step_from`). Every row draws through `components/rail-row-shell.tsx`. The Canvas's header shows them (marked
   stale when the last read failed). `P` opens ghdash in the Canvas
   (`components/use-pr-dash.tsx`) on the PR row under the cursor, else
   the task's one PR, else asks which.

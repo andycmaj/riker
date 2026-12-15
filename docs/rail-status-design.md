@@ -290,10 +290,12 @@ with the lane's word and draws no detail line.
 A task's PRs are rows of their own under it, one step in, one line each
 (`repo#N (chip)`), so the task's row wears none. A blocked row's detail
 names its blockers (`blocked by AUG-0012`); a stopped one's says why it
-ended; an action running on it says its stage (`guide: batches 3/5 done,
+ended when it failed or no next step is known; an action running on it says its stage (`guide: batches 3/5 done,
 2 running`), a start in flight `starting agent…`, a slipped one
-`slipped`; a ready row's says
-`yours to close` or `its agent closed it`; a working row whose task is
+`slipped`; a waiting row's says its agent's question; a row at rest
+(ready, in review, idle, stopped, or on someone) says the task's next step
+(`next: merge PR 7`, `core/next-step.ts`), and with none known a ready row
+says `yours to close` or `its agent closed it`; a working row whose task is
 already merged says `merged, agent working` (working outranks merged: an
 agent that landed its branch is often still writing its note). The selected
 row carries its `▸` in the gutter left of the bar, never in place of

@@ -25,7 +25,7 @@ afterEach(() => {
 // project. Each is one read for the whole rail; a row that read it itself
 // ran it once per row on every redraw (the N+1 behind second-long
 // refreshes).
-test("a redraw reads action turns and projects once, not once per row", async () => {
+test("a redraw reads action turns, projects and next steps once, not once per row", async () => {
   home = mkdtempSync(join(tmpdir(), "riker-rail-reads-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
@@ -57,4 +57,6 @@ test("a redraw reads action turns and projects once, not once per row", async ()
     Number(new RegExp(`(?:^|,)${read}×(\\d+)`).exec(top)?.[1] ?? 0);
   expect(ran("latestActionTurns")).toBe(0);
   expect(ran("project")).toBe(0);
+  // Next steps read tasks, so once per redraw, whatever the rows.
+  expect(ran("nextSteps")).toBeLessThanOrEqual(2);
 });

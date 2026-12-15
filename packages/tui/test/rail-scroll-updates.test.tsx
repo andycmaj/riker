@@ -101,6 +101,25 @@ test("rows added above the view keep the rows in view on screen", async () => {
   expect(rail().join("\n")).toContain("System");
 });
 
+// A next step makes its row a line taller: one found for a row above the
+// view moves nothing in it, though a note rebuilds no rail.
+test("a next step that shows up above the view keeps the rows in view", async () => {
+  const { settle, rail, wheel } = await boot();
+  for (const title of ["Same person one?", "Same person two?"]) {
+    store.createTask({ title, kind: Kind.system, channel: "owner" });
+  }
+  await settle();
+  await wheel("down", 40);
+  const before = rail();
+  const above = store.listTasks().find((t) => t.title === "Same person one?")!;
+  store.addNote("agent", "note", "Next: merge the two", above.id);
+  await settle();
+  await settle();
+  expect(rail()).toEqual(before);
+  await wheel("up", 40);
+  expect(rail().join("\n")).toContain("next: merge the two");
+});
+
 test("moving the cursor still brings its row into view", async () => {
   const { setup, settle, rail, wheel } = await boot();
   const top = rail();

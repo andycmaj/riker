@@ -6,6 +6,7 @@ import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import { sessionStarted } from "@riker/core/lifecycle";
+import { db } from "@riker/core/db";
 import * as store from "@riker/core/store";
 import { SessionKind } from "@riker/core/types";
 import { frozenClock } from "@riker/core/test/support/clock";
@@ -61,11 +62,11 @@ test("a row's lane follows writes from this process and from another", async () 
   store.updateTask(ID, { agent_state: "idle" });
   await settle();
   expect(row()[0]).toContain("◇");
-  // The lane is the mark; the sub line is its ref and age, unchanged.
-  expect(row()[1]).toMatch(/\sRIKER-0005 \S+\s*$/);
+  // The lane is the mark; under the title is what its agent asked last,
+  // then the ref and age.
+  expect(row()[1]).toContain("Which sites");
   expect(row()[1]).not.toContain("agent");
-  // A plain lane says nothing its mark does not: no third line.
-  expect(row()[2].replace(/[┃\s]/g, "")).toBe("");
+  expect(row()[2]).toMatch(/\sRIKER-0005 \S+\s*$/);
 
   // As an agent's hook through riker-tools would: its own connection.
   const proc = Bun.spawnSync(
@@ -82,6 +83,25 @@ test("a row's lane follows writes from this process and from another", async () 
   await settle(600);
   expect(row()[0]).toContain("◆");
   expect(row()[1]).not.toContain("agent");
+});
+
+// The next step takes the place of the lane's stock words; with none known
+// the row says what it said before.
+test("a ready task's row says its next step, else that it is yours to close", async () => {
+  const { settle, row } = await boot();
+  db().run("UPDATE turns SET next = NULL WHERE task_id = ?", [ID]);
+  store.updateTask(ID, { agent_state: "ready" });
+  await settle();
+  expect(row()[1]).toContain("ready: yours to close");
+  store.addNote("agent", "note", "Pushed. Next: ask Ruth for the rota", ID);
+  await settle();
+  expect(row()[1]).toContain("next: ask Ruth for the rota");
+  expect(row()[2]).toMatch(/\sRIKER-0005 \S+\s*$/);
+  // A plain lane with no step says nothing its mark does not.
+  db().run("DELETE FROM notes WHERE task_id = ?", [ID]);
+  store.updateTask(ID, { agent_state: "idle" });
+  await settle();
+  expect(row()[1]).toMatch(/\sRIKER-0005 \S+\s*$/);
 });
 
 // What the lane's mark cannot say is a line under the title: who blocks

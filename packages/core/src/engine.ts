@@ -24,6 +24,7 @@ import { Drivers } from "./driver";
 import { checkMerge, checkMerges } from "./merge";
 import { ReviewMergeAct, settleMergedReviews } from "./review-merge";
 import { journalTick } from "./journal";
+import { NextStepAsker } from "./next-step";
 import {
   dueWakes,
   queueWakes,
@@ -301,6 +302,7 @@ export class Engine {
     void this.resumeTriage();
     // Retries come due on their own clock.
     this.timers.push(setInterval(() => void this.triageInbox(), 15_000));
+    this.timers.push(setInterval(() => void this.askNextSteps(), 15_000));
     const config = this.options.config.get();
     log.info("engine start", {
       connectors: this.connectors.map((c) => c.name).join(","),
@@ -766,6 +768,17 @@ export class Engine {
       log.error("journal tick failed", {
         err: err instanceof Error ? err.name : "error",
       });
+      return 0;
+    }
+  }
+
+  // The next step of a task whose write-up, notes and last turn name none.
+  private nextStepAsker = new NextStepAsker();
+  async askNextSteps(): Promise<number> {
+    try {
+      return await this.nextStepAsker.tick(this.options.config.get());
+    } catch (err) {
+      log.error("next steps failed", { err: errorMessage(err) });
       return 0;
     }
   }

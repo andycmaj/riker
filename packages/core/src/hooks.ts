@@ -29,6 +29,7 @@ import {
   type DigestArgs,
 } from "./digests";
 import { readSlice } from "./digest-watcher";
+import { YOURS_TO_CLOSE } from "./next-step";
 import { storyFromDigest } from "./story";
 import { EdgeKind } from "./edges";
 import { MADE_TOOLS, madeLink, type MadeLink, type MadeOptions } from "./made";
@@ -350,8 +351,8 @@ export function handleDone(
         : closes
           ? "Nothing left to do here."
           : ownerSession
-            ? "Ready for review: yours to close (you started this session)."
-            : "Ready for review: yours to close (a reply may be owed).",
+            ? `${YOURS_TO_CLOSE} (you started this session).`
+            : `${YOURS_TO_CLOSE} (a reply may be owed).`,
     });
     if (action) {
       store.setTurnAction(turn.id, action);

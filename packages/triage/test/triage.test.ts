@@ -17,7 +17,6 @@ import {
   TurnRole,
   type MessageRow,
 } from "@riker/core/types";
-import { setBrain } from "@riker/core/brain";
 import {
   fakeBrain,
   freshHome,
@@ -25,6 +24,7 @@ import {
   testConfig,
 } from "@riker/core/test/support/helpers";
 import { frozenClock } from "@riker/core/test/support/clock";
+import { useBrain } from "@riker/core/test/support/seams";
 
 const NOW = frozenClock();
 
@@ -776,7 +776,7 @@ describe("review requests become coding tasks", () => {
   });
 
   test("the model failing never loses a review asked of you", async () => {
-    setBrain(async () => {
+    useBrain(async () => {
       throw new Error("brain down");
     });
     const out = await triage(reviewAsk({ me: true, teams: [] }), {

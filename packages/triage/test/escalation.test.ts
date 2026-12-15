@@ -14,7 +14,6 @@ import {
   inFilter,
   rowMessages,
 } from "@riker/core/inbox";
-import { setMux } from "@riker/core/mux";
 import * as store from "@riker/core/store";
 import { escalation, triage } from "../src/triage";
 import { Kind, type MessageRow } from "@riker/core/types";
@@ -25,6 +24,7 @@ import {
   freshHome,
   testConfig,
 } from "@riker/core/test/support/helpers";
+import { useMux } from "@riker/core/test/support/seams";
 
 let n = 0;
 function gh(
@@ -198,7 +198,7 @@ describe("work no rule names is held for you", () => {
   });
 
   test("m makes the task its verdict describes, and it leaves needs-you", async () => {
-    setMux(new FakeMux());
+    useMux(new FakeMux());
     const engine = new Engine({
       config: testConfig(),
       plugins: [triagePlugin()],

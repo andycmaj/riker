@@ -11,17 +11,17 @@ import {
   setGuideTool,
 } from "@riker/code-review-plannotator/guide";
 import { ANSWER, sh } from "@riker/code-review-plannotator/test/support/repo";
-import { setBrain, type BrainResult } from "../src/brain";
+import { type BrainResult } from "../src/brain";
 import { Engine } from "../src/engine";
 import { paths } from "../src/paths";
 import type { PrHead, ReviewSource } from "../src/plugins";
 import { syncPrHead, type HeadInput } from "../src/pr-head";
-import { setMux } from "../src/mux";
 import { EdgeKind } from "../src/edges";
 import * as store from "../src/store";
 import { Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
+import { useBrain, useMux } from "./support/seams";
 
 const pr = {
   repo: "acme/api",
@@ -286,10 +286,10 @@ describe("the guide on a PR pushed to since its worktree was made", () => {
 
   beforeEach(() => {
     freshHome({ autostart: false });
-    setMux(new FakeMux());
+    useMux(new FakeMux());
     w = world();
     prompts = [];
-    setBrain(async (req): Promise<BrainResult> => {
+    useBrain(async (req): Promise<BrainResult> => {
       prompts.push(req.prompt);
       return {
         text: `\`\`\`json\n${JSON.stringify(ANSWER)}\n\`\`\``,

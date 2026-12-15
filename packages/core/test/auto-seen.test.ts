@@ -4,7 +4,6 @@ import { dirname } from "node:path";
 import { autoView, type AutoReading } from "../src/auto-start";
 import { Engine } from "../src/engine";
 import { journalFile, journalTick } from "../src/journal";
-import { setMux } from "../src/mux";
 import {
   HOLD,
   planFile,
@@ -17,6 +16,7 @@ import { AgentState, Kind, type ProjectRow, type TaskRow } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { useMux } from "./support/seams";
 
 frozenClock();
 
@@ -27,7 +27,7 @@ beforeEach(() => {
   freshHome({ journal: { enabled: true }, repos: { "acme/api": "/src/api" } });
   fakeBrain(() => null);
   fake = new FakeMux();
-  setMux(fake);
+  useMux(fake);
   engine = new Engine({ config: testConfig() });
 });
 

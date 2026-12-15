@@ -10,8 +10,9 @@ import { join } from "node:path";
 import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
-import { setBrain, type BrainResult } from "@riker/core/brain";
+import { type BrainResult } from "@riker/core/brain";
 import * as store from "@riker/core/store";
+import { useBrain } from "@riker/core/test/support/seams";
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -38,7 +39,7 @@ async function boot() {
   const isLive = engine.desk.isLive.bind(engine.desk);
   engine.desk.isLive = (t) => t.id === csv.id || isLive(t);
   engine.desk.viewer = async () => ({ argv: AGENT });
-  setBrain(async (): Promise<BrainResult> => ({
+  useBrain(async (): Promise<BrainResult> => ({
     text: ANSWER,
     structured: null,
     sessionId: null,

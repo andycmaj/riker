@@ -11,7 +11,6 @@ import { EdgeKind } from "../src/edges";
 import { Engine } from "../src/engine";
 import { putEdge, seeGithub } from "../src/identities";
 import { runMove } from "../src/moves";
-import { setMux } from "../src/mux";
 import { claimGithubLogin } from "../src/people";
 import { prsByTask, selfReviewedPr, taskPr } from "../src/pr";
 import { mergedReviews } from "../src/review-merge";
@@ -20,6 +19,7 @@ import { Kind, PrState, TaskStatus, TurnRole } from "../src/types";
 import { frozenClock } from "./support/clock";
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome, testConfig } from "./support/helpers";
+import { useMux } from "./support/seams";
 
 const THEIRS = "https://github.com/acme/api/pull/40";
 const MINE = "https://github.com/acme/api/pull/41";
@@ -33,7 +33,7 @@ let mux: FakeMux;
 beforeEach(() => {
   freshHome({ autostart: false, repos: { "acme/api": "/src/api" } });
   mux = new FakeMux();
-  setMux(mux);
+  useMux(mux);
   claimGithubLogin("andy");
   const now = NOW.toISOString();
   putEdge(

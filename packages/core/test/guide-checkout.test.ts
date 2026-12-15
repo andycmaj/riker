@@ -13,12 +13,12 @@ import {
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ReviewSource } from "../src/plugins";
-import { setBrain, type BrainResult } from "../src/brain";
+import { type BrainResult } from "../src/brain";
 import { Engine } from "../src/engine";
 import { guideOffer, reviewExit } from "../src/guide-turn";
 import { runMove } from "../src/moves";
 import { isRunning, setGuidePrReviews } from "../src/run-action";
-import { setMux, type MadeWorktree, type Worktree } from "../src/mux";
+import { type MadeWorktree, type Worktree } from "../src/mux";
 import { EdgeKind } from "../src/edges";
 import * as store from "../src/store";
 import {
@@ -32,6 +32,7 @@ import {
 import { AgentState, Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome, testConfig } from "./support/helpers";
+import { useBrain, useMux } from "./support/seams";
 
 // wt on pr:N checks out the PR's head; here, a real repo on its feature
 // branch, so the guide reads a real diff.
@@ -54,10 +55,10 @@ beforeEach(() => {
   freshHome({ autostart: false, repos: { "acme/api": "/src/api" } });
   checkout = repo();
   mux = new PrMux(checkout);
-  setMux(mux);
+  useMux(mux);
   calls = 0;
   saved = [];
-  setBrain(async (): Promise<BrainResult> => {
+  useBrain(async (): Promise<BrainResult> => {
     calls++;
     return {
       text: `\`\`\`json\n${JSON.stringify(ANSWER)}\n\`\`\``,
@@ -340,7 +341,7 @@ describe("the guide on a PR asked of the owner reads the PR and what changed sin
 
   function asked(source: ReviewSource) {
     prompts = [];
-    setBrain(async (req): Promise<BrainResult> => {
+    useBrain(async (req): Promise<BrainResult> => {
       prompts.push(req.prompt);
       return {
         text: `\`\`\`json\n${JSON.stringify(ANSWER)}\n\`\`\``,

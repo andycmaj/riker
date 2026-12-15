@@ -9,18 +9,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  claudeArgs,
-  setBrain,
-  type BrainCall,
-  type BrainResult,
-} from "../src/brain";
+import { claudeArgs, type BrainCall, type BrainResult } from "../src/brain";
 import { SHELL_HOWTO } from "../src/capabilities";
 import { DEFAULT_CONFIG, mergeConfig } from "../src/config";
 import { Engine } from "../src/engine";
 import { sessionStarted, workFinished } from "../src/lifecycle";
 import { runMove } from "../src/moves";
-import { setMux } from "../src/mux";
 import * as store from "../src/store";
 import {
   actionBase,
@@ -51,6 +45,7 @@ import {
 } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome, prStatusOf, testConfig } from "./support/helpers";
+import { useBrain, useMux } from "./support/seams";
 
 let engine: Engine;
 let mux: FakeMux;
@@ -61,7 +56,7 @@ beforeEach(() => {
   freshHome({ autostart: false });
   calls = [];
   answer = () => ({ text: "**Goal**: fix it.\n**Done**: fixed." });
-  setBrain(async (call): Promise<BrainResult> => {
+  useBrain(async (call): Promise<BrainResult> => {
     calls.push(call);
     return {
       text: "",
@@ -73,7 +68,7 @@ beforeEach(() => {
     };
   });
   mux = new FakeMux();
-  setMux(mux);
+  useMux(mux);
   engine = new Engine({ config: testConfig() });
 });
 

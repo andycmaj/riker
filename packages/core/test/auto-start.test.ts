@@ -28,7 +28,7 @@ import {
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome } from "./support/helpers";
 import { frozenClock } from "./support/clock";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 frozenClock();
 
@@ -80,7 +80,7 @@ const reasons = (r: AutoReading, t: TaskRow) =>
   r.steps.find((v) => v.task?.id === t.id)?.why ?? null;
 
 const check = (p: ProjectRow, slotFree = true) =>
-  readyStep(p, { config: config(), slotFree });
+  readyStep(p, { config: config(), mux: testSeams().mux, slotFree });
 
 describe("readyStep", () => {
   test("off, nothing is read and nothing starts", async () => {

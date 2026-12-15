@@ -10,9 +10,9 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { FoundCheckout } from "./checkouts";
 import type { RikerConfig, ConfigSource } from "./config";
-import { mux } from "./mux";
 import * as store from "./store";
 import { TaskStatus, type TaskRow } from "./types";
+import type { Seams } from "./seams";
 
 export class RepoError extends Error {}
 
@@ -75,8 +75,12 @@ const anywayKey = (repo: string) => `repo-anyway:${repo}`;
 
 // Null when a worktree of the repo can be made from the path. A checkout
 // with no GitHub remote passes: there is nothing to compare.
-export function checkPath(repo: string, path: string): CheckoutProblem | null {
-  const state = mux().inspectCheckout(path);
+export function checkPath(
+  seams: Pick<Seams, "mux">,
+  repo: string,
+  path: string,
+): CheckoutProblem | null {
+  const state = seams.mux.inspectCheckout(path);
   switch (state.kind) {
     case "missing":
     case "not-git":
@@ -100,11 +104,12 @@ export function checkPath(repo: string, path: string): CheckoutProblem | null {
 }
 
 export function checkMapped(
+  seams: Pick<Seams, "mux">,
   config: RikerConfig,
   repo: string,
 ): CheckoutProblem | null {
   const path = repoPath(config, repo);
-  return path ? checkPath(repo, path) : { kind: "unmapped" };
+  return path ? checkPath(seams, repo, path) : { kind: "unmapped" };
 }
 
 export function describeProblem(repo: string, p: CheckoutProblem): string {
@@ -159,10 +164,11 @@ export function repoRoots(config: RikerConfig): string[] {
 let scanned: { by: object; at: number; found: FoundCheckout[] } | null = null;
 
 export async function findCheckouts(
+  seams: Pick<Seams, "mux">,
   config: RikerConfig,
   fresh = false,
 ): Promise<FoundCheckout[]> {
-  const by = mux();
+  const by = seams.mux;
   if (!fresh && scanned?.by === by && Date.now() - scanned.at < SCAN_TTL_MS) {
     return scanned.found;
   }
@@ -184,11 +190,12 @@ export interface Candidate {
 // Checkouts of the repo on disk: by remote, then (no GitHub remote) by
 // folder name. The one already mapped is left out.
 export async function candidates(
+  seams: Pick<Seams, "mux">,
   config: RikerConfig,
   repo: string,
   fresh = false,
 ): Promise<Candidate[]> {
-  const found = await findCheckouts(config, fresh);
+  const found = await findCheckouts(seams, config, fresh);
   const mapped = repoPath(config, repo);
   const name = repo.split("/")[1]?.toLowerCase();
   const byRemote = found
@@ -220,6 +227,7 @@ export interface PathNeed {
 }
 
 export async function pathNeed(
+  seams: Pick<Seams, "mux">,
   config: RikerConfig,
   repo: string,
   problem: CheckoutProblem,
@@ -228,7 +236,7 @@ export async function pathNeed(
     what: "path",
     repo,
     problem,
-    candidates: await candidates(config, repo),
+    candidates: await candidates(seams, config, repo),
     clone: cloneDest(config, repo),
   };
 }
@@ -238,13 +246,14 @@ export async function pathNeed(
 // Saved only when worktrees can be made from it. A checkout of another repo
 // is saved: the start that follows asks whether to rename or use it anyway.
 export function mapRepo(
+  seams: Pick<Seams, "mux">,
   config: ConfigSource,
   repo: string,
   path: string,
 ): void {
   const clean = checkRepo(repo);
   const full = expandHome(path);
-  const problem = checkPath(clean, full);
+  const problem = checkPath(seams, clean, full);
   if (problem && problem.kind !== "mismatch") {
     throw new RepoError(describeProblem(clean, problem));
   }
@@ -294,6 +303,7 @@ export function renameRepo(
 }
 
 export async function cloneRepo(
+  seams: Pick<Seams, "mux">,
   config: ConfigSource,
   repo: string,
   dest?: string,
@@ -303,9 +313,9 @@ export async function cloneRepo(
   if (existsSync(target)) {
     throw new RepoError(`${tildePath(target)} is already there`);
   }
-  await mux().clone(clean, target);
+  await seams.mux.clone(clean, target);
   forgetScan();
-  mapRepo(config, clean, target);
+  mapRepo(seams, config, clean, target);
   return target;
 }
 
@@ -341,6 +351,7 @@ export interface RepoReport {
 }
 
 export async function repoReport(
+  seams: Pick<Seams, "mux">,
   config: RikerConfig,
   fresh = false,
 ): Promise<RepoReport> {
@@ -354,14 +365,14 @@ export async function repoReport(
   const names = [
     ...new Set([...Object.keys(mapped), ...projectsOf.keys()]),
   ].sort();
-  const found = await findCheckouts(config, fresh);
+  const found = await findCheckouts(seams, config, fresh);
   const repos = await Promise.all(
     names.map(async (repo) => ({
       repo,
       path: mapped[repo] ?? null,
-      problem: checkMapped(config, repo),
+      problem: checkMapped(seams, config, repo),
       projects: projectsOf.get(repo) ?? [],
-      others: await candidates(config, repo),
+      others: await candidates(seams, config, repo),
       clone: cloneDest(config, repo),
     })),
   );

@@ -127,11 +127,16 @@ describe("the auto-start switch", () => {
 
   test("the project doc shows it on its Auto-start line and sets it", () => {
     const p = project();
-    const text = renderProjectDoc(store.getProject(p.id)!, config());
+    const text = renderProjectDoc(
+      testSeams(),
+      store.getProject(p.id)!,
+      config(),
+    );
     expect(text).toContain("\nAuto-start: off\n");
     expect(parseProjectDoc(text).autoStart).toBe(false);
 
     const said = applyProjectDoc(
+      testSeams(),
       testConfig(),
       p.id,
       text.replace("Auto-start: off", "Auto-start: on"),

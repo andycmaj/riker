@@ -22,7 +22,6 @@ import { DEFAULT_CONFIG, fixedConfig } from "../src/config";
 import { openDb, useDb } from "../src/db";
 import { ensureDocs } from "../src/docs";
 import { Engine } from "../src/engine";
-import { setMux } from "../src/mux";
 import { paths } from "../src/paths";
 import { liveSeams } from "../src/seams";
 import { setToolsEntry } from "../src/self";
@@ -54,7 +53,6 @@ const grants = values.grants ? values.grants.split(",") : [];
 
 const TOOLS = resolve(import.meta.dir, "../../cli/src/riker-tools.ts");
 setToolsEntry(TOOLS);
-setMux(new FakeMux());
 
 process.env.RIKER_HOME = scratchHome("riker-home-bench-");
 removeAtExit(process.env.RIKER_HOME);

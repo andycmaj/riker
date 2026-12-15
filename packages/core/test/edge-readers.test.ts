@@ -115,19 +115,22 @@ describe("links in briefs and details", () => {
     const line = "the plan https://example.com/plan";
     expect(projectContext(t)).toContain(line);
     expect(projectDetail(store.getProject(p.id)!)).toContain(`- ${line}`);
-    expect(renderProjectDoc(store.getProject(p.id)!, config())).toContain(
-      `## Docs\n- ${line}`,
-    );
+    expect(
+      renderProjectDoc(testSeams(), store.getProject(p.id)!, config()),
+    ).toContain(`## Docs\n- ${line}`);
   });
 
   test("a doc line names the same doc as a link spelled another way", () => {
     const p = store.createProject({ name: "Ledger", tmuxSession: "ledger" });
     store.addProjectEdge(p.id, "https://Example.com/plan/", "you", "the plan");
-    const text = renderProjectDoc(store.getProject(p.id)!, config()).replace(
-      "https://example.com/plan",
-      "https://EXAMPLE.com/plan/",
+    const text = renderProjectDoc(
+      testSeams(),
+      store.getProject(p.id)!,
+      config(),
+    ).replace("https://example.com/plan", "https://EXAMPLE.com/plan/");
+    expect(applyProjectDoc(testSeams(), testConfig(), p.id, text, "you")).toBe(
+      "",
     );
-    expect(applyProjectDoc(testConfig(), p.id, text, "you")).toBe("");
     expect(store.linksForProject(p.id)).toHaveLength(1);
   });
 

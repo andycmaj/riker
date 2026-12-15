@@ -26,7 +26,7 @@ import * as store from "../src/store";
 import { Kind } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome } from "./support/helpers";
-import { useMux, useToolsEntry } from "./support/seams";
+import { testSeams, useMux, useToolsEntry } from "./support/seams";
 
 const TOOLS = join("packages", "cli", "src", "riker-tools.ts");
 const PIN = envName("TOOLS_ENTRY");
@@ -196,7 +196,7 @@ describe("a riker-tools that is gone", () => {
       channel: "github",
       repo: "acme/api",
     });
-    const r = await startTask(config(), task.id);
+    const r = await startTask(testSeams(), config(), task.id);
     expect(r).toEqual({
       type: "failed",
       error: `riker-tools is gone (${join(wt, TOOLS)}): restart Riker from a checkout that has it`,

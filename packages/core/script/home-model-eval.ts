@@ -20,7 +20,6 @@ import { openDb, useDb } from "../src/db";
 import { ensureDocs } from "../src/docs";
 import { Engine } from "../src/engine";
 import { simpleAsk } from "../src/home-model";
-import { setMux } from "../src/mux";
 import { paths } from "../src/paths";
 import { liveSeams } from "../src/seams";
 import { setToolsEntry } from "../src/self";
@@ -59,7 +58,6 @@ const models = values.models!.split(",");
 
 const TOOLS = resolve(import.meta.dir, "../../cli/src/riker-tools.ts");
 setToolsEntry(TOOLS);
-setMux(new FakeMux());
 
 function seed(): void {
   const rail = store.createProject({

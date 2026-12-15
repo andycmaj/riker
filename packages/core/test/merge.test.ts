@@ -211,7 +211,8 @@ describe("unmerged work at done", () => {
       error: null,
     });
   }
-  const ask = (id: number) => unmergedWork(config(), store.getTask(id)!);
+  const ask = (id: number) =>
+    unmergedWork(testSeams(), config(), store.getTask(id)!);
 
   test("every task not merged asks, with or without a PR or branch", async () => {
     const chat = store.createTask({

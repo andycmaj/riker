@@ -241,6 +241,7 @@ export function matchStray(strays: Stray[], ref: string): Stray {
 }
 
 export async function adoptStray(
+  seams: Pick<Seams, "mux">,
   config: RikerConfig,
   stray: Stray,
   project: ProjectRow,
@@ -274,7 +275,7 @@ export async function adoptStray(
   const ref = { taskId: task.id, sessionId: claude.sessionId };
   if (pane) {
     try {
-      await takeWindow(config, task.id, pane.windowId);
+      await takeWindow(seams, config, task.id, pane.windowId);
     } catch (err) {
       // No window, no task: it would sit there with nothing behind it.
       store.updateTask(task.id, { status: TaskStatus.dropped });

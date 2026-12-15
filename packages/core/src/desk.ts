@@ -211,6 +211,11 @@ export class Desk {
 
   private readonly runner: Runner;
 
+  // What the desk reaches outside Riker through, for the moves it runs.
+  get seams(): Seams {
+    return this.options.seams;
+  }
+
   constructor(private options: DeskOptions) {
     this.drafts = options.drafts ?? new Drafts();
     this.runner = options.runner ?? plainRunner();
@@ -249,7 +254,7 @@ export class Desk {
     if (!entry) {
       return { ok: false, text: "Nothing to undo" };
     }
-    return revert(this.config(), entry);
+    return revert(this.options.seams, this.config(), entry);
   }
 
   // A change to one task, kept for ctrl+z with what the task was before.
@@ -712,7 +717,7 @@ export class Desk {
   // What is not merged yet, for the owner's yes before done.
   async unmergedWork(taskId: number): Promise<NotMerged | null> {
     const task = store.getTask(taskId);
-    return task ? unmergedWork(this.config(), task) : null;
+    return task ? unmergedWork(this.options.seams, this.config(), task) : null;
   }
 
   // Mark done: the task closes first, then its agent's leavings go (a
@@ -864,6 +869,7 @@ export class Desk {
       return;
     }
     const kept = await projects.undoCheckout(
+      this.options.seams,
       this.config(),
       entry.taskId,
       entry.checkout,
@@ -911,7 +917,7 @@ export class Desk {
     const made = await this.cannotAsync(
       `checkout ${store.taskRef(taskId)}`,
       "it made a worktree",
-      () => projects.ensureCheckout(this.config(), taskId),
+      () => projects.ensureCheckout(this.options.seams, this.config(), taskId),
     );
     if (made.type === "needs-path") {
       return { type: "needs", need: made.need };
@@ -1233,24 +1239,24 @@ export class Desk {
 
   // One line into the agent's window pointing it at its feedback.
   nudge(taskId: number): Promise<boolean> {
-    return projects.nudge(taskId, nudgeText(taskId));
+    return projects.nudge(this.options.seams, taskId, nudgeText(taskId));
   }
 
   // ── projects ──────────────────────────────────────────────────────────
 
   createProject(name: string, repo?: string | null) {
     return this.cannotAsync(`project_new ${name}`, "it made a project", () =>
-      projects.createProject(this.config(), { name, repo }),
+      projects.createProject(this.options.seams, this.config(), { name, repo }),
     );
   }
 
   adoptableSessions() {
-    return projects.adoptableSessions();
+    return projects.adoptableSessions(this.options.seams);
   }
 
   adoptSession(sessionId: string) {
     return this.cannotAsync("adopt", "it adopted a tmux session", () =>
-      projects.adoptSession(sessionId),
+      projects.adoptSession(this.options.seams, sessionId),
     );
   }
 
@@ -1262,7 +1268,11 @@ export class Desk {
       `project_rename ${before?.name ?? projectId}`,
       "it renamed a project: rename it back",
       async () => {
-        const project = await projects.renameProject(projectId, name);
+        const project = await projects.renameProject(
+          this.options.seams,
+          projectId,
+          name,
+        );
         const dir = before ? renameProjectDir(before, project.name) : null;
         return { project, from: before?.name ?? null, dir };
       },
@@ -1274,7 +1284,7 @@ export class Desk {
     return this.cannotAsync(
       `project_archive ${name}`,
       "it archived a project",
-      () => projects.archiveProject(projectId),
+      () => projects.archiveProject(this.options.seams, projectId),
     );
   }
 
@@ -1290,20 +1300,28 @@ export class Desk {
       throw new Error(`no project ${projectId}`);
     }
     return this.cannotAsync("adopt", "it adopted a claude", () =>
-      adoptStray(this.config(), stray, project),
+      adoptStray(this.options.seams, this.config(), stray, project),
     );
   }
 
   // The project's file as the owner edits it, and what writing it back did.
   projectDoc(projectId: number): string | null {
     const project = store.getProject(projectId);
-    return project ? renderProjectDoc(project, this.config()) : null;
+    return project
+      ? renderProjectDoc(this.options.seams, project, this.config())
+      : null;
   }
 
   // A new # heading renames the project, after the rest is written.
   async editProject(projectId: number, text: string): Promise<string> {
     const had = store.getProject(projectId)?.name ?? null;
-    const said = applyProjectDoc(this.options.config, projectId, text, "you");
+    const said = applyProjectDoc(
+      this.options.seams,
+      this.options.config,
+      projectId,
+      text,
+      "you",
+    );
     const name = parseProjectDoc(text).name;
     if (had === null || name === null || name === had) {
       return said;
@@ -1320,12 +1338,12 @@ export class Desk {
   // ── repos and their checkouts ─────────────────────────────────────────
 
   repoReport(fresh = false) {
-    return repos.repoReport(this.config(), fresh);
+    return repos.repoReport(this.options.seams, this.config(), fresh);
   }
 
   // Where a repo is checked out, so a start that asked for it can run.
   mapRepo(repo: string, path: string) {
-    repos.mapRepo(this.options.config, repo, path);
+    repos.mapRepo(this.options.seams, this.options.config, repo, path);
   }
 
   unmapRepo(repo: string) {
@@ -1333,7 +1351,7 @@ export class Desk {
   }
 
   cloneRepo(repo: string, dest?: string) {
-    return repos.cloneRepo(this.options.config, repo, dest);
+    return repos.cloneRepo(this.options.seams, this.options.config, repo, dest);
   }
 
   renameRepo(from: string, to: string) {
@@ -1397,7 +1415,12 @@ export class Desk {
       );
     }
     if (store.latestSession(taskId)?.kind === SessionKind.tmux) {
-      await projects.moveTask(this.config(), taskId, projectId);
+      await projects.moveTask(
+        this.options.seams,
+        this.config(),
+        taskId,
+        projectId,
+      );
     } else {
       store.updateTask(taskId, { project_id: projectId });
     }
@@ -1709,22 +1732,22 @@ export class Desk {
   }
 
   jumpToProject(projectId: number) {
-    return projects.jumpToProject(this.config(), projectId);
+    return projects.jumpToProject(this.options.seams, this.config(), projectId);
   }
 
   // Your own tmux client, moved to the task's window.
   jumpToTask(taskId: number) {
-    return projects.jump(taskId);
+    return projects.jump(this.options.seams, taskId);
   }
 
   // argv for the embedded terminal on the task's window.
   viewer(taskId: number) {
-    return projects.viewerArgv(taskId);
+    return projects.viewerArgv(this.options.seams, taskId);
   }
 
   // Whether keys in that viewer reach a split (a diff viewer) and not claude.
   splitFocused(taskId: number) {
-    return projects.splitFocused(taskId);
+    return projects.splitFocused(this.options.seams, taskId);
   }
 
   // ── drafts ────────────────────────────────────────────────────────────
@@ -2023,7 +2046,12 @@ export class Desk {
     if (!project?.auto_start) {
       return null;
     }
-    return autoView(await readyStep(project, { config: this.config() }));
+    return autoView(
+      await readyStep(project, {
+        config: this.config(),
+        mux: this.options.seams.mux,
+      }),
+    );
   }
 
   toggleAutoStart(projectId: number): string {

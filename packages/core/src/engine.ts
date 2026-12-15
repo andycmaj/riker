@@ -181,6 +181,7 @@ export class Engine {
     });
     this.drivers = new Drivers({
       pool: this.pool,
+      seams: options.seams,
       config,
       noWorktrees: options.noWorktrees,
       launchOverride: options.launchOverride,
@@ -708,7 +709,11 @@ export class Engine {
   private async autoCheck(project: ProjectRow): Promise<number | null> {
     const config = this.options.config.get();
     const slotFree = this.pool.active() < config.maxActiveAgents;
-    const reading = await readyStep(project, { config, slotFree });
+    const reading = await readyStep(project, {
+      config,
+      mux: this.options.seams.mux,
+      slotFree,
+    });
     if (!slotFree) {
       this.slotWait.add(project.id);
     } else {
@@ -971,10 +976,14 @@ export class Engine {
     const abort = new AbortController();
     this.watching = abort;
     projects
-      .watchTmux(() => {
-        count("engine.tmux_event");
-        void this.reconcile("tmux");
-      }, abort.signal)
+      .watchTmux(
+        this.options.seams,
+        () => {
+          count("engine.tmux_event");
+          void this.reconcile("tmux");
+        },
+        abort.signal,
+      )
       .catch((err) => log.debug("tmux watch ended", { err: errorMessage(err) }))
       .finally(() => {
         if (this.watching === abort) {
@@ -986,7 +995,7 @@ export class Engine {
   async reconcile(by = "start"): Promise<void> {
     if (by === "start") {
       try {
-        const tagged = await projects.copyLegacyTags();
+        const tagged = await projects.copyLegacyTags(this.options.seams);
         if (tagged) {
           log.info("copied aug's tmux tags", { tagged });
         }
@@ -996,7 +1005,7 @@ export class Engine {
     }
     const done = perfStart("engine.reconcile", { by });
     try {
-      await projects.reconcile();
+      await projects.reconcile(this.options.seams);
       done();
     } catch (err) {
       done({ ok: false });

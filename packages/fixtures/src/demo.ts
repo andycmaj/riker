@@ -19,7 +19,7 @@ import { openDb, useDb } from "@riker/core/db";
 import { DocName, ensureDocs, readDoc, writeDoc } from "@riker/core/docs";
 import { Engine } from "@riker/core/engine";
 import type { MadeFile } from "@riker/core/files";
-import { setMux, timedMux, TmuxMux } from "@riker/core/mux";
+import { timedMux, TmuxMux } from "@riker/core/mux";
 import { liveSeams, type Seams } from "@riker/core/seams";
 import { defaultHome, paths } from "@riker/core/paths";
 import {
@@ -1183,7 +1183,6 @@ export function installFixture(
     tmuxSocket: "riker-demo",
   });
   const tmux = timedMux(new TmuxMux(config.get().tmuxSocket));
-  setMux(tmux);
   ensureDocs();
   if (store.listTasks().length === 0) {
     // A new home: nothing to tell it about upgrading.

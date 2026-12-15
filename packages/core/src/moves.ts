@@ -331,12 +331,12 @@ async function answerPath(
       return;
     }
     if (args.clone === "yes") {
-      if (repos.checkMapped(desk.config(), repo)) {
+      if (repos.checkMapped(desk.seams, desk.config(), repo)) {
         await desk.cloneRepo(repo);
       }
       return;
     }
-    if (args.path && repos.checkMapped(desk.config(), repo)) {
+    if (args.path && repos.checkMapped(desk.seams, desk.config(), repo)) {
       desk.mapRepo(repo, args.path);
     }
     const path = repos.repoPath(desk.config(), repo);
@@ -1172,10 +1172,13 @@ export const MOVES: Record<string, MoveSpec> = {
         store.addProjectRepo(project.id, repo);
       }
       const line = projectLine(store.getProject(project.id) ?? project);
-      if (args.remove === "yes" || !repos.checkMapped(desk.config(), repo)) {
+      if (
+        args.remove === "yes" ||
+        !repos.checkMapped(desk.seams, desk.config(), repo)
+      ) {
         return line;
       }
-      const found = await repos.candidates(desk.config(), repo);
+      const found = await repos.candidates(desk.seams, desk.config(), repo);
       return `${line}. ${repo} has no good checkout${found.length ? `; found at ${found.map((c) => repos.tildePath(c.path)).join(", ")} (map one with: repo ${repo} --path <it>)` : ` (map it with: repo ${repo} --path <checkout>, or --clone yes)`}`;
     },
   },

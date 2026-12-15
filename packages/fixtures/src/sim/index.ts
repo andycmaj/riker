@@ -22,7 +22,6 @@ import { ensureDocs } from "@riker/core/docs";
 import { Engine } from "@riker/core/engine";
 import { configureLog, logger } from "@riker/core/log";
 import {
-  setMux,
   timedMux,
   TmuxMux,
   type MadeWorktree,
@@ -197,7 +196,6 @@ export function installSim(opts: SimOptions): {
   });
   configureLog(() => config.get().log);
   const tmux = timedMux(new SimMux(config.get().tmuxSocket, file));
-  setMux(tmux);
   // Its PRs are not on GitHub: a review opens on the worktree, not the PR.
   setGuidePrReviews(false);
   // Send lands on the sim's GitHub as the owner's own doing.

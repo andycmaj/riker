@@ -16,17 +16,22 @@ import type { RikerConfig, ConfigSource } from "./config";
 import * as store from "./store";
 import { subjectKey } from "./subjects";
 import type { ProjectRow } from "./types";
+import type { Seams } from "./seams";
 
 const REPOS = "## Repos";
 const DOCS = "## Docs";
 const AUTO_START = "Auto-start:";
 const AUTO_LINE = /^auto-start:\s*(on|off)\s*$/i;
 
-export function renderProjectDoc(p: ProjectRow, config: RikerConfig): string {
+export function renderProjectDoc(
+  seams: Pick<Seams, "mux">,
+  p: ProjectRow,
+  config: RikerConfig,
+): string {
   const links = store.linksForProject(p.id);
   const repoLine = (repo: string) => {
     const path = repoPath(config, repo);
-    const problem = checkMapped(config, repo);
+    const problem = checkMapped(seams, config, repo);
     const why =
       problem && problem.kind !== "unmapped"
         ? `  <!-- ${describeProblem(repo, problem)} -->`
@@ -135,6 +140,7 @@ export function parseProjectDoc(text: string): ParsedProject {
 
 // Writes what changed and says it in words for a toast.
 export function applyProjectDoc(
+  seams: Pick<Seams, "mux">,
   config: ConfigSource,
   projectId: number,
   text: string,
@@ -185,7 +191,7 @@ export function applyProjectDoc(
       said.push("docs updated");
     }
     if (next.repos) {
-      said.push(...applyRepos(config, projectId, next.repos));
+      said.push(...applyRepos(seams, config, projectId, next.repos));
     }
     if (
       next.autoStart !== null &&
@@ -202,6 +208,7 @@ export function applyProjectDoc(
 // repo is checked out for every project; one that is not a checkout is not
 // saved, and the toast says why. A line without a path leaves the mapping.
 function applyRepos(
+  seams: Pick<Seams, "mux">,
   config: ConfigSource,
   projectId: number,
   lines: ParsedRepo[],
@@ -222,7 +229,7 @@ function applyRepos(
       continue;
     }
     try {
-      mapRepo(config, repo, path);
+      mapRepo(seams, config, repo, path);
       said.push(`${repo} at ${tildePath(expandHome(path))}`);
     } catch (err) {
       said.push(

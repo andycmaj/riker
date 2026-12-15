@@ -15,7 +15,6 @@ import type { RikerConfig } from "./config";
 import { EndReason, sessionEnded, sessionStarted } from "./lifecycle";
 import { logger } from "./log";
 import {
-  mux,
   VIEWER_PREFIX,
   viewerMayHang,
   type MuxSession,
@@ -34,6 +33,7 @@ import {
   type SessionRow,
   type TaskRow,
 } from "./types";
+import type { Seams } from "./seams";
 
 const log = logger("projects");
 
@@ -84,6 +84,7 @@ function liveSessionFor(state: MuxState, projectId: number): MuxSession | null {
 }
 
 export async function createProject(
+  seams: Pick<Seams, "mux">,
   config: RikerConfig,
   opts: {
     name: string;
@@ -91,13 +92,13 @@ export async function createProject(
     solo?: boolean;
   },
 ): Promise<ProjectRow> {
-  const state = await mux().state();
+  const state = await seams.mux.state();
   const name = freeSessionName(
     slug(opts.name),
     new Set(state.sessions.map((s) => s.name)),
   );
   const cwd = repoPath(config, opts.repo ?? null) ?? homedir();
-  const session = await mux().newSession(name, cwd);
+  const session = await seams.mux.newSession(name, cwd);
   const project = store.createProject({
     name: opts.name,
     tmuxSession: session.name,
@@ -105,12 +106,10 @@ export async function createProject(
     solo: opts.solo,
   });
   try {
-    await mux().tagSession(session.id, project.id);
+    await seams.mux.tagSession(session.id, project.id);
   } catch (err) {
     store.deleteProject(project.id);
-    await mux()
-      .killSession(session.id)
-      .catch(() => {});
+    await seams.mux.killSession(session.id).catch(() => {});
     throw err;
   }
   log.info("project created", { project: project.id, session: session.name });
@@ -128,6 +127,7 @@ function nameKey(name: string): string {
 // so nothing that runs in it notices. Without a live session, the next one
 // made takes the new name.
 export async function renameProject(
+  seams: Pick<Seams, "mux">,
   projectId: number,
   name: string,
 ): Promise<ProjectRow> {
@@ -150,7 +150,7 @@ export async function renameProject(
   if (clash) {
     throw new Error(`there is already a project ${clash.name}`);
   }
-  const state = await mux().state();
+  const state = await seams.mux.state();
   const live = liveSessionFor(state, projectId);
   const taken = new Set(
     state.sessions.filter((s) => s.id !== live?.id).map((s) => s.name),
@@ -160,7 +160,7 @@ export async function renameProject(
   if (slug(session) !== base || taken.has(session)) {
     session = freeSessionName(base, taken);
     if (live) {
-      await mux().renameSession(live.id, session);
+      await seams.mux.renameSession(live.id, session);
     }
   }
   store.updateProject(projectId, { name: clean, tmux_session: session });
@@ -174,13 +174,18 @@ export async function renameProject(
 }
 
 // Live sessions that are not projects yet and not Riker's own viewers.
-export async function adoptableSessions(): Promise<MuxSession[]> {
-  const state = await mux().state();
+export async function adoptableSessions(
+  seams: Pick<Seams, "mux">,
+): Promise<MuxSession[]> {
+  const state = await seams.mux.state();
   return state.sessions.filter((s) => !s.viewer && s.projectId === null);
 }
 
-export async function adoptSession(sessionId: string): Promise<ProjectRow> {
-  const state = await mux().state();
+export async function adoptSession(
+  seams: Pick<Seams, "mux">,
+  sessionId: string,
+): Promise<ProjectRow> {
+  const state = await seams.mux.state();
   const session = state.sessions.find((s) => s.id === sessionId);
   if (!session) {
     throw new Error(`no tmux session ${sessionId}`);
@@ -193,7 +198,7 @@ export async function adoptSession(sessionId: string): Promise<ProjectRow> {
     tmuxSession: session.name,
   });
   try {
-    await mux().tagSession(session.id, project.id);
+    await seams.mux.tagSession(session.id, project.id);
   } catch (err) {
     store.deleteProject(project.id);
     throw err;
@@ -204,10 +209,11 @@ export async function adoptSession(sessionId: string): Promise<ProjectRow> {
 
 // The project's live session, made again (and re-tagged) if you killed it.
 async function ensureSession(
+  seams: Pick<Seams, "mux">,
   config: RikerConfig,
   project: ProjectRow,
 ): Promise<MuxSession> {
-  const state = await mux().state();
+  const state = await seams.mux.state();
   const live = liveSessionFor(state, project.id);
   if (live) {
     if (live.name !== project.tmux_session) {
@@ -220,11 +226,11 @@ async function ensureSession(
     new Set(state.sessions.map((s) => s.name)),
   );
   const first = store.projectRepos(project)[0];
-  const session = await mux().newSession(
+  const session = await seams.mux.newSession(
     name,
     repoPath(config, first ?? null) ?? homedir(),
   );
-  await mux().tagSession(session.id, project.id);
+  await seams.mux.tagSession(session.id, project.id);
   store.updateProject(project.id, { tmux_session: session.name });
   return session;
 }
@@ -260,6 +266,7 @@ export function defaultBranch(task: TaskRow): string {
 }
 
 export async function startTask(
+  seams: Pick<Seams, "mux">,
   config: RikerConfig,
   taskId: number,
   opts: StartOptions = {},
@@ -277,15 +284,15 @@ export async function startTask(
       error: `${TOOLS_NAME} is gone (${gone}): restart ${NAME} from a checkout that has it`,
     };
   }
-  task = dropGoneWorktree(task);
+  task = dropGoneWorktree(seams, task);
   const problem =
     task.repo && !opts.noWorktree && !task.worktree
-      ? checkMapped(config, task.repo)
+      ? checkMapped(seams, config, task.repo)
       : null;
   if (task.repo && problem) {
     return {
       type: "needs-path",
-      need: await pathNeed(config, task.repo, problem),
+      need: await pathNeed(seams, config, task.repo, problem),
     };
   }
   const path = repoPath(config, task.repo);
@@ -293,27 +300,27 @@ export async function startTask(
   try {
     let project = task.project_id ? store.getProject(task.project_id) : null;
     if (!project || project.status !== "active") {
-      project = await createProject(config, {
+      project = await createProject(seams, config, {
         name: task.title,
         repo: task.repo,
         solo: true,
       });
       store.updateTask(task.id, { project_id: project.id });
     }
-    const session = await ensureSession(config, project);
+    const session = await ensureSession(seams, config, project);
 
     // A claude still running keeps its window; one that has exited left a
     // shell behind, which a fresh window replaces.
     const latest = store.latestSession(task.id);
-    const existing = await liveWindow(task.id);
+    const existing = await liveWindow(seams, task.id);
     if (existing && latest?.kind === SessionKind.tmux && !latest.ended_at) {
       if (opts.note) {
-        await typeLine(existing, opts.note);
+        await typeLine(seams, existing, opts.note);
       }
       return { type: "started", session: latest, windowId: existing, project };
     }
     if (existing) {
-      await mux().killWindow(existing);
+      await seams.mux.killWindow(existing);
     }
 
     let cwd = task.worktree;
@@ -326,18 +333,19 @@ export async function startTask(
       branch = opts.branch ?? task.branch ?? defaultBranch(task);
       // pr:N and branches that exist are switched to; anything else is new.
       const made = await makeWorktree(
+        seams,
         config,
         task,
         project,
         path,
         branch,
-        !(await branchThere(path, branch)),
+        !(await branchThere(seams, path, branch)),
         hooks,
       );
       cwd = made.path;
       branch = made.branch;
     } else if (cwd && hooks && task.worktree_bare) {
-      setupWarning = await setupBareWorktree(task, project, cwd);
+      setupWarning = await setupBareWorktree(seams, task, project, cwd);
     }
     // A worktree an action made before the project existed (ensureCheckout).
     if (cwd && task.repo) {
@@ -365,14 +373,14 @@ export async function startTask(
     if (opts.launchOverride) {
       launch = opts.launchOverride(task, launch);
     }
-    const window = await mux().newWindow({
+    const window = await seams.mux.newWindow({
       sessionId: session.id,
       name: branch ?? store.taskRef(task.id),
       cwd: launch.cwd,
       env: { ...rikerEnv(task, project, branch), ...launch.env },
       argv: launch.argv,
     });
-    await mux().tagWindow(window.id, task.id);
+    await seams.mux.tagWindow(window.id, task.id);
 
     const row = recordStart(task, launch, window.id, opts.resume);
     return {
@@ -395,10 +403,10 @@ export async function startTask(
 
 // A worktree removed by hand (or with its repo moved) is made again on
 // the same branch, rather than claude starting in a folder that is gone.
-function dropGoneWorktree(task: TaskRow): TaskRow {
+function dropGoneWorktree(seams: Pick<Seams, "mux">, task: TaskRow): TaskRow {
   if (
     !task.worktree ||
-    mux().inspectCheckout(task.worktree).kind !== "missing"
+    seams.mux.inspectCheckout(task.worktree).kind !== "missing"
   ) {
     return task;
   }
@@ -411,15 +419,20 @@ function dropGoneWorktree(task: TaskRow): TaskRow {
   return store.getTask(task.id)!;
 }
 
-function branchThere(path: string, branch: string): Promise<boolean> {
+function branchThere(
+  seams: Pick<Seams, "mux">,
+  path: string,
+  branch: string,
+): Promise<boolean> {
   return branch.startsWith("pr:")
     ? Promise.resolve(true)
-    : mux().branchExists(path, branch);
+    : seams.mux.branchExists(path, branch);
 }
 
 // hooks: false makes it with worktrunk's hooks skipped (a checkout only
 // read), and marks the task so a coding start runs them first.
 async function makeWorktree(
+  seams: Pick<Seams, "mux">,
   config: RikerConfig,
   task: TaskRow,
   project: ProjectRow | null,
@@ -428,7 +441,7 @@ async function makeWorktree(
   create: boolean,
   hooks: boolean,
 ): Promise<{ path: string; branch: string }> {
-  const made = await mux().worktree({
+  const made = await seams.mux.worktree({
     command: config.worktreeCommand,
     repoPath: path,
     branch,
@@ -443,7 +456,7 @@ async function makeWorktree(
   // wt switch answers the main checkout when its branch is out there: the
   // owner's own, set up already and never Riker's to set up.
   const bare =
-    !hooks && mux().inspectCheckout(out.path).kind === "worktree" ? 1 : 0;
+    !hooks && seams.mux.inspectCheckout(out.path).kind === "worktree" ? 1 : 0;
   store.updateTask(task.id, {
     branch: out.branch,
     worktree: out.path,
@@ -459,12 +472,13 @@ async function makeWorktree(
 // pre-start hooks run first. Best effort, like the hooks themselves: a
 // failure is the owner's to hear, and the agent starts anyway.
 async function setupBareWorktree(
+  seams: Pick<Seams, "mux">,
   task: TaskRow,
   project: ProjectRow | null,
   cwd: string,
 ): Promise<string | null> {
   try {
-    await mux().setupWorktree(cwd, rikerEnv(task, project, task.branch));
+    await seams.mux.setupWorktree(cwd, rikerEnv(task, project, task.branch));
     store.updateTask(task.id, { worktree_bare: 0 });
     return null;
   } catch (err) {
@@ -485,6 +499,7 @@ export type CheckoutResult =
 // review that just arrived). Only a branch that exists (pr:N, or one already
 // pushed or made) is checked out; a new one would hold no change to read.
 export async function ensureCheckout(
+  seams: Pick<Seams, "mux">,
   config: RikerConfig,
   taskId: number,
 ): Promise<CheckoutResult> {
@@ -492,7 +507,7 @@ export async function ensureCheckout(
   if (!task) {
     return { type: "failed", error: `no task ${taskId}` };
   }
-  task = dropGoneWorktree(task);
+  task = dropGoneWorktree(seams, task);
   if (task.worktree) {
     return { type: "ready", task };
   }
@@ -502,11 +517,11 @@ export async function ensureCheckout(
       error: `${store.taskRef(taskId)} has no repo to check out`,
     };
   }
-  const problem = checkMapped(config, task.repo);
+  const problem = checkMapped(seams, config, task.repo);
   if (problem) {
     return {
       type: "needs-path",
-      need: await pathNeed(config, task.repo, problem),
+      need: await pathNeed(seams, config, task.repo, problem),
     };
   }
   const path = repoPath(config, task.repo);
@@ -515,7 +530,7 @@ export async function ensureCheckout(
   }
   const branch = task.branch ?? defaultBranch(task);
   try {
-    if (!(await branchThere(path, branch))) {
+    if (!(await branchThere(seams, path, branch))) {
       return {
         type: "failed",
         error: `nothing to review yet: ${task.repo} has no branch ${branch} (start the agent first)`,
@@ -524,6 +539,7 @@ export async function ensureCheckout(
     const project = task.project_id ? store.getProject(task.project_id) : null;
     // Only read (the guide on a review): worktrunk's hooks are skipped.
     const made = await makeWorktree(
+      seams,
       config,
       task,
       project,
@@ -557,6 +573,7 @@ export async function ensureCheckout(
 // the turn that said so put back. Kept when anything else has taken it up
 // since (an agent started there). Returns why it was kept, if it was.
 export async function undoCheckout(
+  seams: Pick<Seams, "mux">,
   config: RikerConfig,
   taskId: number,
   made: MadeCheckout,
@@ -565,16 +582,16 @@ export async function undoCheckout(
   if (!task || task.worktree !== made.path) {
     return null;
   }
-  if (await liveWindow(taskId)) {
+  if (await liveWindow(seams, taskId)) {
     return "an agent works there now";
   }
   // wt switch answers the main checkout when its branch is out there: the
   // owner's own, never Riker's to remove.
-  const at = mux().inspectCheckout(made.path).kind;
+  const at = seams.mux.inspectCheckout(made.path).kind;
   const path = repoPath(config, task.repo);
   if (at !== "checkout" && at !== "missing" && task.branch && path) {
     try {
-      await mux().removeWorktree(path, task.branch);
+      await seams.mux.removeWorktree(path, task.branch);
     } catch (err) {
       log.warn("cancelled checkout kept", { task: taskId, err });
       return err instanceof Error ? err.message : String(err);
@@ -619,19 +636,25 @@ function recordStart(
 }
 
 // The window the task's claude lives in, if tmux still has it.
-export async function liveWindow(taskId: number): Promise<string | null> {
-  const state = await mux().state();
+export async function liveWindow(
+  seams: Pick<Seams, "mux">,
+  taskId: number,
+): Promise<string | null> {
+  const state = await seams.mux.state();
   return state.windows.find((w) => w.taskId === taskId)?.id ?? null;
 }
 
 // The window only while claude still runs in it: once claude exits, a shell
 // is left behind, and a line typed there would run as a command.
-export async function claudeWindow(taskId: number): Promise<string | null> {
+export async function claudeWindow(
+  seams: Pick<Seams, "mux">,
+  taskId: number,
+): Promise<string | null> {
   const latest = store.latestSession(taskId);
   if (latest?.kind !== SessionKind.tmux || latest.ended_at) {
     return null;
   }
-  return liveWindow(taskId);
+  return liveWindow(seams, taskId);
 }
 
 // s on a session marked ended while its claude still ran kills that claude
@@ -640,6 +663,7 @@ export async function claudeWindow(taskId: number): Promise<string | null> {
 // left: it ends nothing. When the session's window is gone too, or tmux
 // cannot say, the end stands.
 export async function endedElsewhere(
+  seams: Pick<Seams, "mux">,
   sessionId: string,
   paneId: string | undefined,
 ): Promise<boolean> {
@@ -647,30 +671,41 @@ export async function endedElsewhere(
   if (!paneId || !window) {
     return false;
   }
-  const panes = await mux().windowPanes(window);
+  const panes = await seams.mux.windowPanes(window);
   return panes !== null && !panes.includes(paneId);
 }
 
 // A newline would submit claude's prompt halfway through.
-function typeLine(windowId: string, text: string): Promise<void> {
-  return mux().sendLine(windowId, text.replace(/\s*\n\s*/g, " ").trim());
+function typeLine(
+  seams: Pick<Seams, "mux">,
+  windowId: string,
+  text: string,
+): Promise<void> {
+  return seams.mux.sendLine(windowId, text.replace(/\s*\n\s*/g, " ").trim());
 }
 
-export async function tell(taskId: number, text: string): Promise<boolean> {
-  const window = await claudeWindow(taskId);
+export async function tell(
+  seams: Pick<Seams, "mux">,
+  taskId: number,
+  text: string,
+): Promise<boolean> {
+  const window = await claudeWindow(seams, taskId);
   if (!window) {
     return false;
   }
-  await typeLine(window, text);
+  await typeLine(seams, window, text);
   return true;
 }
 
 // Stopping keeps the worktree and the claude session id: s resumes it in a
 // fresh window.
-export async function stopTask(taskId: number): Promise<void> {
-  const state = await mux().state();
+export async function stopTask(
+  seams: Pick<Seams, "mux">,
+  taskId: number,
+): Promise<void> {
+  const state = await seams.mux.state();
   for (const w of state.windows.filter((w) => w.taskId === taskId)) {
-    await mux().killWindow(w.id);
+    await seams.mux.killWindow(w.id);
   }
   endTmuxSessions(taskId, EndReason.stop);
   dropLaunchFiles(taskId);
@@ -685,6 +720,7 @@ export interface CloseResult {
 // dirty tree and keeps an unmerged branch), and archive a project-of-one
 // left empty.
 export async function closeTask(
+  seams: Pick<Seams, "mux">,
   config: RikerConfig,
   taskId: number,
 ): Promise<CloseResult> {
@@ -693,10 +729,10 @@ export async function closeTask(
   if (!task) {
     return result;
   }
-  const state = await mux().state();
+  const state = await seams.mux.state();
   for (const w of state.windows.filter((w) => w.taskId === taskId)) {
     try {
-      await mux().killWindow(w.id);
+      await seams.mux.killWindow(w.id);
     } catch (err) {
       result.warnings.push(`kill window: ${String(err)}`);
     }
@@ -707,12 +743,14 @@ export async function closeTask(
   // wt switch answers the main checkout when its branch is out there, so a
   // task can hold the owner's own checkout: never Riker's to remove (wt
   // refuses it anyway). One already gone has nothing left to remove.
-  const at = task.worktree ? mux().inspectCheckout(task.worktree).kind : null;
+  const at = task.worktree
+    ? seams.mux.inspectCheckout(task.worktree).kind
+    : null;
   if (at === "checkout" || at === "missing") {
     store.updateTask(taskId, { worktree: null, worktree_bare: 0 });
   } else if (task.worktree && task.branch && path) {
     try {
-      await mux().removeWorktree(path, task.branch);
+      await seams.mux.removeWorktree(path, task.branch);
       store.updateTask(taskId, { worktree: null, worktree_bare: 0 });
     } catch (err) {
       result.warnings.push(
@@ -726,7 +764,7 @@ export async function closeTask(
       .tasksForProject(task.project_id)
       .filter((t) => t.id !== taskId && t.status === TaskStatus.open);
     if (project?.solo && open.length === 0) {
-      await archive(project, state);
+      await archive(seams, project, state);
       result.archived = true;
     }
   }
@@ -741,24 +779,31 @@ export function projectIsEmpty(projectId: number): boolean {
     );
 }
 
-export async function archiveProject(projectId: number): Promise<void> {
+export async function archiveProject(
+  seams: Pick<Seams, "mux">,
+  projectId: number,
+): Promise<void> {
   const project = store.getProject(projectId);
   if (!project) {
     return;
   }
-  await archive(project, await mux().state());
+  await archive(seams, project, await seams.mux.state());
 }
 
 // Windows go first: a viewer links one, and would otherwise keep it (and its
 // claude) alive after the session is gone.
-async function archive(project: ProjectRow, state: MuxState): Promise<void> {
+async function archive(
+  seams: Pick<Seams, "mux">,
+  project: ProjectRow,
+  state: MuxState,
+): Promise<void> {
   const live = liveSessionFor(state, project.id);
   if (live) {
     try {
       for (const w of state.windows.filter((w) => w.sessionId === live.id)) {
-        await mux().killWindow(w.id);
+        await seams.mux.killWindow(w.id);
       }
-      await mux().killSession(live.id);
+      await seams.mux.killSession(live.id);
     } catch (err) {
       log.warn("kill session failed", { project: project.id, err });
     }
@@ -773,6 +818,7 @@ async function archive(project: ProjectRow, state: MuxState): Promise<void> {
 // project's session, which is where Riker looks for a task's window and where
 // a hand-started claude's hooks find their project.
 export async function takeWindow(
+  seams: Pick<Seams, "mux">,
   config: RikerConfig,
   taskId: number,
   windowId: string,
@@ -782,16 +828,19 @@ export async function takeWindow(
   if (!project) {
     throw new Error(`${store.taskRef(taskId)} has no project`);
   }
-  const session = await ensureSession(config, project);
-  await mux().tagWindow(windowId, taskId);
-  const window = (await mux().state()).windows.find((w) => w.id === windowId);
+  const session = await ensureSession(seams, config, project);
+  await seams.mux.tagWindow(windowId, taskId);
+  const window = (await seams.mux.state()).windows.find(
+    (w) => w.id === windowId,
+  );
   if (window && window.sessionId !== session.id) {
-    await mux().moveWindow(windowId, window.sessionId, session.id);
+    await seams.mux.moveWindow(windowId, window.sessionId, session.id);
   }
 }
 
 // Moving a task keeps its claude running: the window moves with it.
 export async function moveTask(
+  seams: Pick<Seams, "mux">,
   config: RikerConfig,
   taskId: number,
   projectId: number,
@@ -802,17 +851,17 @@ export async function moveTask(
     return;
   }
   const from = task.project_id ? store.getProject(task.project_id) : null;
-  const session = await ensureSession(config, target);
-  const state = await mux().state();
+  const session = await ensureSession(seams, config, target);
+  const state = await seams.mux.state();
   for (const w of state.windows.filter((w) => w.taskId === taskId)) {
-    await mux().moveWindow(w.id, w.sessionId, session.id);
+    await seams.mux.moveWindow(w.id, w.sessionId, session.id);
   }
   store.updateTask(taskId, { project_id: projectId });
   if (task.repo) {
     store.addProjectRepo(projectId, task.repo);
   }
   if (from?.solo && store.tasksForProject(from.id).length === 0) {
-    await archive(from, await mux().state());
+    await archive(seams, from, await seams.mux.state());
   }
 }
 
@@ -835,10 +884,14 @@ export type Jump =
 
 // switch-client moves the client Riker runs in. Outside tmux (or on another
 // server) there is none, and tmux would move whichever client it likes.
-async function jumpTo(sessionId: string, windowId?: string): Promise<Jump> {
-  const host = await mux().hostServer();
+async function jumpTo(
+  seams: Pick<Seams, "mux">,
+  sessionId: string,
+  windowId?: string,
+): Promise<Jump> {
+  const host = await seams.mux.hostServer();
   if (host.at !== "here") {
-    const attach = mux().attachCommand(sessionId, windowId);
+    const attach = seams.mux.attachCommand(sessionId, windowId);
     if (host.at === "none") {
       return { attach, why: NoJump.outside };
     }
@@ -848,31 +901,39 @@ async function jumpTo(sessionId: string, windowId?: string): Promise<Jump> {
       socket: host.socket,
     };
   }
-  await mux().switchClient(sessionId, windowId);
+  await seams.mux.switchClient(sessionId, windowId);
   return "jumped";
 }
 
-export async function jump(taskId: number): Promise<Jump> {
-  const state = await mux().state();
+export async function jump(
+  seams: Pick<Seams, "mux">,
+  taskId: number,
+): Promise<Jump> {
+  const state = await seams.mux.state();
   const window = state.windows.find((w) => w.taskId === taskId);
   if (!window) {
     return "gone";
   }
-  return jumpTo(window.sessionId, window.id);
+  return jumpTo(seams, window.sessionId, window.id);
 }
 
-export async function nudge(taskId: number, text: string): Promise<boolean> {
-  const window = await liveWindow(taskId);
+export async function nudge(
+  seams: Pick<Seams, "mux">,
+  taskId: number,
+  text: string,
+): Promise<boolean> {
+  const window = await liveWindow(seams, taskId);
   if (!window) {
     return false;
   }
-  await mux().sendLine(window, text);
+  await seams.mux.sendLine(window, text);
   return true;
 }
 
 // One viewer per task: each is a session holding just that task's window,
 // so several agents of one project can be viewed at once.
 export async function jumpToProject(
+  seams: Pick<Seams, "mux">,
   config: RikerConfig,
   projectId: number,
 ): Promise<Jump> {
@@ -880,16 +941,20 @@ export async function jumpToProject(
   if (!project) {
     return "gone";
   }
-  const session = await ensureSession(config, project);
-  return jumpTo(session.id);
+  const session = await ensureSession(seams, config, project);
+  return jumpTo(seams, session.id);
 }
 
 // Whether the task's window has a split in focus (a diff viewer), so keys
 // typed into its viewer reach that and not claude.
-export async function splitFocused(taskId: number): Promise<boolean> {
+export async function splitFocused(
+  seams: Pick<Seams, "mux">,
+  taskId: number,
+): Promise<boolean> {
   const window =
-    store.latestSession(taskId)?.tmux_window ?? (await liveWindow(taskId));
-  return window ? mux().splitFocused(window) : false;
+    store.latestSession(taskId)?.tmux_window ??
+    (await liveWindow(seams, taskId));
+  return window ? seams.mux.splitFocused(window) : false;
 }
 
 export function viewerName(taskId: number): string {
@@ -898,14 +963,17 @@ export function viewerName(taskId: number): string {
 
 export type Viewer = { argv: string[]; warning?: string } | { refused: string };
 
-export async function viewerArgv(taskId: number): Promise<Viewer | null> {
-  const state = await mux().state();
+export async function viewerArgv(
+  seams: Pick<Seams, "mux">,
+  taskId: number,
+): Promise<Viewer | null> {
+  const state = await seams.mux.state();
   const window = state.windows.find((w) => w.taskId === taskId);
   if (!window) {
     return null;
   }
   // Riker started in a pane of this very window would embed itself.
-  if (window.id === (await mux().hostWindow())) {
+  if (window.id === (await seams.mux.hostWindow())) {
     return {
       refused: `Riker is running in ${store.taskRef(taskId)}'s own tmux window, so it can't show it here. Run riker from another window.`,
     };
@@ -915,9 +983,9 @@ export async function viewerArgv(taskId: number): Promise<Viewer | null> {
   const session =
     (projectId ? liveSessionFor(state, projectId) : null)?.id ??
     window.sessionId;
-  const argv = mux().viewerArgv(viewerName(taskId), session, window.id);
+  const argv = seams.mux.viewerArgv(viewerName(taskId), session, window.id);
   log.debug("viewer", { task: taskId, argv: argv.join(" ") });
-  const version = await mux().version();
+  const version = await seams.mux.version();
   if (!viewerMayHang(version)) {
     return { argv };
   }
@@ -956,6 +1024,7 @@ function markGone(
 // when the server does (or never starts without one); the caller's poll
 // starts it again.
 export function watchTmux(
+  seams: Pick<Seams, "mux">,
   onChange: () => void,
   signal: AbortSignal,
   debounceMs = 300,
@@ -966,7 +1035,7 @@ export function watchTmux(
     timer = setTimeout(onChange, debounceMs);
   };
   signal.addEventListener("abort", () => clearTimeout(timer));
-  return mux().watch(changed, signal);
+  return seams.mux.watch(changed, signal);
 }
 
 // tmux is the truth for whether a window lives: a session whose window is
@@ -976,12 +1045,12 @@ export function watchTmux(
 // would mark every live claude gone.
 // Windows aug tagged before the rename get Riker's tags (docs/rename-riker.md,
 // Phase 2): the engine does it at each start until the compat window closes.
-export function copyLegacyTags(): Promise<number> {
-  return mux().copyLegacyTags();
+export function copyLegacyTags(seams: Pick<Seams, "mux">): Promise<number> {
+  return seams.mux.copyLegacyTags();
 }
 
-export async function reconcile(): Promise<void> {
-  const state = await mux().state({ strict: true });
+export async function reconcile(seams: Pick<Seams, "mux">): Promise<void> {
+  const state = await seams.mux.state({ strict: true });
   const windows = new Set(state.windows.map((w) => w.id));
   for (const s of store.liveSessions()) {
     if (s.kind !== SessionKind.tmux) {

@@ -60,7 +60,7 @@ import {
   markNotesSeen,
   unreadNotes,
 } from "@riker/core/task-notes";
-import { mux, setMux, socketFromEnv, timedMux, TmuxMux } from "@riker/core/mux";
+import { socketFromEnv, timedMux, TmuxMux } from "@riker/core/mux";
 import { liveSeams, type Seams } from "@riker/core/seams";
 import { runInPane } from "@riker/core/pane";
 import {
@@ -110,13 +110,9 @@ process.on("exit", () => {
   flushPerf();
 });
 
-// Inside a pane, talk to the tmux server the pane lives on; without $TMUX,
-// the one config names.
-function usePaneServer(): void {
-  setMux(new TmuxMux(socketFromEnv() ?? loadConfig().tmuxSocket));
-}
-
 // The real seams, made on first use: most commands never touch tmux.
+// Inside a pane, tmux is the server the pane lives on; without $TMUX, the
+// one config names.
 let made: Seams | null = null;
 function seams(): Seams {
   made ??= liveSeams({
@@ -136,8 +132,7 @@ async function env(): Promise<HookEnv> {
   }
   const pane = process.env.TMUX_PANE;
   if (pane) {
-    usePaneServer();
-    const found = await paneEnv(pane);
+    const found = await paneEnv(seams(), pane);
     if (found) {
       return found;
     }
@@ -155,9 +150,8 @@ async function endedElsewhere(sessionId: string): Promise<boolean> {
   if (!pane) {
     return false;
   }
-  usePaneServer();
   try {
-    return await projects.endedElsewhere(sessionId, pane);
+    return await projects.endedElsewhere(seams(), sessionId, pane);
   } catch {
     return false;
   }
@@ -219,9 +213,8 @@ const adopt = defineCommand({
     if (!pane || envVar("TASK_ID")) {
       return;
     }
-    usePaneServer();
     try {
-      await adoptHook(String(args.event), payload, pane);
+      await adoptHook(seams(), String(args.event), payload, pane);
     } catch (err) {
       // A hook must never break the session it rides on.
       logger("hook").warn("adopt failed", { event: String(args.event), err });
@@ -746,7 +739,9 @@ const reposList = defineCommand({
   },
   args: { scan: { type: "boolean", description: "look on disk again now" } },
   async run({ args }) {
-    console.log(reportText(await repoReport(loadConfig(), Boolean(args.scan))));
+    console.log(
+      reportText(await repoReport(seams(), loadConfig(), Boolean(args.scan))),
+    );
   },
 });
 
@@ -763,11 +758,10 @@ const statusline = defineCommand({
     let taskId = Number(envVar("TASK_ID"));
     const pane = process.env.TMUX_PANE;
     if (!taskId && pane) {
-      usePaneServer();
       taskId =
         (
-          await mux()
-            .paneInfo(pane)
+          await seams()
+            .mux.paneInfo(pane)
             .catch(() => null)
         )?.taskId ?? 0;
     }
@@ -833,8 +827,7 @@ const pane = defineCommand({
       );
       process.exit(2);
     }
-    usePaneServer();
-    const result = await runInPane({
+    const result = await runInPane(seams(), {
       paneId,
       cwd: args.cwd ?? process.cwd(),
       argv,

@@ -10,7 +10,7 @@ import { fileConfig } from "@riker/core/config";
 import { Engine } from "@riker/core/engine";
 import { claimHome, releaseHome } from "@riker/core/home-lock";
 import { configureLog, logCrashes, logger } from "@riker/core/log";
-import { setMux, timedMux, TmuxMux } from "@riker/core/mux";
+import { timedMux, TmuxMux } from "@riker/core/mux";
 import { liveSeams } from "@riker/core/seams";
 import { toolsEntry } from "@riker/core/self";
 import { startPerf, timing } from "@riker/core/perf";
@@ -59,7 +59,6 @@ if (cli.sim) {
   engine = installFixture(cli.fixture);
 } else {
   const tmux = timedMux(new TmuxMux(config.get().tmuxSocket));
-  setMux(tmux);
   engine = new Engine({
     config,
     seams: liveSeams({ mux: tmux, toolsEntry: toolsEntry() }),

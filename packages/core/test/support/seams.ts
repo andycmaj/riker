@@ -14,7 +14,7 @@ import {
   type Embedder as EmbedderImpl,
   type LoadEmbedder,
 } from "../../src/embed";
-import { setMux, type Mux } from "../../src/mux";
+import type { Mux } from "../../src/mux";
 import type { Sender as SenderFn } from "../../src/outbound";
 import type { Seams } from "../../src/seams";
 import { setToolsEntry } from "../../src/self";
@@ -73,7 +73,6 @@ export function resetSeams(): void {
   seams.embedder = fixedEmbedder(null);
   seams.strays = noStrays;
   seams.toolsEntry = TOOLS_ENTRY;
-  setMux(noMux);
   setToolsEntry(TOOLS_ENTRY);
 }
 
@@ -89,7 +88,6 @@ export function useBrain(brain: Brain): Brain {
 
 export function useMux<M extends Mux>(mux: M): M {
   seams.mux = mux;
-  setMux(mux);
   return mux;
 }
 

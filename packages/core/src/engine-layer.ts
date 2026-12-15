@@ -16,7 +16,7 @@ import { db, useDb } from "./db";
 import { modelEmbedder, type LoadEmbedder } from "./embed";
 import { Engine as RikerEngine, type EngineOptions } from "./engine";
 import { errorMessage, logger } from "./log";
-import { mux, setMux, type Mux as MuxImpl } from "./mux";
+import { timedMux, TmuxMux, type Mux as MuxImpl } from "./mux";
 import type { Sender as SenderFn } from "./outbound";
 import type { Runner } from "./runner";
 import type { Seams as SeamsObject } from "./seams";
@@ -65,9 +65,15 @@ export class Brain extends Context.Service<Brain, BrainFn>()("riker/Brain") {
   static readonly layer = (impl: BrainFn) => Layer.succeed(Brain, impl);
 }
 
+// The live tmux is the server config names, timed like every real call.
 export class Mux extends Context.Service<Mux, MuxImpl>()("riker/Mux") {
-  static readonly live = Layer.sync(Mux, () => mux());
-  static readonly layer = swapping(Mux, mux, setMux);
+  static readonly live = Layer.effect(
+    Mux,
+    Effect.map(Config, (config) =>
+      timedMux(new TmuxMux(config.get().tmuxSocket)),
+    ),
+  );
+  static readonly layer = (impl: MuxImpl) => Layer.succeed(Mux, impl);
 }
 
 // null: each draft goes out through the plugin whose kind it is.
@@ -124,7 +130,7 @@ export class ToolsEntry extends Context.Service<ToolsEntry, string>()(
 export type Seams = Brain | Mux | Sender | Embedder | StraySource | ToolsEntry;
 
 // Every seam as it is in the globals now.
-export const liveSeams: Layer.Layer<Seams> = Layer.mergeAll(
+export const liveSeams: Layer.Layer<Seams, never, Config> = Layer.mergeAll(
   Brain.live,
   Mux.live,
   Sender.live,

@@ -21,8 +21,8 @@ other way (a new package gets a line in its `ALLOWED`).
 - **`@riker/core`**: the domain (below: `core/x.ts` means
   `packages/core/src/x.ts`), its embedded text (`defaults/`, Riker's plugin
   `plugin/`, `contrib/revdiff/`) and the test helpers other packages' tests
-  import (`@riker/core/test/support/helpers`: `freshHome()`, `fakeBrain()`,
-  `fake-mux`).
+  import (`@riker/core/test/support/helpers`: `freshHome()`, `fakeBrain()`;
+  `seams`: `useMux()` and the other seams; `fake-mux`).
 - **Plugins** (`core/plugins.ts`): what another package adds to Riker. A
   `RikerPlugin` brings a `Triage` (at most one), `connectors` (each a
   status line, attached at construction, started off the fixture day),
@@ -113,7 +113,7 @@ Tests live beside their package (`packages/<name>/test/`).
   connections are plugin packages. Unit-test it in `packages/core/test/` with
   `freshHome()` and `fakeBrain()`.
 - **The brain is `claude -p`** (`core/brain.ts`), swappable with `setBrain` for
-  tests and fixtures. User settings are skipped (`--setting-sources ""`) so the
+  fixtures; a test hands one in with `fakeBrain()` or `useBrain()`. User settings are skipped (`--setting-sources ""`) so the
   user's hooks never leak into what triage reads back.
 - **Coding agents run as interactive `claude` in tmux**, one window per task
   in its project's session (`core/projects.ts`), in a worktree made by `wt`.
@@ -123,7 +123,7 @@ Tests live beside their package (`packages/<name>/test/`).
   notices through `PRAGMA data_version`.
 - **`core/mux.ts` is the only door to tmux and wt**, and the only importer of
   `libtmux` (alpha, pinned exactly). Identity is the `@riker_project` /
-  `@riker_task` user options, never names. Tests use `packages/core/test/support/fake-mux.ts`; real
+  `@riker_task` user options, never names. Tests use `packages/core/test/support/fake-mux.ts` (`useMux`); real
   tmux checks use a private server (`-L`), never the default one. tmux
   refuses a command past about 16KB, so long text never rides one: a coding
   start's brief is a file (`--append-system-prompt-file`, under
@@ -925,8 +925,12 @@ read them, not your memory of v3.
   with a test, and the start-up call beside a loop stays as it is.
 - **A seam is a service.** `class Brain extends Context.Service<Brain,
   BrainFn>()("riker/Brain")`, with a `live` layer that reads today's
-  global and a `layer(impl)` that sets it (`setBrain`, `setMux`, `useDb`)
-  and puts the old one back in its release (`Effect.acquireRelease`).
+  global and a `layer(impl)` that sets it and puts the old one back in
+  its release (`swapping` in `core/engine-layer.ts`). The seams are
+  Brain, Mux, Sender, Embedder, StraySource and ToolsEntry (`Seams`);
+  `engineLayer` requires every one, so a layer that leaves one out does
+  not type-check. The globals they set (`setBrain`, `setMux`, ...) stay
+  until the code below the layer is handed its seams instead.
 - **The store stays synchronous.** Effect code calls it inside
   `Effect.sync`, and nothing awaits between a read and the write it
   guards.
@@ -949,9 +953,9 @@ read them, not your memory of v3.
     ));
   ```
 
-  `engineTest(mux)` uses `freshHome()`'s config and database and
-  `fakeBrain()`'s brain, so those (and `setMux(fake)`) still run in
-  `beforeEach`; `packages/core/test/engine-timers.test.ts` is a whole
+  `engineTest(mux)` uses `freshHome()`'s config and database and the
+  seams the test set (`fakeBrain()`, `useSender()`, ...), so those still
+  run in `beforeEach`; `packages/core/test/engine-timers.test.ts` is a whole
   file to copy. The layer has started the engine before the body runs,
   so its start-up work is done: make tasks, moves and timers inside the
   body. Wait for a promise with `yield* Effect.promise(() => p)`, and use
@@ -1050,6 +1054,14 @@ if (task.status === "closed") {
   within its limits (`plan.ts`, the whole author loop, no I/O); `--plant`
   (GitHub only) has haiku hide one bug per PR and keeps where in its state.
 - `bun test` covers the core. Reproduce a bug in a test before fixing it.
+- A test starts with seams that reach nothing (`core/test/support/seams.ts`,
+  reset before each test by the preload): a brain, a mux and a stray
+  source that refuse, no sender of its own, no embedder, and the real
+  riker-tools path. Hand in a fake with `fakeBrain()`, `useBrain()`,
+  `useMux()`, `useSender()`, `useEmbedder()`, `useStrays()` or
+  `useToolsEntry()`, never a `set*` from src (`seams.test.ts` fails on
+  one). A test that called a refusing seam fails, even when the code
+  under test caught the throw.
 - A test run leaves nothing on the machine (`core/test/support/leaks.ts`,
   in the preload): its temp files go in one folder of its own
   (`TMPDIR`), removed at its end. A test fails that leaves `EDITOR`

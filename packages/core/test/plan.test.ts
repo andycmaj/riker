@@ -6,7 +6,6 @@ import { Engine } from "../src/engine";
 import { projectContext, projectLine } from "../src/lookup";
 import { managerSystem, projectPicture } from "../src/manager";
 import { managerAsker } from "../src/moves";
-import { setMux } from "../src/mux";
 import { docDraftsDir } from "../src/paths";
 import {
   currentPlan,
@@ -32,6 +31,7 @@ import { FakeMux } from "./support/fake-mux";
 import { askMove } from "./support/move-files";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { useMux } from "./support/seams";
 
 frozenClock();
 
@@ -40,7 +40,7 @@ let engine: Engine;
 beforeEach(() => {
   freshHome({ repos: { "acme/api": "/src/api" } });
   fakeBrain(() => null);
-  setMux(new FakeMux());
+  useMux(new FakeMux());
   engine = new Engine({ config: testConfig() });
 });
 

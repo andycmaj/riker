@@ -5,22 +5,22 @@
 //   RIKER_REAL_CLAUDE=1 bun test packages/core/test/manager-real.test.ts
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { claudeBrain, setBrain } from "../src/brain";
+import { claudeBrain } from "../src/brain";
 import { DEFAULT_CONFIG } from "../src/config";
 import { db, openDb, useDb } from "../src/db";
 import { Engine } from "../src/engine";
-import { setMux } from "../src/mux";
 import { paths } from "../src/paths";
 import * as store from "../src/store";
 import { AgentState, Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
+import { useBrain, useMux } from "./support/seams";
 
 describe.skipIf(!process.env.RIKER_REAL_CLAUDE)(
   "a project's manager through real claude",
   () => {
     afterAll(() =>
-      setBrain(async () => {
+      useBrain(async () => {
         throw new Error("no brain after the real-claude test");
       }),
     );
@@ -31,8 +31,8 @@ describe.skipIf(!process.env.RIKER_REAL_CLAUDE)(
       });
       // riker-tools runs in its own process: it must see this database.
       useDb(openDb(paths.db()));
-      setMux(new FakeMux());
-      setBrain(claudeBrain);
+      useMux(new FakeMux());
+      useBrain(claudeBrain);
       const engine = new Engine({ config: testConfig() });
       const billing = store.createProject({
         name: "Billing",

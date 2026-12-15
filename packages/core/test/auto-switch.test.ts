@@ -3,7 +3,6 @@ import { db } from "../src/db";
 import { Engine } from "../src/engine";
 import { managerSystem } from "../src/manager";
 import { managerAsker } from "../src/moves";
-import { setMux } from "../src/mux";
 import {
   droppedHolds,
   HOLD,
@@ -21,6 +20,7 @@ import { Kind } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { useMux } from "./support/seams";
 
 frozenClock();
 
@@ -29,7 +29,7 @@ let engine: Engine;
 beforeEach(() => {
   freshHome({ repos: { "acme/api": "/src/api" } });
   fakeBrain(() => null);
-  setMux(new FakeMux());
+  useMux(new FakeMux());
   engine = new Engine({ config: testConfig() });
 });
 

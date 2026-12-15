@@ -1,10 +1,9 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { adoptHook, type GitInfo } from "../src/adopt";
 import { Engine } from "../src/engine";
-import { setMux } from "../src/mux";
 import { createProject } from "../src/projects";
 import * as store from "../src/store";
 import {
@@ -12,13 +11,13 @@ import {
   matchStray,
   parseClaudeProcess,
   readClaudeProcesses,
-  setStraySource,
   type ClaudeProcess,
   type StraySource,
 } from "../src/strays";
 import { AgentState, Kind, SessionKind, TaskStatus } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig, config } from "./support/helpers";
+import { useMux, useStrays } from "./support/seams";
 
 let fake: FakeMux;
 let engine: Engine;
@@ -42,14 +41,12 @@ beforeEach(() => {
   freshHome({ repos: {} });
   fakeBrain(() => null);
   fake = new FakeMux();
-  setMux(fake);
-  setStraySource(source);
+  useMux(fake);
+  useStrays(source);
   engine = new Engine({ config: testConfig() });
   claudes = [];
   dead.clear();
 });
-
-afterEach(() => setStraySource(null));
 
 // One of your own tmux sessions, a claude running in its window.
 async function ownSession(
@@ -230,7 +227,7 @@ describe("adopting a stray", () => {
 
   test("the main checkout's branch is not the task's", async () => {
     const shared = { ...git, branch: "main", worktree: false };
-    setStraySource({ ...source, git: () => shared });
+    useStrays({ ...source, git: () => shared });
     await ownSession("beanstream", 101);
     const project = await createProject(config(), { name: "Ledger" });
     const task = await engine.desk.adoptStray(
@@ -242,7 +239,7 @@ describe("adopting a stray", () => {
   });
 
   test("a claude outside tmux is saved, so Start resumes it in the project", async () => {
-    setStraySource({
+    useStrays({
       ...source,
       git: () => ({ ...git, branch: "main", worktree: false }),
     });

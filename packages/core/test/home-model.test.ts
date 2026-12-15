@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { AgentPool } from "../src/agents";
-import { setBrain, type BrainCall } from "../src/brain";
+import { type BrainCall } from "../src/brain";
 import { homeModel, simpleAsk } from "../src/home-model";
 import * as store from "../src/store";
 import { DENIED_STEP } from "../src/capabilities";
 import { Kind, TurnRole, type TurnRow } from "../src/types";
 import { config, freshHome, withLimit } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { useBrain } from "./support/seams";
 
 const NOW = frozenClock();
 
@@ -15,7 +16,7 @@ let calls: BrainCall[];
 beforeEach(() => {
   freshHome();
   calls = [];
-  setBrain(async (call) => {
+  useBrain(async (call) => {
     calls.push(call);
     return {
       text: "ok",

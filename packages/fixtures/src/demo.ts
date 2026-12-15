@@ -19,8 +19,8 @@ import { openDb, useDb } from "@riker/core/db";
 import { DocName, ensureDocs, readDoc, writeDoc } from "@riker/core/docs";
 import { Engine } from "@riker/core/engine";
 import type { MadeFile } from "@riker/core/files";
-import { setMux, TmuxMux } from "@riker/core/mux";
-import { setSender } from "@riker/core/outbound";
+import { setMux, timedMux, TmuxMux } from "@riker/core/mux";
+import { liveSeams } from "@riker/core/seams";
 import { defaultHome, paths } from "@riker/core/paths";
 import {
   isScratchHome,
@@ -28,7 +28,11 @@ import {
   removeAtExit,
   scratchHome,
 } from "@riker/core/scratch-home";
-import { DEMO_AGENT_SUBCOMMAND, scriptArgv } from "@riker/core/self";
+import {
+  DEMO_AGENT_SUBCOMMAND,
+  scriptArgv,
+  currentToolsEntry,
+} from "@riker/core/self";
 import { recordSpend } from "@riker/core/spend";
 import { EdgeKind } from "@riker/core/edges";
 import { setMyOpenPrs } from "@riker/core/my-prs";
@@ -1174,7 +1178,8 @@ export function installFixture(name: string): Engine {
     autostart: false,
     tmuxSocket: "riker-demo",
   });
-  setMux(new TmuxMux(config.get().tmuxSocket));
+  const tmux = timedMux(new TmuxMux(config.get().tmuxSocket));
+  setMux(tmux);
   ensureDocs();
   if (store.listTasks().length === 0) {
     // A new home: nothing to tell it about upgrading.
@@ -1183,13 +1188,19 @@ export function installFixture(name: string): Engine {
     seedSpend();
   }
   setBrain(demoBrain);
-  setSender(async () => {
-    await sleep(300);
-    return "the demo: nothing was sent (in your own riker this is where it goes)";
+  const seams = liveSeams({
+    mux: tmux,
+    toolsEntry: currentToolsEntry() ?? "",
+    brain: demoBrain,
+    sender: async () => {
+      await sleep(300);
+      return "the demo: nothing was sent (in your own riker this is where it goes)";
+    },
   });
   const fake = fileURLToPath(new URL("./fake-claude.ts", import.meta.url));
   return new Engine({
     config,
+    seams,
     offline: true,
     noWorktrees: true,
     plugins: [triagePlugin(), githubPlugin(), slackPlugin()],

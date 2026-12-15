@@ -54,7 +54,7 @@ import { REAL_JOB } from "./support/doc-fixture";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig, config } from "./support/helpers";
 import { frozenClock } from "./support/clock";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 const NOW = frozenClock();
 
@@ -430,7 +430,7 @@ describe("the daily doc pass", () => {
     expect((await runDocPass(config(), at, true)).proposed).toBe(1);
     const [task] = systemTasks();
 
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     const owners = "Suggest riker ideas when I hit friction";
     engine.desk.remember(owners);
     syncDocs();
@@ -538,7 +538,7 @@ describe("onboarding", () => {
     const offer = onboardingTask()!;
     expect(offer.title).toBe("Set up your docs: a short interview");
     expect(inTmux(offer)).toBe(true);
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     expect(engine.desk.acceptDocs(offer.id)).toBe(
       `the interview is starting in ${store.taskRef(offer.id)}`,
     );
@@ -565,7 +565,7 @@ describe("onboarding", () => {
 
   test("the interview's own agent may hand drafts in, and nothing else", async () => {
     offerOnboarding();
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     const offer = onboardingTask()!;
     const by = `agent ${store.taskRef(offer.id)}`;
     const ok = store.enqueueMove(
@@ -584,7 +584,7 @@ describe("onboarding", () => {
 
   test("y on the drafts closes the interview's window", async () => {
     offerOnboarding();
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     const offer = onboardingTask()!;
     engine.desk.acceptDocs(offer.id);
     await settle();
@@ -601,7 +601,7 @@ describe("onboarding", () => {
 
   test("the Assistant's drafts land on the onboarding task", async () => {
     offerOnboarding();
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     const offer = onboardingTask()!;
     for (const doc of ["PERSONA", "JOB"]) {
       store.enqueueMove(
@@ -628,7 +628,7 @@ describe("onboarding", () => {
 
   test("a whole doc handed in as a file, Markdown and all", async () => {
     offerOnboarding();
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     const offer = onboardingTask()!;
     const file = join(docDraftsDir(), "JOB.md");
     writeFileSync(file, REAL_JOB);
@@ -658,7 +658,7 @@ describe("onboarding", () => {
   });
 
   test("propose_doc reads no file outside the drafts folder", async () => {
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     const outside = join(process.env.RIKER_HOME!, "config.json");
     writeFileSync(outside, "{}");
     const cases = [
@@ -687,7 +687,7 @@ describe("onboarding", () => {
   });
 
   test("the onboard move from the Assistant starts the interview's claude", async () => {
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     const move = store.enqueueMove("onboard", {}, "assistant");
     await engine.drainMoves();
     const task = onboardingTask()!;
@@ -700,7 +700,7 @@ describe("onboarding", () => {
 
   test("x on the offer skips it and the templates stay", () => {
     offerOnboarding();
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     expect(engine.desk.rejectDocs(onboardingTask()!.id)).toBe(
       "onboarding skipped: the templates stay",
     );

@@ -13,7 +13,7 @@ import { Kind, TaskStatus, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock, TEST_NOW } from "./support/clock";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 frozenClock();
 
@@ -27,7 +27,7 @@ beforeEach(() => {
   freshHome({ repos: { "acme/api": "/src/api" } });
   calls = fakeBrain(() => null);
   useMux(new FakeMux());
-  engine = new Engine({ config: testConfig() });
+  engine = new Engine({ seams: testSeams(), config: testConfig() });
 });
 
 function project(name = "Billing") {
@@ -159,7 +159,11 @@ describe("waking a plan's manager", () => {
 
   test("a running engine wakes the manager within its 250ms watch, with no batch timer", async () => {
     const { exported, manager } = planned();
-    engine = new Engine({ config: testConfig(), offline: true });
+    engine = new Engine({
+      seams: testSeams(),
+      config: testConfig(),
+      offline: true,
+    });
     engine.start();
     try {
       await Bun.sleep(300);
@@ -247,7 +251,7 @@ describe("waking a plan's manager", () => {
     busy().set(manager.id, {});
     store.updateTask(exported.id, { merged_at: "2026-11-13T09:00:00Z" });
     engine.wakeManagers(T0);
-    const again = new Engine({ config: testConfig() });
+    const again = new Engine({ seams: testSeams(), config: testConfig() });
     expect(again.wakeOnEvents(T0 + 1000)).toEqual([manager.id]);
   });
 

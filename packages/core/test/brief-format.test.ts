@@ -16,7 +16,7 @@ import * as store from "../src/store";
 import { MoveStatus } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 const BRIEF = [
   "What to change",
@@ -36,7 +36,7 @@ beforeEach(() => {
   freshHome({ repos: { "acme/api": "/src/api" } });
   fakeBrain(() => null);
   useMux(new FakeMux());
-  engine = new Engine({ config: testConfig() });
+  engine = new Engine({ seams: testSeams(), config: testConfig() });
 });
 
 function draft(name: string, text: string): string {

@@ -21,6 +21,7 @@ import * as store from "../src/store";
 import { readFileSync } from "node:fs";
 import { Kind, SessionKind } from "../src/types";
 import { config, freshHome, testConfig } from "./support/helpers";
+import { testSeams } from "./support/seams";
 
 let n = 0;
 
@@ -128,7 +129,7 @@ describe("the story as markdown", () => {
 
   test("the desk's edit says what happened and ctrl+z names it", async () => {
     const { task } = setup();
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     const ref = store.taskRef(task.id);
     expect(engine.desk.storyDoc(task.id)).toBeNull();
     const saved = engine.desk.editStory(
@@ -170,7 +171,7 @@ describe("the journal as markdown", () => {
     workMerged(task.id, "merged by hand");
     await journalTick(config());
 
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     const found = engine.desk.journal(project.id)!;
     const md = journalMarkdown(`${found.text}\nMy own note.\n`);
     const r = store.taskRef(task.id);
@@ -192,7 +193,7 @@ describe("the journal as markdown", () => {
 
   test("no journal yet: nothing to read", () => {
     const { project } = setup();
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     expect(engine.desk.journal(project.id)).toBeNull();
   });
 });
@@ -249,7 +250,7 @@ describe("saving an edit of the journal", () => {
 
   test("the desk says which", () => {
     const { project, base } = opened();
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     writeJournal(project, entry(2), "2026-11-24T11:00:00Z");
     expect(
       engine.desk.saveJournal(project.id, base, `${base}\nEnd note.\n`),

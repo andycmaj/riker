@@ -12,7 +12,7 @@ import {
   prStatusOf,
   testConfig,
 } from "@riker/core/test/support/helpers";
-import { useMux } from "@riker/core/test/support/seams";
+import { testSeams, useMux } from "@riker/core/test/support/seams";
 
 beforeEach(() => {
   freshHome();
@@ -66,6 +66,7 @@ function fakeGithub(options: {
   };
   const github = githubPlugin({ api, prs, clock });
   const engine = new Engine({
+    seams: testSeams(),
     config: testConfig(),
     offline: true,
     plugins: [github],

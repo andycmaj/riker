@@ -19,6 +19,7 @@ import { neighborKey } from "../src/rail";
 import * as store from "../src/store";
 import { Kind, TurnRole } from "../src/types";
 import { fakeBrain, freshHome, withLimit } from "./support/helpers";
+import { testSeams } from "./support/seams";
 
 describe("csv", () => {
   test("quotes, doubled quotes, delimiters and newlines inside quotes", () => {
@@ -78,7 +79,11 @@ describe("what a turn made", () => {
       writeFileSync(join(call.cwd!, "overtime.csv"), "site,hours\nA,1\n");
       return { about: "a", did: "b", next: "c", state: "done" };
     });
-    await new AgentPool({ config: withLimit(1) }).request(t.id, "x", "owner");
+    await new AgentPool({ seams: testSeams(), config: withLimit(1) }).request(
+      t.id,
+      "x",
+      "owner",
+    );
     const turn = store.turnsForTask(t.id).at(-1)!;
     expect(parseFiles(turn.files)).toEqual([
       {

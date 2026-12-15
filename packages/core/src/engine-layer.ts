@@ -21,8 +21,9 @@ import {
 import { Engine as RikerEngine, type EngineOptions } from "./engine";
 import { errorMessage, logger } from "./log";
 import { mux, setMux, type Mux as MuxImpl } from "./mux";
-import { currentSender, setSender, type Sender as SenderFn } from "./outbound";
+import type { Sender as SenderFn } from "./outbound";
 import type { Runner } from "./runner";
+import type { Seams as SeamsObject } from "./seams";
 import { currentToolsEntry, setToolsEntry } from "./self";
 import { currentStrayFinder, setStrayFinder, type StrayFinder } from "./strays";
 
@@ -77,8 +78,9 @@ export class Mux extends Context.Service<Mux, MuxImpl>()("riker/Mux") {
 export class Sender extends Context.Service<Sender, SenderFn | null>()(
   "riker/Sender",
 ) {
-  static readonly live = Layer.sync(Sender, () => currentSender());
-  static readonly layer = swapping(Sender, currentSender, setSender);
+  static readonly live = Layer.succeed(Sender, null);
+  static readonly layer = (impl: SenderFn | null) =>
+    Layer.succeed(Sender, impl);
 }
 
 export class Embedder extends Context.Service<Embedder, LoadEmbedder>()(
@@ -169,19 +171,21 @@ const logged =
     });
 
 export const engineLayer = (
-  options: Omit<EngineOptions, "config" | "runner"> = {},
+  options: Omit<EngineOptions, "config" | "seams" | "runner"> = {},
 ): Layer.Layer<Engine, never, Config | Db | Seams> =>
   Layer.effect(
     Engine,
     Effect.gen(function* () {
       const config = yield* Config;
       yield* Db;
-      yield* Brain;
-      yield* Mux;
-      yield* Sender;
-      yield* Embedder;
-      yield* StraySource;
-      yield* ToolsEntry;
+      const seams: SeamsObject = {
+        brain: yield* Brain,
+        mux: yield* Mux,
+        sender: yield* Sender,
+        embedder: yield* Embedder,
+        strays: yield* StraySource,
+        toolsEntry: yield* ToolsEntry,
+      };
       // Two sets: `idle` waits on work, never on a loop or a timeout.
       const loops = yield* FiberSet.make();
       const work = yield* FiberSet.make();
@@ -221,7 +225,7 @@ export const engineLayer = (
         },
         now: () => clock.currentTimeMillisUnsafe(),
       };
-      const engine = new RikerEngine({ ...options, config, runner });
+      const engine = new RikerEngine({ ...options, config, seams, runner });
       // Released before the sets: the scope closes in reverse order.
       yield* Effect.acquireRelease(
         Effect.sync(() => engine.start()),

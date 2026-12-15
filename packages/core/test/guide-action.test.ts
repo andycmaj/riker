@@ -42,7 +42,7 @@ import {
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
-import { useBrain, useMux } from "./support/seams";
+import { testSeams, useBrain, useMux } from "./support/seams";
 
 const NOW = frozenClock();
 
@@ -80,7 +80,7 @@ describe("the guide action", () => {
   }
 
   function codingTask(worktree: string) {
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     const t = engine.desk.newTask("Add div", Kind.coding);
     store.updateTask(t.id, { worktree });
     return { engine, task: store.getTask(t.id)! };

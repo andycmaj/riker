@@ -14,7 +14,7 @@ import * as store from "../src/store";
 import { Kind, TaskStatus } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 let engine: Engine;
 let fake: FakeMux;
@@ -27,7 +27,7 @@ beforeEach(() => {
   fake = new FakeMux();
   useMux(fake);
   fake.checkouts.set("/src/api", { kind: "checkout", repos: ["acme/api"] });
-  engine = new Engine({ config: testConfig() });
+  engine = new Engine({ seams: testSeams(), config: testConfig() });
 });
 
 function codingTask(repo: string) {

@@ -13,13 +13,14 @@ import * as store from "../src/store";
 import { Kind, SessionKind } from "../src/types";
 import { config, freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { testSeams } from "./support/seams";
 
 const NOW = frozenClock();
 
 let engine: Engine;
 beforeEach(() => {
   freshHome();
-  engine = new Engine({ config: testConfig() });
+  engine = new Engine({ seams: testSeams(), config: testConfig() });
 });
 afterEach(() => engine.stop());
 

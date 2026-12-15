@@ -34,6 +34,7 @@ import * as store from "../src/store";
 import { DigestBy, Kind, SessionKind, SpendRole } from "../src/types";
 import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { TEST_NOW, withClock } from "./support/clock";
+import { testSeams } from "./support/seams";
 
 let n = 0;
 
@@ -170,7 +171,7 @@ describe("switches", () => {
       journal: { enabled: false },
       story: { enabled: false },
     });
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     const ref = store.taskRef(task.id);
     expect(
       (await engine.runMove("story", { task: ref, to: "on" })).result,

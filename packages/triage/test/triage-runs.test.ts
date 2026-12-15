@@ -15,7 +15,7 @@ import {
   testConfig,
 } from "@riker/core/test/support/helpers";
 import { frozenClock } from "@riker/core/test/support/clock";
-import { useMux } from "@riker/core/test/support/seams";
+import { testSeams, useMux } from "@riker/core/test/support/seams";
 
 const NOW = frozenClock();
 
@@ -209,7 +209,11 @@ describe("re-running triage", () => {
   beforeEach(() => {
     freshHome();
     useMux(new FakeMux());
-    engine = new Engine({ config: testConfig(), plugins: [triagePlugin()] });
+    engine = new Engine({
+      seams: testSeams(),
+      config: testConfig(),
+      plugins: [triagePlugin()],
+    });
   });
 
   test("adds a run to a message on no task", async () => {

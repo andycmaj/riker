@@ -47,7 +47,7 @@ import {
   testConfig,
 } from "@riker/core/test/support/helpers";
 import { advanceClock, frozenClock } from "@riker/core/test/support/clock";
-import { useMux } from "@riker/core/test/support/seams";
+import { testSeams, useMux } from "@riker/core/test/support/seams";
 
 // The sim stamps each event with the clock: one second apart.
 frozenClock();
@@ -268,6 +268,7 @@ describe("the engine on the sim", () => {
     const s = simState({ work: { taskId: work.id, ...checkout.work } });
     const github = githubPlugin({ api: simApi(file), prs: simPrFetch(file) });
     const engine = new Engine({
+      seams: testSeams(),
       config: testConfig(),
       offline: true,
       plugins: [triagePlugin(), github],
@@ -300,6 +301,7 @@ describe("the engine on the sim", () => {
     const s = simState({ work: { taskId: work.id, ...checkout.work } });
     const github = githubPlugin({ api: simApi(file), prs: simPrFetch(file) });
     new Engine({
+      seams: testSeams(),
       config: testConfig(),
       offline: true,
       plugins: [triagePlugin(), github],

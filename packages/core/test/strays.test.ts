@@ -17,7 +17,7 @@ import {
 import { AgentState, Kind, SessionKind, TaskStatus } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig, config } from "./support/helpers";
-import { useMux, useStrays } from "./support/seams";
+import { testSeams, useMux, useStrays } from "./support/seams";
 
 let fake: FakeMux;
 let engine: Engine;
@@ -43,7 +43,7 @@ beforeEach(() => {
   fake = new FakeMux();
   useMux(fake);
   useStrays(source);
-  engine = new Engine({ config: testConfig() });
+  engine = new Engine({ seams: testSeams(), config: testConfig() });
   claudes = [];
   dead.clear();
 });

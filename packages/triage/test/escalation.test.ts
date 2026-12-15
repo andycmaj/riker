@@ -24,7 +24,7 @@ import {
   freshHome,
   testConfig,
 } from "@riker/core/test/support/helpers";
-import { useMux } from "@riker/core/test/support/seams";
+import { testSeams, useMux } from "@riker/core/test/support/seams";
 
 let n = 0;
 function gh(
@@ -177,6 +177,7 @@ describe("work no rule names is held for you", () => {
   test("m makes the task its verdict describes, and it leaves needs-you", async () => {
     useMux(new FakeMux());
     const engine = new Engine({
+      seams: testSeams(),
       config: testConfig(),
       plugins: [triagePlugin()],
     });

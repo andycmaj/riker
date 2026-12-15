@@ -34,6 +34,7 @@ import {
 } from "../src/types";
 import { config, fakeBrain, freshHome } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { testSeams } from "./support/seams";
 
 const NOW = frozenClock();
 
@@ -123,7 +124,10 @@ describe("recording spend", () => {
               : DONE,
       { costUsd: 0.1 },
     );
-    const pool = new AgentPool({ config: fixedConfig(capped(100)) });
+    const pool = new AgentPool({
+      seams: testSeams(),
+      config: fixedConfig(capped(100)),
+    });
     await pool.request(general, "x", "owner");
     await pool.request(home.id, "x", "owner");
     await runAdvisor(config(), NOW, true);
@@ -257,7 +261,10 @@ describe("a resumed session's turns", () => {
   test("Home's resumed turns cost what they added, so the cap holds off", async () => {
     const home = store.homeTask();
     fakeBrain(() => DONE, { costUsd: runningTotals([60, 0.4, 0.5]) });
-    const pool = new AgentPool({ config: fixedConfig(capped(25)) });
+    const pool = new AgentPool({
+      seams: testSeams(),
+      config: fixedConfig(capped(25)),
+    });
     // A session that already cost $60 before today's turns (claude says so
     // on its first resume): the first turn is $60, the next two are small.
     for (const words of ["what is open?", "and now?", "thanks"]) {
@@ -281,7 +288,10 @@ describe("a resumed session's turns", () => {
   test("a general task's resumed turns too", async () => {
     const t = chatTask();
     fakeBrain(() => DONE, { costUsd: runningTotals([0.2, 0.05]) });
-    const pool = new AgentPool({ config: fixedConfig(capped(100)) });
+    const pool = new AgentPool({
+      seams: testSeams(),
+      config: fixedConfig(capped(100)),
+    });
     await pool.request(t, "x", "owner");
     store.addTurn({
       taskId: t,
@@ -455,7 +465,7 @@ describe("the daily cap", () => {
     const calls = fakeBrain(() => DONE);
     recordSpend({ role: SpendRole.general }, null, { costUsd: 2 });
     const source = fixedConfig(capped(1));
-    const pool = new AgentPool({ config: source });
+    const pool = new AgentPool({ seams: testSeams(), config: source });
     expect(pool.request(augs, "autostart", "riker")).toBeNull();
     const held = store.getTask(augs)!;
     expect(held.agent_state).toBe(AgentState.queued);
@@ -478,7 +488,10 @@ describe("the daily cap", () => {
     const t = chatTask();
     fakeBrain(() => DONE);
     recordSpend({ role: SpendRole.general }, null, { costUsd: 500 });
-    const pool = new AgentPool({ config: fixedConfig(capped(1, false)) });
+    const pool = new AgentPool({
+      seams: testSeams(),
+      config: fixedConfig(capped(1, false)),
+    });
     expect(pool.request(t, "autostart", "riker")).not.toBeNull();
   });
 
@@ -487,6 +500,7 @@ describe("the daily cap", () => {
     fakeBrain(() => DONE);
     recordSpend({ role: SpendRole.general }, null, { costUsd: 2 });
     const pool = new AgentPool({
+      seams: testSeams(),
       config: fixedConfig({ ...capped(1), maxActiveAgents: 1 }),
     });
     expect(pool.request(chat, "autostart", "riker")).toBeNull();
@@ -525,7 +539,10 @@ describe("what a turn re-sends", () => {
   test("a resumed general turn sends only what came since its last answer", async () => {
     const t = chatTask();
     const calls = fakeBrain(() => DONE);
-    const pool = new AgentPool({ config: fixedConfig(capped(100)) });
+    const pool = new AgentPool({
+      seams: testSeams(),
+      config: fixedConfig(capped(100)),
+    });
     await pool.request(t, "first", "owner");
     store.addTurn({
       taskId: t,

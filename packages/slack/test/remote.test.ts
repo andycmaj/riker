@@ -33,7 +33,7 @@ import {
 } from "@riker/core/types";
 import { freshHome, testConfig } from "@riker/core/test/support/helpers";
 import { frozenClock } from "@riker/core/test/support/clock";
-import { useBrain } from "@riker/core/test/support/seams";
+import { testSeams, useBrain } from "@riker/core/test/support/seams";
 
 const NOW = frozenClock();
 
@@ -120,6 +120,7 @@ beforeEach(async () => {
   ran = [];
   // The Slack plugin's hold, without its pollers: this test drives a Remote.
   engine = new Engine({
+    seams: testSeams(),
     config: testConfig(),
     plugins: [{ name: "slack", guards: [confirmGuard] }],
   });

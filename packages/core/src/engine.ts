@@ -37,6 +37,7 @@ import { count, measure, perfStart } from "./perf";
 import { holdForStart, recoverAtBoot } from "./lifecycle";
 import { drainMoves, runMove, type MoveOutcome } from "./moves";
 import * as projects from "./projects";
+import type { Seams } from "./seams";
 import * as store from "./store";
 import { ActionEvent } from "./task-actions";
 import { settleStaleTurns } from "./turn-check";
@@ -76,6 +77,9 @@ export interface EngineOptions {
   // config.json for a real Riker, fixedConfig for tests and the fixture day.
   // Everything the engine owns reads it through this, never a global.
   config: ConfigSource;
+  // What it reaches outside Riker through (core/seams.ts), handed to
+  // everything it owns.
+  seams: Seams;
   // Fixture mode: no pollers, no Advisor clock.
   offline?: boolean;
   // Replaces the coding agent's command line (fixture mode's fake claude).
@@ -168,9 +172,10 @@ export class Engine {
       names.add(c.name);
       this.status = { ...this.status, [c.name]: off("not started") };
     }
-    const drafts = Drafts.of(plugins);
+    const drafts = Drafts.of(plugins, options.seams);
     this.pool = new AgentPool({
       config,
+      seams: options.seams,
       drafts,
       assistantLines: (c) => plugins.flatMap((p) => p.assistant?.(c) ?? []),
     });

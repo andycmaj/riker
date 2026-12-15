@@ -14,7 +14,12 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { AgentPool } from "../src/agents";
 import { removeAtExit, scratchHome } from "../src/scratch-home";
-import { claudeBrain, setBrain, type BrainResult } from "../src/brain";
+import {
+  claudeBrain,
+  setBrain,
+  type Brain,
+  type BrainResult,
+} from "../src/brain";
 import { DEFAULT_CONFIG, fixedConfig } from "../src/config";
 import { openDb, useDb } from "../src/db";
 import { ensureDocs } from "../src/docs";
@@ -22,6 +27,7 @@ import { Engine } from "../src/engine";
 import { simpleAsk } from "../src/home-model";
 import { setMux } from "../src/mux";
 import { paths } from "../src/paths";
+import { liveSeams } from "../src/seams";
 import { setToolsEntry } from "../src/self";
 import * as store from "../src/store";
 import {
@@ -56,7 +62,8 @@ const { values, positionals } = parseArgs({
 const asks = positionals.length ? positionals : SAMPLE;
 const models = values.models!.split(",");
 
-setToolsEntry(resolve(import.meta.dir, "../../cli/src/riker-tools.ts"));
+const TOOLS = resolve(import.meta.dir, "../../cli/src/riker-tools.ts");
+setToolsEntry(TOOLS);
 setMux(new FakeMux());
 
 function seed(): void {
@@ -145,7 +152,7 @@ async function once(model: string, ask: string): Promise<Run> {
     spend: { capEnabled: false, dailyUsd: 0 },
   });
   let seen: BrainResult | null = null;
-  setBrain(async (call) => {
+  const brain: Brain = async (call) => {
     if (call.spend?.role !== SpendRole.assistant) {
       return {
         text: "on it",
@@ -157,8 +164,10 @@ async function once(model: string, ask: string): Promise<Run> {
     }
     seen = await claudeBrain(call);
     return seen;
-  });
-  const engine = new Engine({ config });
+  };
+  setBrain(brain);
+  const seams = liveSeams({ mux: new FakeMux(), toolsEntry: TOOLS, brain });
+  const engine = new Engine({ config, seams });
   const drain = setInterval(() => void engine.drainMoves(), 100);
   const home = store.homeTask();
   store.addTurn({
@@ -169,7 +178,7 @@ async function once(model: string, ask: string): Promise<Run> {
   });
   const simple = simpleAsk(store.turnsForTask(home.id));
   try {
-    await new AgentPool({ config }).request(
+    await new AgentPool({ config, seams }).request(
       home.id,
       "the owner typed",
       "owner",

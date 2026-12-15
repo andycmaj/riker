@@ -4,7 +4,7 @@ import { readFolds, writeFolds } from "../src/rail";
 import * as store from "../src/store";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 let engine: Engine;
 
@@ -12,14 +12,15 @@ beforeEach(() => {
   freshHome({ repos: {} });
   fakeBrain(() => null);
   useMux(new FakeMux());
-  engine = new Engine({ config: testConfig() });
+  engine = new Engine({ seams: testSeams(), config: testConfig() });
 });
 
 const project = (name: string) =>
   store.createProject({ name, tmuxSession: name });
 
 // A restart is a new desk over the same database.
-const restart = () => new Engine({ config: testConfig() }).desk;
+const restart = () =>
+  new Engine({ seams: testSeams(), config: testConfig() }).desk;
 
 describe("the rail's folded projects outlive a restart", () => {
   test("a folded project comes back folded, the others open", () => {

@@ -16,7 +16,8 @@ import {
   type LoadEmbedder,
 } from "../../src/embed";
 import { setMux, type Mux } from "../../src/mux";
-import { setSender, type Sender as SenderFn } from "../../src/outbound";
+import type { Sender as SenderFn } from "../../src/outbound";
+import type { Seams } from "../../src/seams";
 import { setToolsEntry } from "../../src/self";
 import {
   setStrayFinder,
@@ -52,11 +53,33 @@ const noMux = new Proxy({} as Mux, {
 
 const noStrays = (): Source => refuse("stray source", "useStrays()");
 
+// One object for the whole run, its fields put back before each test: an
+// engine a file made earlier still reads this test's fakes.
+const seams: { -readonly [K in keyof Seams]: Seams[K] } = {
+  brain: noBrain,
+  mux: noMux,
+  sender: null,
+  embedder: fixedEmbedder(null),
+  strays: noStrays,
+  toolsEntry: TOOLS_ENTRY,
+};
+
+// What an engine, a pool or a function under test is handed: the seams as
+// this test set them.
+export function testSeams(): Seams {
+  return seams;
+}
+
 export function resetSeams(): void {
   refused.length = 0;
+  seams.brain = noBrain;
+  seams.mux = noMux;
+  seams.sender = null;
+  seams.embedder = fixedEmbedder(null);
+  seams.strays = noStrays;
+  seams.toolsEntry = TOOLS_ENTRY;
   setBrain(noBrain);
   setMux(noMux);
-  setSender(null);
   setEmbedderLoad(fixedEmbedder(null));
   setStrayFinder(noStrays);
   setToolsEntry(TOOLS_ENTRY);
@@ -68,34 +91,39 @@ export function refusedCalls(): readonly string[] {
 }
 
 export function useBrain(brain: Brain): Brain {
+  seams.brain = brain;
   setBrain(brain);
   return brain;
 }
 
 export function useMux<M extends Mux>(mux: M): M {
+  seams.mux = mux;
   setMux(mux);
   return mux;
 }
 
 // null: drafts go out through the plugin whose kind they are.
 export function useSender(sender: SenderFn | null): void {
-  setSender(sender);
+  seams.sender = sender;
 }
 
 // null: no model, keyword search only.
 export function useEmbedder(embedder: EmbedderImpl | null): void {
-  setEmbedderLoad(fixedEmbedder(embedder));
+  useEmbedderLoad(fixedEmbedder(embedder));
 }
 
 export function useEmbedderLoad(load: LoadEmbedder): void {
+  seams.embedder = load;
   setEmbedderLoad(load);
 }
 
 export function useStrays(source: Source): Source {
+  seams.strays = () => source;
   setStraySource(source);
   return source;
 }
 
 export function useToolsEntry(path: string | null): void {
+  seams.toolsEntry = path ?? "";
   setToolsEntry(path);
 }

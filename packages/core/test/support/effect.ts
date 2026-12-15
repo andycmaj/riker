@@ -32,7 +32,9 @@ const clockAt = (at: Date) =>
 // FakeMux, set for the body and put back after.
 export function engineTest(
   mux: MuxImpl,
-  options: Omit<EngineOptions, "config" | "runner"> = { offline: true },
+  options: Omit<EngineOptions, "config" | "seams" | "runner"> = {
+    offline: true,
+  },
   at: Date = TEST_NOW,
 ) {
   return engineLayer(options).pipe(

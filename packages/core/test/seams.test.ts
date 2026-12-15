@@ -22,12 +22,17 @@ import {
   ToolsEntry,
 } from "../src/engine-layer";
 import { mux, TmuxMux, timedMux } from "../src/mux";
-import { currentSender, type Sender as SenderFn } from "../src/outbound";
 import { currentToolsEntry, toolsEntry } from "../src/self";
 import { currentStrayFinder, findStrays } from "../src/strays";
 import { FakeMux } from "./support/fake-mux";
-import { freshHome, testConfig } from "./support/helpers";
-import { refusedCalls, resetSeams, TOOLS_ENTRY, useMux } from "./support/seams";
+import { fakeBrain, freshHome, testConfig } from "./support/helpers";
+import {
+  refusedCalls,
+  resetSeams,
+  testSeams,
+  TOOLS_ENTRY,
+  useMux,
+} from "./support/seams";
 
 const ROOT = join(import.meta.dir, "../../..");
 
@@ -50,7 +55,6 @@ describe("a seam's layer", () => {
   test("puts its impl in place for its scope and the old one back", async () => {
     const brain: BrainFn = () => Promise.reject(new Error("unused"));
     const fake = new FakeMux();
-    const send: SenderFn = () => Promise.resolve("sent");
     const load = () => Promise.resolve(null);
     const finder = () => ({
       claudes: () => [],
@@ -66,7 +70,6 @@ describe("a seam's layer", () => {
     const before = {
       brain: currentBrain(),
       mux: mux(),
-      sender: currentSender(),
       finder: currentStrayFinder(),
       entry: currentToolsEntry(),
     };
@@ -74,7 +77,6 @@ describe("a seam's layer", () => {
       Layer.mergeAll(
         Brain.layer(brain),
         Mux.layer(fake),
-        Sender.layer(send),
         Embedder.layer(load),
         StraySource.layer(finder),
         ToolsEntry.layer("/elsewhere/riker-tools.ts"),
@@ -82,7 +84,6 @@ describe("a seam's layer", () => {
       () => ({
         brain: currentBrain(),
         mux: mux(),
-        sender: currentSender(),
         swapped: embedderSwapped(),
         finder: currentStrayFinder(),
         entry: toolsEntry(),
@@ -91,14 +92,12 @@ describe("a seam's layer", () => {
     expect(inside).toEqual({
       brain,
       mux: fake,
-      sender: send,
       swapped: true,
       finder,
       entry: "/elsewhere/riker-tools.ts",
     });
     expect(currentBrain()).toBe(before.brain);
     expect(mux()).toBe(before.mux);
-    expect(currentSender()).toBe(before.sender);
     expect(currentStrayFinder()).toBe(before.finder);
     expect(currentToolsEntry()).toBe(before.entry);
     expect(await embedder()).toBeNull();
@@ -133,6 +132,39 @@ describe("a seam's layer", () => {
 });
 
 describe("the engine's layer", () => {
+  test("hands the engine its seams: a draft goes out through its Sender", async () => {
+    useMux(new FakeMux());
+    fakeBrain(() => null);
+    const sent: string[] = [];
+    const seams = Layer.mergeAll(
+      Config.layer(testConfig()),
+      Db.live,
+      Brain.live,
+      Mux.live,
+      Sender.layer((action) => {
+        sent.push(action.type);
+        return Promise.resolve("sent by the layer's sender");
+      }),
+      Embedder.live,
+      StraySource.live,
+      ToolsEntry.live,
+    );
+    const receipt = await Effect.runPromise(
+      Effect.gen(function* () {
+        const { engine } = yield* Engine;
+        return yield* Effect.promise(() =>
+          engine.desk.drafts.send({ type: "note" }, testConfig().get()),
+        );
+      }).pipe(
+        Effect.provide(
+          engineLayer({ offline: true }).pipe(Layer.provide(seams)),
+        ),
+      ),
+    );
+    expect(receipt).toBe("sent by the layer's sender");
+    expect(sent).toEqual(["note"]);
+  });
+
   test("needs every seam: one left out does not type-check", () => {
     const allButSender = Layer.mergeAll(
       Config.layer(testConfig()),
@@ -166,7 +198,7 @@ describe("a test's seams", () => {
 
   test("start with no embedder, no sender and the real riker-tools", async () => {
     expect(await embedder()).toBeNull();
-    expect(currentSender()).toBeNull();
+    expect(testSeams().sender).toBeNull();
     expect(toolsEntry()).toBe(TOOLS_ENTRY);
   });
 

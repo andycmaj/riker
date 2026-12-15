@@ -16,7 +16,7 @@ import {
   freshHome,
   testConfig,
 } from "@riker/core/test/support/helpers";
-import { useMux } from "@riker/core/test/support/seams";
+import { testSeams, useMux } from "@riker/core/test/support/seams";
 
 const T0 = Date.UTC(2026, 10, 5, 10, 0);
 
@@ -59,6 +59,7 @@ beforeEach(() => {
   freshHome();
   useMux(new FakeMux());
   engine = new Engine({
+    seams: testSeams(),
     config: testConfig(),
     plugins: [triagePlugin()],
     offline: true,

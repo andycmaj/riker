@@ -17,13 +17,19 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { AgentPool } from "../src/agents";
 import { removeAtExit, scratchHome } from "../src/scratch-home";
-import { claudeBrain, setBrain, type BrainResult } from "../src/brain";
+import {
+  claudeBrain,
+  setBrain,
+  type Brain,
+  type BrainResult,
+} from "../src/brain";
 import { DEFAULT_CONFIG, fixedConfig } from "../src/config";
 import { openDb, useDb } from "../src/db";
 import { ensureDocs } from "../src/docs";
 import { Engine } from "../src/engine";
 import { setMux } from "../src/mux";
 import { paths } from "../src/paths";
+import { liveSeams } from "../src/seams";
 import { setToolsEntry } from "../src/self";
 import * as store from "../src/store";
 import { Kind, SpendRole, TurnRole } from "../src/types";
@@ -51,7 +57,8 @@ const { values, positionals } = parseArgs({
 const asks = positionals.length ? positionals : SAMPLE;
 const grants = values.grants ? values.grants.split(",") : [];
 
-setToolsEntry(resolve(import.meta.dir, "../../cli/src/riker-tools.ts"));
+const TOOLS = resolve(import.meta.dir, "../../cli/src/riker-tools.ts");
+setToolsEntry(TOOLS);
 setMux(new FakeMux());
 
 process.env.RIKER_HOME = scratchHome("riker-home-bench-");
@@ -95,7 +102,7 @@ const config = fixedConfig({
 let seen: BrainResult | null = null;
 let model = "";
 let resumed = false;
-setBrain(async (call) => {
+const brain: Brain = async (call) => {
   if (call.spend?.role !== SpendRole.assistant) {
     return {
       text: "on it",
@@ -112,7 +119,9 @@ setBrain(async (call) => {
   resumed = Boolean(call.resume);
   seen = await claudeBrain(call);
   return seen;
-});
+};
+setBrain(brain);
+const seams = liveSeams({ mux: new FakeMux(), toolsEntry: TOOLS, brain });
 
 interface Run {
   ask: string;
@@ -129,8 +138,8 @@ interface Run {
   answer: string;
 }
 
-const engine = new Engine({ config });
-const pool = new AgentPool({ config });
+const engine = new Engine({ config, seams });
+const pool = new AgentPool({ config, seams });
 const home = store.homeTask();
 const runs: Run[] = [];
 for (const ask of asks) {

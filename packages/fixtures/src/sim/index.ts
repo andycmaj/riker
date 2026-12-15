@@ -12,7 +12,6 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   claudeBrain,
-  setBrain,
   type BrainCall,
   type BrainResult,
 } from "@riker/core/brain";
@@ -23,15 +22,16 @@ import { ensureDocs } from "@riker/core/docs";
 import { Engine } from "@riker/core/engine";
 import { configureLog, logger } from "@riker/core/log";
 import {
-  setMux,
+  timedMux,
   TmuxMux,
   type MadeWorktree,
   type Worktree,
 } from "@riker/core/mux";
-import { setSender } from "@riker/core/outbound";
+import type { Sender } from "@riker/core/outbound";
 import { taskPr } from "@riker/core/pr";
 import { setGuidePrReviews } from "@riker/core/run-action";
 import { paths } from "@riker/core/paths";
+import { liveSeams } from "@riker/core/seams";
 import { DEMO_AGENT_SUBCOMMAND, scriptArgv } from "@riker/core/self";
 import * as store from "@riker/core/store";
 import { Kind, SpendRole, type TaskRow } from "@riker/core/types";
@@ -191,14 +191,11 @@ export function installSim(opts: SimOptions): {
     log: { enabled: true, level: "info" },
   });
   configureLog(() => config.get().log);
-  setMux(new SimMux(config.get().tmuxSocket, file));
+  const tmux = timedMux(new SimMux(config.get().tmuxSocket, file));
   // Its PRs are not on GitHub: a review opens on the worktree, not the PR.
   setGuidePrReviews(false);
-  if (!haiku) {
-    setBrain(simBrain);
-  }
   // Send lands on the sim's GitHub as the owner's own doing.
-  setSender(async (draft) => {
+  const sender: Sender = async (draft) => {
     if (draft.type !== "github_comment") {
       return "the sim has no Slack: nothing was sent";
     }
@@ -229,6 +226,11 @@ export function installSim(opts: SimOptions): {
       return said.join("; ");
     })();
     return `sim: ${done}`;
+  };
+  const seams = liveSeams({
+    mux: tmux,
+    brain: haiku ? claudeBrain : simBrain,
+    sender,
   });
   const fake = fileURLToPath(new URL("../fake-claude.ts", import.meta.url));
   const github = githubPlugin({
@@ -239,6 +241,7 @@ export function installSim(opts: SimOptions): {
   });
   const engine = new Engine({
     config,
+    seams,
     noWorktrees: true,
     plugins: [triagePlugin(), github, slackPlugin()],
     launchOverride: (task, launch) => {

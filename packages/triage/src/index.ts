@@ -9,8 +9,8 @@ import { triageNext } from "./worker";
 export function triageJudge(): Triage {
   return {
     arrived: (message) => void linkByBranch(message),
-    next: (config) => triageNext({ config }),
-    again: (message, config) => triage(message, { config }),
+    next: (seams, config) => triageNext({ seams, config }),
+    again: (seams, message, config) => triage(message, { seams, config }),
     fromHeld: (message, config) => {
       const answer = heldVerdict(message.id);
       return answer ? taskFromHeld(message, answer, config) : null;

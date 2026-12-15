@@ -21,7 +21,7 @@ import * as store from "../src/store";
 import { Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
-import { useBrain, useMux } from "./support/seams";
+import { testSeams, useBrain, useMux } from "./support/seams";
 
 const pr = {
   repo: "acme/api",
@@ -309,6 +309,7 @@ describe("the guide on a PR pushed to since its worktree was made", () => {
       ...(head ? { head } : {}),
     };
     const engine = new Engine({
+      seams: testSeams(),
       config: testConfig(),
       plugins: [{ name: "gh", reviews: source }],
     });

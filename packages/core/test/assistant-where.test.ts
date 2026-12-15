@@ -9,7 +9,7 @@ import {
 import * as store from "../src/store";
 import { Kind, TurnRole } from "../src/types";
 import { freshHome, withLimit } from "./support/helpers";
-import { useBrain } from "./support/seams";
+import { testSeams, useBrain } from "./support/seams";
 
 let calls: BrainCall[];
 
@@ -131,7 +131,7 @@ describe("Where things stand", () => {
 
   test("the pool sends the picture once per session, then what moved", async () => {
     const home = store.homeTask();
-    const pool = new AgentPool({ config: withLimit(4) });
+    const pool = new AgentPool({ seams: testSeams(), config: withLimit(4) });
     say(home.id, "first");
     await pool.request(home.id, "typed", "owner");
     expect(calls[0].prompt).toContain("Open work: 0 tasks");

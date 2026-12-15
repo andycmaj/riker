@@ -12,6 +12,7 @@ import {
   type TaskRow,
 } from "../src/types";
 import { config, fakeBrain, freshHome } from "./support/helpers";
+import { testSeams } from "./support/seams";
 
 let task: TaskRow;
 beforeEach(() => {
@@ -102,7 +103,7 @@ describe("asking a model", () => {
     const asker = new NextStepAsker();
     note("PR 7 is up");
     const before = store.getTask(task.id)!.updated_at;
-    expect(await asker.tick(config())).toBe(1);
+    expect(await asker.tick(testSeams(), config())).toBe(1);
     expect(step()).toBe("next: Review PR 7");
     expect(store.getTask(task.id)!.updated_at).toBe(before);
     expect(calls[0].spend).toEqual({
@@ -112,25 +113,25 @@ describe("asking a model", () => {
 
     // Other writes to the task, and a restart, ask nothing.
     store.updateTask(task.id, { title: "Retry sends" });
-    expect(await asker.tick(config())).toBe(0);
-    expect(await new NextStepAsker().tick(config())).toBe(0);
+    expect(await asker.tick(testSeams(), config())).toBe(0);
+    expect(await new NextStepAsker().tick(testSeams(), config())).toBe(0);
 
     // Something new makes the answer stale until it is asked again.
     note("PR 7 has conflicts");
     expect(step()).toBeNull();
-    expect(await asker.tick(config())).toBe(1);
+    expect(await asker.tick(testSeams(), config())).toBe(1);
     expect(calls).toHaveLength(2);
   });
 
   test("not when something written says it, nothing is, or its agent works", async () => {
     const calls = fakeBrain(() => ({ next: "x" }));
     const asker = new NextStepAsker();
-    expect(await asker.tick(config())).toBe(0);
+    expect(await asker.tick(testSeams(), config())).toBe(0);
     writeUp("Merge PR 7");
-    expect(await asker.tick(config())).toBe(0);
+    expect(await asker.tick(testSeams(), config())).toBe(0);
     writeUp("");
     store.updateTask(task.id, { agent_state: AgentState.working });
-    expect(await asker.tick(config())).toBe(0);
+    expect(await asker.tick(testSeams(), config())).toBe(0);
     expect(calls).toHaveLength(0);
   });
 
@@ -138,17 +139,17 @@ describe("asking a model", () => {
     let calls = fakeBrain(() => ({ next: "" }));
     const asker = new NextStepAsker();
     note("PR 7 is up");
-    await asker.tick(config());
+    await asker.tick(testSeams(), config());
     store.updateTask(task.id, { title: "a" });
-    await asker.tick(config());
+    await asker.tick(testSeams(), config());
     expect(calls).toHaveLength(1);
     expect(step()).toBeNull();
 
     calls = fakeBrain(() => null);
     note("PR 7 moved");
-    await asker.tick(config());
+    await asker.tick(testSeams(), config());
     store.updateTask(task.id, { title: "b" });
-    await asker.tick(config());
+    await asker.tick(testSeams(), config());
     expect(calls).toHaveLength(1);
     expect(step()).toBeNull();
   });

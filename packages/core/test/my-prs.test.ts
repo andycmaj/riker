@@ -35,7 +35,7 @@ import {
 } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 beforeEach(() => {
   freshHome({ repos: {} });
@@ -211,7 +211,7 @@ describe("the PR lens", () => {
 
 describe("a task made from a PR in the lens", () => {
   test("works on the PR, on its repo and branch, under the repo's one project", () => {
-    const desk = new Engine({ config: testConfig() }).desk;
+    const desk = new Engine({ seams: testSeams(), config: testConfig() }).desk;
     const project = store.createProject({ name: "web", tmuxSession: "web" });
     store.addProjectRepo(project.id, "acme/web");
     const pr = mine("acme/web", 12);
@@ -234,7 +234,7 @@ describe("a task made from a PR in the lens", () => {
   });
 
   test("files no project when the repo is in none, or in several", () => {
-    const desk = new Engine({ config: testConfig() }).desk;
+    const desk = new Engine({ seams: testSeams(), config: testConfig() }).desk;
     for (const name of ["one", "two"]) {
       const p = store.createProject({ name, tmuxSession: name });
       store.addProjectRepo(p.id, "acme/shared");

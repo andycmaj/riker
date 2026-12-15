@@ -32,6 +32,7 @@ import {
 } from "../src/types";
 import { fakeBrain, freshHome, withLimit, config } from "./support/helpers";
 import { advanceClock, frozenClock } from "./support/clock";
+import { testSeams } from "./support/seams";
 
 const NOW = frozenClock();
 
@@ -94,7 +95,11 @@ describe("general agent turns", () => {
       state: "ready",
       action: { kind: "reply", text: "42 seats." },
     }));
-    const pool = new AgentPool({ config: withLimit(4), drafts });
+    const pool = new AgentPool({
+      seams: testSeams(),
+      config: withLimit(4),
+      drafts,
+    });
     await pool.request(taskId, "test", "owner");
     const turn = store.turnsForTask(taskId).at(-1)!;
     expect(turn.role).toBe(TurnRole.agent);
@@ -121,7 +126,11 @@ describe("general agent turns", () => {
       state: "ready",
       action: { kind: "reply", text: `draft ${++n}` },
     }));
-    const pool = new AgentPool({ config: withLimit(4), drafts });
+    const pool = new AgentPool({
+      seams: testSeams(),
+      config: withLimit(4),
+      drafts,
+    });
     await pool.request(taskId, "first", "owner");
     await pool.request(taskId, "second", "owner");
     expect(calls[1].resume).toBe(calls[0].sessionId);
@@ -139,7 +148,11 @@ describe("general agent turns", () => {
       next: "Which licence tier?",
       state: "asking",
     }));
-    await new AgentPool({ config: withLimit(4) }).request(taskId, "x", "owner");
+    await new AgentPool({ seams: testSeams(), config: withLimit(4) }).request(
+      taskId,
+      "x",
+      "owner",
+    );
     const task = store.getTask(taskId)!;
     expect(task.agent_state).toBe(AgentState.waiting);
     expect(task.agent_says).toBe("Which licence tier?");
@@ -148,7 +161,7 @@ describe("general agent turns", () => {
   test("riker-started turns queue past Agents at once; owner-started ones never wait", async () => {
     const ids = [slackTask(), slackTask(), slackTask()];
     fakeBrain(() => ({ about: "a", did: "b", next: "c", state: "done" }));
-    const pool = new AgentPool({ config: withLimit(1) });
+    const pool = new AgentPool({ seams: testSeams(), config: withLimit(1) });
     const first = pool.request(ids[0], "x", "riker");
     expect(pool.request(ids[1], "x", "riker")).toBeNull();
     expect(store.getTask(ids[1])!.agent_state).toBe(AgentState.queued);

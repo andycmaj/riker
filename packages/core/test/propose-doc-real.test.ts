@@ -19,7 +19,7 @@ import { ProposalStatus } from "../src/types";
 import { REAL_JOB } from "./support/doc-fixture";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig, config } from "./support/helpers";
-import { useBrain, useMux } from "./support/seams";
+import { testSeams, useBrain, useMux } from "./support/seams";
 
 describe.skipIf(!process.env.RIKER_REAL_CLAUDE)(
   "propose_doc through real claude",
@@ -36,10 +36,10 @@ describe.skipIf(!process.env.RIKER_REAL_CLAUDE)(
       useDb(openDb(paths.db()));
       useMux(new FakeMux());
       useBrain(claudeBrain);
-      const engine = new Engine({ config: testConfig() });
+      const engine = new Engine({ seams: testSeams(), config: testConfig() });
       const drain = setInterval(() => void engine.drainMoves(), 100);
       try {
-        const result = await think({
+        const result = await think(testSeams(), {
           prompt: [
             "The owner asked you to propose this JOB.md for them, exactly as it is. Hand it in with move propose_doc, then stop:",
             "",

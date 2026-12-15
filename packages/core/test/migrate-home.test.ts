@@ -23,7 +23,7 @@ import { EdgeKind } from "../src/edges";
 import * as store from "../src/store";
 import { Kind, SessionKind, TurnRole } from "../src/types";
 import { freshHome } from "./support/helpers";
-import { useToolsEntry } from "./support/seams";
+import { useToolsCliPath } from "./support/seams";
 
 let root: string;
 let from: string;
@@ -346,7 +346,7 @@ describe.skipIf(!Bun.which("tmux"))("tmux tags", () => {
   });
 
   test("aug's @aug_* tags are copied to @riker_*, and @riker_tools is this Riker's", async () => {
-    useToolsEntry("/riker/packages/cli/src/riker-tools.ts");
+    useToolsCliPath("/riker/packages/cli/src/riker-tools.ts");
     tmux("new-session", "-d", "-s", "aug-misc", "-n", "agent", "sleep 60");
     tmux("set-option", "-t", "aug-misc", "@aug_project", "4");
     tmux("set-option", "-w", "-t", "aug-misc:agent", "@aug_task", "90");

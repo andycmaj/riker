@@ -22,7 +22,7 @@ import {
 } from "../src/gate";
 import { githubPlugin } from "../src/index";
 import { githubSend } from "../src/send";
-import { useMux } from "@riker/core/test/support/seams";
+import { testSeams, useMux } from "@riker/core/test/support/seams";
 
 beforeEach(() => {
   freshHome();
@@ -477,6 +477,7 @@ describe("the poll through the client", () => {
   function engineWith(run: (args: string[]) => Promise<GhRaw>, c = clock()) {
     const github = githubPlugin({ run, clock: c });
     const engine = new Engine({
+      seams: testSeams(),
       config: testConfig(),
       offline: true,
       plugins: [github],

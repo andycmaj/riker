@@ -32,7 +32,7 @@ import {
 import { AgentState, Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome, testConfig } from "./support/helpers";
-import { useBrain, useMux } from "./support/seams";
+import { testSeams, useBrain, useMux } from "./support/seams";
 
 // wt on pr:N checks out the PR's head; here, a real repo on its feature
 // branch, so the guide reads a real diff.
@@ -78,7 +78,7 @@ beforeEach(() => {
 afterEach(() => setGuideTool(null));
 
 function review(repoName = "acme/api", branch = "pr:40") {
-  const engine = new Engine({ config: testConfig() });
+  const engine = new Engine({ seams: testSeams(), config: testConfig() });
   const t = engine.desk.newTask("Review acme/api#40", Kind.coding);
   store.updateTask(t.id, {
     repo: repoName,
@@ -98,7 +98,7 @@ describe("the guide on a review with no worktree", () => {
   });
 
   test("is not offered on a coding task with no repo", () => {
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     const t = engine.desk.newTask("Sketch", Kind.coding);
     expect(
       actionsFor(config(), store.getTask(t.id)!).map((a) => a.name),
@@ -352,6 +352,7 @@ describe("the guide on a PR asked of the owner reads the PR and what changed sin
       };
     });
     const engine = new Engine({
+      seams: testSeams(),
       config: testConfig(),
       plugins: [{ name: "gh", reviews: source }],
     });

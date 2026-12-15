@@ -19,7 +19,7 @@ import * as store from "../src/store";
 import { Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 const pr = {
   repo: "acme/api",
@@ -110,6 +110,7 @@ function asked(head: ReviewSource["head"] | undefined, reviewed = true) {
     ...(head ? { head } : {}),
   };
   const engine = new Engine({
+    seams: testSeams(),
     config: testConfig(),
     plugins: [{ name: "gh", reviews: source }],
   });

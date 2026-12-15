@@ -22,12 +22,12 @@ import {
 import { claudeDir } from "./capabilities";
 import { logger } from "./log";
 import { conversationSwitched } from "./lifecycle";
-import { mux } from "./mux";
 import { CMD, envName, LEGACY, legacyOption, option } from "./brand";
 import { ensureHome, homeAliases, paths } from "./paths";
 import { toolsArgv, shellQuote } from "./self";
 import * as store from "./store";
 import { Channel, Kind, SessionKind, TurnRole } from "./types";
+import type { Seams } from "./seams";
 
 const log = logger("adopt");
 
@@ -98,6 +98,7 @@ const STARTS = new Set(["prompt", "tool", "notification"]);
 // Resolves the pane to a task (making one if the window has none) and the
 // claude's session row, then hands off to the ordinary hook path.
 export async function adoptHook(
+  seams: Pick<Seams, "mux">,
   event: string,
   payload: HookPayload,
   paneId: string,
@@ -107,7 +108,7 @@ export async function adoptHook(
   if (!sessionId) {
     return null;
   }
-  const pane = await mux().paneInfo(paneId);
+  const pane = await seams.mux.paneInfo(paneId);
   if (!pane?.projectId) {
     return null;
   }
@@ -140,7 +141,7 @@ export async function adoptHook(
       role: TurnRole.trigger,
       body: `Picked up a claude you started in ${project.name}`,
     });
-    await mux().tagWindow(pane.windowId, task.id);
+    await seams.mux.tagWindow(pane.windowId, task.id);
     taskId = task.id;
     log.info("adopted", {
       task: task.id,
@@ -182,8 +183,11 @@ export async function adoptHook(
 
 // For riker-tools run by hand inside an adopted window: the task comes from
 // the window's tag, the session from its newest live claude.
-export async function paneEnv(paneId: string): Promise<HookEnv | null> {
-  const pane = await mux().paneInfo(paneId);
+export async function paneEnv(
+  seams: Pick<Seams, "mux">,
+  paneId: string,
+): Promise<HookEnv | null> {
+  const pane = await seams.mux.paneInfo(paneId);
   if (!pane?.taskId) {
     return null;
   }

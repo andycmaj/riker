@@ -5,7 +5,6 @@ import { chatMovesHelp } from "../src/agents";
 import { Engine } from "../src/engine";
 import { managerSystem, wakeReason } from "../src/manager";
 import { managerAsker } from "../src/moves";
-import { setMux } from "../src/mux";
 import {
   currentPlan,
   planFile,
@@ -17,6 +16,7 @@ import * as store from "../src/store";
 import { Kind, TaskStatus, TurnRole } from "../src/types";
 import { frozenClock } from "./support/clock";
 import { FakeMux } from "./support/fake-mux";
+import { testSeams, useMux } from "./support/seams";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 
 frozenClock();
@@ -26,8 +26,8 @@ let engine: Engine;
 beforeEach(() => {
   freshHome({ repos: { "acme/api": "/src/api" } });
   fakeBrain(() => null);
-  setMux(new FakeMux());
-  engine = new Engine({ config: testConfig() });
+  useMux(new FakeMux());
+  engine = new Engine({ seams: testSeams(), config: testConfig() });
 });
 
 function project(name = "Billing") {

@@ -42,7 +42,7 @@ import {
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
-import { useBrain, useMux } from "./support/seams";
+import { testSeams, useBrain, useMux } from "./support/seams";
 
 const NOW = frozenClock();
 
@@ -80,7 +80,7 @@ describe("the guide action", () => {
   }
 
   function codingTask(worktree: string) {
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     const t = engine.desk.newTask("Add div", Kind.coding);
     store.updateTask(t.id, { worktree });
     return { engine, task: store.getTask(t.id)! };
@@ -270,6 +270,7 @@ describe("the guide action", () => {
     const { engine, task } = codingTask(dir);
     const config = engine.desk.config();
     const run = startAction(
+      testSeams(),
       config,
       task,
       actionNamed(config, "guide")!,
@@ -613,6 +614,7 @@ describe("the guide action", () => {
       brain: { ...base.brain, agentModel: "haiku" },
     };
     const first = startAction(
+      testSeams(),
       agentHaiku,
       task,
       actionNamed(agentHaiku, "guide")!,
@@ -624,6 +626,7 @@ describe("the guide action", () => {
     expect((await first.done).ok).toBe(true);
     const deployment = { ...base, actions: { guide: { model: "opus" } } };
     const second = startAction(
+      testSeams(),
       deployment,
       task,
       actionNamed(deployment, "guide")!,
@@ -660,6 +663,7 @@ describe("the guide action", () => {
     };
     expect(actionNamed(config, "guide")!.batchChars).toBe(10);
     const run = startAction(
+      testSeams(),
       config,
       task,
       actionNamed(config, "guide")!,
@@ -696,6 +700,7 @@ describe("the guide action", () => {
     });
     const config = engine.desk.config();
     const run = startAction(
+      testSeams(),
       config,
       task,
       actionNamed(config, "guide")!,

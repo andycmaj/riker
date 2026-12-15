@@ -163,6 +163,7 @@ import {
 } from "./journal";
 import { editStory, pin, storyMarkdown, undoStory } from "./story";
 import { errorMessage, logger } from "./log";
+import { plainRunner, type Runner } from "./runner";
 
 export { NoJump, type Jump } from "./projects";
 
@@ -182,6 +183,8 @@ const RAIL_FOLDS = "rail.folded";
 
 export interface DeskOptions {
   drivers: Drivers;
+  // Times the start hold; plain setTimeout unless the engine's is given.
+  runner?: Runner;
   config: ConfigSource;
   // Fixture mode never touches your real settings (the hooks offer).
   offline?: boolean;
@@ -204,8 +207,11 @@ function startedBy(by: string): string {
 export class Desk {
   readonly drafts: Drafts;
 
+  private readonly runner: Runner;
+
   constructor(private options: DeskOptions) {
     this.drafts = options.drafts ?? new Drafts();
+    this.runner = options.runner ?? plainRunner();
   }
 
   private learnedNotice = (line: string) => this.options.onLearned?.(line);
@@ -647,7 +653,7 @@ export class Desk {
     const token = Symbol(String(taskId));
     let release!: (r: StartResult) => void;
     const done = new Promise<StartResult>((r) => (release = r));
-    let hold: ReturnType<typeof setTimeout> | undefined;
+    let cancelHold = (): void => {};
     const clear = () => {
       if (this.starting.get(taskId)?.token === token) {
         this.starting.delete(taskId);
@@ -658,7 +664,7 @@ export class Desk {
     try {
       this.starting.set(taskId, { token, done });
       this.startingChanged();
-      hold = setTimeout(() => {
+      cancelHold = this.runner.after(this.startHoldMs, () => {
         if (this.starting.get(taskId)?.token === token) {
           log.warn("start hold let go", {
             task: taskId,
@@ -666,11 +672,11 @@ export class Desk {
           });
           clear();
         }
-      }, this.startHoldMs);
+      });
       result = await run();
       return result;
     } finally {
-      clearTimeout(hold);
+      cancelHold();
       clear();
       release(result);
     }

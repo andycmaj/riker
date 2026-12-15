@@ -8,6 +8,10 @@ import { Engine } from "../src/engine";
 import { transcript } from "../src/transcript";
 import { freshHome, withLimit, testConfig, config } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { engineTest, runEngine } from "./support/effect";
+import { FakeMux } from "./support/fake-mux";
+import { Effect } from "effect";
+import { Engine as EngineService } from "../src/engine-layer";
 
 const NOW = frozenClock();
 
@@ -120,14 +124,18 @@ describe("Home", () => {
     expect(calls[1].prompt).not.toContain("first question");
   });
 
-  test("Start on Home does nothing: the Assistant answers only what you say", async () => {
-    const { Engine } = await import("../src/engine");
-    const home = store.homeTask();
-    void new Engine({ config: testConfig() }).desk.startAgent(home.id);
-    await Bun.sleep(10);
-    expect(calls).toHaveLength(0);
-    expect(store.turnsForTask(home.id)).toHaveLength(0);
-  });
+  test("Start on Home does nothing: the Assistant answers only what you say", () =>
+    runEngine(
+      engineTest(new FakeMux()),
+      Effect.gen(function* () {
+        const { engine, idle, spawn } = yield* EngineService;
+        const home = store.homeTask();
+        spawn("start home", () => engine.desk.startAgent(home.id));
+        yield* idle;
+        expect(calls).toHaveLength(0);
+        expect(store.turnsForTask(home.id)).toHaveLength(0);
+      }),
+    ));
 
   test("a general agent's tools know which task is asking", async () => {
     const task = store.createTask({

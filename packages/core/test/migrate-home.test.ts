@@ -19,11 +19,11 @@ import { join } from "node:path";
 import { openDb, useDb } from "../src/db";
 import { migrateHome, planHomeMigration } from "../src/migrate-home";
 import { TmuxMux } from "../src/mux";
-import { setToolsEntry, toolsEntry } from "../src/self";
 import { EdgeKind } from "../src/edges";
 import * as store from "../src/store";
 import { Kind, SessionKind, TurnRole } from "../src/types";
 import { freshHome } from "./support/helpers";
+import { useToolsEntry } from "./support/seams";
 
 let root: string;
 let from: string;
@@ -341,16 +341,12 @@ const tmux = (...args: string[]) => {
 };
 
 describe.skipIf(!Bun.which("tmux"))("tmux tags", () => {
-  // The made-up entry below would leak into later files, whose starts refuse a
-  // riker-tools that is not there.
-  const entry = toolsEntry();
   afterAll(() => {
     tmux("kill-server");
-    setToolsEntry(entry);
   });
 
   test("aug's @aug_* tags are copied to @riker_*, and @riker_tools is this Riker's", async () => {
-    setToolsEntry("/riker/packages/cli/src/riker-tools.ts");
+    useToolsEntry("/riker/packages/cli/src/riker-tools.ts");
     tmux("new-session", "-d", "-s", "aug-misc", "-n", "agent", "sleep 60");
     tmux("set-option", "-t", "aug-misc", "@aug_project", "4");
     tmux("set-option", "-w", "-t", "aug-misc:agent", "@aug_task", "90");

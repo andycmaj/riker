@@ -10,7 +10,6 @@ import {
   setMyOpenPrs,
   type MyPr,
 } from "../src/my-prs";
-import { setMux } from "../src/mux";
 import { baseKey, Section, type RailMinePr } from "../src/rail";
 import * as store from "../src/store";
 import {
@@ -25,11 +24,12 @@ import {
 } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
+import { useMux } from "./support/seams";
 
 beforeEach(() => {
   freshHome({ repos: {} });
   fakeBrain(() => null);
-  setMux(new FakeMux());
+  useMux(new FakeMux());
 });
 
 const T0 = Date.parse("2026-12-01T10:00:00Z");

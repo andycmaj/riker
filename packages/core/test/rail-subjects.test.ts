@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { EdgeKind } from "../src/edges";
 import { threadsByTask } from "../src/followed";
-import { setMux } from "../src/mux";
 import { prsByTask } from "../src/pr";
 import {
   buildRail,
@@ -25,12 +24,13 @@ import {
 import { FakeMux } from "./support/fake-mux";
 import { freshHome } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { useMux } from "./support/seams";
 
 const NOW = frozenClock();
 
 beforeEach(() => {
   freshHome();
-  setMux(new FakeMux());
+  useMux(new FakeMux());
 });
 
 const THREAD = "https://acme.slack.com/archives/C1/p1700000000000100";

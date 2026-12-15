@@ -1,17 +1,18 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { Drafts, setSender } from "@riker/core/outbound";
+import { Drafts } from "@riker/core/outbound";
 import * as store from "@riker/core/store";
 import { freshHome } from "@riker/core/test/support/helpers";
 import { Kind } from "@riker/core/types";
 import { slackReply } from "../src/draft";
 import { frozenClock } from "@riker/core/test/support/clock";
+import { useSender } from "@riker/core/test/support/seams";
 
 const NOW = frozenClock();
 
 beforeEach(() => {
   freshHome();
   // The fixture day replaces every sender; another file's may still be set.
-  setSender(null);
+  useSender(null);
 });
 
 function slackTask(meta: Record<string, unknown>) {

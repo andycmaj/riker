@@ -7,7 +7,6 @@ import { db } from "../src/db";
 import { Engine } from "../src/engine";
 import { HELD_FOR_START } from "../src/lifecycle";
 import { managerAsker } from "../src/moves";
-import { setMux } from "../src/mux";
 import {
   HOLD,
   planFile,
@@ -29,6 +28,7 @@ import {
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock, TEST_NOW } from "./support/clock";
+import { useMux } from "./support/seams";
 
 frozenClock();
 
@@ -40,7 +40,7 @@ function setup(maxActiveAgents = 4) {
   freshHome({ repos: { "acme/api": "/src/api" }, maxActiveAgents });
   calls = fakeBrain(() => null);
   fake = new FakeMux();
-  setMux(fake);
+  useMux(fake);
   engine = new Engine({ config: testConfig() });
 }
 

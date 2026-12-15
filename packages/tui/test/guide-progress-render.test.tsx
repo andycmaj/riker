@@ -10,8 +10,9 @@ import {
   bigAnswer,
   bigRepo,
 } from "@riker/code-review-plannotator/test/support/repo";
-import { setBrain, type BrainResult } from "@riker/core/brain";
+import { type BrainResult } from "@riker/core/brain";
 import * as store from "@riker/core/store";
+import { useBrain } from "@riker/core/test/support/seams";
 
 const ID = 6; // CSV import fails on a BOM: a coding task in the demo
 
@@ -38,7 +39,7 @@ test("a guide in batches shows its stage on the rail and the Canvas", async () =
   const waiting: (() => void)[] = [];
   const held = () => new Promise<void>((r) => waiting.push(r));
   const letGo = () => waiting.splice(0).forEach((r) => r());
-  setBrain(async (call): Promise<BrainResult> => {
+  useBrain(async (call): Promise<BrainResult> => {
     await held();
     const job = /job: (.*)$/m.exec(call.prompt)![1]!;
     const text = job.startsWith("notes")

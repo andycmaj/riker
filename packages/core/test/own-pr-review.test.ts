@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { db } from "../src/db";
 import { EdgeKind } from "../src/edges";
 import { putEdge, seeGithub } from "../src/identities";
-import { setMux } from "../src/mux";
 import { claimGithubLogin } from "../src/people";
 import { prsByTask } from "../src/pr";
 import { buildRail } from "../src/rail";
@@ -14,12 +13,13 @@ import { Kind } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { useMux } from "./support/seams";
 
 const NOW = frozenClock();
 
 beforeEach(() => {
   freshHome();
-  setMux(new FakeMux());
+  useMux(new FakeMux());
   claimGithubLogin("andy");
 });
 

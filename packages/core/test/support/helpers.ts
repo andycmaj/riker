@@ -5,7 +5,7 @@ import { openDb, useDb } from "../../src/db";
 import { taskPrStatus } from "../../src/pr";
 import * as store from "../../src/store";
 import type { PrStatusRow } from "../../src/types";
-import { setBrain, type BrainCall, type BrainResult } from "../../src/brain";
+import type { BrainCall, BrainResult } from "../../src/brain";
 import {
   DEFAULT_CONFIG,
   fixedConfig,
@@ -14,6 +14,7 @@ import {
 } from "../../src/config";
 import { ensureDocs } from "../../src/docs";
 import { configureLog } from "../../src/log";
+import { useBrain } from "./seams";
 
 let current: ConfigSource = fixedConfig();
 
@@ -45,7 +46,7 @@ export function fakeBrain(
   opts: { costUsd?: number | ((call: BrainCall) => number) } = {},
 ): BrainCall[] {
   const calls: BrainCall[] = [];
-  setBrain(async (call): Promise<BrainResult> => {
+  useBrain(async (call): Promise<BrainResult> => {
     calls.push(call);
     const structured = answer(call);
     return {

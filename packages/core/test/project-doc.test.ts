@@ -11,7 +11,6 @@ import {
   taskLine,
 } from "../src/lookup";
 import { MOVES } from "../src/moves";
-import { setMux } from "../src/mux";
 import {
   applyProjectDoc,
   parseProjectDoc,
@@ -29,13 +28,14 @@ import {
 import { Kind, TaskStatus } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig, config } from "./support/helpers";
+import { useMux } from "./support/seams";
 
 let engine: Engine;
 
 beforeEach(() => {
   freshHome();
   fakeBrain(() => null);
-  setMux(new FakeMux());
+  useMux(new FakeMux());
   engine = new Engine({ config: testConfig() });
 });
 

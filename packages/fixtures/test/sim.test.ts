@@ -18,7 +18,6 @@ import { join } from "node:path";
 import { Engine } from "@riker/core/engine";
 import { unreadFeedback } from "@riker/core/feedback";
 import { pollGithub } from "@riker/github/ingest";
-import { setMux } from "@riker/core/mux";
 import { prChip, prsByTask, type PrRef } from "@riker/core/pr";
 import { prBatchQuery, prPeople, readPrView } from "@riker/github/pr-status";
 import * as store from "@riker/core/store";
@@ -48,6 +47,7 @@ import {
   testConfig,
 } from "@riker/core/test/support/helpers";
 import { advanceClock, frozenClock } from "@riker/core/test/support/clock";
+import { useMux } from "@riker/core/test/support/seams";
 
 // The sim stamps each event with the clock: one second apart.
 frozenClock();
@@ -99,7 +99,7 @@ async function status(n: number) {
 
 beforeEach(() => {
   freshHome();
-  setMux(new FakeMux());
+  useMux(new FakeMux());
   file = join(process.env.RIKER_HOME ?? "", "sim", "github.json");
 });
 

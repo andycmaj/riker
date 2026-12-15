@@ -10,7 +10,6 @@ import { runMove } from "../src/moves";
 import { prsByTask, reviewedPr } from "../src/pr";
 import { buildRail } from "../src/rail";
 import { mergedReviews } from "../src/review-merge";
-import { setMux } from "../src/mux";
 import * as store from "../src/store";
 import {
   AgentState,
@@ -22,6 +21,7 @@ import {
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { useMux } from "./support/seams";
 
 const NOW = frozenClock();
 const PR = "https://github.com/acme/api/pull/40";
@@ -33,7 +33,7 @@ let engine: Engine;
 beforeEach(() => {
   freshHome({ autostart: false, repos: { "acme/api": "/src/api" } });
   fake = new FakeMux();
-  setMux(fake);
+  useMux(fake);
   engine = new Engine({ config: testConfig() });
 });
 

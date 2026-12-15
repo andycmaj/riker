@@ -3,7 +3,6 @@ import { triagePlugin } from "../src/index";
 import { Database } from "bun:sqlite";
 import { migrate } from "@riker/core/db";
 import { Engine } from "@riker/core/engine";
-import { setMux } from "@riker/core/mux";
 import * as store from "@riker/core/store";
 import { PROJECT_STEP, triage } from "../src/triage";
 import { ideaRow } from "@riker/core/inbox";
@@ -16,6 +15,7 @@ import {
   testConfig,
 } from "@riker/core/test/support/helpers";
 import { frozenClock } from "@riker/core/test/support/clock";
+import { useMux } from "@riker/core/test/support/seams";
 
 const NOW = frozenClock();
 
@@ -208,7 +208,7 @@ describe("re-running triage", () => {
   let engine: Engine;
   beforeEach(() => {
     freshHome();
-    setMux(new FakeMux());
+    useMux(new FakeMux());
     engine = new Engine({ config: testConfig(), plugins: [triagePlugin()] });
   });
 

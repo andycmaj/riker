@@ -13,13 +13,13 @@ import { patchFor } from "@riker/code-review-plannotator/guide";
 import { sh } from "@riker/code-review-plannotator/test/support/repo";
 import { Engine } from "../src/engine";
 import type { MadeWorktree, Worktree } from "../src/mux";
-import { setMux } from "../src/mux";
 import type { PrHead, ReviewSource } from "../src/plugins";
 import { EdgeKind } from "../src/edges";
 import * as store from "../src/store";
 import { Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
+import { useMux } from "./support/seams";
 
 const pr = {
   repo: "acme/api",
@@ -95,7 +95,7 @@ beforeEach(() => {
   freshHome({ autostart: false, repos: { "acme/api": w.mine } });
   mux = new GitWorktrees();
   mux.checkouts.set(w.mine, { kind: "checkout", repos: ["acme/api"] });
-  setMux(mux);
+  useMux(mux);
 });
 
 // What GitHub says the PR's head is: the hub's ref.

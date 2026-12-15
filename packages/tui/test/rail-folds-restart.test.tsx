@@ -10,6 +10,7 @@ import { openDb, useDb } from "@riker/core/db";
 import { Engine } from "@riker/core/engine";
 import { DEFAULT_CONFIG, fixedConfig } from "@riker/core/config";
 import * as store from "@riker/core/store";
+import { testSeams } from "@riker/core/test/support/seams";
 
 let destroy: (() => void) | undefined;
 afterEach(() => {
@@ -25,6 +26,7 @@ afterEach(() => {
 function restarted(): Engine {
   useDb(openDb());
   return new Engine({
+    seams: testSeams(),
     config: fixedConfig({ ...DEFAULT_CONFIG, autostart: false }),
     offline: true,
     noWorktrees: true,

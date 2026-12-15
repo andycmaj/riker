@@ -22,7 +22,6 @@ import {
   repeated,
   toLines,
 } from "@riker/core/digests";
-import { embedder } from "@riker/core/embed";
 import {
   entryText,
   liveVectors,
@@ -61,7 +60,8 @@ import {
   markNotesSeen,
   unreadNotes,
 } from "@riker/core/task-notes";
-import { mux, setMux, socketFromEnv, TmuxMux } from "@riker/core/mux";
+import { socketFromEnv, timedMux, TmuxMux } from "@riker/core/mux";
+import { liveSeams, type Seams } from "@riker/core/seams";
 import { runInPane } from "@riker/core/pane";
 import {
   flushPerf,
@@ -74,13 +74,14 @@ import * as projects from "@riker/core/projects";
 import { repoReport, reportText } from "@riker/core/repos";
 import { reportLines, spendReport } from "@riker/core/spend";
 import * as store from "@riker/core/store";
-import { lastingEntry, setToolsEntry, toolsCommand } from "@riker/core/self";
+import { lastingEntry, setToolsCliPath, toolsCommand } from "@riker/core/self";
 import { MoveStatus, NoteLabel, type KnowledgeRow } from "@riker/core/types";
 import { defaultHome, homeUnmoved, legacyHome } from "@riker/core/paths";
 import { fileURLToPath } from "node:url";
 
 // Run on its own (hooks, agents), riker-tools is its own entry.
-setToolsEntry(lastingEntry(fileURLToPath(import.meta.url)));
+const TOOLS = lastingEntry(fileURLToPath(import.meta.url));
+setToolsCliPath(TOOLS);
 
 // Before riker first starts after the rename, ~/.aug is still aug's: writing
 // would make an empty ~/.riker that the move then refuses to overwrite.
@@ -109,10 +110,15 @@ process.on("exit", () => {
   flushPerf();
 });
 
-// Inside a pane, talk to the tmux server the pane lives on; without $TMUX,
-// the one config names.
-function usePaneServer(): void {
-  setMux(new TmuxMux(socketFromEnv() ?? loadConfig().tmuxSocket));
+// The real seams, made on first use: most commands never touch tmux.
+// Inside a pane, tmux is the server the pane lives on; without $TMUX, the
+// one config names.
+let made: Seams | null = null;
+function seams(): Seams {
+  made ??= liveSeams({
+    mux: timedMux(new TmuxMux(socketFromEnv() ?? loadConfig().tmuxSocket)),
+  });
+  return made;
 }
 
 // A riker-launched agent has its ids in env; a claude you started by hand in
@@ -125,8 +131,7 @@ async function env(): Promise<HookEnv> {
   }
   const pane = process.env.TMUX_PANE;
   if (pane) {
-    usePaneServer();
-    const found = await paneEnv(pane);
+    const found = await paneEnv(seams(), pane);
     if (found) {
       return found;
     }
@@ -144,9 +149,8 @@ async function endedElsewhere(sessionId: string): Promise<boolean> {
   if (!pane) {
     return false;
   }
-  usePaneServer();
   try {
-    return await projects.endedElsewhere(sessionId, pane);
+    return await projects.endedElsewhere(seams(), sessionId, pane);
   } catch {
     return false;
   }
@@ -208,9 +212,8 @@ const adopt = defineCommand({
     if (!pane || envVar("TASK_ID")) {
       return;
     }
-    usePaneServer();
     try {
-      await adoptHook(String(args.event), payload, pane);
+      await adoptHook(seams(), String(args.event), payload, pane);
     } catch (err) {
       // A hook must never break the session it rides on.
       logger("hook").warn("adopt failed", { event: String(args.event), err });
@@ -275,6 +278,7 @@ const done = defineCommand({
     // Worked out before done's write, which cannot wait on the model.
     const filed = task
       ? await filedThisSession(
+          seams(),
           task,
           store.getSession(hookEnv.sessionId),
           toLines(many("learned")).map(redact),
@@ -466,6 +470,7 @@ const knowledgeAdd = defineCommand({
       process.exit(2);
     }
     const close = await similarKnowledge(
+      seams(),
       entryText({ topic: args.topic, title: args.title, body }),
       { exclude: replaces === null ? [] : [replaces] },
     ).catch(() => []);
@@ -506,9 +511,13 @@ const knowledgeSearch = defineCommand({
   },
   args: { query: { type: "positional", required: true } },
   async run({ args }) {
-    const { hits, semantic } = await searchKnowledge(String(args.query), {
-      maxNew: SEARCH_NEW_VECTORS,
-    });
+    const { hits, semantic } = await searchKnowledge(
+      seams(),
+      String(args.query),
+      {
+        maxNew: SEARCH_NEW_VECTORS,
+      },
+    );
     for (const h of hits) {
       console.log(
         `${knowledgeLine(h.entry, h.similarity)}\n  ${h.entry.body.replace(/\n/g, "\n  ")}`,
@@ -538,7 +547,7 @@ const knowledgeRelated = defineCommand({
       console.error(`no Knowledge #${args.id}`);
       process.exit(2);
     }
-    const related = await relatedKnowledge(id);
+    const related = await relatedKnowledge(seams(), id);
     console.log(knowledgeLine(entry));
     for (const m of related) {
       console.log(`  ${knowledgeLine(m.entry, m.similarity)}`);
@@ -556,7 +565,7 @@ const knowledgeIndex = defineCommand({
       "Fetch the local model if missing and make every entry's vector",
   },
   async run() {
-    const e = await embedder({ fetch: true });
+    const e = await seams().embedder({ fetch: true });
     if (!e) {
       console.log("no embedder");
       return;
@@ -729,7 +738,9 @@ const reposList = defineCommand({
   },
   args: { scan: { type: "boolean", description: "look on disk again now" } },
   async run({ args }) {
-    console.log(reportText(await repoReport(loadConfig(), Boolean(args.scan))));
+    console.log(
+      reportText(await repoReport(seams(), loadConfig(), Boolean(args.scan))),
+    );
   },
 });
 
@@ -746,11 +757,10 @@ const statusline = defineCommand({
     let taskId = Number(envVar("TASK_ID"));
     const pane = process.env.TMUX_PANE;
     if (!taskId && pane) {
-      usePaneServer();
       taskId =
         (
-          await mux()
-            .paneInfo(pane)
+          await seams()
+            .mux.paneInfo(pane)
             .catch(() => null)
         )?.taskId ?? 0;
     }
@@ -816,8 +826,7 @@ const pane = defineCommand({
       );
       process.exit(2);
     }
-    usePaneServer();
-    const result = await runInPane({
+    const result = await runInPane(seams(), {
       paneId,
       cwd: args.cwd ?? process.cwd(),
       argv,

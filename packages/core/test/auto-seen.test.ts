@@ -16,7 +16,7 @@ import { AgentState, Kind, type ProjectRow, type TaskRow } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 frozenClock();
 
@@ -28,7 +28,7 @@ beforeEach(() => {
   fakeBrain(() => null);
   fake = new FakeMux();
   useMux(fake);
-  engine = new Engine({ config: testConfig() });
+  engine = new Engine({ seams: testSeams(), config: testConfig() });
 });
 
 const BRIEF =
@@ -136,13 +136,13 @@ describe("seeing auto-start", () => {
     const p = project();
     const a = step(p, "Poll issues");
     plan(p, line(a));
-    expect(await journalTick(config())).toBe(0);
+    expect(await journalTick(testSeams(), config())).toBe(0);
     await engine.autoStartTick();
 
     engine.desk.setAutoStart(p.id, true);
     expect(await engine.autoStartTick()).toEqual([a.id]);
     engine.desk.setAutoStart(p.id, false);
-    await journalTick(config());
+    await journalTick(testSeams(), config());
     const text = readFileSync(journalFile(p), "utf8");
     expect(text).toContain(
       "project  auto-start turned on: the plan starts its next ready step by itself",

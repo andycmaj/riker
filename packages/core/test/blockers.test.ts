@@ -8,7 +8,7 @@ import { Kind, SessionKind, TaskStatus, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 const NOW = frozenClock();
 
@@ -18,7 +18,7 @@ beforeEach(() => {
   freshHome({ repos: {} });
   fakeBrain(() => null);
   useMux(new FakeMux());
-  engine = new Engine({ config: testConfig() });
+  engine = new Engine({ seams: testSeams(), config: testConfig() });
 });
 
 const move = async (verb: string, args: Record<string, string>, by = "you") => {

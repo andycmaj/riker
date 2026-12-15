@@ -10,6 +10,7 @@ import { logger } from "./log";
 import { docsBlock } from "./prompts";
 import { isSlipped } from "./rail";
 import { capReached } from "./spend";
+import type { Seams } from "./seams";
 import * as store from "./store";
 import { IdeaStatus, Kind, SpendRole, TaskStatus, type IdeaRow } from "./types";
 
@@ -179,6 +180,7 @@ export interface AdvisorRun {
 // Unchanged work gets the same ideas back, so the model is asked only when
 // the picture moved (or the owner asked for a run: force).
 export async function runAdvisor(
+  seams: Pick<Seams, "brain">,
   config: RikerConfig,
   at = new Date(),
   force = false,
@@ -194,7 +196,7 @@ export async function runAdvisor(
     return { added: 0, skipped: "daily spend cap reached" };
   }
   const past = pastIdeas(at);
-  const result = await think({
+  const result = await think(seams, {
     prompt: `${picture}\n\nIdeas from the last ${PAST_IDEAS_DAYS} days (and any still open) about open work, with what the owner did with each:\n${pastIdeasBlock(promptIdeas(past))}\n\nToday is ${at.toISOString().slice(0, 10)}.`,
     system: [
       `You are the Advisor in Riker, the owner's work manager. Look at the work and say what is late, slipped, not followed up, or worth bringing up - at most three ideas. Never repeat an idea listed as already said, under any words: one still open is already in the Inbox, one approved is already a task, and one dismissed means the owner does not want it (leave its task alone unless something new happened to it). Fewer is better; zero is fine.`,

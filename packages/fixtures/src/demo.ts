@@ -11,7 +11,7 @@ import { envVar, inAgentEnv } from "@riker/core/brand";
 import { markNoticesSeen } from "@riker/core/notices";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { setBrain, type BrainCall, type BrainResult } from "@riker/core/brain";
+import { type BrainCall, type BrainResult } from "@riker/core/brain";
 import { DEFAULT_CONFIG, fixedConfig } from "@riker/core/config";
 import { localDay } from "@riker/core/rail";
 import { reviewBrief } from "@riker/triage/triage";
@@ -19,8 +19,8 @@ import { openDb, useDb } from "@riker/core/db";
 import { DocName, ensureDocs, readDoc, writeDoc } from "@riker/core/docs";
 import { Engine } from "@riker/core/engine";
 import type { MadeFile } from "@riker/core/files";
-import { setMux, TmuxMux } from "@riker/core/mux";
-import { setSender } from "@riker/core/outbound";
+import { timedMux, TmuxMux } from "@riker/core/mux";
+import { liveSeams, type Seams } from "@riker/core/seams";
 import { defaultHome, paths } from "@riker/core/paths";
 import {
   isScratchHome,
@@ -1162,7 +1162,11 @@ export function useDemoHome(home: string): void {
   }
 }
 
-export function installFixture(name: string): Engine {
+// given: seams a test puts in place of the demo's own.
+export function installFixture(
+  name: string,
+  given: Partial<Seams> = {},
+): Engine {
   if (name !== "demo") {
     throw new Error(`unknown fixture "${name}" (try: demo)`);
   }
@@ -1174,7 +1178,7 @@ export function installFixture(name: string): Engine {
     autostart: false,
     tmuxSocket: "riker-demo",
   });
-  setMux(new TmuxMux(config.get().tmuxSocket));
+  const tmux = timedMux(new TmuxMux(config.get().tmuxSocket));
   ensureDocs();
   if (store.listTasks().length === 0) {
     // A new home: nothing to tell it about upgrading.
@@ -1182,14 +1186,19 @@ export function installFixture(name: string): Engine {
     seedDemo();
     seedSpend();
   }
-  setBrain(demoBrain);
-  setSender(async () => {
-    await sleep(300);
-    return "the demo: nothing was sent (in your own riker this is where it goes)";
+  const seams = liveSeams({
+    mux: tmux,
+    brain: demoBrain,
+    sender: async () => {
+      await sleep(300);
+      return "the demo: nothing was sent (in your own riker this is where it goes)";
+    },
+    ...given,
   });
   const fake = fileURLToPath(new URL("./fake-claude.ts", import.meta.url));
   return new Engine({
     config,
+    seams,
     offline: true,
     noWorktrees: true,
     plugins: [triagePlugin(), githubPlugin(), slackPlugin()],

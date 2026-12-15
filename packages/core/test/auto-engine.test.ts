@@ -28,7 +28,7 @@ import {
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock, TEST_NOW } from "./support/clock";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 frozenClock();
 
@@ -41,7 +41,7 @@ function setup(maxActiveAgents = 4) {
   calls = fakeBrain(() => null);
   fake = new FakeMux();
   useMux(fake);
-  engine = new Engine({ config: testConfig() });
+  engine = new Engine({ seams: testSeams(), config: testConfig() });
 }
 
 beforeEach(() => setup());

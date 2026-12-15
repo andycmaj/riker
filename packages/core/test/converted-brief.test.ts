@@ -15,7 +15,7 @@ import { Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { TEST_NOW, withClock } from "./support/clock";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 let engine: Engine;
 
@@ -23,7 +23,7 @@ beforeEach(() => {
   freshHome({ repos: {} });
   fakeBrain(() => null);
   useMux(new FakeMux());
-  engine = new Engine({ config: testConfig() });
+  engine = new Engine({ seams: testSeams(), config: testConfig() });
 });
 
 const at = (min: number) =>

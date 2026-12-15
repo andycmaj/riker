@@ -20,7 +20,7 @@ import { Kind } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 frozenClock();
 
@@ -30,7 +30,7 @@ beforeEach(() => {
   freshHome({ repos: { "acme/api": "/src/api" } });
   fakeBrain(() => null);
   useMux(new FakeMux());
-  engine = new Engine({ config: testConfig() });
+  engine = new Engine({ seams: testSeams(), config: testConfig() });
 });
 
 function project(name = "Billing") {
@@ -127,11 +127,16 @@ describe("the auto-start switch", () => {
 
   test("the project doc shows it on its Auto-start line and sets it", () => {
     const p = project();
-    const text = renderProjectDoc(store.getProject(p.id)!, config());
+    const text = renderProjectDoc(
+      testSeams(),
+      store.getProject(p.id)!,
+      config(),
+    );
     expect(text).toContain("\nAuto-start: off\n");
     expect(parseProjectDoc(text).autoStart).toBe(false);
 
     const said = applyProjectDoc(
+      testSeams(),
       testConfig(),
       p.id,
       text.replace("Auto-start: off", "Auto-start: on"),

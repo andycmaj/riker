@@ -34,6 +34,7 @@ import {
 } from "../src/types";
 import { config, fakeBrain, freshHome } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { testSeams } from "./support/seams";
 
 const NOW = frozenClock();
 
@@ -73,12 +74,12 @@ describe("recording spend", () => {
 
   test("think records what a call cost under its role and task", async () => {
     fakeBrain(() => null, { costUsd: 0.25 });
-    await think({
+    await think(testSeams(), {
       prompt: "hi",
       model: "haiku",
       spend: { role: SpendRole.general, taskId: 7 },
     });
-    await think({ prompt: "hi" });
+    await think(testSeams(), { prompt: "hi" });
     const today = spentToday();
     expect(today.calls).toBe(2);
     expect(today.cost).toBeCloseTo(0.5);
@@ -93,7 +94,10 @@ describe("recording spend", () => {
 
   test("a call that reports no cost leaves no row", async () => {
     fakeBrain(() => null);
-    await think({ prompt: "hi", spend: { role: SpendRole.triage } });
+    await think(testSeams(), {
+      prompt: "hi",
+      spend: { role: SpendRole.triage },
+    });
     expect(spentToday().calls).toBe(0);
   });
 
@@ -123,11 +127,14 @@ describe("recording spend", () => {
               : DONE,
       { costUsd: 0.1 },
     );
-    const pool = new AgentPool({ config: fixedConfig(capped(100)) });
+    const pool = new AgentPool({
+      seams: testSeams(),
+      config: fixedConfig(capped(100)),
+    });
     await pool.request(general, "x", "owner");
     await pool.request(home.id, "x", "owner");
-    await runAdvisor(config(), NOW, true);
-    await runDocPass(config(), NOW, true);
+    await runAdvisor(testSeams(), config(), NOW, true);
+    await runDocPass(testSeams(), config(), NOW, true);
     expect(store.taskSpend(general)).toMatchObject({ calls: 1 });
     expect(store.taskSpend(home.id)).toMatchObject({ calls: 1 });
     expect(
@@ -236,9 +243,9 @@ describe("a resumed session's turns", () => {
   test("each records the difference from the session's last total", async () => {
     fakeBrain(() => null, { costUsd: runningTotals([0.5, 0.3, 0.4]) });
     const tag = { role: SpendRole.assistant, taskId: 7 };
-    await think({ prompt: "a", sessionId: "s1", spend: tag });
-    await think({ prompt: "b", resume: "s1", spend: tag });
-    await think({ prompt: "c", resume: "s1", spend: tag });
+    await think(testSeams(), { prompt: "a", sessionId: "s1", spend: tag });
+    await think(testSeams(), { prompt: "b", resume: "s1", spend: tag });
+    await think(testSeams(), { prompt: "c", resume: "s1", spend: tag });
     const rows = rowsOf(7);
     expect(rows.map((r) => r.cost_usd)).toEqual([
       0.5,
@@ -257,7 +264,10 @@ describe("a resumed session's turns", () => {
   test("Home's resumed turns cost what they added, so the cap holds off", async () => {
     const home = store.homeTask();
     fakeBrain(() => DONE, { costUsd: runningTotals([60, 0.4, 0.5]) });
-    const pool = new AgentPool({ config: fixedConfig(capped(25)) });
+    const pool = new AgentPool({
+      seams: testSeams(),
+      config: fixedConfig(capped(25)),
+    });
     // A session that already cost $60 before today's turns (claude says so
     // on its first resume): the first turn is $60, the next two are small.
     for (const words of ["what is open?", "and now?", "thanks"]) {
@@ -281,7 +291,10 @@ describe("a resumed session's turns", () => {
   test("a general task's resumed turns too", async () => {
     const t = chatTask();
     fakeBrain(() => DONE, { costUsd: runningTotals([0.2, 0.05]) });
-    const pool = new AgentPool({ config: fixedConfig(capped(100)) });
+    const pool = new AgentPool({
+      seams: testSeams(),
+      config: fixedConfig(capped(100)),
+    });
     await pool.request(t, "x", "owner");
     store.addTurn({
       taskId: t,
@@ -300,9 +313,9 @@ describe("a resumed session's turns", () => {
     let total = 0.9;
     fakeBrain(() => null, { costUsd: () => total });
     const tag = { role: SpendRole.general, taskId: 3 };
-    await think({ prompt: "a", sessionId: "s1", spend: tag });
+    await think(testSeams(), { prompt: "a", sessionId: "s1", spend: tag });
     total = 0.1;
-    await think({ prompt: "b", resume: "s1", spend: tag });
+    await think(testSeams(), { prompt: "b", resume: "s1", spend: tag });
     expect(rowsOf(3).map((r) => r.cost_usd)).toEqual([0.9, 0.1]);
   });
 
@@ -316,7 +329,7 @@ describe("a resumed session's turns", () => {
     // A task action on a fork of a coding agent's session: claude reports
     // the parent's $9.14 plus the fork's own turn.
     fakeBrain(() => null, { costUsd: 9.928 });
-    const result = await think({
+    const result = await think(testSeams(), {
       prompt: "sum up",
       resume: "coding-1",
       fork: true,
@@ -331,7 +344,7 @@ describe("a resumed session's turns", () => {
 
   test("a resume with no total anywhere records what claude said", async () => {
     fakeBrain(() => null, { costUsd: 0.3 });
-    await think({
+    await think(testSeams(), {
       prompt: "b",
       resume: "unknown",
       spend: { role: SpendRole.general, taskId: 5 },
@@ -341,7 +354,7 @@ describe("a resumed session's turns", () => {
 
   test("a one-shot call keeps no session", async () => {
     fakeBrain(() => null, { costUsd: 0.02 });
-    await think({
+    await think(testSeams(), {
       prompt: "triage",
       spend: { role: SpendRole.triage, taskId: 6 },
     });
@@ -455,7 +468,7 @@ describe("the daily cap", () => {
     const calls = fakeBrain(() => DONE);
     recordSpend({ role: SpendRole.general }, null, { costUsd: 2 });
     const source = fixedConfig(capped(1));
-    const pool = new AgentPool({ config: source });
+    const pool = new AgentPool({ seams: testSeams(), config: source });
     expect(pool.request(augs, "autostart", "riker")).toBeNull();
     const held = store.getTask(augs)!;
     expect(held.agent_state).toBe(AgentState.queued);
@@ -478,7 +491,10 @@ describe("the daily cap", () => {
     const t = chatTask();
     fakeBrain(() => DONE);
     recordSpend({ role: SpendRole.general }, null, { costUsd: 500 });
-    const pool = new AgentPool({ config: fixedConfig(capped(1, false)) });
+    const pool = new AgentPool({
+      seams: testSeams(),
+      config: fixedConfig(capped(1, false)),
+    });
     expect(pool.request(t, "autostart", "riker")).not.toBeNull();
   });
 
@@ -487,6 +503,7 @@ describe("the daily cap", () => {
     fakeBrain(() => DONE);
     recordSpend({ role: SpendRole.general }, null, { costUsd: 2 });
     const pool = new AgentPool({
+      seams: testSeams(),
       config: fixedConfig({ ...capped(1), maxActiveAgents: 1 }),
     });
     expect(pool.request(chat, "autostart", "riker")).toBeNull();
@@ -506,11 +523,11 @@ describe("the daily cap", () => {
   test("the Advisor and the doc pass skip their model call while capped", async () => {
     const calls = fakeBrain(() => ({ ideas: [], edits: [] }));
     recordSpend({ role: SpendRole.general }, null, { costUsd: 2 });
-    expect(await runAdvisor(capped(1))).toEqual({
+    expect(await runAdvisor(testSeams(), capped(1))).toEqual({
       added: 0,
       skipped: "daily spend cap reached",
     });
-    expect((await runDocPass(capped(1), NOW)).skipped).toBe(
+    expect((await runDocPass(testSeams(), capped(1), NOW)).skipped).toBe(
       "daily spend cap reached",
     );
     expect(calls).toHaveLength(0);
@@ -525,7 +542,10 @@ describe("what a turn re-sends", () => {
   test("a resumed general turn sends only what came since its last answer", async () => {
     const t = chatTask();
     const calls = fakeBrain(() => DONE);
-    const pool = new AgentPool({ config: fixedConfig(capped(100)) });
+    const pool = new AgentPool({
+      seams: testSeams(),
+      config: fixedConfig(capped(100)),
+    });
     await pool.request(t, "first", "owner");
     store.addTurn({
       taskId: t,
@@ -622,16 +642,16 @@ describe("the Advisor's clock", () => {
     const calls = fakeBrain(() => ({ ideas: [] }));
     chatTask("one");
     const cfg = capped(100);
-    expect(await runAdvisor(cfg)).toEqual({ added: 0 });
-    expect(await runAdvisor(cfg)).toEqual({
+    expect(await runAdvisor(testSeams(), cfg)).toEqual({ added: 0 });
+    expect(await runAdvisor(testSeams(), cfg)).toEqual({
       added: 0,
       skipped: "work unchanged",
     });
     expect(calls).toHaveLength(1);
-    await runAdvisor(cfg, NOW, true);
+    await runAdvisor(testSeams(), cfg, NOW, true);
     expect(calls).toHaveLength(2);
     chatTask("two");
-    await runAdvisor(cfg);
+    await runAdvisor(testSeams(), cfg);
     expect(calls).toHaveLength(3);
   });
 });

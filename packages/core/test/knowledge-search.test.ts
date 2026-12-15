@@ -19,7 +19,7 @@ import { sessionStarted } from "../src/lifecycle";
 import * as store from "../src/store";
 import { Kind, SessionKind } from "../src/types";
 import { config, freshHome } from "./support/helpers";
-import { useEmbedder } from "./support/seams";
+import { testSeams, useEmbedder } from "./support/seams";
 
 // A stand-in model: words in buckets, so texts sharing words are close and
 // a few words count as one (what a real model does for meaning).
@@ -68,7 +68,10 @@ describe("keyword search", () => {
     const one = add("ci", "runner pools", "pools scale from zero");
     const gone = add("ci", "merge queue old", "queue facts no longer true");
     store.retireKnowledge(gone.id, "wrong");
-    const { hits, semantic } = await searchKnowledge("merge queue pools");
+    const { hits, semantic } = await searchKnowledge(
+      testSeams(),
+      "merge queue pools",
+    );
     expect(semantic).toBe(false);
     expect(hits.map((h) => h.entry.id).sort(byNumber)).toEqual([
       both.id,
@@ -79,19 +82,24 @@ describe("keyword search", () => {
 
   test("a word nothing has does not hide the words something has", async () => {
     const e = add("ci", "windows runner image", "built nightly");
-    const { hits } = await searchKnowledge("windows runner image build pnpm");
+    const { hits } = await searchKnowledge(
+      testSeams(),
+      "windows runner image build pnpm",
+    );
     expect(hits.map((h) => h.entry.id)).toEqual([e.id]);
   });
 
   test("hyphens, colons and quotes are words, not query syntax", async () => {
     const e = add("kafka", "dev-int ACLs", 'limit is 1500 "per env"');
     expect(ftsQuery('dev-int: "acl" OR')).toBe('"dev-int" OR "acl" OR "or"');
-    expect((await searchKnowledge("dev-int")).hits[0].entry.id).toBe(e.id);
-    expect((await searchKnowledge('"per env" NOT')).hits[0].entry.id).toBe(
-      e.id,
-    );
-    expect((await searchKnowledge("mock-main")).hits).toEqual([]);
-    expect((await searchKnowledge("- : *")).hits).toEqual([]);
+    expect(
+      (await searchKnowledge(testSeams(), "dev-int")).hits[0].entry.id,
+    ).toBe(e.id);
+    expect(
+      (await searchKnowledge(testSeams(), '"per env" NOT')).hits[0].entry.id,
+    ).toBe(e.id);
+    expect((await searchKnowledge(testSeams(), "mock-main")).hits).toEqual([]);
+    expect((await searchKnowledge(testSeams(), "- : *")).hits).toEqual([]);
   });
 
   test("the index follows merges: the merged entry is found, the old ones are not", async () => {
@@ -100,7 +108,7 @@ describe("keyword search", () => {
     const merged = add("nx", "task-stats counts DTE twice", "the reason");
     store.retireKnowledge(a.id, `merged into #${merged.id}`, merged.id);
     store.retireKnowledge(b.id, `merged into #${merged.id}`, merged.id);
-    const { hits } = await searchKnowledge("task-stats");
+    const { hits } = await searchKnowledge(testSeams(), "task-stats");
     expect(hits.map((h) => h.entry.id)).toEqual([merged.id]);
   });
 });
@@ -138,13 +146,15 @@ describe("search by meaning", () => {
   test("finds an entry in other words, and says nothing for an unrelated query", async () => {
     const outage = add("ci", "Actions outage", "outage");
     add("tauri", "signing certificates", "leaf certs last three days");
-    const { hits, semantic } = await searchKnowledge("downtime");
+    const { hits, semantic } = await searchKnowledge(testSeams(), "downtime");
     expect(semantic).toBe(true);
     expect(hits).toHaveLength(1);
     expect(hits[0].entry.id).toBe(outage.id);
     expect(hits[0].keyword).toBe(false);
     expect(hits[0].similarity).toBeGreaterThan(0.55);
-    expect((await searchKnowledge("kubernetes helm chart")).hits).toEqual([]);
+    expect(
+      (await searchKnowledge(testSeams(), "kubernetes helm chart")).hits,
+    ).toEqual([]);
   });
 
   test("vectors are made once, again only for an entry whose text changed", async () => {
@@ -180,16 +190,20 @@ describe("search by meaning", () => {
     );
     const b = add("riker", "git push rejected: proxy", "gateway 403 on push");
     const c = add("tilt", "slot labels", "tilt slots by namespace");
-    const close = await similarKnowledge("git push 403 gateway proxy", {
-      min: 0.7,
-    });
+    const close = await similarKnowledge(
+      testSeams(),
+      "git push 403 gateway proxy",
+      {
+        min: 0.7,
+      },
+    );
     expect(close.map((m) => m.entry.id).sort(byNumber)).toEqual(
       [a.id, b.id].sort(byNumber),
     );
-    const related = await relatedKnowledge(a.id);
+    const related = await relatedKnowledge(testSeams(), a.id);
     expect(related[0].entry.id).toBe(b.id);
     expect(related.map((m) => m.entry.id)).not.toContain(c.id);
-    const pairs = await closePairs({ min: 0.7 });
+    const pairs = await closePairs(testSeams(), { min: 0.7 });
     expect(pairs).toHaveLength(1);
     expect([pairs[0].a, pairs[0].b].sort(byNumber)).toEqual(
       [a.id, b.id].sort(byNumber),
@@ -228,6 +242,7 @@ describe("done does not file again what the session already added", () => {
   ) {
     const task = store.getTask(env.taskId)!;
     const filed = await filedThisSession(
+      testSeams(),
       task,
       store.getSession(env.sessionId),
       learned,
@@ -324,7 +339,9 @@ describe("the doc pass hears what the index knows", () => {
       "gateway rejected pushes",
     );
     const b = add("riker", "git push 403: proxy", "gateway rejected push");
-    const hints = await knowledgeHints(() => closePairs({ min: 0.7 }));
+    const hints = await knowledgeHints(() =>
+      closePairs(testSeams(), { min: 0.7 }),
+    );
     const { text } = knowledgeSection(config(), () => null, hints);
     expect(text).toContain(`Fact: its author says it replaces #${old.id}`);
     expect(text).toContain(`Fact: #${fix.id} says it replaces this one`);

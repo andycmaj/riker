@@ -11,6 +11,7 @@
 import { think } from "./brain";
 import type { RikerConfig } from "./config";
 import { DocName, LEARNED_SECTIONS, readDoc, writeDoc } from "./docs";
+import type { Seams } from "./seams";
 import * as store from "./store";
 import { SpendRole, type CorrectionRow } from "./types";
 
@@ -128,6 +129,7 @@ export function describeCorrection(c: CorrectionRow): string {
 }
 
 export async function learnFrom(
+  seams: Pick<Seams, "brain">,
   config: RikerConfig,
   c: CorrectionRow,
 ): Promise<string | null> {
@@ -135,7 +137,7 @@ export async function learnFrom(
     return null;
   }
   const learned = readDoc(DocName.learned);
-  const result = await think({
+  const result = await think(seams, {
     prompt: `${describeCorrection(c)}\n\nCurrent LEARNED.md:\n${learned}`,
     system:
       "You maintain LEARNED.md, what Riker has learned about how its owner works. Turn one correction into at most one lesson in plain words. Never record a secret. If an existing line already says it, either skip or return a stronger version that replaces it (strength + 1). Lines without an [s:...] tag were written by the owner: never replace them.",
@@ -160,12 +162,13 @@ export async function learnFrom(
 
 // Record and learn in the background: a correction never waits on a model.
 export function correct(
+  seams: Pick<Seams, "brain">,
   config: RikerConfig,
   c: Parameters<typeof store.addCorrection>[0],
   onLearned?: (line: string) => void,
 ): void {
   const row = store.addCorrection(c);
-  void learnFrom(config, row)
+  void learnFrom(seams, config, row)
     .then((line) => {
       if (line) {
         onLearned?.(line);

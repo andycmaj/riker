@@ -10,7 +10,7 @@ import { claudeBrain, think } from "../src/brain";
 import { grantSteps } from "../src/capabilities";
 import { DEFAULT_CONFIG, type RikerConfig } from "../src/config";
 import { freshHome } from "./support/helpers";
-import { useBrain } from "./support/seams";
+import { testSeams, useBrain } from "./support/seams";
 
 const DOCS = "mcp__claude_ai_Claude_Docs__";
 
@@ -23,7 +23,7 @@ function granted(general: string[]): RikerConfig {
 
 async function run(config: RikerConfig, prompt: string) {
   const steps: string[] = [];
-  const result = await think({
+  const result = await think(testSeams(), {
     prompt,
     system: turnSystem(config),
     model: "haiku",

@@ -11,6 +11,7 @@ import { startCancelled } from "./lifecycle";
 import { logger } from "./log";
 import type { ReviewStart } from "./pr-head";
 import * as projects from "./projects";
+import type { Seams } from "./seams";
 import { onboardingTask } from "./proposals";
 import { checkMapped, pathNeed, repoChoices, type PathNeed } from "./repos";
 import * as store from "./store";
@@ -77,6 +78,7 @@ export interface AgentDriver {
 
 export interface DriverOptions {
   pool: AgentPool;
+  seams: Seams;
   // Read at each start, so a repo mapped mid-start is seen on the retry.
   config: ConfigSource;
   // Fixture mode has no checkouts: coding windows open in scratch.
@@ -205,11 +207,11 @@ export class TmuxDriver implements AgentDriver {
           need: { what: "repo", choices: repoChoices(config, task) },
         };
       }
-      const problem = checkMapped(config, task.repo);
+      const problem = checkMapped(this.options.seams, config, task.repo);
       if (problem) {
         return {
           type: "needs",
-          need: await pathNeed(config, task.repo, problem),
+          need: await pathNeed(this.options.seams, config, task.repo, problem),
         };
       }
       if (opts.branch === undefined) {
@@ -292,14 +294,19 @@ export class TmuxDriver implements AgentDriver {
     const note = [...pending.map((t) => t.body), opts.note?.trim()]
       .filter(Boolean)
       .join("\n\n");
-    const result = await projects.startTask(this.config(), task.id, {
-      note: note || undefined,
-      branch: opts.branch?.trim() || undefined,
-      noWorktree,
-      resume,
-      launchOverride: this.options.launchOverride,
-      ...(opts.review ? { review: opts.review } : {}),
-    });
+    const result = await projects.startTask(
+      this.options.seams,
+      this.config(),
+      task.id,
+      {
+        note: note || undefined,
+        branch: opts.branch?.trim() || undefined,
+        noWorktree,
+        resume,
+        launchOverride: this.options.launchOverride,
+        ...(opts.review ? { review: opts.review } : {}),
+      },
+    );
     switch (result.type) {
       case "started":
         store.setPending(
@@ -324,17 +331,17 @@ export class TmuxDriver implements AgentDriver {
       this.pool.stop(task.id);
       startCancelled(task.id);
     }
-    await projects.stopTask(task.id);
+    await projects.stopTask(this.options.seams, task.id);
   }
 
   close(task: TaskRow): Promise<CloseResult> {
     this.pool.stop(task.id);
-    return projects.closeTask(this.config(), task.id);
+    return projects.closeTask(this.options.seams, this.config(), task.id);
   }
 
   // Claimed before sending, so two lines typed at once are sent once.
   async deliver(task: TaskRow): Promise<boolean> {
-    if (!(await projects.claudeWindow(task.id))) {
+    if (!(await projects.claudeWindow(this.options.seams, task.id))) {
       return false;
     }
     const turns = store.pendingTurns(task.id);
@@ -344,7 +351,13 @@ export class TmuxDriver implements AgentDriver {
     const ids = turns.map((t) => t.id);
     store.setPending(ids, false);
     try {
-      if (await projects.tell(task.id, turns.map((t) => t.body).join("\n\n"))) {
+      if (
+        await projects.tell(
+          this.options.seams,
+          task.id,
+          turns.map((t) => t.body).join("\n\n"),
+        )
+      ) {
         return true;
       }
     } catch {

@@ -6,7 +6,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mux } from "./mux";
+import type { Seams } from "./seams";
 
 export interface PaneRun {
   paneId: string;
@@ -23,7 +23,10 @@ export interface PaneResult {
   exitCode: number | null;
 }
 
-export async function runInPane(run: PaneRun): Promise<PaneResult> {
+export async function runInPane(
+  seams: Pick<Seams, "mux">,
+  run: PaneRun,
+): Promise<PaneResult> {
   const split = {
     paneId: run.paneId,
     cwd: run.cwd,
@@ -31,14 +34,14 @@ export async function runInPane(run: PaneRun): Promise<PaneResult> {
     zoom: run.zoom,
   };
   if (!run.wait) {
-    const paneId = await mux().splitPane(split);
+    const paneId = await seams.mux.splitPane(split);
     return { paneId, exitCode: null };
   }
   const dir = mkdtempSync(join(tmpdir(), "riker-pane-"));
   const exitFile = join(dir, "exit");
   try {
-    const paneId = await mux().splitPane({ ...split, exitFile });
-    while (await mux().paneAlive(paneId)) {
+    const paneId = await seams.mux.splitPane({ ...split, exitFile });
+    while (await seams.mux.paneAlive(paneId)) {
       await Bun.sleep(run.pollMs ?? 300);
     }
     return { paneId, exitCode: readExit(exitFile) };

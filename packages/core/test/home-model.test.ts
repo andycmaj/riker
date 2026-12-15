@@ -7,7 +7,7 @@ import { DENIED_STEP } from "../src/capabilities";
 import { Kind, TurnRole, type TurnRow } from "../src/types";
 import { config, freshHome, withLimit } from "./support/helpers";
 import { frozenClock } from "./support/clock";
-import { useBrain } from "./support/seams";
+import { testSeams, useBrain } from "./support/seams";
 
 const NOW = frozenClock();
 
@@ -153,7 +153,7 @@ describe("homeModel", () => {
 describe("Home's model per turn", () => {
   test("a simple turn on a new session runs on the simple model, and that session keeps it", async () => {
     const home = store.homeTask();
-    const pool = new AgentPool({ config: simpleOn() });
+    const pool = new AgentPool({ seams: testSeams(), config: simpleOn() });
     said("what is waiting?");
     await pool.request(home.id, "typed", "owner");
     expect(calls[0].model).toBe("haiku");
@@ -168,7 +168,7 @@ describe("Home's model per turn", () => {
 
   test("a turn that needs the full model leaves a simple-model session for a new one that reads the talk back", async () => {
     const home = store.homeTask();
-    const pool = new AgentPool({ config: simpleOn() });
+    const pool = new AgentPool({ seams: testSeams(), config: simpleOn() });
     said("what is waiting?");
     await pool.request(home.id, "typed", "owner");
     said("plan the auth rewrite with me");
@@ -182,7 +182,7 @@ describe("Home's model per turn", () => {
 
   test("a simple turn on a warm full-model session stays on it rather than re-write the cache", async () => {
     const home = store.homeTask();
-    const pool = new AgentPool({ config: simpleOn() });
+    const pool = new AgentPool({ seams: testSeams(), config: simpleOn() });
     said("plan the auth rewrite with me");
     await pool.request(home.id, "typed", "owner");
     said("status");
@@ -193,7 +193,7 @@ describe("Home's model per turn", () => {
 
   test("a simple turn that starts a new session anyway (idle) switches to the simple model", async () => {
     const home = store.homeTask();
-    const pool = new AgentPool({ config: simpleOn() });
+    const pool = new AgentPool({ seams: testSeams(), config: simpleOn() });
     said("plan the auth rewrite with me");
     await pool.request(home.id, "typed", "owner");
     const answer = store
@@ -210,7 +210,7 @@ describe("Home's model per turn", () => {
 
   test("with it off every Home turn is the full model", async () => {
     const home = store.homeTask();
-    const pool = new AgentPool({ config: simpleOff() });
+    const pool = new AgentPool({ seams: testSeams(), config: simpleOff() });
     said("status");
     await pool.request(home.id, "typed", "owner");
     expect(calls[0].model).toBe(config().brain.assistantModel);
@@ -231,7 +231,11 @@ describe("Home's model per turn", () => {
       author: "you",
       body: "status",
     });
-    await new AgentPool({ config: simpleOn() }).request(task.id, "go", "owner");
+    await new AgentPool({ seams: testSeams(), config: simpleOn() }).request(
+      task.id,
+      "go",
+      "owner",
+    );
     expect(calls[0].model).toBe(config().brain.agentModel);
   });
 
@@ -247,7 +251,7 @@ describe("Home's model per turn", () => {
       author: "you",
       body: "done RIKER-0001",
     });
-    await new AgentPool({ config: simpleOn() }).request(
+    await new AgentPool({ seams: testSeams(), config: simpleOn() }).request(
       manager.id,
       "typed",
       "owner",
@@ -264,7 +268,7 @@ describe("Home's model per turn", () => {
     }));
     const p = store.createProject({ name: "billing", tmuxSession: "billing" });
     const manager = store.ensureManager(p.id);
-    const pool = new AgentPool({ config: source });
+    const pool = new AgentPool({ seams: testSeams(), config: source });
     store.addTurn({
       taskId: manager.id,
       role: TurnRole.you,
@@ -299,7 +303,7 @@ describe("Home's model per turn", () => {
 
   test("a session from before models were kept counts as the full model", async () => {
     const home = store.homeTask();
-    const pool = new AgentPool({ config: simpleOn() });
+    const pool = new AgentPool({ seams: testSeams(), config: simpleOn() });
     said("plan the auth rewrite with me");
     await pool.request(home.id, "typed", "owner");
     store.updateSession(calls[0].sessionId!, { model: null });

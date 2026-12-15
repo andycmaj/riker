@@ -20,7 +20,7 @@ import * as store from "../src/store";
 import { Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome, testConfig } from "./support/helpers";
-import { useBrain, useMux } from "./support/seams";
+import { testSeams, useBrain, useMux } from "./support/seams";
 
 const PR = "https://github.com/acme/api/pull/40";
 
@@ -78,7 +78,7 @@ afterEach(() => setGuideTool(null));
 
 // A PR someone asked the owner to review, as triage files it.
 function reviewTask() {
-  const engine = new Engine({ config: testConfig() });
+  const engine = new Engine({ seams: testSeams(), config: testConfig() });
   const t = engine.desk.newTask("Review acme/api#40", Kind.coding);
   store.updateTask(t.id, { repo: "acme/api", branch: "pr:40", url: PR });
   store.addEdge(t.id, EdgeKind.reviews, PR, "triage");
@@ -164,7 +164,7 @@ describe("Start on a review task", () => {
   });
 
   test("a coding task that reviews no PR gets neither", () => {
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     const t = engine.desk.newTask("Fix export", Kind.coding);
     const launch = codingLaunch(config(), store.getTask(t.id)!);
     expect(launch.argv).not.toContain("--plugin-dir");
@@ -253,7 +253,7 @@ describe("review_closed", () => {
   });
 
   test("a task that reviews no PR asked of the owner is refused", async () => {
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({ seams: testSeams(), config: testConfig() });
     const t = engine.desk.newTask("Fix export", Kind.coding);
     const r = await closed(engine, t.id, POSTED);
     expect(r).toEqual({

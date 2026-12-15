@@ -9,9 +9,10 @@
 // With no model on disk, search is keywords alone and matching is off.
 
 import { createHash } from "node:crypto";
-import { dot, embedder, embedderSwapped, type Embedder } from "./embed";
+import { dot, modelEmbedder, type Embedder } from "./embed";
 import { logger } from "./log";
 import { toolsArgv } from "./self";
+import type { Seams } from "./seams";
 import * as store from "./store";
 import type { KnowledgeRow } from "./types";
 
@@ -145,11 +146,12 @@ export interface SearchResult {
 }
 
 export async function searchKnowledge(
+  seams: Pick<Seams, "embedder">,
   query: string,
-  opts: { limit?: number; embedder?: Embedder | null; maxNew?: number } = {},
+  opts: { limit?: number; maxNew?: number } = {},
 ): Promise<SearchResult> {
   const limit = opts.limit ?? 8;
-  const e = opts.embedder !== undefined ? opts.embedder : await embedder();
+  const e = await seams.embedder({});
   const lexical = keywordHits(query, CANDIDATES);
   const score = new Map<number, number>();
   lexical.forEach((entry, rank) => score.set(entry.id, 1 / (RRF_K + rank)));
@@ -184,15 +186,15 @@ export interface KnowledgeMatch {
 // Live entries that say much what `text` says: at or over `min`, closest
 // first. Empty with no model.
 export async function similarKnowledge(
+  seams: Pick<Seams, "embedder">,
   text: string,
   opts: {
     min?: number;
     limit?: number;
     exclude?: number[];
-    embedder?: Embedder | null;
   } = {},
 ): Promise<KnowledgeMatch[]> {
-  const e = opts.embedder !== undefined ? opts.embedder : await embedder();
+  const e = await seams.embedder({});
   if (!e) {
     return [];
   }
@@ -208,18 +210,18 @@ export async function similarKnowledge(
 
 // What else in Knowledge is about what entry `id` is about.
 export async function relatedKnowledge(
+  seams: Pick<Seams, "embedder">,
   id: number,
-  opts: { limit?: number; embedder?: Embedder | null } = {},
+  opts: { limit?: number } = {},
 ): Promise<KnowledgeMatch[]> {
   const entry = store.getKnowledge(id);
   if (!entry) {
     return [];
   }
-  return similarKnowledge(entryText(entry), {
+  return similarKnowledge(seams, entryText(entry), {
     min: SEARCH_MIN,
     limit: opts.limit ?? 5,
     exclude: [id],
-    embedder: opts.embedder,
   });
 }
 
@@ -228,9 +230,10 @@ export async function relatedKnowledge(
 // maxNew 0: only entries that already have a vector (the engine's process
 // must not stop to embed a whole store; knowledge index does that).
 export async function closePairs(
-  opts: { min?: number; embedder?: Embedder | null; maxNew?: number } = {},
+  seams: Pick<Seams, "embedder">,
+  opts: { min?: number; maxNew?: number } = {},
 ): Promise<{ a: number; b: number; similarity: number }[]> {
-  const e = opts.embedder !== undefined ? opts.embedder : await embedder();
+  const e = await seams.embedder({});
   if (!e) {
     return [];
   }
@@ -289,8 +292,11 @@ export async function sameAsFiled(
 // so the TUI never stops for the model: the first run fetches it and embeds
 // the whole store, later ones only what is new. Its own clock: the engine's
 // advisor tick.
-export async function indexInBackground(): Promise<void> {
-  if (embedderSwapped()) {
+// A stand-in embedder (a test, the demo) has nothing to index.
+export async function indexInBackground(
+  seams: Pick<Seams, "embedder">,
+): Promise<void> {
+  if (seams.embedder !== modelEmbedder) {
     return;
   }
   const proc = Bun.spawn([...toolsArgv(), "knowledge", "index"], {

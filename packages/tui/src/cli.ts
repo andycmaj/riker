@@ -13,7 +13,7 @@ import { databaseReport } from "@riker/core/db-report";
 import { migrateHome, planHomeMigration } from "@riker/core/migrate-home";
 import { paths } from "@riker/core/paths";
 import { db } from "@riker/core/db";
-import { setMux, TmuxMux } from "@riker/core/mux";
+import { timedMux, TmuxMux } from "@riker/core/mux";
 import { copyLegacyTags } from "@riker/core/projects";
 import { VERSION } from "@riker/core/version";
 
@@ -236,9 +236,9 @@ const migrate = defineCommand({
     if (args.check) {
       console.log("copy @aug_* tags on live tmux windows to @riker_*");
     } else {
-      setMux(new TmuxMux(loadConfig().tmuxSocket));
+      const mux = timedMux(new TmuxMux(loadConfig().tmuxSocket));
       console.log(
-        `tmux: tagged ${await copyLegacyTags()} sessions and windows`,
+        `tmux: tagged ${await copyLegacyTags({ mux })} sessions and windows`,
       );
     }
   },

@@ -21,7 +21,7 @@ import {
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 const NOW = frozenClock();
 const PR = "https://github.com/acme/api/pull/40";
@@ -34,7 +34,7 @@ beforeEach(() => {
   freshHome({ autostart: false, repos: { "acme/api": "/src/api" } });
   fake = new FakeMux();
   useMux(fake);
-  engine = new Engine({ config: testConfig() });
+  engine = new Engine({ seams: testSeams(), config: testConfig() });
 });
 
 // A PR someone asked the owner to review, as triage files it.

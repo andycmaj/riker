@@ -29,6 +29,7 @@ import { finishSuperseded, holdForStart } from "@riker/core/lifecycle";
 import { err, ok, type Result } from "@riker/core/result";
 import { projectRepos } from "@riker/core/rows";
 import { isTimerMessage, routeTimer } from "@riker/core/timers";
+import type { Seams } from "@riker/core/seams";
 import * as store from "@riker/core/store";
 import {
   AgentState,
@@ -166,6 +167,7 @@ export function verdictSystem(config: TriageConfig): string {
 }
 
 export async function askVerdict(
+  seams: Pick<Seams, "brain">,
   message: MessageRow,
   thread: MessageRow[],
   candidate: TaskRow | null,
@@ -174,7 +176,7 @@ export async function askVerdict(
   const openTasks = store
     .listTasks()
     .filter((t) => t.status === TaskStatus.open);
-  const result = await think({
+  const result = await think(seams, {
     prompt: verdictPrompt(
       message,
       thread,
@@ -763,6 +765,8 @@ export async function runChain(
 }
 
 export interface TriageDeps {
+  // Where the model's verdict is asked (core/seams.ts).
+  seams: Pick<Seams, "brain">;
   config: TriageConfig;
   rules?: readonly TriageRule[];
   // Earlier messages on the thread whose text the message carries
@@ -774,7 +778,7 @@ export async function triage(
   message: MessageRow,
   deps: TriageDeps,
 ): Promise<TriageOutcome> {
-  const item = inbound(message, deps.config, deps.batch ?? []);
+  const item = inbound(message, deps, deps.batch ?? []);
   const { rule, outcome, steps } = await runChain(
     deps.rules ?? TRIAGE_RULES,
     item,
@@ -904,9 +908,10 @@ function linkDmReplies(taskId: number, message: MessageRow): void {
 
 function inbound(
   message: MessageRow,
-  config: TriageConfig,
+  deps: Pick<TriageDeps, "seams" | "config">,
   carried: readonly MessageRow[],
 ): Inbound & { asked(): Judged | null } {
+  const { config } = deps;
   const openOnThread = store.openTaskForThread(message.thread_key);
   const lastOnThread =
     openOnThread ?? store.lastTaskForThread(message.thread_key);
@@ -915,6 +920,7 @@ function inbound(
   let settled: Judged | null = null;
   const judged = (): Promise<Judged> =>
     (verdict ??= askVerdict(
+      deps.seams,
       message,
       // What is being triaged right now is the message itself, not earlier.
       earlierOnThread(

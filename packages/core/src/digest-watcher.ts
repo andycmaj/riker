@@ -9,6 +9,7 @@ import type { RikerConfig } from "./config";
 import { redact, sessionLinks, toLines } from "./digests";
 import { logger } from "./log";
 import { capReached } from "./spend";
+import type { Seams } from "./seams";
 import * as store from "./store";
 import {
   DigestBy,
@@ -204,6 +205,7 @@ export type Watched =
   | { digest: null; why: string };
 
 export async function watchSession(
+  seams: Pick<Seams, "brain">,
   config: RikerConfig,
   task: TaskRow,
   session: SessionRow,
@@ -235,7 +237,7 @@ export async function watchSession(
     };
   }
   try {
-    const result = await think({
+    const result = await think(seams, {
       prompt: prompt(task, slice.text),
       system: SYSTEM,
       schema: SCHEMA,

@@ -17,6 +17,7 @@ import * as store from "../src/store";
 import { Kind, ProposalStatus, TaskStatus } from "../src/types";
 import { config, fakeBrain, freshHome } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { testSeams } from "./support/seams";
 
 const NOW = frozenClock();
 
@@ -155,7 +156,7 @@ describe("Knowledge in the daily doc pass", () => {
     const calls = fakeBrain((c) =>
       isKnowledgeCall(c) ? plan() : { edits: [] },
     );
-    const run = await runDocPass(config(), NOW, true, files);
+    const run = await runDocPass(testSeams(), config(), NOW, true, files);
     expect(run.knowledge).toBe(1);
     const prompt = calls.find(isKnowledgeCall)!.prompt;
     expect(prompt).toContain(`### #${stale} [engine] Poller ticks`);
@@ -187,7 +188,7 @@ describe("Knowledge in the daily doc pass", () => {
 
   test("accept merges and retires; the old entries are kept out of what agents read", async () => {
     fakeBrain((c) => (isKnowledgeCall(c) ? plan() : { edits: [] }));
-    await runDocPass(config(), NOW, true, files);
+    await runDocPass(testSeams(), config(), NOW, true, files);
     const [task] = knowledgeTasks();
     expect(acceptProposals(task.id)).toBe("wrote Knowledge (2 changes)");
     const merged = store.listKnowledge().find((e) => e.topic === "tmux")!;
@@ -211,7 +212,7 @@ describe("Knowledge in the daily doc pass", () => {
 
   test("a step whose entry was retired since is skipped on accept", async () => {
     fakeBrain((c) => (isKnowledgeCall(c) ? plan() : { edits: [] }));
-    await runDocPass(config(), NOW, true, files);
+    await runDocPass(testSeams(), config(), NOW, true, files);
     store.retireKnowledge(b, "the owner retired it by hand");
     const [task] = knowledgeTasks();
     expect(acceptProposals(task.id)).toBe(
@@ -223,7 +224,7 @@ describe("Knowledge in the daily doc pass", () => {
 
   test("reject changes nothing", async () => {
     fakeBrain((c) => (isKnowledgeCall(c) ? plan() : { edits: [] }));
-    await runDocPass(config(), NOW, true, files);
+    await runDocPass(testSeams(), config(), NOW, true, files);
     const [task] = knowledgeTasks();
     rejectProposals(task.id);
     expect(store.proposalsForTask(task.id)[0].status).toBe(
@@ -236,9 +237,16 @@ describe("Knowledge in the daily doc pass", () => {
     const calls = fakeBrain((c) =>
       isKnowledgeCall(c) ? plan() : { edits: [] },
     );
-    await runDocPass(config(), new Date("2026-11-13T09:00:00Z"), false, files);
+    await runDocPass(
+      testSeams(),
+      config(),
+      new Date("2026-11-13T09:00:00Z"),
+      false,
+      files,
+    );
     expect(calls.filter(isKnowledgeCall)).toHaveLength(1);
     const next = await runDocPass(
+      testSeams(),
       config(),
       new Date("2026-11-14T10:00:00Z"),
       false,
@@ -254,6 +262,7 @@ describe("Knowledge in the daily doc pass", () => {
       "you",
     );
     const third = await runDocPass(
+      testSeams(),
       config(),
       new Date("2026-11-15T10:00:00Z"),
       false,
@@ -270,7 +279,9 @@ describe("Knowledge in the daily doc pass", () => {
     fakeBrain((c) =>
       isKnowledgeCall(c) ? { merge: [], retire: [] } : { edits: [] },
     );
-    expect((await runDocPass(config(), NOW, true, files)).knowledge).toBe(0);
+    expect(
+      (await runDocPass(testSeams(), config(), NOW, true, files)).knowledge,
+    ).toBe(0);
     expect(knowledgeTasks()).toHaveLength(0);
   });
 });

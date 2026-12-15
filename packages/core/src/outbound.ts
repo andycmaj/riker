@@ -7,6 +7,7 @@ import type { RikerConfig } from "./config";
 import { draftSent } from "./lifecycle";
 import { logger } from "./log";
 import type { DraftKind, RikerPlugin } from "./plugins";
+import type { Seams } from "./seams";
 import * as store from "./store";
 import {
   ActionState,
@@ -26,17 +27,6 @@ export function lastIncoming(taskId: number): MessageRow | null {
   return messages[messages.length - 1] ?? null;
 }
 
-// Fixtures and tests replace every sender at once (nothing leaves the demo).
-let override: Sender | null = null;
-
-export function setSender(next: Sender | null): void {
-  override = next;
-}
-
-export function currentSender(): Sender | null {
-  return override;
-}
-
 export class SendError extends Error {}
 
 // Every kind of draft the plugins brought (core/plugins.ts), by type. Core
@@ -46,7 +36,12 @@ export class SendError extends Error {}
 export class Drafts {
   private kinds = new Map<string, DraftKind>();
 
-  constructor(kinds: readonly DraftKind[] = []) {
+  // seams.sender, when set, sends every draft instead (a fixture: nothing
+  // leaves the demo).
+  constructor(
+    kinds: readonly DraftKind[] = [],
+    private readonly seams?: Pick<Seams, "sender">,
+  ) {
     for (const kind of kinds) {
       if (this.kinds.has(kind.type)) {
         throw new Error(`two plugins draft ${kind.type}`);
@@ -89,13 +84,20 @@ export class Drafts {
     return this.kinds.get(action.type)?.withText(action, text) ?? action;
   }
 
-  static of(plugins: readonly RikerPlugin[]): Drafts {
-    return new Drafts(plugins.flatMap((p) => p.drafts ?? []));
+  static of(
+    plugins: readonly RikerPlugin[],
+    seams?: Pick<Seams, "sender">,
+  ): Drafts {
+    return new Drafts(
+      plugins.flatMap((p) => p.drafts ?? []),
+      seams,
+    );
   }
 
   send(action: DraftAction, config: RikerConfig): Promise<string> {
-    if (override) {
-      return override(action, config);
+    const sender = this.seams?.sender;
+    if (sender) {
+      return sender(action, config);
     }
     const kind = this.kinds.get(action.type);
     if (!kind) {

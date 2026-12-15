@@ -39,6 +39,7 @@ import { count, measure, perfStart } from "./perf";
 import { holdForStart, recoverAtBoot } from "./lifecycle";
 import { drainMoves, runMove, type MoveOutcome } from "./moves";
 import * as projects from "./projects";
+import type { Seams } from "./seams";
 import * as store from "./store";
 import { ActionEvent } from "./task-actions";
 import { settleStaleTurns } from "./turn-check";
@@ -78,6 +79,9 @@ export interface EngineOptions {
   // config.json for a real Riker, fixedConfig for tests and the fixture day.
   // Everything the engine owns reads it through this, never a global.
   config: ConfigSource;
+  // What it reaches outside Riker through (core/seams.ts), handed to
+  // everything it owns.
+  seams: Seams;
   // Fixture mode: no pollers, no Advisor clock.
   offline?: boolean;
   // Replaces the coding agent's command line (fixture mode's fake claude).
@@ -172,14 +176,16 @@ export class Engine {
       names.add(c.name);
       this.status = { ...this.status, [c.name]: off("not started") };
     }
-    const drafts = Drafts.of(plugins);
+    const drafts = Drafts.of(plugins, options.seams);
     this.pool = new AgentPool({
       config,
+      seams: options.seams,
       drafts,
       assistantLines: (c) => plugins.flatMap((p) => p.assistant?.(c) ?? []),
     });
     this.drivers = new Drivers({
       pool: this.pool,
+      seams: options.seams,
       config,
       noWorktrees: options.noWorktrees,
       launchOverride: options.launchOverride,
@@ -187,6 +193,7 @@ export class Engine {
     });
     this.desk = new Desk({
       drivers: this.drivers,
+      seams: options.seams,
       runner: this.runner,
       config,
       offline: options.offline,
@@ -209,6 +216,7 @@ export class Engine {
   private connectorContext(c: Connector): ConnectorContext {
     return {
       config: this.options.config,
+      seams: this.options.seams,
       status: () => this.status[c.name] ?? off("not started"),
       setStatus: (next) => this.setStatus(c.name, next),
       ingest: (messages) => this.ingest(messages),
@@ -711,7 +719,11 @@ export class Engine {
   private async autoCheck(project: ProjectRow): Promise<number | null> {
     const config = this.options.config.get();
     const slotFree = this.pool.active() < config.maxActiveAgents;
-    const reading = await readyStep(project, { config, slotFree });
+    const reading = await readyStep(project, {
+      config,
+      mux: this.options.seams.mux,
+      slotFree,
+    });
     if (!slotFree) {
       this.slotWait.add(project.id);
     } else {
@@ -779,7 +791,7 @@ export class Engine {
   // pass.
   async writeJournals(): Promise<number> {
     try {
-      return await journalTick(this.options.config.get());
+      return await journalTick(this.options.seams, this.options.config.get());
     } catch (err) {
       log.error("journal tick failed", {
         err: err instanceof Error ? err.name : "error",
@@ -792,7 +804,10 @@ export class Engine {
   private nextStepAsker = new NextStepAsker();
   async askNextSteps(): Promise<number> {
     try {
-      return await this.nextStepAsker.tick(this.options.config.get());
+      return await this.nextStepAsker.tick(
+        this.options.seams,
+        this.options.config.get(),
+      );
     } catch (err) {
       log.error("next steps failed", { err: errorMessage(err) });
       return 0;
@@ -863,7 +878,10 @@ export class Engine {
         for (;;) {
           let done: Triaged | null;
           try {
-            done = await judge.next(this.options.config.get());
+            done = await judge.next(
+              this.options.seams,
+              this.options.config.get(),
+            );
           } catch (err) {
             // Its messages wait for their retry; the next tick goes on.
             log.error("triage failed", { err: errorMessage(err) });
@@ -927,6 +945,7 @@ export class Engine {
     const done = log.time("advisor run", { force });
     try {
       const { added, skipped } = await runAdvisor(
+        this.options.seams,
         this.options.config.get(),
         new Date(),
         force,
@@ -950,12 +969,17 @@ export class Engine {
       });
     }
     // Knowledge's vectors, before the doc pass reads them.
-    await indexInBackground().catch((err: unknown) =>
+    await indexInBackground(this.options.seams).catch((err: unknown) =>
       log.warn("knowledge index failed", { error: errorMessage(err) }),
     );
     // The daily doc pass rides the same clock; it gates itself.
     try {
-      await runDocPass(this.options.config.get(), new Date(), force);
+      await runDocPass(
+        this.options.seams,
+        this.options.config.get(),
+        new Date(),
+        force,
+      );
     } catch (err) {
       log.error("doc pass failed", { error: errorMessage(err) });
     }
@@ -976,10 +1000,14 @@ export class Engine {
     const abort = new AbortController();
     this.watching = abort;
     projects
-      .watchTmux(() => {
-        count("engine.tmux_event");
-        void this.reconcile("tmux");
-      }, abort.signal)
+      .watchTmux(
+        this.options.seams,
+        () => {
+          count("engine.tmux_event");
+          void this.reconcile("tmux");
+        },
+        abort.signal,
+      )
       .catch((err) => log.debug("tmux watch ended", { err: errorMessage(err) }))
       .finally(() => {
         if (this.watching === abort) {
@@ -1025,7 +1053,7 @@ export class Engine {
   private async reconcileOnce(by: string): Promise<void> {
     if (by === "start") {
       try {
-        const tagged = await projects.copyLegacyTags();
+        const tagged = await projects.copyLegacyTags(this.options.seams);
         if (tagged) {
           log.info("copied aug's tmux tags", { tagged });
         }
@@ -1036,7 +1064,7 @@ export class Engine {
     if (this.tmuxDue(by)) {
       const done = perfStart("engine.reconcile", { by });
       try {
-        await projects.reconcile();
+        await projects.reconcile(this.options.seams);
         this.tmuxCheckedAt = Date.now();
         done();
       } catch (err) {

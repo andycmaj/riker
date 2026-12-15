@@ -14,7 +14,7 @@ import {
   type GqlMyPr,
 } from "../src/my-prs";
 import type { GqlAnswer } from "../src/pr-status";
-import { useMux } from "@riker/core/test/support/seams";
+import { testSeams, useMux } from "@riker/core/test/support/seams";
 
 beforeEach(() => {
   freshHome();
@@ -142,7 +142,12 @@ describe("the poll lists them", () => {
         ? search()
         : ok("core", args[2] === "user" ? { login: "me" } : []);
     const github = githubPlugin({ run });
-    new Engine({ config: testConfig(), offline: true, plugins: [github] });
+    new Engine({
+      seams: testSeams(),
+      config: testConfig(),
+      offline: true,
+      plugins: [github],
+    });
     await github.connector.poll();
     expect(myOpenPrs().prs.map((p) => p.key)).toEqual(["github:acme/web#7"]);
     search = () => ({

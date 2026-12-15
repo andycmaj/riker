@@ -12,7 +12,7 @@ import { Kind, MessageState, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
-import { useMux } from "./support/seams";
+import { testSeams, useMux } from "./support/seams";
 
 const NOW = frozenClock();
 
@@ -64,6 +64,7 @@ describe("a plugin's connectors", () => {
   test("are attached at construction, started and stopped with the engine, and keyed by name", () => {
     const c = new FakeConnector();
     engine = new Engine({
+      seams: testSeams(),
       config: testConfig(),
       plugins: [{ name: "p", connectors: [c] }],
     });
@@ -86,6 +87,7 @@ describe("a plugin's connectors", () => {
   test("are not started on the fixture day, and say so", () => {
     const c = new FakeConnector();
     engine = new Engine({
+      seams: testSeams(),
       config: testConfig(),
       offline: true,
       plugins: [{ name: "p", connectors: [c] }],
@@ -102,6 +104,7 @@ describe("a plugin's connectors", () => {
     expect(
       () =>
         new Engine({
+          seams: testSeams(),
           config: testConfig(),
           plugins: [
             {
@@ -116,6 +119,7 @@ describe("a plugin's connectors", () => {
   test("ingest inserts once; without triage the message waits untriaged", async () => {
     const c = new FakeConnector();
     engine = new Engine({
+      seams: testSeams(),
       config: testConfig(),
       offline: true,
       plugins: [{ name: "p", connectors: [c] }],
@@ -154,6 +158,7 @@ describe("a plugin's triage", () => {
     };
     const c = new FakeConnector();
     engine = new Engine({
+      seams: testSeams(),
       config: testConfig(),
       offline: true,
       plugins: [plugin, { name: "p", connectors: [c] }],
@@ -173,6 +178,7 @@ describe("a plugin's triage", () => {
     expect(
       () =>
         new Engine({
+          seams: testSeams(),
           config: testConfig(),
           plugins: [
             { name: "a", triage: judge },
@@ -183,7 +189,11 @@ describe("a plugin's triage", () => {
   });
 
   test("without it, r says so", async () => {
-    engine = new Engine({ config: testConfig(), offline: true });
+    engine = new Engine({
+      seams: testSeams(),
+      config: testConfig(),
+      offline: true,
+    });
     const m = store.insertMessage(message(1))!;
     expect(await engine.desk.retriage(m.id)).toEqual({
       ok: false,
@@ -226,6 +236,7 @@ describe("a plugin's drafts and guards", () => {
 
   test("a draft goes out through the kind that made it, in its words", async () => {
     engine = new Engine({
+      seams: testSeams(),
       config: testConfig(),
       offline: true,
       plugins: [{ name: "gh", drafts: [comment] }],
@@ -238,7 +249,11 @@ describe("a plugin's drafts and guards", () => {
   });
 
   test("with no kind for its type, nothing goes and it says why", async () => {
-    engine = new Engine({ config: testConfig(), offline: true });
+    engine = new Engine({
+      seams: testSeams(),
+      config: testConfig(),
+      offline: true,
+    });
     await expect(engine.desk.send(draft())).rejects.toThrow(
       "nothing is connected to send a github_comment draft",
     );
@@ -248,6 +263,7 @@ describe("a plugin's drafts and guards", () => {
     expect(
       () =>
         new Engine({
+          seams: testSeams(),
           config: testConfig(),
           offline: true,
           plugins: [
@@ -260,6 +276,7 @@ describe("a plugin's drafts and guards", () => {
 
   test("a guard holds a move instead of running it", async () => {
     engine = new Engine({
+      seams: testSeams(),
       config: testConfig(),
       offline: true,
       plugins: [
@@ -295,6 +312,7 @@ describe("a plugin's config", () => {
     expect(
       () =>
         new Engine({
+          seams: testSeams(),
           config: testConfig(),
           offline: true,
           plugins: [{ name: "a", config: [repos] }],
@@ -303,6 +321,7 @@ describe("a plugin's config", () => {
     expect(
       () =>
         new Engine({
+          seams: testSeams(),
           config: testConfig(),
           offline: true,
           plugins: [

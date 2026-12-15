@@ -14,7 +14,7 @@
 
 import type { RikerConfig } from "./config";
 import { HELD_FOR_START } from "./lifecycle";
-import { mux as currentMux, type Mux } from "./mux";
+import type { Mux } from "./mux";
 import {
   parsePlan,
   readPlan,
@@ -57,7 +57,8 @@ export interface AutoReading {
 
 export interface ReadyDeps {
   config: RikerConfig;
-  mux?: Mux;
+  // Where a step's overlap with work in flight is read (git, behind wt).
+  mux: Mux;
   // A slot under maxActiveAgents is free: an auto-start never queues.
   slotFree?: boolean;
 }
@@ -418,7 +419,7 @@ export async function readyStep(
     });
   });
 
-  const m = deps.mux ?? currentMux();
+  const m = deps.mux;
   const diffs = new Map<string, Promise<string[] | null>>();
   const changedOf = (path: string) => {
     let d = diffs.get(path);

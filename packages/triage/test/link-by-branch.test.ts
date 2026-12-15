@@ -5,6 +5,7 @@ import { config, freshHome } from "@riker/core/test/support/helpers";
 import { linkByBranch, triage } from "../src/triage";
 import { ROUTING } from "@riker/core/edges";
 import { frozenClock } from "@riker/core/test/support/clock";
+import { testSeams } from "@riker/core/test/support/seams";
 
 const NOW = frozenClock();
 
@@ -72,7 +73,7 @@ describe("linking a PR to its task by branch", () => {
       "github:acme/ledger#230",
     ]);
     expect(store.openTaskForThread("github:acme/ledger#230")?.id).toBe(t.id);
-    const outcome = await triage(m, { config: config() });
+    const outcome = await triage(m, { seams: testSeams(), config: config() });
     expect(outcome.taskId).toBe(t.id);
     expect(store.listTasks()).toHaveLength(1);
   });

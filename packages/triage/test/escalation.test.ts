@@ -24,7 +24,7 @@ import {
   freshHome,
   testConfig,
 } from "@riker/core/test/support/helpers";
-import { useMux } from "@riker/core/test/support/seams";
+import { testSeams, useMux } from "@riker/core/test/support/seams";
 
 let n = 0;
 function gh(
@@ -168,7 +168,7 @@ describe("work no rule names is held for you", () => {
   test("the model calls it work, but no task is made", async () => {
     work();
     const m = gh({ reason: "comment" });
-    const out = await triage(m, { config: config() });
+    const out = await triage(m, { seams: testSeams(), config: config() });
     expect(out).toMatchObject({ verdict: "held", taskId: null });
     expect(store.listTasks()).toHaveLength(0);
     const row = inboxRows().find((r) => r.key === `m${m.id}`)!;
@@ -191,6 +191,7 @@ describe("work no rule names is held for you", () => {
   test("an escalated one still becomes a task", async () => {
     work();
     const out = await triage(gh({ reason: "review_requested" }), {
+      seams: testSeams(),
       config: config(),
     });
     expect(out.verdict).toBe("coding");
@@ -200,12 +201,13 @@ describe("work no rule names is held for you", () => {
   test("m makes the task its verdict describes, and it leaves needs-you", async () => {
     useMux(new FakeMux());
     const engine = new Engine({
+      seams: testSeams(),
       config: testConfig(),
       plugins: [triagePlugin()],
     });
     work();
     const m = gh({ reason: "comment" });
-    await triage(m, { config: config() });
+    await triage(m, { seams: testSeams(), config: config() });
     const task = engine.desk.heldToTask(m.id)!;
     expect(task.title).toBe("Review the toggle PR");
     expect(task.kind).toBe(Kind.coding);

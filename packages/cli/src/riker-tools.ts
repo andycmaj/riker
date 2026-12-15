@@ -10,12 +10,12 @@ import { loadConfig } from "@riker/core/config";
 import { configureLog } from "@riker/core/log";
 import { defaultHome, homeUnmoved, legacyHome } from "@riker/core/paths";
 import { flushPerf, startPerf, timing } from "@riker/core/perf";
-import { lastingEntry, setToolsEntry } from "@riker/core/self";
+import { lastingEntry, setToolsCliPath } from "@riker/core/self";
 import { renderHelp } from "./help";
 import { main, pageOf, pathOf, resolveArgv } from "./tools";
 
 // Run on its own (hooks, agents), riker-tools is its own entry.
-setToolsEntry(lastingEntry(fileURLToPath(import.meta.url)));
+setToolsCliPath(lastingEntry(fileURLToPath(import.meta.url)));
 
 // Help reads nothing from the home, so it answers before the checks below.
 const asked = resolveArgv(process.argv.slice(2));

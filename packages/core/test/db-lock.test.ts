@@ -7,7 +7,7 @@ import { paths } from "../src/paths";
 import * as store from "../src/store";
 import { TurnRole, TurnStatus } from "../src/types";
 import { freshHome, withLimit } from "./support/helpers";
-import { useBrain } from "./support/seams";
+import { testSeams, useBrain } from "./support/seams";
 
 // Another process (an agent's hook, riker-tools) holding the write lock, as
 // it does while the owner replies in a chat. It lets go after `holdMs`, or
@@ -69,7 +69,7 @@ describe("replying in the Assistant's thread while another process writes", () =
     const home = store.homeTask();
     reply(home.id, "make a task");
     const holder = await holdWriteLock(file, 200);
-    await new AgentPool({ config: withLimit(4) }).request(
+    await new AgentPool({ seams: testSeams(), config: withLimit(4) }).request(
       home.id,
       "the owner typed in the chat",
       "owner",
@@ -88,11 +88,10 @@ describe("replying in the Assistant's thread while another process writes", () =
     const home = store.homeTask();
     reply(home.id, "make a task");
     const holder = await holdWriteLock(file);
-    const turn = new AgentPool({ config: withLimit(4) }).request(
-      home.id,
-      "the owner typed in the chat",
-      "owner",
-    );
+    const turn = new AgentPool({
+      seams: testSeams(),
+      config: withLimit(4),
+    }).request(home.id, "the owner typed in the chat", "owner");
     await holder.release();
     await turn;
 

@@ -35,7 +35,6 @@ import { now } from "./db";
 import type { MadeFile } from "./files";
 import { errorMessage, logger } from "./log";
 import { projectContext, subjectsBlock } from "./lookup";
-import { mux } from "./mux";
 import { paths } from "./paths";
 import { labeled } from "./rows";
 import { liveWindow } from "./projects";
@@ -43,6 +42,7 @@ import { reviewedPr, type PrRef } from "./pr";
 import { contains, syncPrHead, type HeadInput, type HeadSync } from "./pr-head";
 import type { ReviewContext, ReviewSource } from "./plugins";
 import { toolsEnv, toolsRules, TOOLS_NAME } from "./self";
+import type { Seams } from "./seams";
 import { ticketContext } from "./tickets";
 import * as store from "./store";
 import {
@@ -233,6 +233,7 @@ function cwdFor(task: TaskRow): string {
 }
 
 export function startAction(
+  seams: Seams,
   config: RikerConfig,
   task: TaskRow,
   spec: ActionSpec,
@@ -246,7 +247,7 @@ export function startAction(
   entry?: ActionRunEntry,
 ): ActionRun | { error: string } {
   if (spec.via === ActionVia.pane) {
-    return startPane(config, task, spec);
+    return startPane(seams, config, task, spec);
   }
   if (spec.via !== ActionVia.headless && spec.via !== ActionVia.fork) {
     return { error: `${spec.name} does not run headless (via ${spec.via})` };
@@ -309,6 +310,7 @@ export function startAction(
   const done = run(config, task, spec, turn, event, {
     ...(guide && review ? { review } : {}),
     ...(guide && head ? { head } : {}),
+    seams,
     cwd,
     signal: active.abort.signal,
     session: session?.id,
@@ -375,6 +377,7 @@ function actionTurn(task: TaskRow, spec: ActionSpec, event?: string): TurnRow {
 // that it was opened. Not held as running: a second quiz is the owner's to
 // open.
 function startPane(
+  seams: Pick<Seams, "mux">,
   config: RikerConfig,
   task: TaskRow,
   spec: ActionSpec,
@@ -392,10 +395,10 @@ function startPane(
       finished_at: now(),
     });
   const done = (async (): Promise<ActionResult> => {
-    const window = await liveWindow(task.id).catch(() => null);
+    const window = await liveWindow(seams, task.id).catch(() => null);
     if (window) {
       try {
-        await mux().splitPane({
+        await seams.mux.splitPane({
           paneId: window,
           cwd,
           argv: command.argv,
@@ -438,6 +441,7 @@ export interface GuideReviewInput {
 }
 
 interface RunShape {
+  seams: Seams;
   review?: GuideReviewInput;
   head?: HeadInput;
   cwd: string;
@@ -503,7 +507,7 @@ async function run(
         fresh.synced,
       );
     }
-    const result = await think({
+    const result = await think(shape.seams, {
       prompt: actionPrompt(
         spec,
         task,
@@ -714,7 +718,7 @@ async function runGuide(
     prompt: (job) =>
       actionPrompt(spec, task, shape.cwd, false, shape.as, job, context),
     ask: async (prompt, label) => {
-      const result = await think({
+      const result = await think(shape.seams, {
         prompt,
         system: actionSystem(spec),
         model: spec.model ?? config.brain.agentModel,

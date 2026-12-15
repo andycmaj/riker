@@ -23,7 +23,8 @@ import { slackPlugin } from "@riker/slack";
 import { DEFAULT_CONFIG, fixedConfig } from "@riker/core/config";
 import { db, openDb, useDb } from "@riker/core/db";
 import { Engine } from "@riker/core/engine";
-import { setMux, TmuxMux } from "@riker/core/mux";
+import { timedMux, TmuxMux } from "@riker/core/mux";
+import { liveSeams } from "@riker/core/seams";
 import { readModel } from "@riker/core/read-model";
 import * as store from "@riker/core/store";
 
@@ -157,8 +158,8 @@ function copyHome(from: string): Engine {
   process.env.RIKER_HOME = home;
   copyFileSync(from, join(home, "riker.db"));
   useDb(openDb());
-  setMux(new TmuxMux("riker-bench"));
   return new Engine({
+    seams: liveSeams({ mux: timedMux(new TmuxMux("riker-bench")) }),
     config: fixedConfig({ ...DEFAULT_CONFIG, autostart: false }),
     offline: true,
     noWorktrees: true,

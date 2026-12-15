@@ -18,8 +18,9 @@ import {
   turnEnded,
 } from "./lifecycle";
 import { logger } from "./log";
-import { mux, type PaneInfo } from "./mux";
+import type { PaneInfo } from "./mux";
 import { takeWindow } from "./projects";
+import type { Seams } from "./seams";
 import * as store from "./store";
 import {
   Channel,
@@ -156,22 +157,6 @@ export function realSource(): StraySource {
 // Makes the source for one look: the real one reads ps afresh each time.
 export type StrayFinder = () => StraySource;
 
-let current: StrayFinder = realSource;
-
-export function currentStrayFinder(): StrayFinder {
-  return current;
-}
-
-export function setStrayFinder(next: StrayFinder): void {
-  current = next;
-}
-
-// Tests swap in their own claudes, like setMux and setBrain; null puts the
-// real ones back.
-export function setStraySource(source: StraySource | null): void {
-  current = source ? () => source : realSource;
-}
-
 export interface Stray {
   claude: ClaudeProcess;
   // Its pane on Riker's tmux server; null outside tmux (or on another server).
@@ -197,9 +182,10 @@ export function strayRef(s: Stray): string {
 // Running claudes that are nobody's task: not Riker's own, not in a window a
 // task already holds, and not the claude in the window Riker runs in.
 export async function findStrays(
-  source: StraySource = current(),
+  seams: Pick<Seams, "strays" | "mux">,
 ): Promise<Stray[]> {
-  const host = await mux().hostWindow();
+  const source = seams.strays();
+  const host = await seams.mux.hostWindow();
   const strays: Stray[] = [];
   const windows = new Set<string>();
   for (const claude of source.claudes()) {
@@ -209,7 +195,7 @@ export async function findStrays(
     if (store.getSession(claude.sessionId)) {
       continue;
     }
-    let pane = claude.pane ? await mux().paneInfo(claude.pane) : null;
+    let pane = claude.pane ? await seams.mux.paneInfo(claude.pane) : null;
     if (pane && !source.under(claude.pid, pane.panePid)) {
       pane = null;
     }
@@ -255,6 +241,7 @@ export function matchStray(strays: Stray[], ref: string): Stray {
 }
 
 export async function adoptStray(
+  seams: Pick<Seams, "mux">,
   config: RikerConfig,
   stray: Stray,
   project: ProjectRow,
@@ -288,7 +275,7 @@ export async function adoptStray(
   const ref = { taskId: task.id, sessionId: claude.sessionId };
   if (pane) {
     try {
-      await takeWindow(config, task.id, pane.windowId);
+      await takeWindow(seams, config, task.id, pane.windowId);
     } catch (err) {
       // No window, no task: it would sit there with nothing behind it.
       store.updateTask(task.id, { status: TaskStatus.dropped });

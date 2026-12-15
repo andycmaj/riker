@@ -10,6 +10,7 @@ import type { RikerConfig } from "./config";
 import { Table, tableVersion } from "./db";
 import { lines, redact } from "./digests";
 import { logger } from "./log";
+import type { Seams } from "./seams";
 import { capReached } from "./spend";
 import * as store from "./store";
 import type { NextStepRow } from "./store";
@@ -147,7 +148,10 @@ export class NextStepAsker {
   private seen = "";
   private failed = new Set<string>();
 
-  async tick(config: RikerConfig): Promise<number> {
+  async tick(
+    seams: Pick<Seams, "brain">,
+    config: RikerConfig,
+  ): Promise<number> {
     if (this.running) {
       return 0;
     }
@@ -170,7 +174,7 @@ export class NextStepAsker {
           return asked;
         }
         asked++;
-        if (!(await ask(config, r))) {
+        if (!(await ask(seams, config, r))) {
           this.failed.add(key);
         }
       }
@@ -183,9 +187,13 @@ export class NextStepAsker {
   }
 }
 
-async function ask(config: RikerConfig, r: NextStepRow): Promise<boolean> {
+async function ask(
+  seams: Pick<Seams, "brain">,
+  config: RikerConfig,
+  r: NextStepRow,
+): Promise<boolean> {
   try {
-    const result = await think({
+    const result = await think(seams, {
       prompt: prompt(r),
       system: SYSTEM,
       schema: SCHEMA,

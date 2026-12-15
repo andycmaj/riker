@@ -2,6 +2,7 @@
 // slack.transport like the triage poller.
 
 import type { RikerConfig } from "@riker/core/config";
+import type { Seams } from "@riker/core/seams";
 import { slackConfig, slackToken } from "./config";
 import { logger } from "@riker/core/log";
 import {
@@ -289,10 +290,12 @@ export class ClaudeMcpRemoteLink implements RemoteLink {
 
 export function remoteLink(
   config: RikerConfig,
+  seams: Pick<Seams, "brain">,
 ): RemoteLink | { error: string } {
   if (slackConfig.of(config).transport === "claude-mcp") {
     return new ClaudeMcpRemoteLink(
       new ClaudeMcpTransport({
+        seams,
         model: slackConfig.of(config).model,
         server: slackConfig.of(config).mcpServer,
       }),

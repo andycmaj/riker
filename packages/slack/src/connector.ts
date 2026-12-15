@@ -50,7 +50,7 @@ export class SlackConnector implements Connector {
 
   start(): void {
     const config = this.ctx.config.get();
-    const slack = (this.transport ??= slackTransport(config));
+    const slack = (this.transport ??= slackTransport(config, this.ctx.seams));
     const can = slack.available();
     const settings = slackConfig.of(config);
     if (settings.enabled && can.ok) {
@@ -182,7 +182,7 @@ export class RemoteConnector implements Connector {
       this.ctx.setStatus(off("disabled in config"));
       return null;
     }
-    const link = this.link ?? remoteLink(config);
+    const link = this.link ?? remoteLink(config, this.ctx.seams);
     if ("error" in link) {
       this.ctx.setStatus({ state: "error", detail: link.error, at: now() });
       return null;

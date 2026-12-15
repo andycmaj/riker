@@ -8,11 +8,11 @@ import { dirname, join } from "node:path";
 import { Engine } from "../src/engine";
 import { readMoveFiles } from "../src/move-files";
 import { MOVES } from "../src/moves";
-import { setMux } from "../src/mux";
 import { docDraftsDir } from "../src/paths";
 import * as store from "../src/store";
 import { Kind, MoveStatus } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
+import { testSeams, useMux } from "./support/seams";
 import { askMove } from "./support/move-files";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 
@@ -21,8 +21,8 @@ let engine: Engine;
 beforeEach(() => {
   freshHome({ repos: { "acme/api": "/src/api" } });
   fakeBrain(() => null);
-  setMux(new FakeMux());
-  engine = new Engine({ config: testConfig() });
+  useMux(new FakeMux());
+  engine = new Engine({ seams: testSeams(), config: testConfig() });
 });
 
 function write(path: string, text: string): string {

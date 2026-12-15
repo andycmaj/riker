@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { triagePlugin } from "../src/index";
 import { Engine } from "@riker/core/engine";
-import { setMux } from "@riker/core/mux";
 import * as store from "@riker/core/store";
 import {
   BATCH_WINDOW_MS,
@@ -17,6 +16,7 @@ import {
   freshHome,
   testConfig,
 } from "@riker/core/test/support/helpers";
+import { useMux } from "@riker/core/test/support/seams";
 
 const T0 = Date.UTC(2026, 10, 5, 10, 0);
 
@@ -57,7 +57,7 @@ const verdict = (v: string) => ({
 let engine: Engine;
 beforeEach(() => {
   freshHome();
-  setMux(new FakeMux());
+  useMux(new FakeMux());
   engine = new Engine({
     config: testConfig(),
     plugins: [triagePlugin()],

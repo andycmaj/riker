@@ -7,7 +7,6 @@ import { Engine } from "../src/engine";
 import { renderLine } from "../src/journal";
 import { answersOwner, managerSystem, wakeLines } from "../src/manager";
 import { askingManager, managerAsker, managerWoken } from "../src/moves";
-import { setMux } from "../src/mux";
 import { planFile, STEPS_CLOSE, STEPS_OPEN } from "../src/plan";
 import * as store from "../src/store";
 import { eventWords } from "../src/wins-board";
@@ -15,6 +14,7 @@ import { Kind, TaskEventKind, TurnRole, type TaskEventRow } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { useMux } from "./support/seams";
 
 frozenClock();
 
@@ -24,7 +24,7 @@ let calls: BrainCall[];
 beforeEach(() => {
   freshHome({ repos: { "acme/api": "/src/api" } });
   calls = fakeBrain(() => null, { costUsd: 0.01 });
-  setMux(new FakeMux());
+  useMux(new FakeMux());
   engine = new Engine({ config: testConfig() });
 });
 

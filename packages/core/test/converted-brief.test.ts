@@ -10,19 +10,19 @@ import {
   codingBrief,
 } from "../src/agents";
 import { Engine } from "../src/engine";
-import { setMux } from "../src/mux";
 import * as store from "../src/store";
 import { Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { TEST_NOW, withClock } from "./support/clock";
+import { useMux } from "./support/seams";
 
 let engine: Engine;
 
 beforeEach(() => {
   freshHome({ repos: {} });
   fakeBrain(() => null);
-  setMux(new FakeMux());
+  useMux(new FakeMux());
   engine = new Engine({ config: testConfig() });
 });
 

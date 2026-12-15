@@ -34,7 +34,6 @@ import {
 } from "../src/doc-sync";
 import { Engine } from "../src/engine";
 import { applyLesson, PROMOTE_AT } from "../src/learn";
-import { setMux } from "../src/mux";
 import {
   acceptProposals,
   onboardingTask,
@@ -62,6 +61,7 @@ import { FakeMux } from "./support/fake-mux";
 import { askMove } from "./support/move-files";
 import { fakeBrain, freshHome, testConfig, config } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { useMux } from "./support/seams";
 
 const NOW = frozenClock();
 
@@ -537,7 +537,7 @@ describe("onboarding", () => {
   beforeEach(() => {
     fakeBrain(() => null);
     mux = new FakeMux();
-    setMux(mux);
+    useMux(mux);
   });
 
   // The window's start runs after acceptDocs answers.

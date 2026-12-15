@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { triagePlugin } from "../src/index";
 import { Engine } from "@riker/core/engine";
 import { inboxRows, InboxResult } from "@riker/core/inbox";
-import { setMux } from "@riker/core/mux";
 import * as store from "@riker/core/store";
 import { addFollowup, addSchedule } from "@riker/core/timers";
 import { Kind, TaskStatus, TimerState, TurnRole } from "@riker/core/types";
@@ -15,6 +14,7 @@ import {
   freshHome,
   testConfig,
 } from "@riker/core/test/support/helpers";
+import { useMux } from "@riker/core/test/support/seams";
 
 const local = (day: number, h: number, m = 0) => new Date(2026, 10, day, h, m);
 
@@ -23,7 +23,7 @@ let woke: { taskId: number; reason: string }[];
 
 beforeEach(() => {
   freshHome();
-  setMux(new FakeMux());
+  useMux(new FakeMux());
   // No model call: the timer rule claims before any rule asks one.
   fakeBrain(() => {
     throw new Error("a timer never asks the model");

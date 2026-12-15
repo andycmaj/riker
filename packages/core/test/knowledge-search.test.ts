@@ -1,10 +1,10 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hasKnowledgeFts, openDb } from "../src/db";
 import { filedThisSession } from "../src/digests";
-import { normalize, setEmbedder, type Embedder } from "../src/embed";
+import { normalize, type Embedder } from "../src/embed";
 import { handleDone } from "../src/hooks";
 import { knowledgeHints, knowledgeSection } from "../src/knowledge";
 import {
@@ -19,6 +19,7 @@ import { sessionStarted } from "../src/lifecycle";
 import * as store from "../src/store";
 import { Kind, SessionKind } from "../src/types";
 import { config, freshHome } from "./support/helpers";
+import { useEmbedder } from "./support/seams";
 
 // A stand-in model: words in buckets, so texts sharing words are close and
 // a few words count as one (what a real model does for meaning).
@@ -56,7 +57,6 @@ const add = (topic: string, title: string, body: string, author = "agent") =>
 describe("keyword search", () => {
   beforeEach(() => {
     freshHome();
-    setEmbedder(null);
   });
 
   test("any word may match; retired entries stay out", async () => {
@@ -131,10 +131,9 @@ describe("an existing database gets the keyword index", () => {
 describe("search by meaning", () => {
   beforeEach(() => {
     freshHome();
-    setEmbedder(fake);
+    useEmbedder(fake);
     embeds = 0;
   });
-  afterEach(() => setEmbedder(null));
 
   test("finds an entry in other words, and says nothing for an unrelated query", async () => {
     const outage = add("ci", "Actions outage", "outage");
@@ -242,10 +241,8 @@ describe("done does not file again what the session already added", () => {
     return store.latestDigest(task.id)!;
   }
 
-  afterEach(() => setEmbedder(null));
-
   test("the same words: the line points at the entry knowledge add made", async () => {
-    setEmbedder(null);
+    useEmbedder(null);
     const task = codingTask();
     const env = session(task.id);
     const ref = store.taskRef(task.id);
@@ -266,7 +263,7 @@ describe("done does not file again what the session already added", () => {
   });
 
   test("other words, same meaning: the model matches it", async () => {
-    setEmbedder(fake);
+    useEmbedder(fake);
     const task = codingTask();
     const env = session(task.id);
     const added = add(
@@ -283,7 +280,7 @@ describe("done does not file again what the session already added", () => {
   });
 
   test("a new fact, or one filed in an earlier session, is written", async () => {
-    setEmbedder(fake);
+    useEmbedder(fake);
     const task = codingTask();
     const ref = store.taskRef(task.id);
     const earlier = add(
@@ -309,9 +306,8 @@ describe("done does not file again what the session already added", () => {
 describe("the doc pass hears what the index knows", () => {
   beforeEach(() => {
     freshHome();
-    setEmbedder(fake);
+    useEmbedder(fake);
   });
-  afterEach(() => setEmbedder(null));
 
   test("replaces and close pairs are facts on both entries", async () => {
     const old = add("nx", "per-run lists miss DTE tasks", "a guess");

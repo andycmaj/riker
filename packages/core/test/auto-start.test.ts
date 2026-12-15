@@ -9,7 +9,6 @@ import {
   whereNames,
   type AutoReading,
 } from "../src/auto-start";
-import { setMux } from "../src/mux";
 import {
   HOLD,
   planFile,
@@ -29,6 +28,7 @@ import {
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { useMux } from "./support/seams";
 
 frozenClock();
 
@@ -37,7 +37,7 @@ let fake: FakeMux;
 beforeEach(() => {
   freshHome({ repos: { "acme/api": "/src/api" } });
   fake = new FakeMux();
-  setMux(fake);
+  useMux(fake);
 });
 
 const BRIEF = (where: string) =>

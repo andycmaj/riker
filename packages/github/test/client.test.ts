@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { Engine } from "@riker/core/engine";
 import { linkPr } from "@riker/core/feedback";
-import { setMux } from "@riker/core/mux";
 import { SendError } from "@riker/core/outbound";
 import * as store from "@riker/core/store";
 import { Kind } from "@riker/core/types";
@@ -23,10 +22,11 @@ import {
 } from "../src/gate";
 import { githubPlugin } from "../src/index";
 import { githubSend } from "../src/send";
+import { useMux } from "@riker/core/test/support/seams";
 
 beforeEach(() => {
   freshHome();
-  setMux(new FakeMux());
+  useMux(new FakeMux());
 });
 
 const T0 = 1_800_000_000_000;

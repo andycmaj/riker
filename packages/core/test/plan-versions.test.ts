@@ -9,7 +9,6 @@ import {
   versionWords,
 } from "../src/journal";
 import { managerAsker } from "../src/moves";
-import { setMux } from "../src/mux";
 import {
   currentPlan,
   planFile,
@@ -23,6 +22,7 @@ import { Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { useMux } from "./support/seams";
 
 frozenClock();
 
@@ -31,7 +31,7 @@ let engine: Engine;
 beforeEach(() => {
   freshHome({ journal: { enabled: true } });
   fakeBrain(() => null);
-  setMux(new FakeMux());
+  useMux(new FakeMux());
   engine = new Engine({ config: testConfig() });
 });
 

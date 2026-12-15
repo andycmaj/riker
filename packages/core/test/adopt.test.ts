@@ -14,12 +14,12 @@ import {
   type GitInfo,
 } from "../src/adopt";
 import { ARTIFACT_TOOLS } from "../src/hooks";
-import { setMux } from "../src/mux";
 import { createProject } from "../src/projects";
 import * as store from "../src/store";
 import { AgentState, SessionKind } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, config } from "./support/helpers";
+import { useMux } from "./support/seams";
 
 let fake: FakeMux;
 const git: GitInfo = {
@@ -33,7 +33,7 @@ const probe = () => git;
 beforeEach(() => {
   freshHome();
   fake = new FakeMux();
-  setMux(fake);
+  useMux(fake);
 });
 
 async function projectWindow(): Promise<{

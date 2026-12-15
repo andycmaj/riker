@@ -9,10 +9,9 @@ import {
   assistantAllow,
   assistantSystem,
 } from "../src/assistant";
-import { claudeBrain, setBrain, think } from "../src/brain";
+import { claudeBrain, think } from "../src/brain";
 import { openDb, useDb } from "../src/db";
 import { Engine } from "../src/engine";
-import { setMux } from "../src/mux";
 import { paths } from "../src/paths";
 import { toolsEnv } from "../src/self";
 import * as store from "../src/store";
@@ -20,12 +19,13 @@ import { ProposalStatus } from "../src/types";
 import { REAL_JOB } from "./support/doc-fixture";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig, config } from "./support/helpers";
+import { useBrain, useMux } from "./support/seams";
 
 describe.skipIf(!process.env.RIKER_REAL_CLAUDE)(
   "propose_doc through real claude",
   () => {
     afterAll(() =>
-      setBrain(async () => {
+      useBrain(async () => {
         throw new Error("no brain after the real-claude test");
       }),
     );
@@ -34,8 +34,8 @@ describe.skipIf(!process.env.RIKER_REAL_CLAUDE)(
       freshHome();
       // riker-tools runs in its own process: it must see this database.
       useDb(openDb(paths.db()));
-      setMux(new FakeMux());
-      setBrain(claudeBrain);
+      useMux(new FakeMux());
+      useBrain(claudeBrain);
       const engine = new Engine({ config: testConfig() });
       const drain = setInterval(() => void engine.drainMoves(), 100);
       try {

@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { configSection } from "../src/config";
 import { Engine } from "../src/engine";
-import { setMux } from "../src/mux";
 import type {
   Connector,
   ConnectorContext,
@@ -13,6 +12,7 @@ import { Kind, MessageState, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { useMux } from "./support/seams";
 
 const NOW = frozenClock();
 
@@ -20,7 +20,7 @@ let engine: Engine | null = null;
 
 beforeEach(() => {
   freshHome();
-  setMux(new FakeMux());
+  useMux(new FakeMux());
 });
 
 afterEach(() => {

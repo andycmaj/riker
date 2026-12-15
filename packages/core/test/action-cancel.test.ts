@@ -5,20 +5,16 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { setGuideTool } from "@riker/code-review-plannotator/guide";
 import { repo } from "@riker/code-review-plannotator/test/support/repo";
-import {
-  BrainError,
-  setBrain,
-  type BrainCall,
-  type BrainResult,
-} from "../src/brain";
+import { BrainError, type BrainCall, type BrainResult } from "../src/brain";
 import { Engine } from "../src/engine";
 import { isRunning } from "../src/action-runs";
 import { runMove } from "../src/moves";
-import { setMux, type MadeWorktree, type Worktree } from "../src/mux";
+import { type MadeWorktree, type Worktree } from "../src/mux";
 import * as store from "../src/store";
 import { Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
+import { useBrain, useMux } from "./support/seams";
 
 // wt on pr:N checks out a real repo's feature branch, as a linked worktree
 // Riker may remove. `hold` keeps wt at work until it is released.
@@ -46,7 +42,7 @@ let asked: Promise<void>;
 function waitingBrain() {
   let heard!: () => void;
   asked = new Promise((r) => (heard = r));
-  setBrain(async (call): Promise<BrainResult> => {
+  useBrain(async (call): Promise<BrainResult> => {
     calls.push(call);
     heard();
     await new Promise<void>((r) => {
@@ -63,7 +59,7 @@ beforeEach(() => {
   freshHome({ autostart: false, repos: { "acme/api": "/src/api" } });
   checkout = repo();
   mux = new PrMux(checkout);
-  setMux(mux);
+  useMux(mux);
   calls = [];
   waitingBrain();
   setGuideTool({

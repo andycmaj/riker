@@ -5,7 +5,8 @@
 // leaves the machine. The model's files are fetched once, pinned to a
 // revision and checked, into ~/.riker/models.
 //
-// Tests swap the model for a fake with setEmbedder (no download, no WASM).
+// Tests swap the model for a fake with setEmbedder (no download, no WASM);
+// the engine's layer holds the loader as its Embedder service.
 
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -178,29 +179,16 @@ export function dot(a: Float32Array, b: Float32Array): number {
   return s;
 }
 
+// What hands out the embedder; null from it means no model on disk.
+export type LoadEmbedder = (opts: {
+  fetch?: boolean;
+}) => Promise<Embedder | null>;
+
 let current: Promise<Embedder | null> | null = null;
-let swapped: Embedder | null | undefined;
 
-// For tests: a stand-in embedder, or null for none (keyword search only).
-// undefined puts the real one back.
-export function setEmbedder(e: Embedder | null | undefined): void {
-  swapped = e;
-  current = null;
-}
-
-// True when a test put a stand-in in place: nothing spawns or fetches.
-export function embedderSwapped(): boolean {
-  return swapped !== undefined;
-}
-
-// The embedder, loaded once per process; null when the model is not on
-// disk (keyword search still works). fetch: get the model first if missing.
-export function embedder(
-  opts: { fetch?: boolean } = {},
-): Promise<Embedder | null> {
-  if (swapped !== undefined) {
-    return Promise.resolve(swapped);
-  }
+// The model, loaded once per process; null when it is not on disk (keyword
+// search still works). fetch: get the model first if missing.
+const loadModel: LoadEmbedder = (opts) => {
   if (!current || (opts.fetch && !modelPresent())) {
     current = (async () => {
       if (!modelPresent()) {
@@ -216,4 +204,39 @@ export function embedder(
     });
   }
   return current;
+};
+
+let load: LoadEmbedder = loadModel;
+
+// A loader that always hands out e: a stand-in, or null for none (keyword
+// search only).
+export function fixedEmbedder(e: Embedder | null): LoadEmbedder {
+  return () => Promise.resolve(e);
+}
+
+export function currentEmbedderLoad(): LoadEmbedder {
+  return load;
+}
+
+// A stand-in loader; undefined puts the real one back.
+export function setEmbedderLoad(next: LoadEmbedder | undefined): void {
+  load = next ?? loadModel;
+  current = null;
+}
+
+// For tests: a stand-in embedder, or null for none (keyword search only).
+// undefined puts the real one back.
+export function setEmbedder(e: Embedder | null | undefined): void {
+  setEmbedderLoad(e === undefined ? undefined : fixedEmbedder(e));
+}
+
+// True when a stand-in is in place: nothing spawns or fetches.
+export function embedderSwapped(): boolean {
+  return load !== loadModel;
+}
+
+export function embedder(
+  opts: { fetch?: boolean } = {},
+): Promise<Embedder | null> {
+  return load(opts);
 }

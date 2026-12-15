@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { Engine } from "@riker/core/engine";
 import { myOpenPrs } from "@riker/core/my-prs";
-import { setMux } from "@riker/core/mux";
 import * as store from "@riker/core/store";
 import { PrChecks, PrReview, PrState } from "@riker/core/types";
 import { FakeMux } from "@riker/core/test/support/fake-mux";
@@ -15,10 +14,11 @@ import {
   type GqlMyPr,
 } from "../src/my-prs";
 import type { GqlAnswer } from "../src/pr-status";
+import { useMux } from "@riker/core/test/support/seams";
 
 beforeEach(() => {
   freshHome();
-  setMux(new FakeMux());
+  useMux(new FakeMux());
 });
 
 function hit(repo: string, number: number, over: GqlMyPr = {}): GqlMyPr {

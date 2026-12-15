@@ -5,8 +5,8 @@
 // leaves the machine. The model's files are fetched once, pinned to a
 // revision and checked, into ~/.riker/models.
 //
-// Tests swap the model for a fake with setEmbedder (no download, no WASM);
-// the engine's layer holds the loader as its Embedder service.
+// The loader is a seam (core/seams.ts): a test hands in a fake or none (no
+// download, no WASM).
 
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -206,37 +206,8 @@ export const modelEmbedder: LoadEmbedder = (opts) => {
   return current;
 };
 
-let load: LoadEmbedder = modelEmbedder;
-
 // A loader that always hands out e: a stand-in, or null for none (keyword
 // search only).
 export function fixedEmbedder(e: Embedder | null): LoadEmbedder {
   return () => Promise.resolve(e);
-}
-
-export function currentEmbedderLoad(): LoadEmbedder {
-  return load;
-}
-
-// A stand-in loader; undefined puts the real one back.
-export function setEmbedderLoad(next: LoadEmbedder | undefined): void {
-  load = next ?? modelEmbedder;
-  current = null;
-}
-
-// For tests: a stand-in embedder, or null for none (keyword search only).
-// undefined puts the real one back.
-export function setEmbedder(e: Embedder | null | undefined): void {
-  setEmbedderLoad(e === undefined ? undefined : fixedEmbedder(e));
-}
-
-// True when a stand-in is in place: nothing spawns or fetches.
-export function embedderSwapped(): boolean {
-  return load !== modelEmbedder;
-}
-
-export function embedder(
-  opts: { fetch?: boolean } = {},
-): Promise<Embedder | null> {
-  return load(opts);
 }

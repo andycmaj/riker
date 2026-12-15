@@ -131,7 +131,7 @@ describe("recording spend", () => {
     await pool.request(general, "x", "owner");
     await pool.request(home.id, "x", "owner");
     await runAdvisor(config(), NOW, true);
-    await runDocPass(config(), NOW, true);
+    await runDocPass(testSeams(), config(), NOW, true);
     expect(store.taskSpend(general)).toMatchObject({ calls: 1 });
     expect(store.taskSpend(home.id)).toMatchObject({ calls: 1 });
     expect(
@@ -524,7 +524,7 @@ describe("the daily cap", () => {
       added: 0,
       skipped: "daily spend cap reached",
     });
-    expect((await runDocPass(capped(1), NOW)).skipped).toBe(
+    expect((await runDocPass(testSeams(), capped(1), NOW)).skipped).toBe(
       "daily spend cap reached",
     );
     expect(calls).toHaveLength(0);

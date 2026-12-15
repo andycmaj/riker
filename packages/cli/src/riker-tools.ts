@@ -22,7 +22,6 @@ import {
   repeated,
   toLines,
 } from "@riker/core/digests";
-import { embedder } from "@riker/core/embed";
 import {
   entryText,
   liveVectors,
@@ -61,7 +60,8 @@ import {
   markNotesSeen,
   unreadNotes,
 } from "@riker/core/task-notes";
-import { mux, setMux, socketFromEnv, TmuxMux } from "@riker/core/mux";
+import { mux, setMux, socketFromEnv, timedMux, TmuxMux } from "@riker/core/mux";
+import { liveSeams, type Seams } from "@riker/core/seams";
 import { runInPane } from "@riker/core/pane";
 import {
   flushPerf,
@@ -80,7 +80,8 @@ import { defaultHome, homeUnmoved, legacyHome } from "@riker/core/paths";
 import { fileURLToPath } from "node:url";
 
 // Run on its own (hooks, agents), riker-tools is its own entry.
-setToolsEntry(lastingEntry(fileURLToPath(import.meta.url)));
+const TOOLS = lastingEntry(fileURLToPath(import.meta.url));
+setToolsEntry(TOOLS);
 
 // Before riker first starts after the rename, ~/.aug is still aug's: writing
 // would make an empty ~/.riker that the move then refuses to overwrite.
@@ -113,6 +114,16 @@ process.on("exit", () => {
 // the one config names.
 function usePaneServer(): void {
   setMux(new TmuxMux(socketFromEnv() ?? loadConfig().tmuxSocket));
+}
+
+// The real seams, made on first use: most commands never touch tmux.
+let made: Seams | null = null;
+function seams(): Seams {
+  made ??= liveSeams({
+    mux: timedMux(new TmuxMux(socketFromEnv() ?? loadConfig().tmuxSocket)),
+    toolsEntry: TOOLS,
+  });
+  return made;
 }
 
 // A riker-launched agent has its ids in env; a claude you started by hand in
@@ -275,6 +286,7 @@ const done = defineCommand({
     // Worked out before done's write, which cannot wait on the model.
     const filed = task
       ? await filedThisSession(
+          seams(),
           task,
           store.getSession(hookEnv.sessionId),
           toLines(many("learned")).map(redact),
@@ -466,6 +478,7 @@ const knowledgeAdd = defineCommand({
       process.exit(2);
     }
     const close = await similarKnowledge(
+      seams(),
       entryText({ topic: args.topic, title: args.title, body }),
       { exclude: replaces === null ? [] : [replaces] },
     ).catch(() => []);
@@ -506,9 +519,13 @@ const knowledgeSearch = defineCommand({
   },
   args: { query: { type: "positional", required: true } },
   async run({ args }) {
-    const { hits, semantic } = await searchKnowledge(String(args.query), {
-      maxNew: SEARCH_NEW_VECTORS,
-    });
+    const { hits, semantic } = await searchKnowledge(
+      seams(),
+      String(args.query),
+      {
+        maxNew: SEARCH_NEW_VECTORS,
+      },
+    );
     for (const h of hits) {
       console.log(
         `${knowledgeLine(h.entry, h.similarity)}\n  ${h.entry.body.replace(/\n/g, "\n  ")}`,
@@ -538,7 +555,7 @@ const knowledgeRelated = defineCommand({
       console.error(`no Knowledge #${args.id}`);
       process.exit(2);
     }
-    const related = await relatedKnowledge(id);
+    const related = await relatedKnowledge(seams(), id);
     console.log(knowledgeLine(entry));
     for (const m of related) {
       console.log(`  ${knowledgeLine(m.entry, m.similarity)}`);
@@ -556,7 +573,7 @@ const knowledgeIndex = defineCommand({
       "Fetch the local model if missing and make every entry's vector",
   },
   async run() {
-    const e = await embedder({ fetch: true });
+    const e = await seams().embedder({ fetch: true });
     if (!e) {
       console.log("no embedder");
       return;

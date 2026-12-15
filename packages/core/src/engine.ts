@@ -188,6 +188,7 @@ export class Engine {
     });
     this.desk = new Desk({
       drivers: this.drivers,
+      seams: options.seams,
       runner: this.runner,
       config,
       offline: options.offline,
@@ -934,12 +935,17 @@ export class Engine {
       });
     }
     // Knowledge's vectors, before the doc pass reads them.
-    await indexInBackground().catch((err: unknown) =>
+    await indexInBackground(this.options.seams).catch((err: unknown) =>
       log.warn("knowledge index failed", { error: errorMessage(err) }),
     );
     // The daily doc pass rides the same clock; it gates itself.
     try {
-      await runDocPass(this.options.config.get(), new Date(), force);
+      await runDocPass(
+        this.options.seams,
+        this.options.config.get(),
+        new Date(),
+        force,
+      );
     } catch (err) {
       log.error("doc pass failed", { error: errorMessage(err) });
     }

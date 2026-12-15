@@ -13,11 +13,7 @@ import { Cause, Clock, Context, Effect, FiberSet, Layer } from "effect";
 import { currentBrain, setBrain, type Brain as BrainFn } from "./brain";
 import type { ConfigSource } from "./config";
 import { db, useDb } from "./db";
-import {
-  currentEmbedderLoad,
-  setEmbedderLoad,
-  type LoadEmbedder,
-} from "./embed";
+import { modelEmbedder, type LoadEmbedder } from "./embed";
 import { Engine as RikerEngine, type EngineOptions } from "./engine";
 import { errorMessage, logger } from "./log";
 import { mux, setMux, type Mux as MuxImpl } from "./mux";
@@ -25,7 +21,7 @@ import type { Sender as SenderFn } from "./outbound";
 import type { Runner } from "./runner";
 import type { Seams as SeamsObject } from "./seams";
 import { currentToolsEntry, setToolsEntry } from "./self";
-import { currentStrayFinder, setStrayFinder, type StrayFinder } from "./strays";
+import { realSource, type StrayFinder } from "./strays";
 
 const log = logger("engine");
 
@@ -86,23 +82,16 @@ export class Sender extends Context.Service<Sender, SenderFn | null>()(
 export class Embedder extends Context.Service<Embedder, LoadEmbedder>()(
   "riker/Embedder",
 ) {
-  static readonly live = Layer.sync(Embedder, () => currentEmbedderLoad());
-  static readonly layer = swapping(
-    Embedder,
-    currentEmbedderLoad,
-    setEmbedderLoad,
-  );
+  static readonly live = Layer.succeed(Embedder, modelEmbedder);
+  static readonly layer = (impl: LoadEmbedder) => Layer.succeed(Embedder, impl);
 }
 
 export class StraySource extends Context.Service<StraySource, StrayFinder>()(
   "riker/StraySource",
 ) {
-  static readonly live = Layer.sync(StraySource, () => currentStrayFinder());
-  static readonly layer = swapping(
-    StraySource,
-    currentStrayFinder,
-    setStrayFinder,
-  );
+  static readonly live = Layer.succeed(StraySource, realSource);
+  static readonly layer = (impl: StrayFinder) =>
+    Layer.succeed(StraySource, impl);
 }
 
 // Where riker-tools is (core/self.ts). Its live layer fails to build when

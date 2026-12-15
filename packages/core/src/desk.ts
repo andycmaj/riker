@@ -71,6 +71,7 @@ import { Drafts, editPending, sendPending } from "./outbound";
 import * as repos from "./repos";
 import type { PathNeed } from "./repos";
 import { briefEditable } from "./read-model";
+import type { Seams } from "./seams";
 import * as store from "./store";
 import { firstTime, type Notice } from "./notices";
 import { adoptStray, findStrays, type Stray } from "./strays";
@@ -183,6 +184,7 @@ const RAIL_FOLDS = "rail.folded";
 
 export interface DeskOptions {
   drivers: Drivers;
+  seams: Seams;
   // Times the start hold; plain setTimeout unless the engine's is given.
   runner?: Runner;
   config: ConfigSource;
@@ -1278,7 +1280,7 @@ export class Desk {
   // Claudes started outside Riker, and making one a task in a project.
   async strays(): Promise<Stray[]> {
     // The fixture day never reads your real claudes.
-    return this.offline ? [] : findStrays();
+    return this.offline ? [] : findStrays(this.options.seams);
   }
 
   async adoptStray(stray: Stray, projectId: number): Promise<TaskRow> {

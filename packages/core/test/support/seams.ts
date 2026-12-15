@@ -11,7 +11,6 @@ import { fileURLToPath } from "node:url";
 import { setBrain, type Brain } from "../../src/brain";
 import {
   fixedEmbedder,
-  setEmbedderLoad,
   type Embedder as EmbedderImpl,
   type LoadEmbedder,
 } from "../../src/embed";
@@ -19,11 +18,7 @@ import { setMux, type Mux } from "../../src/mux";
 import type { Sender as SenderFn } from "../../src/outbound";
 import type { Seams } from "../../src/seams";
 import { setToolsEntry } from "../../src/self";
-import {
-  setStrayFinder,
-  setStraySource,
-  type StraySource as Source,
-} from "../../src/strays";
+import type { StraySource as Source } from "../../src/strays";
 
 export const TOOLS_ENTRY = fileURLToPath(
   new URL("../../../cli/src/riker-tools.ts", import.meta.url),
@@ -80,8 +75,6 @@ export function resetSeams(): void {
   seams.toolsEntry = TOOLS_ENTRY;
   setBrain(noBrain);
   setMux(noMux);
-  setEmbedderLoad(fixedEmbedder(null));
-  setStrayFinder(noStrays);
   setToolsEntry(TOOLS_ENTRY);
 }
 
@@ -114,12 +107,10 @@ export function useEmbedder(embedder: EmbedderImpl | null): void {
 
 export function useEmbedderLoad(load: LoadEmbedder): void {
   seams.embedder = load;
-  setEmbedderLoad(load);
 }
 
 export function useStrays(source: Source): Source {
   seams.strays = () => source;
-  setStraySource(source);
   return source;
 }
 

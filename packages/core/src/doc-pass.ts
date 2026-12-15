@@ -38,6 +38,7 @@ import { describeCorrection } from "./learn";
 import { logger } from "./log";
 import { closePairs } from "./knowledge-search";
 import { propose, proposeKnowledge } from "./proposals";
+import type { Seams } from "./seams";
 import * as store from "./store";
 import { capReached } from "./spend";
 import { ProposalSource, SpendRole, type KnowledgeRow } from "./types";
@@ -204,6 +205,7 @@ async function curateKnowledge(
 }
 
 export async function runDocPass(
+  seams: Seams,
   config: RikerConfig,
   at = new Date(),
   force = false,
@@ -219,7 +221,7 @@ export async function runDocPass(
   const section = knowledgeSection(
     config,
     files,
-    await knowledgeHints(() => closePairs({ maxNew: 0 })),
+    await knowledgeHints(() => closePairs(seams, { maxNew: 0 })),
   );
   const knowledgeDue =
     section.entries.length > 0 &&

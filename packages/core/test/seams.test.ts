@@ -8,7 +8,6 @@ import { Glob } from "bun";
 import { join } from "node:path";
 import { Effect, Layer } from "effect";
 import { currentBrain, think, type Brain as BrainFn } from "../src/brain";
-import { embedder, embedderSwapped } from "../src/embed";
 import {
   Brain,
   Config,
@@ -23,7 +22,7 @@ import {
 } from "../src/engine-layer";
 import { mux, TmuxMux, timedMux } from "../src/mux";
 import { currentToolsEntry, toolsEntry } from "../src/self";
-import { currentStrayFinder, findStrays } from "../src/strays";
+import { findStrays } from "../src/strays";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import {
@@ -55,52 +54,31 @@ describe("a seam's layer", () => {
   test("puts its impl in place for its scope and the old one back", async () => {
     const brain: BrainFn = () => Promise.reject(new Error("unused"));
     const fake = new FakeMux();
-    const load = () => Promise.resolve(null);
-    const finder = () => ({
-      claudes: () => [],
-      alive: () => false,
-      under: () => false,
-      git: () => ({
-        branch: null,
-        toplevel: null,
-        repo: null,
-        worktree: false,
-      }),
-    });
     const before = {
       brain: currentBrain(),
       mux: mux(),
-      finder: currentStrayFinder(),
       entry: currentToolsEntry(),
     };
     const inside = await within(
       Layer.mergeAll(
         Brain.layer(brain),
         Mux.layer(fake),
-        Embedder.layer(load),
-        StraySource.layer(finder),
         ToolsEntry.layer("/elsewhere/riker-tools.ts"),
       ),
       () => ({
         brain: currentBrain(),
         mux: mux(),
-        swapped: embedderSwapped(),
-        finder: currentStrayFinder(),
         entry: toolsEntry(),
       }),
     );
     expect(inside).toEqual({
       brain,
       mux: fake,
-      swapped: true,
-      finder,
       entry: "/elsewhere/riker-tools.ts",
     });
     expect(currentBrain()).toBe(before.brain);
     expect(mux()).toBe(before.mux);
-    expect(currentStrayFinder()).toBe(before.finder);
     expect(currentToolsEntry()).toBe(before.entry);
-    expect(await embedder()).toBeNull();
   });
 
   test("the service is what the layer was given", async () => {
@@ -189,7 +167,7 @@ describe("a test's seams", () => {
       "this test gave no brain",
     );
     expect(() => mux().hostWindow()).toThrow("this test gave no mux");
-    await expect(findStrays()).rejects.toThrow("this test gave no");
+    await expect(findStrays(testSeams())).rejects.toThrow("this test gave no");
     expect(refusedCalls().length).toBe(3);
     // The preload fails a test that leaves a refusal behind.
     resetSeams();
@@ -197,7 +175,7 @@ describe("a test's seams", () => {
   });
 
   test("start with no embedder, no sender and the real riker-tools", async () => {
-    expect(await embedder()).toBeNull();
+    expect(await testSeams().embedder({})).toBeNull();
     expect(testSeams().sender).toBeNull();
     expect(toolsEntry()).toBe(TOOLS_ENTRY);
   });

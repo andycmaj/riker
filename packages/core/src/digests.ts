@@ -5,10 +5,10 @@
 
 import { statSync } from "node:fs";
 import type { RikerConfig } from "./config";
-import { embedder } from "./embed";
 import { sameAsFiled } from "./knowledge-search";
 import { inAPlan, stepBrief } from "./plan";
 import { taskPr } from "./pr";
+import type { Seams } from "./seams";
 import * as store from "./store";
 import { subjectKey } from "./subjects";
 import {
@@ -310,6 +310,7 @@ export function sessionLinks(
 // The learned lines that restate an entry the agent filed with knowledge
 // add in this session (agents were told to do both): by text, the entry.
 export async function filedThisSession(
+  seams: Pick<Seams, "embedder">,
   task: TaskRow,
   session: SessionRow | null,
   learned: string[],
@@ -326,7 +327,7 @@ export async function filedThisSession(
   if (filed.length === 0) {
     return {};
   }
-  const e = await embedder().catch(() => null);
+  const e = await seams.embedder({}).catch(() => null);
   const out: Record<string, number> = {};
   for (const l of asks) {
     const id = await sameAsFiled({ topic: l.topic!, text: l.text }, filed, e);

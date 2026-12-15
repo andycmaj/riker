@@ -6,7 +6,6 @@ import { db } from "../src/db";
 import { Engine } from "../src/engine";
 import { managerModel } from "../src/manager";
 import { managerAsker } from "../src/moves";
-import { setMux } from "../src/mux";
 import { planFile, STEPS_CLOSE, STEPS_OPEN } from "../src/plan";
 import * as store from "../src/store";
 import { EdgeKind } from "../src/edges";
@@ -14,6 +13,7 @@ import { Kind, TaskStatus, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock, TEST_NOW } from "./support/clock";
+import { useMux } from "./support/seams";
 
 frozenClock();
 
@@ -26,7 +26,7 @@ let calls: BrainCall[];
 beforeEach(() => {
   freshHome({ repos: { "acme/api": "/src/api" } });
   calls = fakeBrain(() => null);
-  setMux(new FakeMux());
+  useMux(new FakeMux());
   engine = new Engine({ config: testConfig() });
 });
 

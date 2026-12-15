@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { setBrain, type BrainCall } from "../src/brain";
+import { type BrainCall } from "../src/brain";
 import { AgentPool } from "../src/agents";
 import {
   assistantPrompt,
@@ -9,13 +9,14 @@ import {
 import * as store from "../src/store";
 import { Kind, TurnRole } from "../src/types";
 import { freshHome, withLimit } from "./support/helpers";
+import { useBrain } from "./support/seams";
 
 let calls: BrainCall[];
 
 beforeEach(() => {
   freshHome();
   calls = [];
-  setBrain(async (call) => {
+  useBrain(async (call) => {
     calls.push(call);
     return {
       text: "ok",

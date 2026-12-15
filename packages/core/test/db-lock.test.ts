@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { setBrain } from "../src/brain";
 import { AgentPool } from "../src/agents";
 import { db, openDb, useDb } from "../src/db";
 import { paths } from "../src/paths";
 import * as store from "../src/store";
 import { TurnRole, TurnStatus } from "../src/types";
 import { freshHome, withLimit } from "./support/helpers";
+import { useBrain } from "./support/seams";
 
 // Another process (an agent's hook, riker-tools) holding the write lock, as
 // it does while the owner replies in a chat. It lets go after `holdMs`, or
@@ -47,7 +47,7 @@ beforeEach(() => {
   freshHome({ log: { enabled: true, level: "debug" } });
   file = join(process.env.RIKER_HOME!, "riker.db");
   useDb(openDb(file));
-  setBrain(async (call) => ({
+  useBrain(async (call) => ({
     text: "On it.",
     structured: null,
     sessionId: call.sessionId ?? call.resume ?? null,

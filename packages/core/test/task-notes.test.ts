@@ -7,7 +7,6 @@ import { codingBrief } from "../src/agents";
 import { Engine } from "../src/engine";
 import { taskDetail } from "../src/lookup";
 import { AGENT_MOVES } from "../src/moves";
-import { setMux } from "../src/mux";
 import * as store from "../src/store";
 import {
   markNotesSeen,
@@ -18,6 +17,7 @@ import {
 import { Kind, TaskStatus } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
+import { useMux } from "./support/seams";
 
 let engine: Engine;
 let fake: FakeMux;
@@ -26,7 +26,7 @@ beforeEach(() => {
   freshHome({ repos: { "acme/api": "/src/api" } });
   fakeBrain(() => null);
   fake = new FakeMux();
-  setMux(fake);
+  useMux(fake);
   engine = new Engine({ config: testConfig() });
 });
 

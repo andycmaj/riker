@@ -1,21 +1,30 @@
-// The engine as an Effect layer. Config, Db, Brain and Mux are services;
-// their layers set today's module globals (useDb, setBrain, setMux) and put
-// back what was there when their scope closes, so code that reads the
-// globals runs unchanged. EngineLive builds today's Engine with a runner
-// whose loops, timeouts and spawned work are fibers in the layer's scope:
-// under TestClock a test steps time, `idle` waits for the work it fired,
-// and closing the scope stops the engine and interrupts what is left.
-// AGENTS.md, Effect, says which idioms Riker uses.
+// The engine as an Effect layer. Config, Db and the seams (Brain, Mux,
+// Sender, Embedder, StraySource, ToolsEntry) are services; a seam's layer
+// sets today's module global (useDb, setBrain, setMux, ...) and puts back
+// what was there when its scope closes, so code that reads the globals runs
+// unchanged. `live` reads the global as it is. EngineLive builds today's
+// Engine with a runner whose loops, timeouts and spawned work are fibers in
+// the layer's scope: under TestClock a test steps time, `idle` waits for the
+// work it fired, and closing the scope stops the engine and interrupts what
+// is left. AGENTS.md, Effect, says which idioms Riker uses.
 
 import type { Database } from "bun:sqlite";
 import { Cause, Clock, Context, Effect, FiberSet, Layer } from "effect";
 import { currentBrain, setBrain, type Brain as BrainFn } from "./brain";
 import type { ConfigSource } from "./config";
 import { db, useDb } from "./db";
+import {
+  currentEmbedderLoad,
+  setEmbedderLoad,
+  type LoadEmbedder,
+} from "./embed";
 import { Engine as RikerEngine, type EngineOptions } from "./engine";
 import { errorMessage, logger } from "./log";
 import { mux, setMux, type Mux as MuxImpl } from "./mux";
+import { currentSender, setSender, type Sender as SenderFn } from "./outbound";
 import type { Runner } from "./runner";
+import { currentToolsEntry, setToolsEntry } from "./self";
+import { currentStrayFinder, setStrayFinder, type StrayFinder } from "./strays";
 
 const log = logger("engine");
 
@@ -26,55 +35,112 @@ export class Config extends Context.Service<Config, ConfigSource>()(
     Layer.succeed(Config, source);
 }
 
-// The global handle stays the one the store reads: a layer swaps it in and
-// puts the previous one back.
-export class Db extends Context.Service<Db, Database>()("riker/Db") {
-  static readonly live = Layer.sync(Db, () => db());
-  static readonly layer = (next: Database) =>
+// A layer that puts impl in the global for its scope and the one it found
+// back after.
+// `get` may say "none set" (W) where the service always holds one (S).
+function swapping<I, S, W = S>(
+  key: Context.Key<I, S>,
+  get: () => S | W,
+  set: (value: S | W) => void,
+) {
+  return (impl: S): Layer.Layer<I> =>
     Layer.effect(
-      Db,
+      key,
       Effect.acquireRelease(
         Effect.sync(() => {
-          const was = db();
-          useDb(next);
-          return { next, was };
+          const was = get();
+          set(impl);
+          return was;
         }),
-        ({ was }) => Effect.sync(() => useDb(was)),
-      ).pipe(Effect.map(({ next }) => next)),
+        (was) => Effect.sync(() => set(was)),
+      ).pipe(Effect.as(impl)),
     );
+}
+
+// The global handle stays the one the store reads.
+export class Db extends Context.Service<Db, Database>()("riker/Db") {
+  static readonly live = Layer.sync(Db, () => db());
+  static readonly layer = swapping(Db, db, useDb);
 }
 
 export class Brain extends Context.Service<Brain, BrainFn>()("riker/Brain") {
   static readonly live = Layer.sync(Brain, () => currentBrain());
-  static readonly layer = (impl: BrainFn) =>
-    Layer.effect(
-      Brain,
-      Effect.acquireRelease(
-        Effect.sync(() => {
-          const was = currentBrain();
-          setBrain(impl);
-          return was;
-        }),
-        (was) => Effect.sync(() => setBrain(was)),
-      ).pipe(Effect.as(impl)),
-    );
+  static readonly layer = swapping(Brain, currentBrain, setBrain);
 }
 
 export class Mux extends Context.Service<Mux, MuxImpl>()("riker/Mux") {
   static readonly live = Layer.sync(Mux, () => mux());
-  static readonly layer = (impl: MuxImpl) =>
-    Layer.effect(
-      Mux,
-      Effect.acquireRelease(
-        Effect.sync(() => {
-          const was = mux();
-          setMux(impl);
-          return was;
-        }),
-        (was) => Effect.sync(() => setMux(was)),
-      ).pipe(Effect.as(impl)),
-    );
+  static readonly layer = swapping(Mux, mux, setMux);
 }
+
+// null: each draft goes out through the plugin whose kind it is.
+export class Sender extends Context.Service<Sender, SenderFn | null>()(
+  "riker/Sender",
+) {
+  static readonly live = Layer.sync(Sender, () => currentSender());
+  static readonly layer = swapping(Sender, currentSender, setSender);
+}
+
+export class Embedder extends Context.Service<Embedder, LoadEmbedder>()(
+  "riker/Embedder",
+) {
+  static readonly live = Layer.sync(Embedder, () => currentEmbedderLoad());
+  static readonly layer = swapping(
+    Embedder,
+    currentEmbedderLoad,
+    setEmbedderLoad,
+  );
+}
+
+export class StraySource extends Context.Service<StraySource, StrayFinder>()(
+  "riker/StraySource",
+) {
+  static readonly live = Layer.sync(StraySource, () => currentStrayFinder());
+  static readonly layer = swapping(
+    StraySource,
+    currentStrayFinder,
+    setStrayFinder,
+  );
+}
+
+// Where riker-tools is (core/self.ts). Its live layer fails to build when
+// the entry point has not said, as toolsEntry() would on first use.
+export class ToolsEntry extends Context.Service<ToolsEntry, string>()(
+  "riker/ToolsEntry",
+) {
+  static readonly live = Layer.effect(
+    ToolsEntry,
+    Effect.sync(() => currentToolsEntry()).pipe(
+      Effect.flatMap((entry) =>
+        entry === null
+          ? Effect.die(
+              new Error(
+                "riker-tools entry not set: the entry point calls setToolsEntry",
+              ),
+            )
+          : Effect.succeed(entry),
+      ),
+    ),
+  );
+  static readonly layer = swapping(
+    ToolsEntry,
+    currentToolsEntry,
+    setToolsEntry,
+  );
+}
+
+// Every seam the engine reaches: a layer missing one does not type-check.
+export type Seams = Brain | Mux | Sender | Embedder | StraySource | ToolsEntry;
+
+// Every seam as it is in the globals now.
+export const liveSeams: Layer.Layer<Seams> = Layer.mergeAll(
+  Brain.live,
+  Mux.live,
+  Sender.live,
+  Embedder.live,
+  StraySource.live,
+  ToolsEntry.live,
+);
 
 export interface EngineService {
   readonly engine: RikerEngine;
@@ -104,7 +170,7 @@ const logged =
 
 export const engineLayer = (
   options: Omit<EngineOptions, "config" | "runner"> = {},
-): Layer.Layer<Engine, never, Config | Db | Brain | Mux> =>
+): Layer.Layer<Engine, never, Config | Db | Seams> =>
   Layer.effect(
     Engine,
     Effect.gen(function* () {
@@ -112,6 +178,10 @@ export const engineLayer = (
       yield* Db;
       yield* Brain;
       yield* Mux;
+      yield* Sender;
+      yield* Embedder;
+      yield* StraySource;
+      yield* ToolsEntry;
       // Two sets: `idle` waits on work, never on a loop or a timeout.
       const loops = yield* FiberSet.make();
       const work = yield* FiberSet.make();

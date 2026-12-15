@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { Engine } from "../src/engine";
-import { setMux } from "../src/mux";
 import { applyProjectDoc, renderProjectDoc } from "../src/project-doc";
 import {
   candidates,
@@ -15,6 +14,7 @@ import * as store from "../src/store";
 import { Kind, TaskStatus } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
+import { useMux } from "./support/seams";
 
 let engine: Engine;
 let fake: FakeMux;
@@ -25,7 +25,7 @@ beforeEach(() => {
   });
   fakeBrain(() => null);
   fake = new FakeMux();
-  setMux(fake);
+  useMux(fake);
   fake.checkouts.set("/src/api", { kind: "checkout", repos: ["acme/api"] });
   engine = new Engine({ config: testConfig() });
 });

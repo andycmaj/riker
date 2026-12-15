@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { EdgeKind } from "../src/edges";
 import { checkMerge, unmergedWork } from "../src/merge";
-import { setMux } from "../src/mux";
 import { prsByTask, rollupState, taskPr, taskPrs, unmergedPr } from "../src/pr";
 import { baseKey, buildRail, isPrRow, rowFor } from "../src/rail";
 import * as store from "../src/store";
@@ -17,12 +16,13 @@ import {
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { useMux } from "./support/seams";
 
 const NOW = frozenClock();
 
 beforeEach(() => {
   freshHome();
-  setMux(new FakeMux());
+  useMux(new FakeMux());
 });
 
 const API = "https://github.com/acme/api/pull/12";

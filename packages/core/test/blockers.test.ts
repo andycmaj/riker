@@ -2,13 +2,13 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { Engine } from "../src/engine";
 import { Lane } from "../src/lanes";
 import { handleDone } from "../src/hooks";
-import { setMux } from "../src/mux";
 import { buildRail, flattenRail } from "../src/rail";
 import * as store from "../src/store";
 import { Kind, SessionKind, TaskStatus, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { useMux } from "./support/seams";
 
 const NOW = frozenClock();
 
@@ -17,7 +17,7 @@ let engine: Engine;
 beforeEach(() => {
   freshHome({ repos: {} });
   fakeBrain(() => null);
-  setMux(new FakeMux());
+  useMux(new FakeMux());
   engine = new Engine({ config: testConfig() });
 });
 

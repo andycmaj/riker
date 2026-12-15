@@ -1369,11 +1369,13 @@ export function wtError(stderr: string, fallback: string): string {
   return [head, ...hints].join(". ");
 }
 
+const timed = new WeakSet<Mux>();
+
 // Every call to the real tmux is timed while perf is on, as mux.<method>.
 // watch is left alone: it runs until aborted, so its length says nothing.
 export function timedMux(inner: Mux): Mux {
   const wrapped = new Map<string, unknown>();
-  return new Proxy(inner, {
+  const proxy = new Proxy(inner, {
     get(target, prop, receiver) {
       const value: unknown = Reflect.get(target, prop, receiver);
       if (
@@ -1410,6 +1412,8 @@ export function timedMux(inner: Mux): Mux {
       return call;
     },
   });
+  timed.add(proxy);
+  return proxy;
 }
 
 let current: Mux | undefined;
@@ -1419,7 +1423,8 @@ export function mux(): Mux {
   return current;
 }
 
-// The real tmux is timed; a test's fake is used as given.
+// The real tmux is timed; a test's fake, or a mux already timed (one put
+// back), is used as given.
 export function setMux(next: Mux): void {
-  current = next instanceof TmuxMux ? timedMux(next) : next;
+  current = next instanceof TmuxMux && !timed.has(next) ? timedMux(next) : next;
 }

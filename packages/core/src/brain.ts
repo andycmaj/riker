@@ -131,6 +131,10 @@ export function setBrain(next: Brain): void {
   impl = next;
 }
 
+export function currentBrain(): Brain {
+  return impl;
+}
+
 // Every model call is traced here, whichever brain answers it.
 export async function think(call: BrainCall): Promise<BrainResult> {
   const fields = {

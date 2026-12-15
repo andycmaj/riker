@@ -13,9 +13,9 @@ retries and shutdown. That part is where the deterministic-tests plan
 (`docs/deterministic-tests-plan.md`) is about to hand-build the same
 primitives. The domain (store, read model, rail, plan, triage rules) and
 the TUI stay plain TypeScript and are called from Effect, not rewritten
-in it. The first step is an in-repo spike with a go/no-go test (stage 0
-below). Decide before building the plan's quiet barrier, since Effect
-would replace it.
+in it. Stage 0, an in-repo spike with a go/no-go test, came back go
+(§5, Stage 0 verdict), so Effect replaces the plan's hand-built quiet
+barrier.
 
 ## 1. What Riker does today, by concern
 
@@ -58,6 +58,16 @@ Not replaced: `bun:sqlite`'s synchronous store, the read model's
 `Result` can become Effect's `Result` later), the TUI's Solid components,
 and opentui-app.
 
+opentui-app stays plain TypeScript for three reasons. Other apps use it
+(tilt-tui, kube-tui), and a dependency on Effect would put a framework and
+a shared runtime copy on each of them. Its work is rendering, focus, keys
+and Solid reactivity, which Solid's own scheduler drives synchronously.
+Effect's gains are for long-running background work, and that is
+Riker's engine. Its own timers (the chord and escape windows, toast
+expiry) stay on Bun's fake timers in tests. If they need virtual time,
+opentui-app takes an optional plain scheduler interface, and Riker passes
+one that its runner backs.
+
 ## 3. Layers mapped onto today's modules
 
 | Service | From | Live layer | Test layer |
@@ -82,6 +92,31 @@ exists, but the read model already gives Solid what it needs.
 `riker-tools` starts a process per hook (the `made` hook fires on every
 Write and Edit), so it stays on plain functions over the store. It never
 builds the engine's layers.
+
+### Ports, not Effect types, below the layer
+
+Code below the layer takes a plain TypeScript interface, a port, and the
+layer implements that port with Effect. The spike's port is the `Runner`
+(`core/runner.ts`): `every`, `after`, `spawn` and `now`. The engine, the
+desk and the drivers call it without importing `effect`. `plainRunner()`
+is today's timers and `Date.now()`, and `engineLayer` is fibers and
+Effect's `Clock`. A test of the desk or the drivers still steps them on
+one virtual clock, and nothing above the layer changes color.
+
+A port gives scheduling, time, tracked work and, behind an interface,
+retry policies (stages 2 and 4). It does not give Effect's types. A
+missing fake is a type error, and a signature says what can fail, only
+where a function returns an `Effect` or a layer requires a service. So
+Effect types go only to the edges where checked wiring or typed failures
+are the point (stages 1 and 3), and each such edge is a decision of its
+own.
+
+A port holds only what goes through it, so lint holds the rest
+(`riker/no-raw-timer`, `no-raw-clock` and `no-raw-world`, §5). A raw
+`setTimeout`, `Date.now()`, `Bun.spawn` or `fetch` in `packages/*/src`
+fails lint, outside `core/runner.ts` and the one-door modules. Each file
+keeps the sites it had (`raw-baseline.json`), and the counts only go
+down.
 
 ### Why the store stays synchronous
 
@@ -155,16 +190,7 @@ A full rewrite would stop feature work for months and replace code that
 works, so it is not on the table. The strangler path keeps every stage
 shippable, and each stage ends with `bun test`, lint and typecheck green.
 
-0. **Spike in the repo (go/no-go).** Add `effect` to core. Build
-   `EngineLive` as a layer that wraps today's `Engine` loops (moves drain
-   and tick only), with `Config`, `Db`, `Brain` and `Mux` as services
-   whose live layers call today's `set*`, so nothing else changes. Convert
-   three sleeping tests from the tests plan's inventory (driver start
-   hold, moves drain, one absence-after-sleep) onto `TestClock` and
-   `idle`. **Go** if the converted tests pass 50 runs out of 50 under
-   load, oxlint and tsc stay clean, and a new agent can make a change in
-   it from AGENTS.md alone. **No-go** falls back to the hand-built
-   `core/work.ts` the tests plan describes, which loses nothing.
+0. **Spike in the repo (go/no-go): go.** See "Stage 0 verdict" below.
 1. **The global seams become services.** Each `set*` becomes a layer;
    `freshHome()` builds a test layer; the 159 test calls move file by
    file. The module globals stay as a shim until the last caller is gone.
@@ -183,6 +209,88 @@ shippable, and each stage ends with `bun test`, lint and typecheck green.
 
 Leave the store, read model, rail, plan, triage rules, TUI components and
 `riker-tools` as plain functions. Effect calls them.
+
+### Stage 0 verdict: go
+
+The spike is on the branch `spike-effect-in-the-repo-and-decide`. It met
+every go condition.
+
+| Condition | Result |
+|---|---|
+| Converted tests, 50 runs under load | 50 of 50 runs passed (150 test passes, 0 failures). 8 runs at a time, with two full core suites running beside them, on 8 cores |
+| oxlint and tsc | Clean. The whole suite: 2034 pass, 0 fail |
+| A fresh agent makes a change from AGENTS.md alone | Yes. A Sonnet agent that read only AGENTS.md moved the due-timers loop onto the runner and wrote its TestClock test in about 10 tool calls, green the first time |
+
+What was built:
+
+- `effect` 4.2.1, pinned exactly in core.
+- `core/runner.ts`: the `Runner` seam, with `every` (a loop), `after` (a
+  timeout) and `spawn` (work nobody awaits). `plainRunner()` is today's
+  `setInterval`, `setTimeout` and `void`. The engine hands its runner to
+  the desk and the drivers.
+- `core/engine-layer.ts`: `Config`, `Db`, `Brain` and `Mux` services. Each
+  layer sets today's global (`useDb`, `setBrain`, `setMux`) and puts the
+  old one back when its scope closes. `engineLayer` builds today's
+  `Engine` with an Effect runner. Loops and timeouts are fibers in one
+  `FiberSet`, and spawned work is in another, so `idle` is
+  `FiberSet.awaitEmpty` over the work only.
+- On the runner: the moves watch (250ms), the tmux tick (30s), the
+  due-timers look (30s, the fresh agent's change), the desk's start hold
+  and the chat driver's three unawaited turns. The due-timers look reads
+  the time from `runner.now()`, so its test moves one clock.
+- Three tests on `TestClock` and `idle`: the start hold
+  (`driver.test.ts`), the moves drain (`moves.test.ts`) and Start on Home
+  (`home.test.ts`, the absence after a sleep). A fourth, from the fresh
+  agent, is `engine-timers.test.ts`.
+- `riker/no-unyielded-effect`: an oxlint rule that flags a statement that
+  builds an Effect and drops it. A probe showed that oxlint's type-aware
+  promise rules miss this case.
+- `riker/no-raw-timer`, `no-raw-clock` and `no-raw-world`: oxlint rules
+  that refuse raw timers, clock reads, process spawns and `fetch` in
+  `packages/*/src`, as a ratchet. `raw-baseline.json` holds today's 236
+  sites in 84 files. A file that gains a site fails lint, and a test
+  fails until a file that loses one lowers its count
+  (`bun run lint:baseline`).
+- An Effect section in AGENTS.md.
+
+The converted tests are stronger, not only steadier. Five one-line
+mutations of the code under test were each run against the converted
+test and against the original sleeping test:
+
+| Mutation | Converted | Original |
+|---|---|---|
+| The start hold lets go 1ms late | fails | passes |
+| The start hold lets go 10ms late | fails | passes |
+| Start on Home asks the brain 30ms later | fails | passes |
+| The moves watch looks every 300ms | fails | passes |
+| The moves watch looks every 200ms | fails | passes |
+
+The fresh agent's test fails when its loop goes back to `setInterval`
+and when the loop runs every 31s.
+
+Findings for the later stages:
+
+- The seam is a `Runner` object, and the plain code stays plain. Effect
+  enters only in the layer. A no-go would have kept `runner.ts` as the
+  tests plan's `spawn`, so nothing was at risk.
+- `idle` is only as good as what goes through `spawn`. Before the chat
+  driver's `void` calls moved onto the runner, the Home test caught its
+  mutation by the event loop's order, not by tracking. Stage 2 must move
+  every `void` call, and the lint rule for `void` promises is part of it.
+- `TestClock` moves Effect's clock only. The fresh agent's loop read
+  `new Date()`, so its test first needed `advanceClock` too. The loop now
+  reads `runner.now()`, and the test moves one clock. SQLite's `'now'`
+  still does not move.
+- `freshHome()` uses an in-memory database, so a second connection
+  cannot bump `data_version`. The moves test proves the first look only.
+  The path where riker-tools writes from another process needs a file
+  database in the test.
+- The service layers still set module globals, so two engines in one
+  process still share a brain. Stage 1 removes that.
+- The rest of `Engine.start`'s intervals (inbox expiry, event actions,
+  triage, the Advisor, merges) and the connectors' `every` are one-line
+  moves each, as the fresh agent's change showed. They belong to stage 2,
+  each with a test.
 
 Follow-up, with the headless engine: **engine writes off the TUI's
 thread.** Once the engine runs as its own process (`riker serve`, §9), its
@@ -206,8 +314,9 @@ daemon comes first.
   and the TUI at a `ManagedRuntime` boundary is what limits the spread.
 - **Lint.** An Effect that is built and never yielded does nothing, which
   is Effect's floating promise. oxlint's type-aware rules do not know
-  this. Effect's language service plugin has a check for it in the
-  editor; a `riker/*` lint rule would need to catch it in CI.
+  this, so `riker/no-unyielded-effect` catches the statement form in CI.
+  It is syntactic: an Effect passed where a value is ignored still gets
+  past it. Effect's language service plugin catches more in the editor.
 - **Size and start.** These are measured in §4: +0.5% binary, about
   +10ms per process start. Fiber overhead does not matter for an
   I/O-bound engine.

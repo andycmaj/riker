@@ -669,7 +669,7 @@ export class AgentPool {
           resume: !!resume,
         });
       }
-      const result = await think({
+      const result = await think(this.options.seams, {
         ...call,
         cwd,
         ...(resume ? { resume } : { sessionId }),

@@ -156,7 +156,7 @@ describe("the story as markdown", () => {
 describe("the journal as markdown", () => {
   test("its plain lines become headings and list items; markers go; owner text stays", async () => {
     const { project, task } = setup();
-    await journalTick(config());
+    await journalTick(testSeams(), config());
     const ref = start(task.id);
     handleDone(
       ref,
@@ -169,7 +169,7 @@ describe("the journal as markdown", () => {
     );
     sessionEnded(ref, EndReason.exited);
     workMerged(task.id, "merged by hand");
-    await journalTick(config());
+    await journalTick(testSeams(), config());
 
     const engine = new Engine({ seams: testSeams(), config: testConfig() });
     const found = engine.desk.journal(project.id)!;

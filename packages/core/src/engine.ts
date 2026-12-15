@@ -211,6 +211,7 @@ export class Engine {
   private connectorContext(c: Connector): ConnectorContext {
     return {
       config: this.options.config,
+      seams: this.options.seams,
       status: () => this.status[c.name] ?? off("not started"),
       setStatus: (next) => this.setStatus(c.name, next),
       ingest: (messages) => this.ingest(messages),
@@ -775,7 +776,7 @@ export class Engine {
   // pass.
   async writeJournals(): Promise<number> {
     try {
-      return await journalTick(this.options.config.get());
+      return await journalTick(this.options.seams, this.options.config.get());
     } catch (err) {
       log.error("journal tick failed", {
         err: err instanceof Error ? err.name : "error",
@@ -848,7 +849,10 @@ export class Engine {
         for (;;) {
           let done: Triaged | null;
           try {
-            done = await judge.next(this.options.config.get());
+            done = await judge.next(
+              this.options.seams,
+              this.options.config.get(),
+            );
           } catch (err) {
             // Its messages wait for their retry; the next tick goes on.
             log.error("triage failed", { err: errorMessage(err) });
@@ -912,6 +916,7 @@ export class Engine {
     const done = log.time("advisor run", { force });
     try {
       const { added, skipped } = await runAdvisor(
+        this.options.seams,
         this.options.config.get(),
         new Date(),
         force,

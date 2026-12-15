@@ -10,6 +10,7 @@
 import type { TurnAnswer } from "./agents";
 import type { ConfigSection, ConfigSource, RikerConfig } from "./config";
 import type { PrRef } from "./pr";
+import type { Seams } from "./seams";
 import type { NewMessage } from "./store";
 import type { DraftAction, MessageRow, TaskRow, TriageVerdict } from "./types";
 
@@ -49,9 +50,13 @@ export interface Triage {
   arrived?(message: MessageRow): void;
   // Claims and triages the next due batch; null when nothing is due. A
   // model failure is an outcome; a throw leaves its messages for retry.
-  next(config: RikerConfig): Promise<Triaged | null>;
+  next(seams: Seams, config: RikerConfig): Promise<Triaged | null>;
   // One message again, as a new run. The caller has claimed it.
-  again(message: MessageRow, config: RikerConfig): Promise<TriageOutcome>;
+  again(
+    seams: Seams,
+    message: MessageRow,
+    config: RikerConfig,
+  ): Promise<TriageOutcome>;
   // A message held for the owner made into the task its verdict described,
   // or null when no run gave one.
   fromHeld(message: MessageRow, config: RikerConfig): TriageOutcome | null;
@@ -76,6 +81,9 @@ export const offStatus = (detail: string): ConnectorStatus => ({
 // What the engine lends a connector while it runs.
 export interface ConnectorContext {
   config: ConfigSource;
+  // The engine's seams (core/seams.ts): a connector reaches outside
+  // through these, never a global.
+  seams: Seams;
   status(): ConnectorStatus;
   setStatus(next: ConnectorStatus): void;
   // Inserts what a poll read (a duplicate is refused) and wakes triage;

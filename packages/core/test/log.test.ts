@@ -12,6 +12,7 @@ import {
 } from "../src/log";
 import { paths } from "../src/paths";
 import { fakeBrain, freshHome } from "./support/helpers";
+import { testSeams } from "./support/seams";
 
 const read = () =>
   existsSync(paths.log()) ? readFileSync(paths.log(), "utf8") : "";
@@ -119,7 +120,7 @@ describe("brain tracing", () => {
   test("every call is traced with its timing", async () => {
     freshHome({ log: { enabled: true, level: "trace" } });
     fakeBrain(() => ({ ok: true }));
-    await think({ prompt: "hello there", model: "haiku" });
+    await think(testSeams(), { prompt: "hello there", model: "haiku" });
     const text = read();
     expect(text).toContain("brain: call ");
     expect(text).toContain('"prompt":"hello there"');

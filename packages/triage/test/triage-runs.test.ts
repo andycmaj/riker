@@ -67,7 +67,7 @@ describe("the triage chain is recorded", () => {
   test("every rule it tried, in order, with what each decided", async () => {
     fakeBrain(() => verdict("general"));
     const m = slackDm(1, "Which payroll providers do same-day pay?");
-    const out = await triage(m, { config: config() });
+    const out = await triage(m, { seams: testSeams(), config: config() });
     const { run, steps } = lastRun(m.id);
     expect(run.rule).toBe("new task");
     expect(run.outcome).toBe("general");
@@ -101,7 +101,7 @@ describe("the triage chain is recorded", () => {
   test("a gate's claim stops the chain and asks no model", async () => {
     const calls = fakeBrain(() => verdict("general"));
     const m = slackDm(1, "hey!");
-    await triage(m, { config: config() });
+    await triage(m, { seams: testSeams(), config: config() });
     const { run, steps } = lastRun(m.id);
     expect(calls).toHaveLength(0);
     expect(run.verdict).toBeNull();
@@ -116,7 +116,7 @@ describe("the triage chain is recorded", () => {
   test("a failed model call keeps the error as the run's verdict", async () => {
     fakeBrain(() => null);
     const m = slackDm(1, "Can you look at the payroll export?");
-    await triage(m, { config: config() });
+    await triage(m, { seams: testSeams(), config: config() });
     const { run } = lastRun(m.id);
     expect(run.outcome).toBe("failed");
     expect(JSON.parse(run.verdict!)).toEqual({ error: "unreadable verdict" });
@@ -134,7 +134,7 @@ describe("triage files new work under a project", () => {
     });
     fakeBrain(() => verdict("task", { project: "Web" }));
     const m = ghIssue(1, "the export drops transfers");
-    const out = await triage(m, { config: config() });
+    const out = await triage(m, { seams: testSeams(), config: config() });
     expect(store.getTask(out.taskId!)!.project_id).toBe(api.id);
     const { run, steps } = lastRun(m.id);
     expect(run.project_id).toBe(api.id);
@@ -159,6 +159,7 @@ describe("triage files new work under a project", () => {
     const out = await triage(
       slackDm(1, "Which payroll providers do same-day pay?"),
       {
+        seams: testSeams(),
         config: config(),
       },
     );
@@ -174,7 +175,7 @@ describe("triage files new work under a project", () => {
     });
     const calls = fakeBrain(() => verdict("task", { project: "Payroll" }));
     const m = slackDm(1, "Which payroll providers do same-day pay?");
-    const out = await triage(m, { config: config() });
+    const out = await triage(m, { seams: testSeams(), config: config() });
     expect(store.getTask(out.taskId!)!.project_id).toBeNull();
     expect(calls[0]!.prompt).not.toContain("- Payroll");
     expect(lastRun(m.id).steps.at(-1)).toMatchObject({
@@ -185,7 +186,10 @@ describe("triage files new work under a project", () => {
 
   test("an attach runs no project step", async () => {
     fakeBrain(() => verdict("task"));
-    await triage(ghIssue(1, "please look"), { config: config() });
+    await triage(ghIssue(1, "please look"), {
+      seams: testSeams(),
+      config: config(),
+    });
     const second = store.insertMessage({
       channel: "github",
       externalId: "gh:again",
@@ -196,7 +200,7 @@ describe("triage files new work under a project", () => {
       body: "any update?",
       receivedAt: NOW.toISOString(),
     })!;
-    const out = await triage(second, { config: config() });
+    const out = await triage(second, { seams: testSeams(), config: config() });
     expect(out.verdict).toBe("attached");
     expect(lastRun(second.id).steps.map((s) => s.rule)).not.toContain(
       PROJECT_STEP,
@@ -219,7 +223,7 @@ describe("re-running triage", () => {
   test("adds a run to a message on no task", async () => {
     fakeBrain(() => null);
     const m = slackDm(1, "Can you look at the payroll export?");
-    await triage(m, { config: config() });
+    await triage(m, { seams: testSeams(), config: config() });
     fakeBrain(() => verdict("fyi"));
     const again = await engine.desk.retriage(m.id);
     expect(again.ok).toBe(true);
@@ -230,7 +234,7 @@ describe("re-running triage", () => {
   test("is refused for a message on a task", async () => {
     fakeBrain(() => verdict("general"));
     const m = slackDm(1, "Which payroll providers do same-day pay?");
-    const out = await triage(m, { config: config() });
+    const out = await triage(m, { seams: testSeams(), config: config() });
     const again = await engine.desk.retriage(m.id);
     expect(again).toEqual({
       ok: false,
@@ -243,6 +247,7 @@ describe("re-running triage", () => {
     fakeBrain(() => verdict("task"));
     const web = store.createProject({ name: "Web", tmuxSession: "web" });
     const out = await triage(slackDm(1, "Can you check the signup page?"), {
+      seams: testSeams(),
       config: config(),
     });
     await engine.desk.moveTask(out.taskId!, web.id);
@@ -261,6 +266,7 @@ describe("re-running triage", () => {
     const out = await triage(
       slackDm(1, "Which payroll providers do same-day pay?"),
       {
+        seams: testSeams(),
         config: config(),
       },
     );
@@ -270,7 +276,10 @@ describe("re-running triage", () => {
       { title: "Same-day pay providers", before: "Web", after: "Payroll" },
     ]);
     const calls = fakeBrain(() => verdict("fyi"));
-    await triage(slackDm(2, "And what about Deel?"), { config: config() });
+    await triage(slackDm(2, "And what about Deel?"), {
+      seams: testSeams(),
+      config: config(),
+    });
     const prompt = calls.find((c) =>
       c.prompt.includes("A message arrived"),
     )!.prompt;

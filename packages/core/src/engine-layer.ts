@@ -10,7 +10,7 @@
 
 import type { Database } from "bun:sqlite";
 import { Cause, Clock, Context, Effect, FiberSet, Layer } from "effect";
-import { currentBrain, setBrain, type Brain as BrainFn } from "./brain";
+import { claudeBrain, type Brain as BrainFn } from "./brain";
 import type { ConfigSource } from "./config";
 import { db, useDb } from "./db";
 import { modelEmbedder, type LoadEmbedder } from "./embed";
@@ -61,8 +61,8 @@ export class Db extends Context.Service<Db, Database>()("riker/Db") {
 }
 
 export class Brain extends Context.Service<Brain, BrainFn>()("riker/Brain") {
-  static readonly live = Layer.sync(Brain, () => currentBrain());
-  static readonly layer = swapping(Brain, currentBrain, setBrain);
+  static readonly live = Layer.succeed(Brain, claudeBrain);
+  static readonly layer = (impl: BrainFn) => Layer.succeed(Brain, impl);
 }
 
 export class Mux extends Context.Service<Mux, MuxImpl>()("riker/Mux") {

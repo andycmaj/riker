@@ -1131,6 +1131,7 @@ export class Desk {
     }
     const pr = reviewedPr(task);
     const run = startAction(
+      this.options.seams,
       config,
       task,
       spec,
@@ -1384,6 +1385,7 @@ export class Desk {
         ? store.getProject(task.project_id)?.name
         : null;
       correct(
+        this.options.seams,
         this.config(),
         {
           taskId,
@@ -1747,6 +1749,7 @@ export class Desk {
       return false;
     }
     correct(
+      this.options.seams,
       this.config(),
       { taskId, what: "edited the draft before sending", before, after: text },
       this.learnedNotice,
@@ -1761,6 +1764,7 @@ export class Desk {
       () => {
         const pending = store.pendingAction(taskId);
         correct(
+          this.options.seams,
           this.config(),
           {
             taskId,
@@ -1886,6 +1890,7 @@ export class Desk {
       }
       store.updateTask(taskId, { priority, priority_pinned: 1 });
       correct(
+        this.options.seams,
         this.config(),
         {
           taskId,
@@ -1916,6 +1921,7 @@ export class Desk {
         }
       });
       correct(
+        this.options.seams,
         this.config(),
         {
           taskId,
@@ -2371,7 +2377,11 @@ export class Desk {
       return { ok: false, why: "triage is running on it now" };
     }
     try {
-      const outcome = await judge.again(message, this.config());
+      const outcome = await judge.again(
+        this.options.seams,
+        message,
+        this.config(),
+      );
       this.afterTriage(outcome, message);
       return { ok: true, outcome };
     } catch (err) {
@@ -2439,6 +2449,7 @@ export class Desk {
         return created;
       });
       correct(
+        this.options.seams,
         this.config(),
         {
           messageId,
@@ -2513,7 +2524,7 @@ export class Desk {
   // Your notes on a proposal (from revdiff, or typed on the task) go back to
   // be redrafted.
   redraftDocs(taskId: number, notes: string): Promise<string> {
-    return redraftProposals(this.config(), taskId, notes);
+    return redraftProposals(this.options.seams, this.config(), taskId, notes);
   }
 
   // The onboarding interview: interactive claude in the System task's own

@@ -5,6 +5,7 @@ import { Verdict } from "@riker/core/types";
 import { config, fakeBrain, freshHome } from "@riker/core/test/support/helpers";
 import { askVerdict } from "../src/triage";
 import { frozenClock } from "@riker/core/test/support/clock";
+import { testSeams } from "@riker/core/test/support/seams";
 
 const NOW = frozenClock();
 
@@ -32,7 +33,7 @@ test("triage's model call is spent as triage", async () => {
     receivedAt: NOW.toISOString(),
     meta: { channel: "C1", ts: "1" },
   })!;
-  await askVerdict(m, [m], null, config());
+  await askVerdict(testSeams(), m, [m], null, config());
   expect(store.spendByRole(localDay(NOW)).map((r) => r.role)).toEqual([
     "triage",
   ]);

@@ -235,7 +235,7 @@ describe("the journal's line per version", () => {
 
   test("the tick writes one line per version after its first look", async () => {
     const { p } = planned();
-    expect(await journalTick(config())).toBe(0);
+    expect(await journalTick(testSeams(), config())).toBe(0);
     engine.desk.writePlan(
       p.id,
       `${STEPS_OPEN}\n## Export\n- [ ] CSV\n${STEPS_CLOSE}\n`,
@@ -243,21 +243,21 @@ describe("the journal's line per version", () => {
       1,
     );
     await engine.runMove("plan_revert", { project: "Billing", to: "1" });
-    await journalTick(config());
+    await journalTick(testSeams(), config());
     const text = readFileSync(journalFile(p), "utf8");
     expect(text).toContain("plan v2  rewritten by you, +1 -8");
     expect(text).toContain("plan v3  put back to version 1 by you, +8 -1");
     expect(text).not.toContain("plan v1");
     expect(text.indexOf("plan v3")).toBeLessThan(text.indexOf("plan v2"));
-    expect(await journalTick(config())).toBe(0);
+    expect(await journalTick(testSeams(), config())).toBe(0);
   });
 
   test("a project with its journal off gets no line", async () => {
     const { p } = planned();
     store.updateProject(p.id, { journal: 0 });
-    await journalTick(config());
+    await journalTick(testSeams(), config());
     engine.desk.writePlan(p.id, "## Export\n", "you", 1);
-    await journalTick(config());
+    await journalTick(testSeams(), config());
     expect(() => readFileSync(journalFile(p), "utf8")).toThrow();
   });
 });

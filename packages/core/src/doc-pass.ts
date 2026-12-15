@@ -185,10 +185,11 @@ export interface DocPassRun {
 // (merge near-duplicates, retire what no longer holds) is a proposal on a
 // System task; nothing changes until the owner accepts.
 async function curateKnowledge(
+  seams: Seams,
   config: RikerConfig,
   section: { text: string; entries: KnowledgeRow[] },
 ): Promise<number> {
-  const result = await think({
+  const result = await think(seams, {
     prompt: `## Knowledge (${section.entries.length} entries)\n\n${section.text}`,
     system: KNOWLEDGE_SYSTEM,
     schema: KNOWLEDGE_SCHEMA,
@@ -234,8 +235,12 @@ export async function runDocPass(
   if (!force && capReached(config, at)) {
     return { ...none, skipped: "daily spend cap reached" };
   }
-  const docs = docsDue ? await passDocs(config, at) : { proposed: 0, ideas: 0 };
-  const knowledge = knowledgeDue ? await curateKnowledge(config, section) : 0;
+  const docs = docsDue
+    ? await passDocs(seams, config, at)
+    : { proposed: 0, ideas: 0 };
+  const knowledge = knowledgeDue
+    ? await curateKnowledge(seams, config, section)
+    : 0;
   store.kvSet(LAST_RUN, at.toISOString());
   const run = { ...none, ...docs, knowledge };
   log.info("doc pass", run);
@@ -244,10 +249,11 @@ export async function runDocPass(
 
 // The docs part: lessons into the owner's docs, a doc over budget shrunk.
 async function passDocs(
+  seams: Seams,
   config: RikerConfig,
   at: Date,
 ): Promise<{ proposed: number; ideas: number }> {
-  const result = await think({
+  const result = await think(seams, {
     prompt: [
       ...EDITABLE.map((name) => docSection(config, name)),
       "## Corrections since the last pass",

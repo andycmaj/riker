@@ -98,7 +98,10 @@ describe("a failed model call", () => {
     const m = insert(1, "Why is the March export short?");
     let at = T0;
     for (let attempt = 1; attempt <= TRIAGE_MAX_ATTEMPTS; attempt++) {
-      const done = await triageNext({ config: config() }, new Date(at));
+      const done = await triageNext(
+        { seams: testSeams(), config: config() },
+        new Date(at),
+      );
       expect(done?.outcome.verdict).toBe("failed");
       const row = store.getMessage(m.id)!;
       expect(row.state).toBe(MessageState.failed);
@@ -109,7 +112,10 @@ describe("a failed model call", () => {
         );
         // Not before it is due.
         expect(
-          await triageNext({ config: config() }, new Date(at + 1000)),
+          await triageNext(
+            { seams: testSeams(), config: config() },
+            new Date(at + 1000),
+          ),
         ).toBeNull();
         at += retryDelayMs(attempt);
       } else {
@@ -120,7 +126,10 @@ describe("a failed model call", () => {
     // Given up: a day later and with the model back, the worker leaves it.
     fakeBrain(() => verdict("fyi"));
     expect(
-      await triageNext({ config: config() }, new Date(at + 86_400_000)),
+      await triageNext(
+        { seams: testSeams(), config: config() },
+        new Date(at + 86_400_000),
+      ),
     ).toBeNull();
     expect(store.unplacedMessages()).toBe(1);
   });
@@ -128,10 +137,10 @@ describe("a failed model call", () => {
   test("a retry that works settles it", async () => {
     fakeBrain(() => null);
     const m = insert(1, "Why is the March export short?");
-    await triageNext({ config: config() }, new Date(T0));
+    await triageNext({ seams: testSeams(), config: config() }, new Date(T0));
     fakeBrain(() => verdict("fyi"));
     const done = await triageNext(
-      { config: config() },
+      { seams: testSeams(), config: config() },
       new Date(T0 + retryDelayMs(1)),
     );
     expect(done?.outcome.verdict).toBe("fyi");
@@ -144,10 +153,13 @@ describe("a failed model call", () => {
   test("one the owner read is not retried", async () => {
     fakeBrain(() => null);
     const m = insert(1, "Why is the March export short?");
-    await triageNext({ config: config() }, new Date(T0));
+    await triageNext({ seams: testSeams(), config: config() }, new Date(T0));
     store.markMessageRead(m.id);
     expect(
-      await triageNext({ config: config() }, new Date(T0 + 86_400_000)),
+      await triageNext(
+        { seams: testSeams(), config: config() },
+        new Date(T0 + 86_400_000),
+      ),
     ).toBeNull();
   });
 });
@@ -158,7 +170,10 @@ describe("a burst on one thread", () => {
     const first = insert(1, "Why is the March export short?");
     const second = insert(2, "It is missing the contractors too.");
     const elsewhere = insert(3, "Unrelated", { thread: "slack:C1:300.0" });
-    const done = await triageNext({ config: config() }, new Date(T0 + 60_000));
+    const done = await triageNext(
+      { seams: testSeams(), config: config() },
+      new Date(T0 + 60_000),
+    );
     expect(calls).toHaveLength(1);
     expect(calls[0]!.prompt).toContain("Why is the March export short?");
     expect(calls[0]!.prompt).toContain("It is missing the contractors too.");
@@ -183,9 +198,15 @@ describe("a burst on one thread", () => {
     const calls = fakeBrain(() => verdict("fyi"));
     insert(1, "Why is the March export short?", { at: T0 });
     insert(2, "Never mind, found it.", { at: T0 + BATCH_WINDOW_MS + 1000 });
-    await triageNext({ config: config() }, new Date(T0 + 3 * BATCH_WINDOW_MS));
+    await triageNext(
+      { seams: testSeams(), config: config() },
+      new Date(T0 + 3 * BATCH_WINDOW_MS),
+    );
     expect(calls).toHaveLength(1);
-    await triageNext({ config: config() }, new Date(T0 + 3 * BATCH_WINDOW_MS));
+    await triageNext(
+      { seams: testSeams(), config: config() },
+      new Date(T0 + 3 * BATCH_WINDOW_MS),
+    );
     expect(calls).toHaveLength(2);
   });
 });

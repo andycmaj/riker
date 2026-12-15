@@ -10,9 +10,8 @@ import {
   bigAnswer,
   bigRepo,
 } from "@riker/code-review-plannotator/test/support/repo";
-import { type BrainResult } from "@riker/core/brain";
+import type { Brain, BrainResult } from "@riker/core/brain";
 import * as store from "@riker/core/store";
-import { useBrain } from "@riker/core/test/support/seams";
 
 const ID = 6; // CSV import fails on a BOM: a coding task in the demo
 
@@ -32,14 +31,11 @@ afterEach(() => {
 test("a guide in batches shows its stage on the rail and the Canvas", async () => {
   home = mkdtempSync(join(tmpdir(), "riker-guide-progress-"));
   process.env.RIKER_HOME = home;
-  const engine = installFixture("demo");
-  store.updateTask(ID, { worktree: bigRepo(5) });
-
   // Every model call and the save wait for the test to let them go.
   const waiting: (() => void)[] = [];
   const held = () => new Promise<void>((r) => waiting.push(r));
   const letGo = () => waiting.splice(0).forEach((r) => r());
-  useBrain(async (call): Promise<BrainResult> => {
+  const brain: Brain = async (call): Promise<BrainResult> => {
     await held();
     const job = /job: (.*)$/m.exec(call.prompt)![1]!;
     const text = job.startsWith("notes")
@@ -59,7 +55,10 @@ test("a guide in batches shows its stage on the rail and the Canvas", async () =
       durationMs: 1,
       isError: false,
     };
-  });
+  };
+  const engine = installFixture("demo", { brain });
+  store.updateTask(ID, { worktree: bigRepo(5) });
+
   setGuideTool({
     async save() {
       await held();

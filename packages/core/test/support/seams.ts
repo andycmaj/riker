@@ -8,7 +8,7 @@
 // since the code under test may have swallowed the throw.
 
 import { fileURLToPath } from "node:url";
-import { setBrain, type Brain } from "../../src/brain";
+import type { Brain } from "../../src/brain";
 import {
   fixedEmbedder,
   type Embedder as EmbedderImpl,
@@ -73,7 +73,6 @@ export function resetSeams(): void {
   seams.embedder = fixedEmbedder(null);
   seams.strays = noStrays;
   seams.toolsEntry = TOOLS_ENTRY;
-  setBrain(noBrain);
   setMux(noMux);
   setToolsEntry(TOOLS_ENTRY);
 }
@@ -85,7 +84,6 @@ export function refusedCalls(): readonly string[] {
 
 export function useBrain(brain: Brain): Brain {
   seams.brain = brain;
-  setBrain(brain);
   return brain;
 }
 

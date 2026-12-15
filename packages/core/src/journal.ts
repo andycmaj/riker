@@ -28,6 +28,7 @@ import { logger } from "./log";
 import { paths } from "./paths";
 import { mergeText } from "./proposals";
 import { storyFromDigest } from "./story";
+import type { Seams } from "./seams";
 import * as store from "./store";
 import {
   DigestBy,
@@ -517,7 +518,11 @@ function doneSince(sessionId: string, e: TaskEventRow): boolean {
 }
 
 // What one event adds: an entry, a line, or nothing.
-async function heard(config: RikerConfig, e: TaskEventRow): Promise<void> {
+async function heard(
+  seams: Seams,
+  config: RikerConfig,
+  e: TaskEventRow,
+): Promise<void> {
   const task = store.getTask(e.task_id);
   if (!task) {
     return;
@@ -543,7 +548,7 @@ async function heard(config: RikerConfig, e: TaskEventRow): Promise<void> {
       noteWatched(e.id, "no write-up is wanted");
       return;
     }
-    const watched = await watchSession(config, task, session);
+    const watched = await watchSession(seams, config, task, session);
     noteWatched(e.id, watched.digest ? null : watched.why);
     if (watched.digest && storySwitch(config, task).on) {
       storyFromDigest(watched.digest);
@@ -623,7 +628,10 @@ function cursorAt(key: string, newest: () => number): number | null {
 // off everywhere and no plan's manager to write steps up for, it writes
 // nothing, and forgets its cursors once: what happens while off is never
 // written up, and turning one on is a first look again.
-export async function journalTick(config: RikerConfig): Promise<number> {
+export async function journalTick(
+  seams: Seams,
+  config: RikerConfig,
+): Promise<number> {
   if (running) {
     return 0;
   }
@@ -650,7 +658,7 @@ export async function journalTick(config: RikerConfig): Promise<number> {
         at: e.at,
         run: async () => {
           try {
-            await heard(config, e);
+            await heard(seams, config, e);
           } catch (err) {
             log.error("journal event failed", {
               event: e.id,

@@ -325,7 +325,10 @@ describe("config and links", () => {
   test("no token is an error the status line shows", () => {
     const prior = process.env.SLACK_TOKEN;
     delete process.env.SLACK_TOKEN;
-    const link = remoteLink(mergeConfig({ remote: { enabled: true } }));
+    const link = remoteLink(
+      mergeConfig({ remote: { enabled: true } }),
+      testSeams(),
+    );
     expect("error" in link && link.error).toContain("SLACK_TOKEN");
     if (prior) {
       process.env.SLACK_TOKEN = prior;
@@ -338,6 +341,7 @@ describe("config and links", () => {
         slack: { transport: "claude-mcp" },
         remote: { enabled: true },
       }),
+      testSeams(),
     );
     if ("error" in link) {
       throw new Error(link.error);

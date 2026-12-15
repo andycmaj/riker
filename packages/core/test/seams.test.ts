@@ -7,7 +7,8 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { Glob } from "bun";
 import { join } from "node:path";
 import { Effect, Layer } from "effect";
-import { currentBrain, think, type Brain as BrainFn } from "../src/brain";
+import { think, type Brain as BrainFn } from "../src/brain";
+import { Engine as RikerEngine } from "../src/engine";
 import {
   Brain,
   Config,
@@ -52,31 +53,25 @@ const within = <A, ROut>(layer: Layer.Layer<ROut>, body: () => A): Promise<A> =>
 
 describe("a seam's layer", () => {
   test("puts its impl in place for its scope and the old one back", async () => {
-    const brain: BrainFn = () => Promise.reject(new Error("unused"));
     const fake = new FakeMux();
     const before = {
-      brain: currentBrain(),
       mux: mux(),
       entry: currentToolsEntry(),
     };
     const inside = await within(
       Layer.mergeAll(
-        Brain.layer(brain),
         Mux.layer(fake),
         ToolsEntry.layer("/elsewhere/riker-tools.ts"),
       ),
       () => ({
-        brain: currentBrain(),
         mux: mux(),
         entry: toolsEntry(),
       }),
     );
     expect(inside).toEqual({
-      brain,
       mux: fake,
       entry: "/elsewhere/riker-tools.ts",
     });
-    expect(currentBrain()).toBe(before.brain);
     expect(mux()).toBe(before.mux);
     expect(currentToolsEntry()).toBe(before.entry);
   });
@@ -106,6 +101,39 @@ describe("a seam's layer", () => {
       }).pipe(Effect.provide(Mux.live)),
     );
     expect(got).toBe(fake);
+  });
+});
+
+describe("an engine's seams", () => {
+  test("are its own: two engines in one process each ask their own brain", async () => {
+    const asked: string[] = [];
+    const brain =
+      (name: string): BrainFn =>
+      () => {
+        asked.push(name);
+        return Promise.resolve({
+          text: "",
+          structured: { ideas: [] },
+          sessionId: null,
+          durationMs: 1,
+          isError: false,
+        });
+      };
+    const engine = (name: string) =>
+      new RikerEngine({
+        config: testConfig(),
+        seams: { ...testSeams(), brain: brain(name) },
+        offline: true,
+      });
+    const a = engine("a");
+    const b = engine("b");
+    const askedBy = async (e: RikerEngine) => {
+      await e.advisorNow();
+      return [...new Set(asked.splice(0))];
+    };
+    expect(await askedBy(a)).toEqual(["a"]);
+    expect(await askedBy(b)).toEqual(["b"]);
+    expect(await askedBy(a)).toEqual(["a"]);
   });
 });
 
@@ -163,7 +191,7 @@ describe("the engine's layer", () => {
 
 describe("a test's seams", () => {
   test("start refusing: no claude, no tmux, no ps", async () => {
-    await expect(think({ prompt: "hi" })).rejects.toThrow(
+    await expect(think(testSeams(), { prompt: "hi" })).rejects.toThrow(
       "this test gave no brain",
     );
     expect(() => mux().hostWindow()).toThrow("this test gave no mux");

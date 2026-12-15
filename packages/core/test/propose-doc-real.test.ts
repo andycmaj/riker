@@ -39,7 +39,7 @@ describe.skipIf(!process.env.RIKER_REAL_CLAUDE)(
       const engine = new Engine({ seams: testSeams(), config: testConfig() });
       const drain = setInterval(() => void engine.drainMoves(), 100);
       try {
-        const result = await think({
+        const result = await think(testSeams(), {
           prompt: [
             "The owner asked you to propose this JOB.md for them, exactly as it is. Hand it in with move propose_doc, then stop:",
             "",

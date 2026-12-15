@@ -3,7 +3,7 @@
 // against a known answer (the evals' corpus). The PR's words never give the
 // bug away; the generator keeps it in its own state.
 
-import { think } from "@riker/core/brain";
+import { claudeBrain, think } from "@riker/core/brain";
 import { SpendRole } from "@riker/core/types";
 import type { Change } from "./target";
 
@@ -35,21 +35,25 @@ interface Answer {
 export const PLANT_MODEL = "haiku";
 
 export async function plant(path: string, content: string): Promise<Planted> {
-  const result = await think({
-    model: PLANT_MODEL,
-    schema: SCHEMA,
-    spend: { role: SpendRole.gen, taskId: null },
-    system:
-      "You write test material for a code review tool. Change files as asked; answer with the JSON only.",
-    prompt: [
-      `Make one small, realistic change to ${path} (a tweak to behaviour, a small feature or a refactor, 5 to 40 lines), as a colleague's pull request would.`,
-      "Plant exactly one subtle bug in the lines you change: an off-by-one, a wrong comparison, a missed await, a swapped argument, an unhandled empty case. It must look intentional and compile.",
-      "title: the PR's title. body: its description, as the author would write it; it must not hint at the bug.",
-      "content: the whole new file. bugLine: the bug's line in the new file. bug: one sentence saying what is wrong.",
-      "",
-      `The file now:\n\`\`\`\n${content}\n\`\`\``,
-    ].join("\n"),
-  });
+  // Outside Riker: the generator always asks the real model.
+  const result = await think(
+    { brain: claudeBrain },
+    {
+      model: PLANT_MODEL,
+      schema: SCHEMA,
+      spend: { role: SpendRole.gen, taskId: null },
+      system:
+        "You write test material for a code review tool. Change files as asked; answer with the JSON only.",
+      prompt: [
+        `Make one small, realistic change to ${path} (a tweak to behaviour, a small feature or a refactor, 5 to 40 lines), as a colleague's pull request would.`,
+        "Plant exactly one subtle bug in the lines you change: an off-by-one, a wrong comparison, a missed await, a swapped argument, an unhandled empty case. It must look intentional and compile.",
+        "title: the PR's title. body: its description, as the author would write it; it must not hint at the bug.",
+        "content: the whole new file. bugLine: the bug's line in the new file. bug: one sentence saying what is wrong.",
+        "",
+        `The file now:\n\`\`\`\n${content}\n\`\`\``,
+      ].join("\n"),
+    },
+  );
   if (result.isError) {
     throw new Error(`plant: ${result.text}`);
   }

@@ -248,7 +248,12 @@ describe("proposals", () => {
       proposed: "# STYLE\n\nVery long.\n",
     });
     expect(
-      await redraftProposals(config(), p.task_id, "## STYLE.md:3\ntoo long"),
+      await redraftProposals(
+        testSeams(),
+        config(),
+        p.task_id,
+        "## STYLE.md:3\ntoo long",
+      ),
     ).toBe("redrafted STYLE.md");
     expect(store.getProposal(p.id)!.proposed).toBe("# STYLE\n\nTerse.\n");
     expect(calls[0].prompt).toContain("too long");
@@ -258,9 +263,9 @@ describe("proposals", () => {
     writeDoc(DocName.coding, "# CODING\n\nMine.\n");
     syncShipped();
     const [task] = systemTasks();
-    expect(await redraftProposals(config(), task.id, "why the change?")).toBe(
-      "nothing to redraft",
-    );
+    expect(
+      await redraftProposals(testSeams(), config(), task.id, "why the change?"),
+    ).toBe("nothing to redraft");
     const turns = store.turnsForTask(task.id);
     expect(turns.map((t) => t.role)).toEqual([TurnRole.you, TurnRole.trigger]);
   });

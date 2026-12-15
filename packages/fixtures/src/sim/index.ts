@@ -12,7 +12,6 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   claudeBrain,
-  setBrain,
   type BrainCall,
   type BrainResult,
 } from "@riker/core/brain";
@@ -201,9 +200,6 @@ export function installSim(opts: SimOptions): {
   setMux(tmux);
   // Its PRs are not on GitHub: a review opens on the worktree, not the PR.
   setGuidePrReviews(false);
-  if (!haiku) {
-    setBrain(simBrain);
-  }
   // Send lands on the sim's GitHub as the owner's own doing.
   const sender: Sender = async (draft) => {
     if (draft.type !== "github_comment") {

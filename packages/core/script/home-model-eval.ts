@@ -14,12 +14,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { AgentPool } from "../src/agents";
 import { removeAtExit, scratchHome } from "../src/scratch-home";
-import {
-  claudeBrain,
-  setBrain,
-  type Brain,
-  type BrainResult,
-} from "../src/brain";
+import { claudeBrain, type Brain, type BrainResult } from "../src/brain";
 import { DEFAULT_CONFIG, fixedConfig } from "../src/config";
 import { openDb, useDb } from "../src/db";
 import { ensureDocs } from "../src/docs";
@@ -165,7 +160,6 @@ async function once(model: string, ask: string): Promise<Run> {
     seen = await claudeBrain(call);
     return seen;
   };
-  setBrain(brain);
   const seams = liveSeams({ mux: new FakeMux(), toolsEntry: TOOLS, brain });
   const engine = new Engine({ config, seams });
   const drain = setInterval(() => void engine.drainMoves(), 100);

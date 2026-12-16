@@ -405,8 +405,6 @@ CREATE TABLE IF NOT EXISTS stories (
 CREATE INDEX IF NOT EXISTS stories_task ON stories(task_id);
 `;
 
-let shared: Database | undefined;
-
 // The shape of riker.db this Riker writes, bumped by a migration an older
 // Riker cannot live with (pr_status by Subject is 1; links and threads as
 // edges only, with task_threads, task_links and project_links gone, is 2).
@@ -1181,14 +1179,47 @@ function backfillTriage(db: Database): void {
   })();
 }
 
+// The store's handle. Whoever owns the database binds it: the Db layer
+// (core/engine-layer.ts) for its scope, a plain entry point for its process
+// (openHomeDb), a test for itself (freshHome). Nothing opens one by
+// reaching for it, so code with nothing bound fails instead of writing to
+// ~/.riker.
+let bound: (() => Database) | null = null;
+
+export class NoDatabase extends Error {}
+
 export function db(): Database {
-  shared ??= openDb();
-  return shared;
+  if (!bound) {
+    throw new NoDatabase(
+      "no database is open: an entry point binds one (openHomeDb, the Db layer)",
+    );
+  }
+  return bound();
 }
 
-// Tests and fixture mode swap in their own database.
-export function useDb(next: Database): void {
-  shared = next;
+// Makes `handle` the store's; the function returned puts back what was
+// bound before.
+export function bindDb(handle: Database): () => void {
+  const was = bound;
+  bound = () => handle;
+  return () => {
+    bound = was;
+  };
+}
+
+// riker.db under RIKER_HOME as the store's handle for a plain entry point
+// (the TUI, riker-tools, a script), opened and migrated on the first store
+// call: a command that never reads the store never opens it, and aug's
+// home can move before anything does. The function returned closes it and
+// puts back what was bound before.
+export function openHomeDb(file = paths.db()): () => void {
+  const was = bound;
+  let handle: Database | undefined;
+  bound = () => (handle ??= openDb(file));
+  return () => {
+    handle?.close();
+    bound = was;
+  };
 }
 
 // Bumps when another connection commits; the TUI polls it to know when to

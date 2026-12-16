@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openDb, useDb } from "../src/db";
+import { openDb, bindDb } from "../src/db";
 import { migrateHome, planHomeMigration } from "../src/migrate-home";
 import { TmuxMux } from "../src/mux";
 import { EdgeKind } from "../src/edges";
@@ -59,7 +59,7 @@ function seedAugHome(): { taskId: number; other: number } {
   );
   const seed = join(root, "seed.db");
   const db = openDb(seed);
-  useDb(db);
+  bindDb(db);
   const task = store.createTask({
     title: "rename aug",
     kind: Kind.coding,
@@ -319,7 +319,7 @@ describe("the move", () => {
     seedAugHome();
     migrateHome({ env: {}, from, to, alive: none });
     const db = openDb(join(to, "riker.db"));
-    useDb(db);
+    bindDb(db);
     expect(
       store
         .listTasks()

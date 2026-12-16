@@ -9,7 +9,7 @@ import {
   Table,
   tableVersions,
   untracked,
-  useDb,
+  bindDb,
 } from "../src/db";
 import {
   readModel,
@@ -92,7 +92,7 @@ describe("table versions", () => {
     const file = join(mkdtempSync(join(tmpdir(), "riker-tv-")), "riker.db");
     const mine = openDb(file);
     const theirs = openDb(file);
-    useDb(mine);
+    bindDb(mine);
     const before = tableVersions();
     theirs
       .query(

@@ -3,17 +3,20 @@
 // `live` layer is the real one and `layer(impl)` a stand-in; engineLayer
 // gathers them into the Seams it hands the engine, so a layer missing one
 // does not type-check and nothing reads a seam from a module global. Db
-// still swaps the store's global handle for its scope. engineLayer builds
+// owns the database: it opens and migrates riker.db, binds it as the
+// store's handle for its scope and closes it after; the store's functions
+// stay synchronous and Effect calls them through Db.useSync and Db.batch.
+// engineLayer builds
 // the Engine with a runner whose loops, timeouts and spawned work are fibers
 // in the layer's scope: under TestClock a test steps time, `idle` waits for
 // the work it fired, and closing the scope stops the engine and interrupts
 // what is left. AGENTS.md, Effect, says which idioms Riker uses.
 
 import type { Database } from "bun:sqlite";
-import { Cause, Clock, Context, Effect, FiberSet, Layer } from "effect";
+import { Cause, Clock, Context, Data, Effect, FiberSet, Layer } from "effect";
 import { claudeBrain, type Brain as BrainFn } from "./brain";
 import type { ConfigSource } from "./config";
-import { db, useDb } from "./db";
+import { bindDb, isBusy, openDb } from "./db";
 import { modelEmbedder, type LoadEmbedder } from "./embed";
 import { Engine as RikerEngine, type EngineOptions } from "./engine";
 import { errorMessage, logger } from "./log";
@@ -21,6 +24,7 @@ import { timedMux, TmuxMux, type Mux as MuxImpl } from "./mux";
 import type { Sender as SenderFn } from "./outbound";
 import type { Runner } from "./runner";
 import type { Seams as SeamsObject } from "./seams";
+import * as store from "./store";
 import { realSource, type StrayFinder } from "./strays";
 
 const log = logger("engine");
@@ -32,31 +36,51 @@ export class Config extends Context.Service<Config, ConfigSource>()(
     Layer.succeed(Config, source);
 }
 
-// A layer that puts impl in the global for its scope and the one it found
-// back after.
-function swapping<I, S>(
-  key: Context.Key<I, S>,
-  get: () => S,
-  set: (value: S) => void,
-) {
-  return (impl: S): Layer.Layer<I> =>
-    Layer.effect(
-      key,
-      Effect.acquireRelease(
-        Effect.sync(() => {
-          const was = get();
-          set(impl);
-          return was;
-        }),
-        (was) => Effect.sync(() => set(was)),
-      ).pipe(Effect.as(impl)),
-    );
-}
+// Another process (a hook, riker-tools) held the write lock past
+// busy_timeout.
+export class DbLocked extends Data.TaggedError("DbLocked")<{
+  readonly cause: unknown;
+}> {}
 
-// The global handle stays the one the store reads.
+// A layer that makes `handle` the store's for its scope.
+const bound = (handle: Database) =>
+  Effect.acquireRelease(
+    Effect.sync(() => bindDb(handle)),
+    (unbind) => Effect.sync(unbind),
+  );
+
 export class Db extends Context.Service<Db, Database>()("riker/Db") {
-  static readonly live = Layer.sync(Db, () => db());
-  static readonly layer = swapping(Db, db, useDb);
+  // riker.db under RIKER_HOME, or `file`: opened and migrated when the layer
+  // is built (a newer schema is refused there), closed when its scope ends.
+  static readonly open = (file?: string): Layer.Layer<Db> =>
+    Layer.effect(
+      Db,
+      Effect.acquireRelease(
+        Effect.sync(() => openDb(file)),
+        (handle) => Effect.sync(() => handle.close()),
+      ).pipe(Effect.tap(bound)),
+    );
+  static readonly live: Layer.Layer<Db> = Db.open();
+  // A database the caller opened and closes (freshHome's).
+  static readonly layer = (handle: Database): Layer.Layer<Db> =>
+    Layer.effect(Db, bound(handle).pipe(Effect.as(handle)));
+
+  // store.batch: one IMMEDIATE transaction. A busy database fails with
+  // DbLocked; any other throw is a defect. A single store call goes through
+  // Db.useSync. Either way a read and the write it guards stay in one
+  // synchronous run, never split by an await.
+  static readonly batch = <T>(fn: () => T): Effect.Effect<T, DbLocked, Db> =>
+    Db.use(() =>
+      Effect.try({
+        try: () => store.batch(fn),
+        catch: (cause) => {
+          if (isBusy(cause)) {
+            return new DbLocked({ cause });
+          }
+          throw cause;
+        },
+      }),
+    );
 }
 
 export class Brain extends Context.Service<Brain, BrainFn>()("riker/Brain") {

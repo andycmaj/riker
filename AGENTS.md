@@ -959,11 +959,22 @@ read them, not your memory of v3.
   Sender, Embedder and StraySource (`Seams` in `core/engine-layer.ts`);
   `engineLayer` requires every one and gathers them into the plain
   `Seams` object (`core/seams.ts`) it hands the engine, so a layer that
-  leaves one out does not type-check. Db still swaps the store's global
-  handle for its scope (`swapping`).
-- **The store stays synchronous.** Effect code calls it inside
-  `Effect.sync`, and nothing awaits between a read and the write it
-  guards.
+  leaves one out does not type-check.
+- **The database has an owner.** The store reads the handle its owner
+  binds (`bindDb`, `core/db.ts`), and nothing opens one by reaching for
+  it: a store call with nothing bound throws `NoDatabase`. `Db.live`
+  opens and migrates riker.db, binds it for its scope and closes it
+  after the engine stops; `Db.layer(handle)` binds one the caller owns
+  (`freshHome()`'s). A plain entry point (the TUI, riker-tools, a
+  script) calls `openHomeDb()`, which opens on the first store call; a
+  fixture binds its scratch database over it.
+- **The store stays synchronous.** Effect code calls it through
+  `Db.useSync(() => ...)`, and a transaction through `Db.batch(fn)`,
+  which fails with `DbLocked` when another process held the write lock
+  past `busy_timeout`. Nothing awaits between a read and the write it
+  guards; where a write must follow a long await (a model call, the
+  owner's input), it checks a version instead (`WHERE version = ?`, as
+  plans and undo do).
 - **A failure in a loop or in spawned work is logged, and the loop goes
   on**: `Effect.catchCause` with the `logged(label)` helper, as a throw in
   a `setInterval` callback did.

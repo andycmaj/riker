@@ -1,7 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openDb, useDb } from "../../src/db";
+import { openDb, bindDb } from "../../src/db";
 import { taskPrStatus } from "../../src/pr";
 import * as store from "../../src/store";
 import type { PrStatusRow } from "../../src/types";
@@ -21,7 +21,7 @@ let current: ConfigSource = fixedConfig();
 // A new home, and the config its engine is handed (in memory, never a file).
 export function freshHome(config: Partial<RikerConfig> = {}): ConfigSource {
   process.env.RIKER_HOME = mkdtempSync(join(tmpdir(), "riker-test-"));
-  useDb(openDb(":memory:"));
+  bindDb(openDb(":memory:"));
   const source = fixedConfig({ ...DEFAULT_CONFIG, ...config });
   current = source;
   configureLog(() => source.get().log);

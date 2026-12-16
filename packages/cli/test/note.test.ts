@@ -6,7 +6,7 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openDb, useDb } from "@riker/core/db";
+import { openDb, bindDb } from "@riker/core/db";
 import { paths } from "@riker/core/paths";
 import * as store from "@riker/core/store";
 
@@ -31,7 +31,7 @@ function run(home: string, args: string[], stdin?: string) {
 
 function notes(home: string) {
   process.env.RIKER_HOME = home;
-  useDb(openDb(paths.db()));
+  bindDb(openDb(paths.db()));
   return store.listNotes(10).map((n) => ({ label: n.label, body: n.body }));
 }
 
@@ -129,7 +129,7 @@ describe("riker-tools move note --file", () => {
       task: "RIKER-0310",
       text: tricky,
     });
-    useDb(openDb(paths.db()));
+    bindDb(openDb(paths.db()));
     store.abandonMove(store.pendingMoves()[0].id, "the test is not Riker");
     expect(await proc.exited).toBe(1);
   }, 30_000);

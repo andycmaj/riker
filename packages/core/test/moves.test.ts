@@ -516,6 +516,46 @@ describe("making and placing tasks", () => {
     );
   });
 
+  test("a task made coding work keeps its brief open until its coding agent starts", async () => {
+    const task = engine.desk.newTask("Add a flag", Kind.general, "a chat");
+    const t = store.taskRef(task.id);
+    store.createSession({
+      id: "chat1",
+      taskId: task.id,
+      kind: SessionKind.chat,
+      cwd: "/h",
+      startedBy: "riker",
+    });
+    const asChat = await engine.runMove("brief", { task: t, text: "x" });
+    expect(asChat.ok).toBe(false);
+    expect(asChat.result).toContain("already started");
+
+    await engine.runMove("kind", { task: t, kind: "coding" });
+    expect(engine.desk.briefEditable(task.id)).toBe(true);
+    const out = await engine.runMove("brief", {
+      task: t,
+      text: "add --dry-run to sync",
+    });
+    expect(out).toEqual({ ok: true, result: `${t}'s brief rewritten` });
+    expect(engine.desk.editBrief(task.id, "add --dry-run, and test it")).toBe(
+      true,
+    );
+    expect(store.getTask(task.id)!.summary).toBe("add --dry-run, and test it");
+
+    store.createSession({
+      id: "s1",
+      taskId: task.id,
+      kind: SessionKind.tmux,
+      cwd: "/w",
+      startedBy: "owner",
+    });
+    expect(engine.desk.briefEditable(task.id)).toBe(false);
+    const late = await engine.runMove("brief", { task: t, text: "other" });
+    expect(late.ok).toBe(false);
+    expect(late.result).toContain("already started");
+    expect(store.getTask(task.id)!.summary).toBe("add --dry-run, and test it");
+  });
+
   test("an empty brief is refused", async () => {
     const task = engine.desk.newTask("Add a flag", Kind.general, "keep me");
     const out = await engine.runMove("brief", {

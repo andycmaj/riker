@@ -33,7 +33,9 @@ export function transcript(
               ? " (its draft was sent)"
               : turn.action_state === "retired"
                 ? " (its draft was not sent)"
-                : "";
+                : turn.action_state === "dismissed"
+                  ? " (the owner dismissed its draft)"
+                  : "";
           const said =
             opts.full && turn.did
               ? [turn.about, turn.did].filter(Boolean).join("\n")

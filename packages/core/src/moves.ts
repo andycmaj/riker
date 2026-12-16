@@ -627,6 +627,18 @@ export const MOVES: Record<string, MoveSpec> = {
       return `asked for a redraft on ${ref(task)}`;
     },
   },
+  dismiss: {
+    help: "Drop the task's waiting draft unsent",
+    example: "RIKER-0012",
+    task: true,
+    args: {},
+    run(desk, task) {
+      if (!desk.dismissDraft(task!.id)) {
+        throw new MoveError(`${ref(task)} has no draft waiting`);
+      }
+      return `dismissed the draft on ${ref(task)}`;
+    },
+  },
   ignore: {
     help: "Ignore: not work. Dropped (done if its agent worked on it); its messages filed as FYI. reopen undoes it",
     example: 'RIKER-0012 --why "a bot\'s weekly digest"',

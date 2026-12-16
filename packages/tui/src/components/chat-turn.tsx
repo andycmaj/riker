@@ -527,6 +527,7 @@ export function ActionCard(props: {
             [key(Commands.SEND), "send"],
             [key(Commands.EDIT_DRAFT), "edit"],
             [key(Commands.REDRAFT), "redraft"],
+            [key(Commands.DISMISS_DRAFT), "dismiss"],
           ]}
         />
       </box>

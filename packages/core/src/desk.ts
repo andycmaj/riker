@@ -67,7 +67,7 @@ import {
   type AutoView,
 } from "./auto-start";
 import { noteRef } from "./task-notes";
-import { Drafts, editPending, sendPending } from "./outbound";
+import { dismissPending, Drafts, editPending, sendPending } from "./outbound";
 import * as repos from "./repos";
 import type { PathNeed } from "./repos";
 import { briefEditable } from "./read-model";
@@ -1745,6 +1745,23 @@ export class Desk {
     correct(
       this.config(),
       { taskId, what: "edited the draft before sending", before, after: text },
+      this.learnedNotice,
+    );
+    return true;
+  }
+
+  dismissDraft(taskId: number): boolean {
+    const words = this.cannot(
+      `dismiss ${store.taskRef(taskId)}`,
+      "the draft is dropped; redraft asks for another",
+      () => dismissPending(taskId, this.drafts),
+    );
+    if (words === null) {
+      return false;
+    }
+    correct(
+      this.config(),
+      { taskId, what: "dismissed the draft unsent", before: words },
       this.learnedNotice,
     );
     return true;

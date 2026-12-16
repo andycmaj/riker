@@ -498,7 +498,7 @@ $ bun run eval:review report evals/runs/&lt;name&gt;</pre>
     <div class="tbl ftree"><table><tbody id="ftree"></tbody></table></div>
   </section>
 
-  <footer class="stamp">Checked against andycmaj/riker at 8a379c8. Published to GitHub Pages by <code>bun run docs:site</code>.</footer>
+  <footer class="stamp">Checked against andycmaj/riker at 317ba7f. Published to GitHub Pages by <code>bun run docs:site</code>.</footer>
 </div>
 
 <script>
@@ -539,7 +539,7 @@ const N = {
     d:"The brain on a clock. Reads your open work and what you have been doing, and leaves at most three ideas in the Inbox: what is late, what was not followed up. Asks only when the work picture's hash moved.",
     rules:["It never acts. An idea becomes work only when you make it a task.","Its daily doc pass proposes doc edits on a System task; it never writes a doc.","Past the day's spend cap it skips."] },
   learn: { c:1, r:3, layer:"core", t:"Learning", s:"learn.ts", files:["core/learn.ts","core/feedback.ts"],
-    d:"Every correction (ignore, a changed kind or priority, an edited or redrafted draft) is evidence. One small model call turns it into a line in LEARNED.md.",
+    d:"Every correction (ignore, a changed kind or priority, an edited, redrafted or dismissed draft) is evidence. One small model call turns it into a line in LEARNED.md.",
     rules:["A new line starts at strength 2 under Watching, where nothing reads it.","Seen again it gets stronger; at 3 it moves into its section and is in use.","A Watching line not seen again goes to the trash."] },
   review: { c:1, r:4, layer:"plugin", t:"Code review", s:"code-review-plannotator", files:["packages/code-review-plannotator/src/guide.ts","packages/code-review-plannotator/src/batches.ts","packages/code-review-plannotator/src/run.ts","packages/code-review-plannotator/src/review.ts"],
     d:"The guided review as a library, runnable without Riker: the patch against the merge base, batches of related files, the calls with an injected ask, fitting the guide to the patch, the Plannotator snapshot, import and live comments, and the job instructions (skill/SKILL.md, shipped as riker:guide).",
@@ -551,7 +551,7 @@ const N = {
     d:"What runs. It takes the plugins an entry point hands it: attaches their connectors, keeps their triage, kinds of draft (handed to the pool and the desk) and move guards, refuses a config section that takes a core key, and hands the pool their lines for the Assistant's prompt. Then the inbox worker, the Advisor's clock, timers (due ones onto the inbox), the inbox's expiry sweep (rows past inbox.expireDays archived, never deleted; at start and hourly), merge checks (every 2 min, and for one task when its agent leaves working), event-triggered actions, the moves drain and the tmux watch. It owns a desk.",
     rules:["At start: sync docs, refresh stale installs, ensure the Home task, recover sessions, reconcile tmux.","Moves drain on data_version (250 ms check), and the same check wakes a plan's manager when task_events moves; reconcile every 30 s plus a live tmux watch; task_events read every 2 s for action triggers and, each on a cursor of their own, project journals and stories; a journal also reads plan versions on its own cursor, a line each.","Offline (fixture) mode starts no connector and no Advisor.","Config is handed down as a ConfigSource; get() each time, so an edit applies without a restart."] },
   desk: { c:2, r:2, layer:"core", t:"Desk", s:"desk.ts", files:["core/desk.ts","core/undo.ts","packages/tui/src/components/actions.tsx"],
-    d:"Every owner move, once: say, startAgent, stopAgent, close, send, editDraft, redraft, remind, followup, schedule, win, ignore, reopen, setPriority, setKind, moveTask, runAction, guideReview, afterTriage and more. TUI keys, the palette, the moves bus and tests all come here.",
+    d:"Every owner move, once: say, startAgent, stopAgent, close, send, editDraft, redraft, dismissDraft, remind, followup, schedule, win, ignore, reopen, setPriority, setKind, moveTask, runAction, guideReview, afterTriage and more. TUI keys, the palette, the moves bus and tests all come here.",
     rules:["Changes the store, teaches LEARNED.md from corrections, hands agent work to the task's driver.","A method that changes a task wraps itself in onTask for ctrl+z; one with outside effects in cannot.","Runs nothing on a clock; the engine does."] },
   lifecycle: { c:2, r:3, layer:"core", t:"Lifecycle", s:"lifecycle.ts", files:["core/lifecycle.ts","core/lanes.ts"],
     d:"Every change to a task's agent_state or a session's state is one named transition: holdForStart, queued, sessionStarted, sessionActivity, turnEnded, sessionEnded, turnFinished, workFinished, taskClosed, taskDropped, taskReopened, workMerged and a few more.",
@@ -661,7 +661,7 @@ const TRACES = {
     { n:["pool","brain","capabilities"], e:["pool>capabilities","pool>brain"], t:"A headless turn", b:"claude -p resumed by session id, read-only tools plus the general role's grants, --permission-mode dontAsk. It answers in three short sections and sets up the reply as one action.", f:"core/agents.ts" },
     { n:["pool","lifecycle","store"], e:["pool>lifecycle","lifecycle>store"], t:"turnFinished", b:"If the agent asked you something the task is waiting ◆; otherwise ready ◈. The draft waits, and the rail shows ↑ ready to send.", f:"core/lifecycle.ts · turnFinished" },
     { n:["store","tui"], e:["store>tui"], t:"The rail updates", b:"The write bumped table_versions for tasks and turns; the read model re-runs only the reads that name them, and the rail redraws.", f:"core/read-model.ts · context/riker.tsx" },
-    { n:["tui","desk","outbound"], e:["tui>desk","desk>outbound"], t:"You press Send", b:"actions.tsx asks desk.send. Editing or redrafting instead counts as a correction and feeds learning.", f:"components/actions.tsx → core/desk.ts" },
+    { n:["tui","desk","outbound"], e:["tui>desk","desk>outbound"], t:"You press Send", b:"actions.tsx asks desk.send. Editing, redrafting or dismissing instead counts as a correction and feeds learning.", f:"components/actions.tsx → core/desk.ts" },
     { n:["outbound","slack","lifecycle"], e:["outbound>slack","outbound>lifecycle"], t:"It goes out as you", b:"Outbound sends the slack_reply through the DraftKind @riker/slack brought, which built it from the thread's meta (channel and thread_ts), never from the model. draftSent clears what the agent was waiting on. Sending does not close the task.", f:"core/outbound.ts · packages/slack/src/draft.ts" },
   ]},
   coding: { label: "Review request → coding agent", glyph: "◐", steps: [
@@ -1055,6 +1055,7 @@ const VERBS = [
   ["stop","Stop the task's agent and save"],
   ["tell","Type a line into the task's chat for its agent"],
   ["redraft","Ask the task's agent for a different draft"],
+  ["dismiss","Drop the task's waiting draft unsent"],
   ["ignore","Not work: dropped, its messages filed as FYI; reopen undoes it"],
   ["reopen","Open a done or dropped task again; its agent does not start"],
   ["noise","Teach triage a noise pattern: matches are filed as FYI with no model call"],

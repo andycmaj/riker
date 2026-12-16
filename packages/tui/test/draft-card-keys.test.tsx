@@ -76,16 +76,16 @@ async function boot(keys?: KeysConfig) {
     setup.mockInput.pressKey(c);
   }
   setup.mockInput.pressEnter();
-  const end = Date.now() + 3000;
-  while (!frame().includes("draft-words-0355") && Date.now() < end) {
+  const end = performance.now() + 3000;
+  while (!frame().includes("draft-words-0355") && performance.now() < end) {
     await settle(20);
   }
-  return { card: frame(), help };
+  return { card: frame(), help, frame, press, settle, taskId: task.id };
 }
 
-// The card's one line of hints: "<key> send · <key> edit · <key> redraft".
+// The card's one line of hints: "<key> send · <key> edit · ...".
 const hintLine = (frame: string) =>
-  frame.split("\n").find((l) => / send · .* edit · .* redraft/.test(l)) ?? "";
+  frame.split("\n").find((l) => / send · .* edit · /.test(l)) ?? "";
 
 const bound = (cmd: string) => {
   for (const specs of Object.values(keymap)) {
@@ -103,7 +103,10 @@ test("the card's hints are the keys bound to send, edit and redraft", async () =
   const send = formatKey(bound(Commands.SEND));
   const edit = formatKey(bound(Commands.EDIT_DRAFT));
   const redraft = formatKey(bound(Commands.REDRAFT));
-  expect(line).toContain(`${send} send · ${edit} edit · ${redraft} redraft`);
+  const dismiss = formatKey(bound(Commands.DISMISS_DRAFT));
+  expect(line).toContain(
+    `${send} send · ${edit} edit · ${redraft} redraft · ${dismiss} dismiss`,
+  );
   expect(help).toContain(`Nothing goes out until you press ${send} and`);
 });
 
@@ -111,4 +114,16 @@ test("a key rebound in config shows on the card", async () => {
   const { card, help } = await boot({ bind: { [Commands.SEND]: "d,s" } });
   expect(hintLine(card)).toContain(`${formatKey("d,s")} send · `);
   expect(help).toContain(`until you press ${formatKey("d,s")} and`);
+});
+
+test("dismiss drops the draft: the card goes and nothing is sent", async () => {
+  const { frame, press, settle, taskId } = await boot();
+  await press(bound(Commands.DISMISS_DRAFT));
+  const end = performance.now() + 3000;
+  while (frame().includes("draft-words-0355") && performance.now() < end) {
+    await settle(20);
+  }
+  expect(frame()).not.toContain("draft-words-0355");
+  expect(store.pendingAction(taskId)).toBeNull();
+  expect(store.turnsForTask(taskId).at(-1)!.action_state).toBe("dismissed");
 });

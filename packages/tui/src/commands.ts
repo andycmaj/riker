@@ -72,6 +72,7 @@ export const Commands = {
   EDIT_DRAFT: "action.edit",
   EDIT_BRIEF: "task.brief",
   REDRAFT: "action.redraft",
+  DISMISS_DRAFT: "action.dismiss",
   PRIORITY: "task.priority",
   KIND: "task.kind",
   WAIT_ON: "task.waiton",

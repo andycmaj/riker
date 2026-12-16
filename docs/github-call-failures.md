@@ -134,12 +134,17 @@ symptom.
 
 ## The first step, done
 
-GitHub answered a spent GraphQL budget with HTTP 200 and this error:
+GitHub answered a spent GraphQL budget with HTTP 200,
+`X-Ratelimit-Remaining: 0` and this error. gh printed the message on
+stderr and exited 1.
 
 ```json
 {"errors":[{"type":"RATE_LIMIT","code":"graphql_rate_limit",
   "message":"API rate limit already exceeded for user ID N."}]}
 ```
+
+The budget ran out at 07:38 UTC, 31 minutes after the reset, as the
+measured rate predicted.
 
 `client.ts` looked only for the documented type `RATE_LIMITED`. With
 `RATE_LIMIT`, the answer passed as a success, and the caller then failed

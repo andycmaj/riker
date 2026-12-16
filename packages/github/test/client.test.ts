@@ -171,17 +171,24 @@ describe("a primary rate limit", () => {
 
   test("GraphQL spent answers 200 with type RATE_LIMIT, code graphql_rate_limit", async () => {
     const c = clock();
-    const gh = fakeGh(() =>
-      http(200, graphql(0), {
-        errors: [
-          {
-            type: "RATE_LIMIT",
-            code: "graphql_rate_limit",
-            message: "API rate limit already exceeded for user ID 1.",
-          },
-        ],
-      }),
-    );
+    // As gh printed it: the answer on stdout, its message on stderr, exit 1.
+    const gh = fakeGh(() => ({
+      ...http(
+        200,
+        graphql(0),
+        {
+          errors: [
+            {
+              type: "RATE_LIMIT",
+              code: "graphql_rate_limit",
+              message: "API rate limit already exceeded for user ID 1.",
+            },
+          ],
+        },
+        "gh: API rate limit already exceeded for user ID 1.",
+      ),
+      code: 1,
+    }));
     const client = new GithubClient({ run: gh.run, clock: c });
     const err = await throttled(client.graphql("{ viewer { login } }"));
     expect(err.pause).toEqual({

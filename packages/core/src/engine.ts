@@ -15,7 +15,7 @@ import { runDocPass } from "./doc-pass";
 import { indexInBackground } from "./knowledge-search";
 import { AgentPool, type CodingLaunch } from "./agents";
 import { CORE_KEYS, type ConfigSource } from "./config";
-import { dataVersion, now, Table, tableVersion, tableVersions } from "./db";
+import { now, Table } from "./db";
 import { Desk } from "./desk";
 import { Drafts } from "./outbound";
 import { syncDocs } from "./doc-sync";
@@ -38,7 +38,7 @@ import { holdForStart, recoverAtBoot } from "./lifecycle";
 import { drainMoves, runMove, type MoveOutcome } from "./moves";
 import * as projects from "./projects";
 import type { Seams } from "./seams";
-import * as store from "./store";
+import type { Store, NewMessage } from "./store";
 import { ActionEvent } from "./task-actions";
 import { settleStaleTurns } from "./turn-check";
 import { checkBackground } from "./background";
@@ -80,6 +80,8 @@ export interface EngineOptions {
   // What it reaches outside Riker through (core/seams.ts), handed to
   // everything it owns.
   seams: Seams;
+  // The store over the engine's database, handed to everything it owns.
+  store: Store;
   // Fixture mode: no pollers, no Advisor clock.
   offline?: boolean;
   // Replaces the coding agent's command line (fixture mode's fake claude).
@@ -144,6 +146,7 @@ export class Engine {
   }
 
   private readonly judge: Triage | null;
+  readonly store: Store;
 
   constructor(private options: EngineOptions) {
     const { config } = options;
@@ -172,15 +175,18 @@ export class Engine {
       names.add(c.name);
       this.status = { ...this.status, [c.name]: off("not started") };
     }
+    this.store = options.store;
     const drafts = Drafts.of(plugins, options.seams);
     this.pool = new AgentPool({
       config,
+      store: options.store,
       seams: options.seams,
       drafts,
       assistantLines: (c) => plugins.flatMap((p) => p.assistant?.(c) ?? []),
     });
     this.drivers = new Drivers({
       pool: this.pool,
+      store: options.store,
       seams: options.seams,
       config,
       noWorktrees: options.noWorktrees,
@@ -189,6 +195,7 @@ export class Engine {
     });
     this.desk = new Desk({
       drivers: this.drivers,
+      store: options.store,
       seams: options.seams,
       runner: this.runner,
       config,
@@ -213,13 +220,14 @@ export class Engine {
     return {
       config: this.options.config,
       seams: this.options.seams,
+      store: this.store,
       status: () => this.status[c.name] ?? off("not started"),
       setStatus: (next) => this.setStatus(c.name, next),
       ingest: (messages) => this.ingest(messages),
       every: (ms, fn) => void this.timers.push(setInterval(fn, ms)),
       say: (taskId, text, author) => this.desk.say(taskId, text, author),
       wake: (taskId, reason) => {
-        const task = store.getTask(taskId);
+        const task = this.store.getTask(taskId);
         if (task) {
           this.drivers.for(task).wake(task, reason);
         }
@@ -266,7 +274,7 @@ export class Engine {
   // never the start.
   private syncDocs(): void {
     try {
-      syncDocs({ offer: !this.options.offline });
+      syncDocs(this.store, { offer: !this.options.offline });
     } catch (err) {
       log.error("doc sync failed", { error: errorMessage(err) });
     }
@@ -277,7 +285,7 @@ export class Engine {
     if (!this.options.offline) {
       this.refreshInstalls();
     }
-    store.homeTask();
+    this.store.homeTask();
     try {
       this.desk.foldBriefs();
       this.desk.fencePlans();
@@ -339,7 +347,7 @@ export class Engine {
   fireTimers(at = new Date(this.runner.now())): number {
     let fired = 0;
     try {
-      fired = measure("engine.timers", () => fireDue(at).length);
+      fired = measure("engine.timers", () => fireDue(this.store, at).length);
     } catch (err) {
       log.error("timers failed", { err: errorMessage(err) });
     }
@@ -355,7 +363,11 @@ export class Engine {
   // Archives Inbox rows past config inbox.expireDays (core/inbox.ts).
   expireInbox(at = new Date()): number {
     try {
-      const { messages, ideas } = expireInbox(this.options.config.get(), at);
+      const { messages, ideas } = expireInbox(
+        this.store,
+        this.options.config.get(),
+        at,
+      );
       if (messages + ideas > 0) {
         log.info("inbox archived", { messages, ideas });
       }
@@ -378,14 +390,14 @@ export class Engine {
   // rate limit) away. Read only when tasks changed; the first look only
   // learns where things stand.
   turnEnds(): number[] {
-    const v = tableVersions().tasks;
+    const v = this.store.tableVersions().tasks;
     if (v === this.tasksVersion) {
       return [];
     }
     this.tasksVersion = v;
     const before = this.agentSeen;
     const after = new Map(
-      store.agentStates().map((r) => [r.id, r.agent_state]),
+      this.store.agentStates().map((r) => [r.id, r.agent_state]),
     );
     this.agentSeen = after;
     if (!before) {
@@ -406,7 +418,7 @@ export class Engine {
   // One task's merge, now: what its connectors know of it (its PR), then
   // whether it landed. A task with no branch and no PR costs nothing.
   async recheckMerge(taskId: number): Promise<boolean> {
-    const task = store.getTask(taskId);
+    const task = this.store.getTask(taskId);
     if (!task) {
       return false;
     }
@@ -424,9 +436,9 @@ export class Engine {
         });
       }
     }
-    const fresh = store.getTask(taskId);
+    const fresh = this.store.getTask(taskId);
     const changed = fresh
-      ? await checkMerge(this.options.config.get(), fresh)
+      ? await checkMerge(this.store, this.options.config.get(), fresh)
       : false;
     if (changed) {
       log.info("merge at turn end", { task: taskId });
@@ -441,7 +453,7 @@ export class Engine {
     this.merging = true;
     try {
       // First, so a review whose PR merged is closed, not marked merged.
-      const reviews = await settleMergedReviews((task) =>
+      const reviews = await settleMergedReviews(this.store, (task) =>
         this.drivers.for(task).close(task),
       );
       if (reviews.length) {
@@ -451,7 +463,7 @@ export class Engine {
             .length,
         });
       }
-      const changed = await checkMerges(this.options.config.get());
+      const changed = await checkMerges(this.store, this.options.config.get());
       if (changed) {
         log.info("merge check", { changed });
       }
@@ -481,6 +493,7 @@ export class Engine {
   // still are. Anything else that was live died with the last Riker.
   private recoverSessions(): void {
     recoverAtBoot(
+      this.store,
       (taskId) => this.pool.isRunning(taskId),
       (s) => s.kind === SessionKind.tmux,
     );
@@ -502,7 +515,7 @@ export class Engine {
           log.error("manager wake failed", { error: errorMessage(err) });
         }
         this.runner.spawn("auto start", () => this.autoStartTick());
-        return dataVersion();
+        return this.store.dataVersion();
       });
       if (v === seen || this.draining) {
         return;
@@ -516,12 +529,12 @@ export class Engine {
   // written by triggers, so an agent's `done` from another process is heard
   // here. The first look starts at the newest event: history runs nothing.
   fireEventActions(): number {
-    const cursor = store.kvGet(EVENTS_CURSOR);
+    const cursor = this.store.kvGet(EVENTS_CURSOR);
     if (cursor === null) {
-      store.kvSet(EVENTS_CURSOR, String(store.lastTaskEventId()));
+      this.store.kvSet(EVENTS_CURSOR, String(this.store.lastTaskEventId()));
       return 0;
     }
-    const events = store.taskEventsAfter(Number(cursor));
+    const events = this.store.taskEventsAfter(Number(cursor));
     if (events.length === 0) {
       return 0;
     }
@@ -532,7 +545,7 @@ export class Engine {
         queued += this.desk.fireActions(event, e.task_id).length;
       }
     }
-    store.kvSet(EVENTS_CURSOR, String(events.at(-1)!.id));
+    this.store.kvSet(EVENTS_CURSOR, String(events.at(-1)!.id));
     return queued;
   }
 
@@ -542,8 +555,8 @@ export class Engine {
   private eventsSeen = -1;
   private wakesHeld = true;
   wakeOnEvents(at = Date.now()): number[] {
-    const v = tableVersion(Table.taskEvents);
-    if (v === this.eventsSeen && !this.wakesHeld && !wakesPending()) {
+    const v = this.store.tableVersion(Table.taskEvents);
+    if (v === this.eventsSeen && !this.wakesHeld && !wakesPending(this.store)) {
       return [];
     }
     this.eventsSeen = v;
@@ -555,28 +568,29 @@ export class Engine {
   // mid-turn or waiting for a slot runs now. The first look starts at the
   // newest event. Returns the managers woken.
   wakeManagers(at = Date.now()): number[] {
-    const cursor = store.kvGet(WAKE_CURSOR);
+    const cursor = this.store.kvGet(WAKE_CURSOR);
     if (cursor === null) {
-      store.kvSet(WAKE_CURSOR, String(store.lastTaskEventId()));
+      this.store.kvSet(WAKE_CURSOR, String(this.store.lastTaskEventId()));
     } else {
-      const events = store.taskEventsAfter(Number(cursor));
+      const events = this.store.taskEventsAfter(Number(cursor));
       if (events.length) {
-        queueWakes(wakeLines(events, at), at);
-        store.kvSet(WAKE_CURSOR, String(events.at(-1)!.id));
+        queueWakes(this.store, wakeLines(this.store, events, at), at);
+        this.store.kvSet(WAKE_CURSOR, String(events.at(-1)!.id));
       }
     }
     const { due, held } = dueWakes(
+      this.store,
       at,
       (id) => this.pool.isRunning(id) || this.pool.isWaiting(id),
     );
     this.wakesHeld = held > 0;
     const woken: number[] = [];
     for (const { managerId, reason, heldMs } of due) {
-      const manager = store.getTask(managerId);
+      const manager = this.store.getTask(managerId);
       if (!manager || manager.status !== TaskStatus.open) {
         continue;
       }
-      store.addTurn({
+      this.store.addTurn({
         taskId: managerId,
         role: TurnRole.trigger,
         body: reason,
@@ -603,7 +617,7 @@ export class Engine {
 
   // Every project with auto-start on, checked once: at Riker's start.
   checkAllAuto(): void {
-    for (const p of store.listProjects()) {
+    for (const p of this.store.listProjects()) {
       if (p.auto_start) {
         this.autoDue.add(p.id);
       }
@@ -614,19 +628,22 @@ export class Engine {
   // as projects to check. The first look starts at the newest.
   private autoSeen = "";
   private markAutoChecks(): void {
-    const seen = `${tableVersion(Table.taskEvents)}/${tableVersion(Table.projectEvents)}`;
+    const seen = `${this.store.tableVersion(Table.taskEvents)}/${this.store.tableVersion(Table.projectEvents)}`;
     if (seen === this.autoSeen) {
       return;
     }
     this.autoSeen = seen;
-    const cursor = store.kvGet(AUTO_CURSOR);
+    const cursor = this.store.kvGet(AUTO_CURSOR);
     if (cursor === null) {
-      store.kvSet(AUTO_CURSOR, String(store.lastTaskEventId()));
+      this.store.kvSet(AUTO_CURSOR, String(this.store.lastTaskEventId()));
     } else {
-      const events = store.taskEventsAfter(Number(cursor));
+      const events = this.store.taskEventsAfter(Number(cursor));
       if (events.length) {
-        const auto = store.listProjects().filter((p) => p.auto_start);
-        const plans = auto.map((p) => ({ p, plan: parsePlan(readPlan(p)) }));
+        const auto = this.store.listProjects().filter((p) => p.auto_start);
+        const plans = auto.map((p) => ({
+          p,
+          plan: parsePlan(readPlan(this.store, p)),
+        }));
         for (const e of events) {
           if (e.kind === TaskEventKind.ended) {
             for (const id of this.slotWait) {
@@ -636,22 +653,25 @@ export class Engine {
           if (!AUTO_KINDS.has(e.kind)) {
             continue;
           }
-          const task = store.getTask(e.task_id);
+          const task = this.store.getTask(e.task_id);
           for (const { p, plan } of plans) {
-            if (task && stepFor(plan, task)) {
+            if (task && stepFor(this.store, plan, task)) {
               this.autoDue.add(p.id);
             }
           }
         }
-        store.kvSet(AUTO_CURSOR, String(events.at(-1)!.id));
+        this.store.kvSet(AUTO_CURSOR, String(events.at(-1)!.id));
       }
     }
-    const pcursor = store.kvGet(AUTO_PROJECTS_CURSOR);
+    const pcursor = this.store.kvGet(AUTO_PROJECTS_CURSOR);
     if (pcursor === null) {
-      store.kvSet(AUTO_PROJECTS_CURSOR, String(store.lastProjectEventId()));
+      this.store.kvSet(
+        AUTO_PROJECTS_CURSOR,
+        String(this.store.lastProjectEventId()),
+      );
       return;
     }
-    const toggles = store.projectEventsAfter(Number(pcursor));
+    const toggles = this.store.projectEventsAfter(Number(pcursor));
     for (const e of toggles) {
       if (e.kind === ProjectEventKind.autoOn) {
         this.autoDue.add(e.project_id);
@@ -661,7 +681,7 @@ export class Engine {
       }
     }
     if (toggles.length) {
-      store.kvSet(AUTO_PROJECTS_CURSOR, String(toggles.at(-1)!.id));
+      this.store.kvSet(AUTO_PROJECTS_CURSOR, String(toggles.at(-1)!.id));
     }
   }
 
@@ -678,17 +698,17 @@ export class Engine {
       // A copy: a failed start puts its project back for the next tick, and
       // a Set's loop would visit it again in this one.
       for (const id of Array.from(this.autoDue)) {
-        const project = store.getProject(id);
+        const project = this.store.getProject(id);
         if (!project?.auto_start) {
           this.autoDue.delete(id);
           continue;
         }
-        const manager = store.managerOf(id);
+        const manager = this.store.managerOf(id);
         if (
           manager &&
           (this.pool.isRunning(manager.id) ||
             this.pool.isWaiting(manager.id) ||
-            wakePendingFor(manager.id))
+            wakePendingFor(this.store, manager.id))
         ) {
           continue;
         }
@@ -709,7 +729,7 @@ export class Engine {
   private async autoCheck(project: ProjectRow): Promise<number | null> {
     const config = this.options.config.get();
     const slotFree = this.pool.active() < config.maxActiveAgents;
-    const reading = await readyStep(project, {
+    const reading = await readyStep(this.store, project, {
       config,
       mux: this.options.seams.mux,
       slotFree,
@@ -744,7 +764,7 @@ export class Engine {
         // Never left to run later with nobody looking: back to waiting for
         // a Start, and checked again when a session ends.
         this.pool.stop(task.id);
-        holdForStart(task.id);
+        holdForStart(this.store, task.id);
         this.slotWait.add(project.id);
         return null;
       case "starting":
@@ -762,7 +782,7 @@ export class Engine {
   }
 
   private autoFailed(project: ProjectRow, v: StepVerdict, why: string): void {
-    markAutoFailed(v.task!.id, why);
+    markAutoFailed(this.store, v.task!.id, why);
     this.tellManager(project, failedLine(v, why));
     // The next ready step may go now that this one is skipped.
     this.autoDue.add(project.id);
@@ -770,9 +790,13 @@ export class Engine {
 
   // A line in the manager's chat, read by its next turn; it wakes nothing.
   private tellManager(project: ProjectRow, line: string): void {
-    const manager = store.managerOf(project.id);
+    const manager = this.store.managerOf(project.id);
     if (manager && manager.status === TaskStatus.open) {
-      store.addTurn({ taskId: manager.id, role: TurnRole.trigger, body: line });
+      this.store.addTurn({
+        taskId: manager.id,
+        role: TurnRole.trigger,
+        body: line,
+      });
     }
   }
 
@@ -781,7 +805,11 @@ export class Engine {
   // pass.
   async writeJournals(): Promise<number> {
     try {
-      return await journalTick(this.options.seams, this.options.config.get());
+      return await journalTick(
+        this.store,
+        this.options.seams,
+        this.options.config.get(),
+      );
     } catch (err) {
       log.error("journal tick failed", {
         err: err instanceof Error ? err.name : "error",
@@ -795,7 +823,7 @@ export class Engine {
     const done = perfStart("engine.drain_moves");
     let moves = 0;
     try {
-      moves = await drainMoves(this.desk);
+      moves = await drainMoves(this.store, this.desk);
       return moves;
     } finally {
       done({ moves });
@@ -808,24 +836,24 @@ export class Engine {
     args: Record<string, string>,
     by = "you",
   ): Promise<MoveOutcome> {
-    return runMove(this.desk, verb, args, by);
+    return runMove(this.store, this.desk, verb, args, by);
   }
 
   // ── ingest ──────────────────────────────────────────────────────────────
 
   // A poller only inserts (a duplicate is refused) and moves its cursor on
   // after; triage is the worker's, so a crash between the two loses nothing.
-  private ingest(messages: store.NewMessage[]): number {
+  private ingest(messages: NewMessage[]): number {
     let fresh = 0;
     for (const m of messages) {
       const row = measure("engine.insert_message", () =>
-        store.insertMessage(m),
+        this.store.insertMessage(m),
       );
       if (!row) {
         continue;
       }
       fresh++;
-      this.judge?.arrived?.(row);
+      this.judge?.arrived?.(this.store, row);
     }
     if (fresh && !this.options.offline) {
       void this.triageInbox();
@@ -855,6 +883,7 @@ export class Engine {
           let done: Triaged | null;
           try {
             done = await judge.next(
+              this.store,
               this.options.seams,
               this.options.config.get(),
             );
@@ -876,7 +905,7 @@ export class Engine {
           // The chain ran on the latest of a burst: that one's words.
           this.desk.afterTriage(
             done.outcome,
-            store.getMessage(done.messages.at(-1)!),
+            this.store.getMessage(done.messages.at(-1)!),
           );
         }
       } while (this.triageAgain);
@@ -894,7 +923,7 @@ export class Engine {
     if (!this.judge) {
       return Promise.resolve(0);
     }
-    const reset = store.resetTriaging();
+    const reset = this.store.resetTriaging();
     if (reset) {
       log.info("triage claims reset", { messages: reset });
     }
@@ -914,13 +943,17 @@ export class Engine {
   }
 
   private async advisorTick(force = false): Promise<void> {
-    if (!force && !advisorDue(store.kvGet("advisor.lastRun"), new Date())) {
+    if (
+      !force &&
+      !advisorDue(this.store.kvGet("advisor.lastRun"), new Date())
+    ) {
       return;
     }
     this.setStatus("advisor", { ...this.status.advisor, state: "polling" });
     const done = log.time("advisor run", { force });
     try {
       const { added, skipped } = await runAdvisor(
+        this.store,
         this.options.seams,
         this.options.config.get(),
         new Date(),
@@ -951,6 +984,7 @@ export class Engine {
     // The daily doc pass rides the same clock; it gates itself.
     try {
       await runDocPass(
+        this.store,
         this.options.seams,
         this.options.config.get(),
         new Date(),
@@ -1005,14 +1039,14 @@ export class Engine {
     }
     const done = perfStart("engine.reconcile", { by });
     try {
-      await projects.reconcile(this.options.seams);
+      await projects.reconcile(this.store, this.options.seams);
       done();
     } catch (err) {
       done({ ok: false });
       log.warn("reconcile failed", { err: errorMessage(err) });
     }
     try {
-      const settled = settleStaleTurns();
+      const settled = settleStaleTurns(this.store);
       if (settled.length) {
         log.info("stale turns settled", { sessions: settled });
       }
@@ -1020,7 +1054,7 @@ export class Engine {
       log.warn("turn check failed", { err: errorMessage(err) });
     }
     try {
-      checkBackground();
+      checkBackground(this.store);
     } catch (err) {
       log.warn("background check failed", { err: errorMessage(err) });
     }

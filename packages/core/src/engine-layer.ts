@@ -3,20 +3,19 @@
 // `live` layer is the real one and `layer(impl)` a stand-in; engineLayer
 // gathers them into the Seams it hands the engine, so a layer missing one
 // does not type-check and nothing reads a seam from a module global. Db
-// owns the database: it opens and migrates riker.db, binds it as the
-// store's handle for its scope and closes it after; the store's functions
-// stay synchronous and Effect calls them through Db.useSync and Db.batch.
+// owns the database: it opens and migrates riker.db, makes the store over
+// it, which the engine hands down, and closes it after; the store stays
+// synchronous and Effect calls it through Db.useSync and Db.batch.
 // engineLayer builds
 // the Engine with a runner whose loops, timeouts and spawned work are fibers
 // in the layer's scope: under TestClock a test steps time, `idle` waits for
 // the work it fired, and closing the scope stops the engine and interrupts
 // what is left. AGENTS.md, Effect, says which idioms Riker uses.
 
-import type { Database } from "bun:sqlite";
 import { Cause, Clock, Context, Data, Effect, FiberSet, Layer } from "effect";
 import { claudeBrain, type Brain as BrainFn } from "./brain";
 import type { ConfigSource } from "./config";
-import { bindDb, isBusy, openDb } from "./db";
+import { isBusy, openDb } from "./db";
 import { modelEmbedder, type LoadEmbedder } from "./embed";
 import { Engine as RikerEngine, type EngineOptions } from "./engine";
 import { errorMessage, logger } from "./log";
@@ -24,7 +23,7 @@ import { timedMux, TmuxMux, type Mux as MuxImpl } from "./mux";
 import type { Sender as SenderFn } from "./outbound";
 import type { Runner } from "./runner";
 import type { Seams as SeamsObject } from "./seams";
-import * as store from "./store";
+import { makeStore, type Store } from "./store";
 import { realSource, type StrayFinder } from "./strays";
 
 const log = logger("engine");
@@ -42,37 +41,33 @@ export class DbLocked extends Data.TaggedError("DbLocked")<{
   readonly cause: unknown;
 }> {}
 
-// A layer that makes `handle` the store's for its scope.
-const bound = (handle: Database) =>
-  Effect.acquireRelease(
-    Effect.sync(() => bindDb(handle)),
-    (unbind) => Effect.sync(unbind),
-  );
-
-export class Db extends Context.Service<Db, Database>()("riker/Db") {
-  // riker.db under RIKER_HOME, or `file`: opened and migrated when the layer
-  // is built (a newer schema is refused there), closed when its scope ends.
+export class Db extends Context.Service<Db, Store>()("riker/Db") {
+  // The store over riker.db under RIKER_HOME, or `file`: opened and
+  // migrated when the layer is built (a newer schema is refused there),
+  // closed when its scope ends.
   static readonly open = (file?: string): Layer.Layer<Db> =>
     Layer.effect(
       Db,
       Effect.acquireRelease(
         Effect.sync(() => openDb(file)),
         (handle) => Effect.sync(() => handle.close()),
-      ).pipe(Effect.tap(bound)),
+      ).pipe(Effect.map(makeStore)),
     );
   static readonly live: Layer.Layer<Db> = Db.open();
-  // A database the caller opened and closes (freshHome's).
-  static readonly layer = (handle: Database): Layer.Layer<Db> =>
-    Layer.effect(Db, bound(handle).pipe(Effect.as(handle)));
+  // A store the caller made and closes (freshHome's).
+  static readonly layer = (store: Store): Layer.Layer<Db> =>
+    Layer.succeed(Db, store);
 
   // store.batch: one IMMEDIATE transaction. A busy database fails with
   // DbLocked; any other throw is a defect. A single store call goes through
   // Db.useSync. Either way a read and the write it guards stay in one
   // synchronous run, never split by an await.
-  static readonly batch = <T>(fn: () => T): Effect.Effect<T, DbLocked, Db> =>
-    Db.use(() =>
+  static readonly batch = <T>(
+    fn: (store: Store) => T,
+  ): Effect.Effect<T, DbLocked, Db> =>
+    Db.use((store) =>
       Effect.try({
-        try: () => store.batch(fn),
+        try: () => store.batch(() => fn(store)),
         catch: (cause) => {
           if (isBusy(cause)) {
             return new DbLocked({ cause });
@@ -162,13 +157,13 @@ const logged =
     });
 
 export const engineLayer = (
-  options: Omit<EngineOptions, "config" | "seams" | "runner"> = {},
+  options: Omit<EngineOptions, "config" | "seams" | "store" | "runner"> = {},
 ): Layer.Layer<Engine, never, Config | Db | Seams> =>
   Layer.effect(
     Engine,
     Effect.gen(function* () {
       const config = yield* Config;
-      yield* Db;
+      const store = yield* Db;
       const seams: SeamsObject = {
         brain: yield* Brain,
         mux: yield* Mux,
@@ -215,7 +210,13 @@ export const engineLayer = (
         },
         now: () => clock.currentTimeMillisUnsafe(),
       };
-      const engine = new RikerEngine({ ...options, config, seams, runner });
+      const engine = new RikerEngine({
+        ...options,
+        config,
+        seams,
+        store,
+        runner,
+      });
       // Released before the sets: the scope closes in reverse order.
       yield* Effect.acquireRelease(
         Effect.sync(() => engine.start()),

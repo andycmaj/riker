@@ -1,3 +1,4 @@
+import type { Store } from "@riker/core/store";
 // The seams (core/seams.ts) are handed down, never read from a module
 // global: an engine reaches outside only through the Seams it was given,
 // the engine's layer will not type-check without every seam, and a test
@@ -9,7 +10,6 @@ import { Glob } from "bun";
 import { join } from "node:path";
 import { Effect, Layer } from "effect";
 import { think, type Brain as BrainFn } from "../src/brain";
-import { db } from "../src/db";
 import { fixedEmbedder } from "../src/embed";
 import { Engine as RikerEngine } from "../src/engine";
 import {
@@ -36,17 +36,19 @@ import {
   useMux,
 } from "./support/seams";
 
+let store: Store;
+
 const ROOT = join(import.meta.dir, "../../..");
 
 beforeEach(() => {
-  freshHome();
+  store = freshHome();
 });
 
 // Every seam a fake, but for the sender a test names.
 function fakeSeams(sender: Layer.Layer<Sender> = Sender.live) {
   return Layer.mergeAll(
     Config.layer(testConfig()),
-    Db.layer(db()),
+    Db.layer(store),
     Brain.layer(testSeams().brain),
     Mux.layer(new FakeMux()),
     sender,
@@ -103,7 +105,7 @@ describe("the engine's layer", () => {
   test("needs every seam: one left out does not type-check", () => {
     const allButSender = Layer.mergeAll(
       Config.layer(testConfig()),
-      Db.layer(db()),
+      Db.layer(store),
       Brain.layer(testSeams().brain),
       Mux.layer(new FakeMux()),
       Embedder.layer(fixedEmbedder(null)),
@@ -134,6 +136,7 @@ describe("an engine's seams", () => {
       };
     const engine = (name: string) =>
       new RikerEngine({
+        store,
         config: testConfig(),
         seams: { ...testSeams(), brain: brain(name) },
         offline: true,
@@ -154,6 +157,7 @@ describe("an engine's seams", () => {
     const two = new CountingMux();
     const engine = (mux: FakeMux) =>
       new RikerEngine({
+        store,
         config: testConfig(),
         seams: { ...testSeams(), mux },
         offline: true,
@@ -170,11 +174,13 @@ describe("an engine's seams", () => {
 
 describe("a test's seams", () => {
   test("start refusing: no claude, no tmux, no ps", async () => {
-    await expect(think(testSeams(), { prompt: "hi" })).rejects.toThrow(
+    await expect(think(store, testSeams(), { prompt: "hi" })).rejects.toThrow(
       "this test gave no brain",
     );
     expect(() => testSeams().mux.hostWindow()).toThrow("this test gave no mux");
-    await expect(findStrays(testSeams())).rejects.toThrow("this test gave no");
+    await expect(findStrays(store, testSeams())).rejects.toThrow(
+      "this test gave no",
+    );
     expect(refusedCalls().length).toBe(3);
     // The preload fails a test that leaves a refusal behind.
     resetSeams();

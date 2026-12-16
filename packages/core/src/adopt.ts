@@ -25,7 +25,7 @@ import { conversationSwitched } from "./lifecycle";
 import { CMD, envName, LEGACY, legacyOption, option } from "./brand";
 import { ensureHome, homeAliases, paths } from "./paths";
 import { toolsArgv, shellQuote } from "./self";
-import * as store from "./store";
+import type { Store } from "./store";
 import { Channel, Kind, SessionKind, TurnRole } from "./types";
 import type { Seams } from "./seams";
 
@@ -98,6 +98,7 @@ const STARTS = new Set(["prompt", "tool", "notification"]);
 // Resolves the pane to a task (making one if the window has none) and the
 // claude's session row, then hands off to the ordinary hook path.
 export async function adoptHook(
+  store: Store,
   seams: Pick<Seams, "mux">,
   event: string,
   payload: HookPayload,
@@ -177,13 +178,14 @@ export async function adoptHook(
     });
   }
   const env = { taskId, sessionId };
-  handleHook(event, payload, env);
+  handleHook(store, event, payload, env);
   return env;
 }
 
 // For riker-tools run by hand inside an adopted window: the task comes from
 // the window's tag, the session from its newest live claude.
 export async function paneEnv(
+  store: Store,
   seams: Pick<Seams, "mux">,
   paneId: string,
 ): Promise<HookEnv | null> {

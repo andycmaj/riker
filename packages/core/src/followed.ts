@@ -2,7 +2,7 @@
 // what each is about and whether a reply waits on the owner.
 
 import type { RailThread } from "./rail";
-import * as store from "./store";
+import type { Store } from "./store";
 
 // A thread's first words, on one line.
 function about(text: string | null): string | null {
@@ -10,7 +10,7 @@ function about(text: string | null): string | null {
   return line ? line : null;
 }
 
-export function threadsByTask(): Map<number, RailThread[]> {
+export function threadsByTask(store: Store): Map<number, RailThread[]> {
   const out = new Map<number, RailThread[]>();
   for (const r of store.taskFollowedThreads()) {
     // Nothing to show: no message has reached it and there is no link to

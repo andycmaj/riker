@@ -17,13 +17,11 @@ import { paths } from "@riker/core/paths";
 import { exitCode } from "@riker/core/restart";
 import { CMD } from "@riker/core/brand";
 import { migrateHome } from "@riker/core/migrate-home";
-import { openHomeDb } from "@riker/core/db";
+import { openDb } from "@riker/core/db";
+import { makeStore } from "@riker/core/store";
 
 let migrated: string[] | null = null;
 
-// riker.db opens on the first store call, so aug's home moves first. A
-// fixture or the sim binds a scratch database of its own over it.
-const closeDb = openHomeDb();
 const cli = await parseCLI();
 // aug's home moves to Riker's before anything opens it (core/migrate-home.ts).
 // A fixture or the sim runs on a scratch home of its own.
@@ -62,9 +60,12 @@ if (cli.sim) {
   engine = installFixture(cli.fixture);
 } else {
   const tmux = timedMux(new TmuxMux(config.get().tmuxSocket));
+  // riker.db under the home migrateHome settled; a fixture or the sim opens
+  // a scratch one of its own.
   engine = new Engine({
     config,
     seams: liveSeams({ mux: tmux }),
+    store: makeStore(openDb()),
     plugins: rikerPlugins(),
   });
 }
@@ -98,7 +99,7 @@ await runApp(
   {
     onDestroy: () => {
       engine.stop();
-      closeDb();
+      engine.store.db.close();
       process.exit(exitCode());
     },
   },

@@ -19,13 +19,13 @@ import { AgentPool } from "../src/agents";
 import { removeAtExit, scratchHome } from "../src/scratch-home";
 import { claudeBrain, type Brain, type BrainResult } from "../src/brain";
 import { DEFAULT_CONFIG, fixedConfig } from "../src/config";
-import { openDb, bindDb } from "../src/db";
+import { openDb } from "../src/db";
 import { ensureDocs } from "../src/docs";
 import { Engine } from "../src/engine";
 import { paths } from "../src/paths";
 import { liveSeams } from "../src/seams";
 import { setToolsCliPath } from "../src/self";
-import * as store from "../src/store";
+import { makeStore } from "../src/store";
 import { Kind, SpendRole, TurnRole } from "../src/types";
 import { FakeMux } from "../test/support/fake-mux";
 
@@ -56,7 +56,7 @@ setToolsCliPath(TOOLS);
 
 process.env.RIKER_HOME = scratchHome("riker-home-bench-");
 removeAtExit(process.env.RIKER_HOME);
-bindDb(openDb(paths.db()));
+const store = makeStore(openDb(paths.db()));
 ensureDocs();
 const rail = store.createProject({
   name: "rail-polish",
@@ -95,7 +95,7 @@ const config = fixedConfig({
 let seen: BrainResult | null = null;
 let model = "";
 let resumed = false;
-const brain: Brain = async (call) => {
+const brain: Brain = async (call, store) => {
   if (call.spend?.role !== SpendRole.assistant) {
     return {
       text: "on it",
@@ -110,7 +110,7 @@ const brain: Brain = async (call) => {
   }
   model = call.model ?? "";
   resumed = Boolean(call.resume);
-  seen = await claudeBrain(call);
+  seen = await claudeBrain(call, store);
   return seen;
 };
 const seams = liveSeams({ mux: new FakeMux(), brain });
@@ -130,8 +130,8 @@ interface Run {
   answer: string;
 }
 
-const engine = new Engine({ config, seams });
-const pool = new AgentPool({ config, seams });
+const engine = new Engine({ config, seams, store });
+const pool = new AgentPool({ config, seams, store });
 const home = store.homeTask();
 const runs: Run[] = [];
 for (const ask of asks) {

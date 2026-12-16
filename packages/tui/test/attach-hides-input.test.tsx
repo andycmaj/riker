@@ -2,6 +2,7 @@
 // Attached, every key goes to the agent; detached, i opens no box and tab
 // cycles past where it would be.
 
+import type { Store } from "@riker/core/store";
 import { afterEach, expect, test } from "bun:test";
 import { pressKeys } from "./support/keys";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -10,7 +11,8 @@ import { join } from "node:path";
 import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
-import * as store from "@riker/core/store";
+
+let store: Store;
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -32,6 +34,7 @@ async function boot() {
   home = mkdtempSync(join(tmpdir(), "riker-attach-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   const csv = store
     .listTasks()
     .find((t) => t.title === "CSV import fails on a BOM");

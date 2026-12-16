@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { Engine } from "@riker/core/engine";
 import { linkPr } from "@riker/core/feedback";
 import { SendError } from "@riker/core/outbound";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { Kind } from "@riker/core/types";
 import { FakeMux } from "@riker/core/test/support/fake-mux";
 import { freshHome, testConfig } from "@riker/core/test/support/helpers";
@@ -24,8 +24,10 @@ import { githubPlugin } from "../src/index";
 import { githubSend } from "../src/send";
 import { testSeams, useMux } from "@riker/core/test/support/seams";
 
+let store: Store;
+
 beforeEach(() => {
-  freshHome();
+  store = freshHome();
   useMux(new FakeMux());
 });
 
@@ -197,13 +199,15 @@ describe("a primary rate limit", () => {
     });
   });
 
-  test("outlives a restart", async () => {
+  test("outlives a restart, kept in the store", async () => {
     const c = clock();
     const gh = fakeGh(() =>
       http(429, core(0), { message: "API rate limit exceeded" }),
     );
-    await throttled(new GithubClient({ run: gh.run, clock: c }).api("user"));
-    const again = new GithubClient({ run: gh.run, clock: c });
+    await throttled(
+      new GithubClient({ run: gh.run, clock: c, store }).api("user"),
+    );
+    const again = new GithubClient({ run: gh.run, clock: c, store });
     await throttled(again.api("user"));
     expect(gh.calls).toHaveLength(1);
   });
@@ -470,13 +474,14 @@ describe("the poll through the client", () => {
       channel: "github",
       repo: "acme/ledger",
     });
-    linkPr(t.id, `https://github.com/acme/ledger/pull/${n}`);
+    linkPr(store, t.id, `https://github.com/acme/ledger/pull/${n}`);
     return t;
   }
 
   function engineWith(run: (args: string[]) => Promise<GhRaw>, c = clock()) {
     const github = githubPlugin({ run, clock: c });
     const engine = new Engine({
+      store,
       seams: testSeams(),
       config: testConfig(),
       offline: true,

@@ -16,14 +16,14 @@ import { AgentPool } from "../src/agents";
 import { removeAtExit, scratchHome } from "../src/scratch-home";
 import { claudeBrain, type Brain, type BrainResult } from "../src/brain";
 import { DEFAULT_CONFIG, fixedConfig } from "../src/config";
-import { openDb, bindDb } from "../src/db";
+import { openDb } from "../src/db";
 import { ensureDocs } from "../src/docs";
 import { Engine } from "../src/engine";
 import { simpleAsk } from "../src/home-model";
 import { paths } from "../src/paths";
 import { liveSeams } from "../src/seams";
 import { setToolsCliPath } from "../src/self";
-import * as store from "../src/store";
+import { makeStore, type Store } from "../src/store";
 import {
   AgentState,
   Kind,
@@ -59,7 +59,7 @@ const models = values.models!.split(",");
 const TOOLS = resolve(import.meta.dir, "../../cli/src/riker-tools.ts");
 setToolsCliPath(TOOLS);
 
-function seed(): void {
+function seed(store: Store): void {
   const rail = store.createProject({
     name: "rail-polish",
     tmuxSession: "rail-polish",
@@ -131,9 +131,9 @@ interface Run {
 async function once(model: string, ask: string): Promise<Run> {
   process.env.RIKER_HOME = scratchHome("riker-home-eval-");
   removeAtExit(process.env.RIKER_HOME);
-  bindDb(openDb(paths.db()));
+  const store = makeStore(openDb(paths.db()));
   ensureDocs();
-  seed();
+  seed(store);
   const config = fixedConfig({
     ...DEFAULT_CONFIG,
     brain: {
@@ -155,11 +155,11 @@ async function once(model: string, ask: string): Promise<Run> {
         isError: false,
       };
     }
-    seen = await claudeBrain(call);
+    seen = await claudeBrain(call, store);
     return seen;
   };
   const seams = liveSeams({ mux: new FakeMux(), brain });
-  const engine = new Engine({ config, seams });
+  const engine = new Engine({ config, seams, store });
   const drain = setInterval(() => void engine.drainMoves(), 100);
   const home = store.homeTask();
   store.addTurn({
@@ -168,9 +168,9 @@ async function once(model: string, ask: string): Promise<Run> {
     author: "you",
     body: ask,
   });
-  const simple = simpleAsk(store.turnsForTask(home.id));
+  const simple = simpleAsk(store, store.turnsForTask(home.id));
   try {
-    await new AgentPool({ config, seams }).request(
+    await new AgentPool({ config, seams, store }).request(
       home.id,
       "the owner typed",
       "owner",

@@ -11,7 +11,7 @@ import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import { EdgeKind } from "@riker/core/edges";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import type { LinkRow } from "@riker/core/types";
 import {
   LINK_COMMANDS,
@@ -21,6 +21,8 @@ import {
   moreLabel,
   rowLinks,
 } from "../src/link-keys";
+
+let store: Store;
 
 const link = (n: number, title: string | null = `Doc ${n}`): LinkRow => ({
   subject_key: `url:https://example.com/${n}`,
@@ -61,6 +63,7 @@ async function boot() {
   home = mkdtempSync(join(tmpdir(), "riker-link-keys-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   const setup = await testRender(() => <App engine={engine} />, {
     width: 160,
     height: 45,

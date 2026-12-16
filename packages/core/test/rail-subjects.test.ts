@@ -12,7 +12,7 @@ import {
   sourceMark,
   SOURCE_MARK,
 } from "../src/rail";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import {
   Kind,
   PrChecks,
@@ -26,10 +26,12 @@ import { freshHome } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 import { useMux } from "./support/seams";
 
+let store: Store;
+
 const NOW = frozenClock();
 
 beforeEach(() => {
-  freshHome();
+  store = freshHome();
   useMux(new FakeMux());
 });
 
@@ -76,7 +78,7 @@ function read(
 }
 
 function rail() {
-  const { prs, states } = prsByTask();
+  const { prs, states } = prsByTask(store);
   return buildRail({
     tasks: store.listTasks(),
     pendingActions: new Set(),
@@ -84,7 +86,7 @@ function rail() {
     now: NOW,
     prs,
     prStates: states,
-    threads: threadsByTask(),
+    threads: threadsByTask(store),
   }).find((s) => s.section === "tasks")!;
 }
 

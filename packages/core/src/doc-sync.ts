@@ -27,7 +27,7 @@ import {
 } from "./docs";
 import { logger } from "./log";
 import { ONBOARD_TASK, propose, systemTask } from "./proposals";
-import * as store from "./store";
+import type { Store } from "./store";
 import { markNoticesSeen } from "./notices";
 import { ProposalSource } from "./types";
 
@@ -100,7 +100,9 @@ function shippedKey(name: DocName): string {
   return `doc.shipped.${name}`;
 }
 
-export function syncShipped(): Pick<SyncResult, "updated" | "asked"> {
+export function syncShipped(
+  store: Store,
+): Pick<SyncResult, "updated" | "asked"> {
   const updated: DocName[] = [];
   const asked: DocName[] = [];
   for (const name of Object.values(DocName)) {
@@ -123,7 +125,7 @@ export function syncShipped(): Pick<SyncResult, "updated" | "asked"> {
         replaceDoc(name, shipped);
         updated.push(name);
       } else if (DOC_CLASS[name] === DocClass.shipped) {
-        propose({
+        propose(store, {
           doc: name,
           source: ProposalSource.shipped,
           proposed: shipped,
@@ -141,11 +143,12 @@ const OFFERED = "onboard.offered";
 
 // Once per install: a SYSTEM task offering the interview. Never started by
 // itself.
-export function offerOnboarding(): boolean {
+export function offerOnboarding(store: Store): boolean {
   if (store.kvGet(OFFERED)) {
     return false;
   }
   const task = systemTask(
+    store,
     "Set up your docs: a short interview",
     [
       "A claude session in this task's terminal asks about your role, channels, priorities and how you work (reading Slack and GitHub first, so it only asks what it cannot find), then drafts PERSONA, JOB and STYLE for you to review here.",
@@ -155,23 +158,26 @@ export function offerOnboarding(): boolean {
   );
   store.kvSet(ONBOARD_TASK, String(task.id));
   store.kvSet(OFFERED, "1");
-  markNoticesSeen();
+  markNoticesSeen(store);
   return true;
 }
 
 // The rename runs before any missing file is seeded: a seeded PERSONA.md
 // would hide SOUL.md's text.
-export function syncDocs(opts: { offer?: boolean } = {}): SyncResult {
+export function syncDocs(
+  store: Store,
+  opts: { offer?: boolean } = {},
+): SyncResult {
   const migrated = migrateSoul();
   ensureDocs();
-  const result = syncShipped();
+  const result = syncShipped(store);
   const learned = readDoc(DocName.learned);
   const sectioned = withLearnedSections(learned);
   if (sectioned !== learned) {
     writeDoc(DocName.learned, sectioned);
   }
   if (opts.offer) {
-    offerOnboarding();
+    offerOnboarding(store);
   }
   pruneTrash();
   if (result.updated.length || result.asked.length) {

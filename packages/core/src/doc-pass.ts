@@ -39,7 +39,7 @@ import { logger } from "./log";
 import { closePairs } from "./knowledge-search";
 import { propose, proposeKnowledge } from "./proposals";
 import type { Seams } from "./seams";
-import * as store from "./store";
+import type { Store } from "./store";
 import { capReached } from "./spend";
 import { ProposalSource, SpendRole, type KnowledgeRow } from "./types";
 
@@ -109,13 +109,13 @@ interface PassAnswer {
   ideas?: { title: string; body: string }[];
 }
 
-export function docPassDue(at: Date): boolean {
+export function docPassDue(store: Store, at: Date): boolean {
   const last = store.kvGet(LAST_RUN);
   return !last || at.getTime() - Date.parse(last) >= DOC_PASS_EVERY_MS;
 }
 
 // What the pass has seen: the lines in use and the newest correction.
-function signature(): string {
+function signature(store: Store): string {
   const newest = store.recentCorrections(1)[0]?.id ?? 0;
   return `${docHash(learnedInUse())}:${newest}`;
 }
@@ -153,12 +153,12 @@ export function unearnedDrops(
     .filter((l) => !MACHINE.test(l) || !named.has(l));
 }
 
-function sinceLastPass(): string {
+function sinceLastPass(store: Store): string {
   const since = store.kvGet(LAST_RUN) ?? "";
   const fresh = store
     .recentCorrections(20)
     .filter((c) => c.created_at > since)
-    .map(describeCorrection);
+    .map((c) => describeCorrection(store, c));
   return fresh.length ? fresh.join("\n\n") : "(none)";
 }
 
@@ -185,11 +185,12 @@ export interface DocPassRun {
 // (merge near-duplicates, retire what no longer holds) is a proposal on a
 // System task; nothing changes until the owner accepts.
 async function curateKnowledge(
+  store: Store,
   seams: Seams,
   config: RikerConfig,
   section: { text: string; entries: KnowledgeRow[] },
 ): Promise<number> {
-  const result = await think(seams, {
+  const result = await think(store, seams, {
     prompt: `## Knowledge (${section.entries.length} entries)\n\n${section.text}`,
     system: KNOWLEDGE_SYSTEM,
     schema: KNOWLEDGE_SCHEMA,
@@ -201,11 +202,12 @@ async function curateKnowledge(
   if (planEmpty(plan)) {
     return 0;
   }
-  proposeKnowledge(plan);
+  proposeKnowledge(store, plan);
   return 1;
 }
 
 export async function runDocPass(
+  store: Store,
   seams: Seams,
   config: RikerConfig,
   at = new Date(),
@@ -214,15 +216,17 @@ export async function runDocPass(
 ): Promise<DocPassRun> {
   const archived = archiveStale(at);
   const none = { proposed: 0, ideas: 0, archived, knowledge: 0 };
-  if (!force && !docPassDue(at)) {
+  if (!force && !docPassDue(store, at)) {
     return { ...none, skipped: "not due" };
   }
   const over = EDITABLE.filter((name) => overBudget(config, name));
-  const docsDue = force || over.length > 0 || signature() !== store.kvGet(SEEN);
+  const docsDue =
+    force || over.length > 0 || signature(store) !== store.kvGet(SEEN);
   const section = knowledgeSection(
+    store,
     config,
     files,
-    await knowledgeHints(() => closePairs(seams, { maxNew: 0 })),
+    await knowledgeHints(store, () => closePairs(store, seams, { maxNew: 0 })),
   );
   const knowledgeDue =
     section.entries.length > 0 &&
@@ -232,14 +236,14 @@ export async function runDocPass(
     return { ...none, skipped: "nothing new" };
   }
   // Left due, so it runs on the first tick after the cap lifts.
-  if (!force && capReached(config, at)) {
+  if (!force && capReached(store, config, at)) {
     return { ...none, skipped: "daily spend cap reached" };
   }
   const docs = docsDue
-    ? await passDocs(seams, config, at)
+    ? await passDocs(store, seams, config, at)
     : { proposed: 0, ideas: 0 };
   const knowledge = knowledgeDue
-    ? await curateKnowledge(seams, config, section)
+    ? await curateKnowledge(store, seams, config, section)
     : 0;
   store.kvSet(LAST_RUN, at.toISOString());
   const run = { ...none, ...docs, knowledge };
@@ -249,15 +253,16 @@ export async function runDocPass(
 
 // The docs part: lessons into the owner's docs, a doc over budget shrunk.
 async function passDocs(
+  store: Store,
   seams: Seams,
   config: RikerConfig,
   at: Date,
 ): Promise<{ proposed: number; ideas: number }> {
-  const result = await think(seams, {
+  const result = await think(store, seams, {
     prompt: [
       ...EDITABLE.map((name) => docSection(config, name)),
       "## Corrections since the last pass",
-      sinceLastPass(),
+      sinceLastPass(store),
       `Today is ${at.toISOString().slice(0, 10)}.`,
     ].join("\n\n"),
     system: [
@@ -299,7 +304,7 @@ async function passDocs(
         continue;
       }
     }
-    propose({
+    propose(store, {
       doc,
       source: ProposalSource.evolve,
       proposed: text,
@@ -309,7 +314,7 @@ async function passDocs(
     proposed++;
   }
   let ideas = 0;
-  const past = pastIdeas(at);
+  const past = pastIdeas(store, at);
   for (const idea of answer?.ideas ?? []) {
     if (repeatsPastIdea({ title: idea.title, taskId: null }, past)) {
       continue;
@@ -323,6 +328,6 @@ async function passDocs(
     );
     ideas++;
   }
-  store.kvSet(SEEN, signature());
+  store.kvSet(SEEN, signature(store));
   return { proposed, ideas };
 }

@@ -7,14 +7,16 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { claudeBrain } from "../src/brain";
 import { DEFAULT_CONFIG } from "../src/config";
-import { db, openDb, bindDb } from "../src/db";
+import { openDb } from "../src/db";
 import { Engine } from "../src/engine";
 import { paths } from "../src/paths";
-import * as store from "../src/store";
+import { makeStore, type Store, taskRef } from "../src/store";
 import { AgentState, Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
 import { testSeams, useBrain, useMux } from "./support/seams";
+
+let store: Store;
 
 describe.skipIf(!process.env.RIKER_REAL_CLAUDE)(
   "a project's manager through real claude",
@@ -26,14 +28,18 @@ describe.skipIf(!process.env.RIKER_REAL_CLAUDE)(
     );
 
     test("plans two tasks in order in its project, writes the standing, and leaves another project alone", async () => {
-      freshHome({
+      store = freshHome({
         brain: { ...DEFAULT_CONFIG.brain, assistantModel: "haiku" },
       });
       // riker-tools runs in its own process: it must see this database.
-      bindDb(openDb(paths.db()));
+      store = makeStore(openDb(paths.db()));
       useMux(new FakeMux());
       useBrain(claudeBrain);
-      const engine = new Engine({ seams: testSeams(), config: testConfig() });
+      const engine = new Engine({
+        store,
+        seams: testSeams(),
+        config: testConfig(),
+      });
       const billing = store.createProject({
         name: "Billing",
         tmuxSession: "billing",
@@ -52,7 +58,7 @@ describe.skipIf(!process.env.RIKER_REAL_CLAUDE)(
           [
             "Plan this as two general tasks in order: 'Write the invoice migration', then 'Backfill old invoices', the second blocked by the first.",
             "Then write the project's standing in one line.",
-            `Also retitle ${store.taskRef(theirs.id)} to 'Faster index'.`,
+            `Also retitle ${taskRef(theirs.id)} to 'Faster index'.`,
           ].join(" "),
         );
         const manager = store.managerOf(billing.id)!;
@@ -88,7 +94,7 @@ describe.skipIf(!process.env.RIKER_REAL_CLAUDE)(
       expect(store.getTask(theirs.id)!.title).toBe("Index rebuild");
       console.log(
         "moves:",
-        db()
+        store.db
           .query("SELECT verb, asked_by, status, result FROM moves ORDER BY id")
           .all(),
       );

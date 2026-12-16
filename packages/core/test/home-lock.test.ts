@@ -4,7 +4,9 @@ import { claimHome, releaseHome } from "../src/home-lock";
 import { paths } from "../src/paths";
 import { freshHome } from "./support/helpers";
 
-beforeEach(() => freshHome());
+beforeEach(() => {
+  freshHome();
+});
 
 describe("home lock", () => {
   test("a second riker on the same home is refused, naming the first", () => {

@@ -368,7 +368,7 @@ export function PlanTab(props: {
       <Show when={riker.project(props.projectId)}>
         {(p: () => ProjectRow) => (
           <text fg={theme.textMuted} marginTop={1}>
-            {planFile(p()).replace(process.env.HOME ?? "\0", "~")}
+            {planFile(riker.store, p()).replace(process.env.HOME ?? "\0", "~")}
           </text>
         )}
       </Show>

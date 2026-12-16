@@ -15,9 +15,9 @@ import {
   Sender,
   StraySource,
 } from "../../src/engine-layer";
-import { db } from "../../src/db";
 import type { EngineOptions } from "../../src/engine";
 import type { Mux as MuxImpl } from "../../src/mux";
+import type { Store } from "../../src/store";
 import { TEST_NOW } from "./clock";
 import { testConfig } from "./helpers";
 
@@ -27,12 +27,13 @@ const clockAt = (at: Date) =>
     Layer.provideMerge(TestClock.layer()),
   );
 
-// Config and Db are freshHome()'s, the other seams what the test set
+// Config is freshHome()'s and Db its store, the other seams what the test set
 // (fakeBrain(), the use* helpers in seams.ts); the mux is the file's
 // FakeMux, set for the body and put back after.
 export function engineTest(
+  store: Store,
   mux: MuxImpl,
-  options: Omit<EngineOptions, "config" | "seams" | "runner"> = {
+  options: Omit<EngineOptions, "config" | "seams" | "store" | "runner"> = {
     offline: true,
   },
   at: Date = TEST_NOW,
@@ -41,7 +42,7 @@ export function engineTest(
     Layer.provide(
       Layer.mergeAll(
         Config.layer(testConfig()),
-        Db.layer(db()),
+        Db.layer(store),
         Brain.live,
         Mux.layer(mux),
         Sender.live,

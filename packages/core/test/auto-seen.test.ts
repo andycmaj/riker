@@ -11,12 +11,14 @@ import {
   STEPS_OPEN,
   writeStepFile,
 } from "../src/plan";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import { AgentState, Kind, type ProjectRow, type TaskRow } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 import { testSeams, useMux } from "./support/seams";
+
+let store: Store;
 
 frozenClock();
 
@@ -24,11 +26,14 @@ let engine: Engine;
 let fake: FakeMux;
 
 beforeEach(() => {
-  freshHome({ journal: { enabled: true }, repos: { "acme/api": "/src/api" } });
+  store = freshHome({
+    journal: { enabled: true },
+    repos: { "acme/api": "/src/api" },
+  });
   fakeBrain(() => null);
   fake = new FakeMux();
   useMux(fake);
-  engine = new Engine({ seams: testSeams(), config: testConfig() });
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
 });
 
 const BRIEF =
@@ -47,7 +52,7 @@ function step(p: ProjectRow, title: string): TaskRow {
     projectId: p.id,
     repo: "acme/api",
   });
-  writeStepFile(p, t.id, BRIEF);
+  writeStepFile(store, p, t.id, BRIEF);
   return t;
 }
 
@@ -55,7 +60,7 @@ const line = (t: TaskRow, extra = "") =>
   `- [ ] [${t.title}](steps/${t.id}.md)${extra}`;
 
 function plan(p: ProjectRow, ...lines: string[]) {
-  const file = planFile(p);
+  const file = planFile(store, p);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(
     file,
@@ -81,7 +86,7 @@ describe("seeing auto-start", () => {
     store.updateTask(a.id, { agent_state: AgentState.working });
     let v = await view(p);
     expect(v.line).toBe(
-      `auto-start on · next: Poll issues, not ready · ${store.taskRef(a.id)}'s agent is at work: one at a time`,
+      `auto-start on · next: Poll issues, not ready · ${taskRef(a.id)}'s agent is at work: one at a time`,
     );
     expect(v.why.get(4)).toBe("its agent ran before: yours to resume");
 
@@ -136,19 +141,19 @@ describe("seeing auto-start", () => {
     const p = project();
     const a = step(p, "Poll issues");
     plan(p, line(a));
-    expect(await journalTick(testSeams(), config())).toBe(0);
+    expect(await journalTick(store, testSeams(), config())).toBe(0);
     await engine.autoStartTick();
 
     engine.desk.setAutoStart(p.id, true);
     expect(await engine.autoStartTick()).toEqual([a.id]);
     engine.desk.setAutoStart(p.id, false);
-    await journalTick(testSeams(), config());
-    const text = readFileSync(journalFile(p), "utf8");
+    await journalTick(store, testSeams(), config());
+    const text = readFileSync(journalFile(store, p), "utf8");
     expect(text).toContain(
       "project  auto-start turned on: the plan starts its next ready step by itself",
     );
     expect(text).toContain(
-      `${store.taskRef(a.id)}  agent started by itself  (Poll issues)`,
+      `${taskRef(a.id)}  agent started by itself  (Poll issues)`,
     );
     expect(text).toContain(
       "project  auto-start turned off: no step starts without you",

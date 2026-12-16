@@ -10,7 +10,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { claudeDir } from "./capabilities";
-import * as store from "./store";
+import type { Store } from "./store";
 import { AgentState, SessionKind } from "./types";
 
 // A shell claude started: its command line sources a shell snapshot.
@@ -95,6 +95,7 @@ export function shellCounts(procs: Proc[]): Map<number, number> {
 // sessionIds to check only those (the stop hook checks its own). Returns
 // the tasks it changed.
 export function checkBackground(
+  store: Store,
   source: BackgroundSource = realBackgroundSource(),
   sessionIds?: string[],
 ): number[] {

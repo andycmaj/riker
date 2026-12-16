@@ -3,12 +3,14 @@ import { itemInfo } from "../src/info";
 import { Lane } from "../src/lanes";
 import type { RailItem } from "../src/rail";
 import { EdgeKind } from "../src/edges";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import { Kind, SessionKind } from "../src/types";
 import { editStory } from "../src/story";
 import { projectSummary } from "../src/lookup";
 import { config, freshHome } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+
+let store: Store;
 
 const NOW = frozenClock();
 
@@ -28,12 +30,14 @@ function taskItem(task: ReturnType<typeof store.createTask>): RailItem {
 }
 
 const value = (item: RailItem, label: string) =>
-  itemInfo(item)
+  itemInfo(store, item)
     .flatMap((s) => s.rows)
     .find((r) => r.label === label)?.value;
 
 describe("task info", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   test("a fresh to-do leaves out what it does not have", () => {
     const t = store.createTask({
@@ -41,7 +45,7 @@ describe("task info", () => {
       kind: Kind.task,
       channel: "owner",
     });
-    const sections = itemInfo(taskItem(t));
+    const sections = itemInfo(store, taskItem(t));
     expect(sections.map((s) => s.title)).toEqual(["Task", "Source"]);
     expect(value(taskItem(t), "ref")).toBe("RIKER-0001");
     expect(value(taskItem(t), "url")).toBeUndefined();
@@ -94,9 +98,9 @@ describe("task info", () => {
       "you",
       "Design",
     );
-    editStory(t.id, "## Next steps\n- story-next-0331");
+    editStory(store, t.id, "## Next steps\n- story-next-0331");
     const item = taskItem(store.getTask(t.id)!);
-    const sections = itemInfo(item, NOW, config());
+    const sections = itemInfo(store, item, NOW, config());
     expect(sections.map((s) => s.title)).toEqual(["Task", "Source"]);
     const rows = sections.flatMap((s) => s.rows);
     // The thread it came from is a field; the attached link is not.
@@ -111,7 +115,9 @@ describe("task info", () => {
 });
 
 describe("project info", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   test("its docs are left to V", () => {
     const p = store.createProject({ name: "infra", tmuxSession: "infra" });
@@ -120,9 +126,9 @@ describe("project info", () => {
       type: "project",
       key: `p${p.id}`,
       at: p.created_at,
-      ...projectSummary(p),
+      ...projectSummary(store, p),
     };
-    const rows = itemInfo(item, NOW, config()).flatMap((s) => s.rows);
+    const rows = itemInfo(store, item, NOW, config()).flatMap((s) => s.rows);
     expect(rows.some((r) => r.value.includes("x.test"))).toBe(false);
   });
 });

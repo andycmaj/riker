@@ -2,15 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import {
-  db,
-  openDb,
-  TABLES,
-  Table,
-  tableVersions,
-  untracked,
-  bindDb,
-} from "../src/db";
+import { openDb, TABLES, Table, untracked } from "../src/db";
 import {
   readModel,
   readTables,
@@ -20,7 +12,7 @@ import {
 import { EdgeKind } from "../src/edges";
 import { planFile } from "../src/plan";
 import { setMyOpenPrs } from "../src/my-prs";
-import * as store from "../src/store";
+import { makeStore, type Store, type NewTask } from "../src/store";
 import {
   Kind,
   NoteLabel,
@@ -36,11 +28,15 @@ import { localDay } from "../src/rail";
 import { freshHome } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 
+let store: Store;
+
 const NOW = frozenClock();
 
-beforeEach(() => freshHome());
+beforeEach(() => {
+  store = freshHome();
+});
 
-function task(title: string, extra: Partial<store.NewTask> = {}): TaskRow {
+function task(title: string, extra: Partial<NewTask> = {}): TaskRow {
   return store.createTask({
     title,
     kind: Kind.general,
@@ -50,13 +46,13 @@ function task(title: string, extra: Partial<store.NewTask> = {}): TaskRow {
 }
 
 function changedTables(before: Record<Table, number>): Table[] {
-  const after = tableVersions();
+  const after = store.tableVersions();
   return TABLES.filter((t) => after[t] !== before[t]);
 }
 
 describe("table versions", () => {
   test("every table in the schema is tracked", () => {
-    const rows = db()
+    const rows = store.db
       .query(
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != 'table_versions'",
       )
@@ -71,15 +67,15 @@ describe("table versions", () => {
 
   test("a write bumps only the table it touched", () => {
     const t = task("one");
-    let before = tableVersions();
+    let before = store.tableVersions();
     store.addNote("you", NoteLabel.note, "hi");
     expect(changedTables(before)).toEqual([Table.notes]);
 
-    before = tableVersions();
+    before = store.tableVersions();
     store.updateTask(t.id, { title: "renamed" });
     expect(changedTables(before)).toEqual([Table.tasks]);
 
-    before = tableVersions();
+    before = store.tableVersions();
     store.addEdge(t.id, EdgeKind.refs, "https://example.com", "you", null);
     store.removeEdge(t.id, EdgeKind.refs, "https://example.com");
     // A link is an edge to its Subject.
@@ -92,8 +88,8 @@ describe("table versions", () => {
     const file = join(mkdtempSync(join(tmpdir(), "riker-tv-")), "riker.db");
     const mine = openDb(file);
     const theirs = openDb(file);
-    bindDb(mine);
-    const before = tableVersions();
+    store = makeStore(mine);
+    const before = store.tableVersions();
     theirs
       .query(
         "INSERT INTO hub (topic, title, body, author, created_at) VALUES ('t', 't', 'b', 'agent', 'now')",
@@ -108,7 +104,7 @@ describe("table versions", () => {
 describe("read model", () => {
   test("a read tracks its tables before it queries", () => {
     const tracked: Table[][] = [];
-    const reads = readModel((tables) => tracked.push([...tables]), {
+    const reads = readModel(store, (tables) => tracked.push([...tables]), {
       isLive: () => false,
     });
     const t = task("one");
@@ -132,9 +128,9 @@ describe("read model", () => {
     });
     const bare = task("bare");
     store.addEdge(plain.id, EdgeKind.follows, "github:o/r#8", "riker");
-    mkdirSync(dirname(planFile(project)), { recursive: true });
+    mkdirSync(dirname(planFile(store, project)), { recursive: true });
     writeFileSync(
-      planFile(project),
+      planFile(store, project),
       `# p\n## Now\n- [ ] one [work](task:${plain.id})\n- [ ] two [pr](https://github.com/o/r/pull/7)\n- [ ] three [x](https://example.com/x)\n`,
     );
     const message = store.insertMessage({
@@ -170,6 +166,7 @@ describe("read model", () => {
     store.addNote("you", NoteLabel.note, "hi");
     store.addKnowledge("t", "t", "b", "you");
     setMyOpenPrs(
+      store,
       [7, 9].map((n) => ({
         key: `github:o/r#${n}`,
         repo: "o/r",
@@ -195,13 +192,13 @@ describe("read model", () => {
     });
 
     const queried: string[] = [];
-    const d = db();
+    const d = store.db;
     const query = d.query.bind(d);
     d.query = ((sql: string) => {
       queried.push(sql);
       return query(sql);
     }) as typeof d.query;
-    const reads = readModel(() => {}, { isLive: () => false });
+    const reads = readModel(store, () => {}, { isLive: () => false });
     const pending = reads.tasksWithPendingAction();
     const calls: Record<ReadName, (r: ReadModel) => unknown> = {
       home: (r) => r.home(),
@@ -296,7 +293,7 @@ describe("read model", () => {
         expect({
           read: name,
           table,
-          declared: readTables(name).includes(table as Table),
+          declared: readTables(store, name).includes(table as Table),
         }).toEqual({
           read: name,
           table,

@@ -20,7 +20,7 @@ import { runMove } from "../src/moves";
 import { isRunning, setGuidePrReviews } from "../src/run-action";
 import { type MadeWorktree, type Worktree } from "../src/mux";
 import { EdgeKind } from "../src/edges";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import {
   ActionEvent,
   actionNamed,
@@ -33,6 +33,8 @@ import { AgentState, Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome, testConfig } from "./support/helpers";
 import { testSeams, useBrain, useMux } from "./support/seams";
+
+let store: Store;
 
 // wt on pr:N checks out the PR's head; here, a real repo on its feature
 // branch, so the guide reads a real diff.
@@ -52,7 +54,7 @@ let calls: number;
 let saved: { pr?: string }[];
 
 beforeEach(() => {
-  freshHome({ autostart: false, repos: { "acme/api": "/src/api" } });
+  store = freshHome({ autostart: false, repos: { "acme/api": "/src/api" } });
   checkout = repo();
   mux = new PrMux(checkout);
   useMux(mux);
@@ -78,7 +80,11 @@ beforeEach(() => {
 afterEach(() => setGuideTool(null));
 
 function review(repoName = "acme/api", branch = "pr:40") {
-  const engine = new Engine({ seams: testSeams(), config: testConfig() });
+  const engine = new Engine({
+    store,
+    seams: testSeams(),
+    config: testConfig(),
+  });
   const t = engine.desk.newTask("Review acme/api#40", Kind.coding);
   store.updateTask(t.id, {
     repo: repoName,
@@ -92,21 +98,27 @@ describe("the guide on a review with no worktree", () => {
   test("is offered, but cannot run until its worktree is made", () => {
     const { task } = review();
     const guide = actionNamed(config(), "guide")!;
-    expect(actionsFor(config(), task).map((a) => a.name)).toContain("guide");
+    expect(actionsFor(store, config(), task).map((a) => a.name)).toContain(
+      "guide",
+    );
     expect(makesCheckout(guide, task)).toBe(true);
-    expect(whyNot(guide, task)).toContain("needs a worktree");
+    expect(whyNot(store, guide, task)).toContain("needs a worktree");
   });
 
   test("is not offered on a coding task with no repo", () => {
-    const engine = new Engine({ seams: testSeams(), config: testConfig() });
+    const engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+    });
     const t = engine.desk.newTask("Sketch", Kind.coding);
     expect(
-      actionsFor(config(), store.getTask(t.id)!).map((a) => a.name),
+      actionsFor(store, config(), store.getTask(t.id)!).map((a) => a.name),
     ).not.toContain("guide");
   });
 
   test("a trigger never runs it on arrival, even one configured for reviews", () => {
-    freshHome({
+    store = freshHome({
       autostart: false,
       repos: { "acme/api": "/src/api" },
       actions: {
@@ -114,7 +126,7 @@ describe("the guide on a review with no worktree", () => {
       },
     });
     const { engine, task } = review();
-    expect(triggeredBy(config(), ActionEvent.triaged, task)).toEqual([]);
+    expect(triggeredBy(store, config(), ActionEvent.triaged, task)).toEqual([]);
     expect(engine.desk.fireActions(ActionEvent.triaged, task.id)).toEqual([]);
     expect(calls).toBe(0);
     expect(mux.worktrees).toHaveLength(0);
@@ -271,8 +283,9 @@ describe("the guide on a review with no worktree", () => {
 
   test("the move makes the worktree too, and says when the repo needs a path", async () => {
     const { engine, task } = review();
-    const ref = store.taskRef(task.id);
+    const ref = taskRef(task.id);
     const said = await runMove(
+      store,
       engine.desk,
       "action",
       { task: ref, name: "guide" },
@@ -291,9 +304,10 @@ describe("the guide on a review with no worktree", () => {
 
     const other = review("acme/web").task;
     const refused = await runMove(
+      store,
       engine.desk,
       "action",
-      { task: store.taskRef(other.id), name: "guide" },
+      { task: taskRef(other.id), name: "guide" },
       "assistant",
     );
     expect(refused.ok).toBe(false);
@@ -303,7 +317,7 @@ describe("the guide on a review with no worktree", () => {
 
   test("the arrival line names the picker and the worktree", () => {
     const { task } = review();
-    const line = guideOffer(config(), task)!;
+    const line = guideOffer(store, config(), task)!;
     expect(line).toContain('`.` then "Guided review, with review notes"');
     expect(line).toContain("makes the worktree on pr:40 (no agent starts)");
     expect(line).toContain("goes to the agent, not GitHub");
@@ -313,13 +327,13 @@ describe("the guide on a review with no worktree", () => {
       "https://github.com/acme/api/pull/40",
       "triage",
     );
-    expect(guideOffer(config(), task)).toContain(
+    expect(guideOffer(store, config(), task)).toContain(
       "Post to GitHub there sends your review",
     );
-    freshHome({ actions: { guide: { key: "shift+v" } } });
-    expect(guideOffer(config(), task)).toContain("`shift+v`, or `.`");
-    freshHome({ actions: { guide: false } });
-    expect(guideOffer(config(), task)).toBeNull();
+    store = freshHome({ actions: { guide: { key: "shift+v" } } });
+    expect(guideOffer(store, config(), task)).toContain("`shift+v`, or `.`");
+    store = freshHome({ actions: { guide: false } });
+    expect(guideOffer(store, config(), task)).toBeNull();
   });
 });
 
@@ -352,6 +366,7 @@ describe("the guide on a PR asked of the owner reads the PR and what changed sin
       };
     });
     const engine = new Engine({
+      store,
       seams: testSeams(),
       config: testConfig(),
       plugins: [{ name: "gh", reviews: source }],
@@ -770,7 +785,7 @@ describe("when the review closes", () => {
     await engine.desk.prepareAction(task.id, "guide");
     const said = await engine.desk.finishReview(task.id, "github", POSTED);
     expect(said!.text).toBe(
-      `${store.taskRef(task.id)}: Pull request reviewed on GitHub: https://github.com/acme/api/pull/40; closed`,
+      `${taskRef(task.id)}: Pull request reviewed on GitHub: https://github.com/acme/api/pull/40; closed`,
     );
     expect(store.getTask(task.id)!.status).toBe("done");
   });
@@ -821,7 +836,7 @@ describe("when the review closes", () => {
     await engine.desk.prepareAction(task.id, "guide");
     const said = await engine.desk.finishReview(task.id, undefined, NOTES);
     expect(said!.text).toBe(
-      `${store.taskRef(task.id)}'s agent resumed with your review notes`,
+      `${taskRef(task.id)}'s agent resumed with your review notes`,
     );
     expect(mux.windows).toHaveLength(1);
     const you = store

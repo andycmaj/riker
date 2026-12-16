@@ -11,9 +11,11 @@ import {
 import { handleHook } from "../src/hooks";
 import { Lane, laneOf, LANE_META } from "../src/lanes";
 import { RAIL_FILTERS } from "../src/rail";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import { AgentState, Kind, SessionKind } from "../src/types";
 import { freshHome } from "./support/helpers";
+
+let store: Store;
 
 const CLAUDE = 4242;
 const shell = (pid: number, cmd: string): Proc => ({
@@ -56,7 +58,9 @@ const lane = (id: number) =>
   laneOf(store.getTask(id)!, { hasPendingAction: false });
 
 describe("idle agent waiting on a background process", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   test("only claude's shells count, per parent", () => {
     const other: Proc = { ...shell(7, "sleep 9"), ppid: 1 };
@@ -70,7 +74,9 @@ describe("idle agent waiting on a background process", () => {
 
   test("an idle agent with a background shell is waiting on background", () => {
     const id = agent(AgentState.idle);
-    expect(checkBackground(source([mcp, shell(5, "bun test")]))).toEqual([id]);
+    expect(checkBackground(store, source([mcp, shell(5, "bun test")]))).toEqual(
+      [id],
+    );
     const task = store.getTask(id)!;
     expect(task.agent_state).toBe(AgentState.idle);
     expect(task.agent_background).toBe(1);
@@ -84,22 +90,22 @@ describe("idle agent waiting on a background process", () => {
 
   test("an idle agent with nothing running stays plain idle", () => {
     const id = agent(AgentState.idle);
-    expect(checkBackground(source([mcp]))).toEqual([]);
+    expect(checkBackground(store, source([mcp]))).toEqual([]);
     expect(store.getTask(id)!.agent_background ?? 0).toBe(0);
     expect(lane(id)).toBe(Lane.idle);
   });
 
   test("when the shell ends the agent goes back to idle", () => {
     const id = agent(AgentState.idle);
-    checkBackground(source([shell(5, "bun test")]));
+    checkBackground(store, source([shell(5, "bun test")]));
     expect(lane(id)).toBe(Lane.background);
-    expect(checkBackground(source([mcp]))).toEqual([id]);
+    expect(checkBackground(store, source([mcp]))).toEqual([id]);
     expect(lane(id)).toBe(Lane.idle);
   });
 
   test("a working agent's shell is its own Bash call, not background", () => {
     const id = agent(AgentState.working);
-    checkBackground(source([shell(5, "bun test")]));
+    checkBackground(store, source([shell(5, "bun test")]));
     expect(store.getTask(id)!.agent_background ?? 0).toBe(0);
     expect(lane(id)).toBe(Lane.working);
   });
@@ -107,11 +113,12 @@ describe("idle agent waiting on a background process", () => {
   test("a new turn clears it; the stop hook counts again", () => {
     const id = agent(AgentState.idle);
     const env = { taskId: id, sessionId: "s1" };
-    checkBackground(source([shell(5, "bun test")]));
-    handleHook("prompt", {}, env);
+    checkBackground(store, source([shell(5, "bun test")]));
+    handleHook(store, "prompt", {}, env);
     expect(store.getTask(id)!.agent_background).toBe(0);
     expect(lane(id)).toBe(Lane.working);
     handleHook(
+      store,
       "stop",
       { last_assistant_message: "Started the watcher." },
       env,
@@ -120,7 +127,7 @@ describe("idle agent waiting on a background process", () => {
     expect(store.getTask(id)!.agent_state).toBe(AgentState.idle);
     expect(store.getTask(id)!.agent_background).toBe(2);
     expect(lane(id)).toBe(Lane.background);
-    handleHook("stop", { last_assistant_message: "Done." }, env, () =>
+    handleHook(store, "stop", { last_assistant_message: "Done." }, env, () =>
       source([]),
     );
     expect(lane(id)).toBe(Lane.idle);

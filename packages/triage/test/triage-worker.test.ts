@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { triagePlugin } from "../src/index";
 import { Engine } from "@riker/core/engine";
-import * as store from "@riker/core/store";
+import type { Store, NewMessage } from "@riker/core/store";
 import {
   BATCH_WINDOW_MS,
   retryDelayMs,
@@ -18,13 +18,15 @@ import {
 } from "@riker/core/test/support/helpers";
 import { testSeams, useMux } from "@riker/core/test/support/seams";
 
+let store: Store;
+
 const T0 = Date.UTC(2026, 10, 5, 10, 0);
 
 function slackMessage(
   n: number,
   body: string,
   opts: { thread?: string; at?: number } = {},
-): store.NewMessage {
+): NewMessage {
   return {
     channel: "slack",
     externalId: `slack:C1:${n}`,
@@ -56,9 +58,10 @@ const verdict = (v: string) => ({
 
 let engine: Engine;
 beforeEach(() => {
-  freshHome();
+  store = freshHome();
   useMux(new FakeMux());
   engine = new Engine({
+    store,
     seams: testSeams(),
     config: testConfig(),
     plugins: [triagePlugin()],
@@ -99,6 +102,7 @@ describe("a failed model call", () => {
     let at = T0;
     for (let attempt = 1; attempt <= TRIAGE_MAX_ATTEMPTS; attempt++) {
       const done = await triageNext(
+        store,
         { seams: testSeams(), config: config() },
         new Date(at),
       );
@@ -113,6 +117,7 @@ describe("a failed model call", () => {
         // Not before it is due.
         expect(
           await triageNext(
+            store,
             { seams: testSeams(), config: config() },
             new Date(at + 1000),
           ),
@@ -127,6 +132,7 @@ describe("a failed model call", () => {
     fakeBrain(() => verdict("fyi"));
     expect(
       await triageNext(
+        store,
         { seams: testSeams(), config: config() },
         new Date(at + 86_400_000),
       ),
@@ -137,9 +143,14 @@ describe("a failed model call", () => {
   test("a retry that works settles it", async () => {
     fakeBrain(() => null);
     const m = insert(1, "Why is the March export short?");
-    await triageNext({ seams: testSeams(), config: config() }, new Date(T0));
+    await triageNext(
+      store,
+      { seams: testSeams(), config: config() },
+      new Date(T0),
+    );
     fakeBrain(() => verdict("fyi"));
     const done = await triageNext(
+      store,
       { seams: testSeams(), config: config() },
       new Date(T0 + retryDelayMs(1)),
     );
@@ -153,10 +164,15 @@ describe("a failed model call", () => {
   test("one the owner read is not retried", async () => {
     fakeBrain(() => null);
     const m = insert(1, "Why is the March export short?");
-    await triageNext({ seams: testSeams(), config: config() }, new Date(T0));
+    await triageNext(
+      store,
+      { seams: testSeams(), config: config() },
+      new Date(T0),
+    );
     store.markMessageRead(m.id);
     expect(
       await triageNext(
+        store,
         { seams: testSeams(), config: config() },
         new Date(T0 + 86_400_000),
       ),
@@ -171,6 +187,7 @@ describe("a burst on one thread", () => {
     const second = insert(2, "It is missing the contractors too.");
     const elsewhere = insert(3, "Unrelated", { thread: "slack:C1:300.0" });
     const done = await triageNext(
+      store,
       { seams: testSeams(), config: config() },
       new Date(T0 + 60_000),
     );
@@ -199,11 +216,13 @@ describe("a burst on one thread", () => {
     insert(1, "Why is the March export short?", { at: T0 });
     insert(2, "Never mind, found it.", { at: T0 + BATCH_WINDOW_MS + 1000 });
     await triageNext(
+      store,
       { seams: testSeams(), config: config() },
       new Date(T0 + 3 * BATCH_WINDOW_MS),
     );
     expect(calls).toHaveLength(1);
     await triageNext(
+      store,
       { seams: testSeams(), config: config() },
       new Date(T0 + 3 * BATCH_WINDOW_MS),
     );

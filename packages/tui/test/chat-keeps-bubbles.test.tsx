@@ -11,9 +11,11 @@ import { resolveRenderLib } from "@opentui/core";
 import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
-import * as store from "@riker/core/store";
+import { type Store, taskRef } from "@riker/core/store";
 import { TurnRole } from "@riker/core/types";
 import { frozenClock } from "@riker/core/test/support/clock";
+
+let store: Store;
 
 const NOW = frozenClock();
 
@@ -54,6 +56,7 @@ async function boot() {
   home = mkdtempSync(join(tmpdir(), "riker-chat-bubbles-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   const homeId = store.homeTask().id;
   const base = NOW.getTime() - TURNS * 60_000;
   for (let i = 0; i < TURNS; i++) {

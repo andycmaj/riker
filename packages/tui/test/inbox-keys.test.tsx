@@ -9,9 +9,11 @@ import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { resetInboxTab } from "../src/components/inbox-tab";
 import { installFixture } from "@riker/fixtures/demo";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { TaskStatus } from "@riker/core/types";
 import { frozenClock } from "@riker/core/test/support/clock";
+
+let store: Store;
 
 const NOW = frozenClock();
 
@@ -29,6 +31,7 @@ async function boot() {
   home = mkdtempSync(join(tmpdir(), "riker-inbox-keys-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   const setup = await testRender(() => <App engine={engine} />, {
     width: 160,
     height: 45,

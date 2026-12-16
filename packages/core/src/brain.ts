@@ -6,6 +6,7 @@
 // styles would leak into what triage and drafts read back. Auth still comes
 // from the logged-in CLI.
 
+import type { Store } from "./store";
 import { logger } from "./log";
 import { learnMcpTools, unusedMcpTools } from "./mcp-tools";
 import { timing } from "./perf";
@@ -124,11 +125,14 @@ export function tokenUsage(
   };
 }
 
-export type Brain = (call: BrainCall) => Promise<BrainResult>;
+// The store is the caller's: the real brain keeps which connector tools a
+// session listed there.
+export type Brain = (call: BrainCall, store: Store) => Promise<BrainResult>;
 
 // Every model call is traced here, whichever brain answers it: the one in
 // the seams the caller was handed (core/seams.ts).
 export async function think(
+  store: Store,
   seams: Pick<Seams, "brain">,
   call: BrainCall,
 ): Promise<BrainResult> {
@@ -141,7 +145,7 @@ export async function think(
   };
   log.trace("call", { ...fields, prompt: call.prompt.slice(0, 500) });
   const done = log.time("call done", fields);
-  const before = call.resume ? priorSessionCost(call.resume) : null;
+  const before = call.resume ? priorSessionCost(store, call.resume) : null;
   if (call.resume && before === null && call.spend) {
     log.warn(
       "resumed session's cost so far unknown: its whole total is recorded",
@@ -151,7 +155,7 @@ export async function think(
     );
   }
   try {
-    const result = await seams.brain(call);
+    const result = await seams.brain(call, store);
     done({
       ok: !result.isError,
       durationMs: result.durationMs,
@@ -160,6 +164,7 @@ export async function think(
       ...(result.isError ? { text: result.text.slice(0, 500) } : {}),
     });
     recordSpend(
+      store,
       call.spend,
       call.model,
       { ...result, costUsd: turnCost(result.costUsd, before) },
@@ -446,21 +451,24 @@ export function parseStreamLine(
 
 // The connector tools this call denies so the model is not shown them
 // (core/mcp-tools.ts). None when it loads no connectors.
-function hiddenMcpTools(call: BrainCall): string[] {
+function hiddenMcpTools(store: Store, call: BrainCall): string[] {
   if (!wantsMcp(call)) {
     return [];
   }
   try {
-    return unusedMcpTools(call.allow);
+    return unusedMcpTools(store, call.allow);
   } catch (err) {
     log.warn("connector tool names unread, all shown", { err });
     return [];
   }
 }
 
-export async function claudeBrain(call: BrainCall): Promise<BrainResult> {
+export async function claudeBrain(
+  call: BrainCall,
+  store: Store,
+): Promise<BrainResult> {
   const started = Date.now();
-  const hidden = hiddenMcpTools(call);
+  const hidden = hiddenMcpTools(store, call);
   const args = claudeArgs(
     hidden.length
       ? { ...call, disallow: [...(call.disallow ?? []), ...hidden] }
@@ -504,7 +512,7 @@ export async function claudeBrain(call: BrainCall): Promise<BrainResult> {
   }
   if (wantsMcp(call) && acc.tools) {
     try {
-      learnMcpTools(acc.tools);
+      learnMcpTools(store, acc.tools);
     } catch (err) {
       log.warn("connector tool names not kept", { err });
     }

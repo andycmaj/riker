@@ -14,7 +14,7 @@ import { briefEditable } from "./read-model";
 import { isClosed } from "./rows";
 import { MAX_WINS } from "./rail";
 import { EdgeKind } from "./edges";
-import * as store from "./store";
+import { type Store, taskRef } from "./store";
 import {
   AgentState,
   Kind,
@@ -96,7 +96,11 @@ const PART_WORDS: Partial<Record<Part, string>> = {
   notes: "notes",
 };
 
-export function snapshot(taskId: number, day: string): TaskSnap | null {
+export function snapshot(
+  store: Store,
+  taskId: number,
+  day: string,
+): TaskSnap | null {
   const task = store.getTask(taskId);
   if (!task) {
     return null;
@@ -185,12 +189,13 @@ export type UndoDraft =
 
 // A task move's entry, or none when it changed nothing.
 export function taskDraft(
+  store: Store,
   what: string,
   taskId: number,
   day: string,
   before: TaskSnap | null,
 ): UndoDraft | null {
-  const after = snapshot(taskId, day);
+  const after = snapshot(store, taskId, day);
   if (!before || !after) {
     return null;
   }
@@ -202,7 +207,7 @@ export function taskDraft(
 
 export function label(entry: UndoEntry | UndoDraft): string {
   return entry.type === "task"
-    ? `${entry.what} ${store.taskRef(entry.taskId)}`
+    ? `${entry.what} ${taskRef(entry.taskId)}`
     : entry.what;
 }
 
@@ -329,6 +334,7 @@ function words(parts: Part[]): string {
 // be undone or the task changed since; either way it leaves the stack, so
 // the next ctrl+z reaches the move before it.
 export async function revert(
+  store: Store,
   seams: Pick<Seams, "mux">,
   config: RikerConfig,
   entry: UndoEntry,
@@ -340,8 +346,8 @@ export async function revert(
       text: `Can't undo ${name}${whose(entry)}: ${entry.why}`,
     };
   }
-  const ref = store.taskRef(entry.taskId);
-  const now = snapshot(entry.taskId, entry.day);
+  const ref = taskRef(entry.taskId);
+  const now = snapshot(store, entry.taskId, entry.day);
   if (!now) {
     return { ok: false, text: `Can't undo ${name}: ${ref} is gone` };
   }
@@ -356,7 +362,7 @@ export async function revert(
   }
   const { before } = entry;
   const has = (p: Part) => entry.parts.includes(p);
-  if (has("summary") && !briefEditable(entry.taskId)) {
+  if (has("summary") && !briefEditable(store, entry.taskId)) {
     return {
       ok: false,
       text: `Can't undo ${name}: its agent already started from that brief`,
@@ -376,7 +382,13 @@ export async function revert(
     before.fields.project_id !== null &&
     store.latestSession(task.id)?.kind === SessionKind.tmux
   ) {
-    await projects.moveTask(seams, config, task.id, before.fields.project_id);
+    await projects.moveTask(
+      store,
+      seams,
+      config,
+      task.id,
+      before.fields.project_id,
+    );
   }
 
   store.batch(() => {
@@ -391,9 +403,9 @@ export async function revert(
     }
     if (has("held")) {
       if (before.held) {
-        holdForStart(task.id);
+        holdForStart(store, task.id);
       } else {
-        holdReleased(task.id);
+        holdReleased(store, task.id);
       }
     }
     if (has("blockers")) {

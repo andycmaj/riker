@@ -11,7 +11,7 @@ import { docsBlock } from "./prompts";
 import { isSlipped } from "./rail";
 import { capReached } from "./spend";
 import type { Seams } from "./seams";
-import * as store from "./store";
+import { type Store, taskRef, parseTaskRef } from "./store";
 import { IdeaStatus, Kind, SpendRole, TaskStatus, type IdeaRow } from "./types";
 
 const log = logger("advisor");
@@ -53,7 +53,7 @@ export function advisorDue(lastRun: string | null, at: Date): boolean {
   return !lastRun || at.getTime() - Date.parse(lastRun) >= ADVISOR_EVERY_MS;
 }
 
-export function workPicture(at: Date): string {
+export function workPicture(store: Store, at: Date): string {
   const tasks = store.listTasks();
   const lines: string[] = [];
   for (const t of tasks.filter(
@@ -67,7 +67,7 @@ export function workPicture(at: Date): string {
       (at.getTime() - Date.parse(t.created_at)) / 86400000,
     );
     lines.push(
-      `${store.taskRef(t.id)} [${t.kind}, ${t.priority}, open ${days}d, agent ${t.agent_state}${t.waiting_on ? `, waiting on ${t.waiting_on}` : ""}${isSlipped(t, heard, at) ? ", SLIPPED" : ""}] ${t.title}`,
+      `${taskRef(t.id)} [${t.kind}, ${t.priority}, open ${days}d, agent ${t.agent_state}${t.waiting_on ? `, waiting on ${t.waiting_on}` : ""}${isSlipped(t, heard, at) ? ", SLIPPED" : ""}] ${t.title}`,
     );
   }
   const closed = tasks
@@ -77,7 +77,7 @@ export function workPicture(at: Date): string {
         t.closed_at &&
         at.getTime() - Date.parse(t.closed_at) < 7 * 86400000,
     )
-    .map((t) => `${store.taskRef(t.id)} closed by ${t.closed_by}: ${t.title}`);
+    .map((t) => `${taskRef(t.id)} closed by ${t.closed_by}: ${t.title}`);
   return [
     `Open work (${lines.length}):`,
     ...lines,
@@ -93,7 +93,7 @@ export const PAST_IDEAS_DAYS = 30;
 
 // Every idea still open, and every one made in the window whatever became of
 // it.
-export function pastIdeas(at: Date): IdeaRow[] {
+export function pastIdeas(store: Store, at: Date): IdeaRow[] {
   const since = new Date(
     at.getTime() - PAST_IDEAS_DAYS * 86400000,
   ).toISOString();
@@ -111,7 +111,7 @@ function outcome(i: IdeaRow): string {
     case IdeaStatus.dismissed:
       return "dismissed";
     case IdeaStatus.tasked:
-      return `approved${i.made_task_id ? ` as ${store.taskRef(i.made_task_id)}` : ""}`;
+      return `approved${i.made_task_id ? ` as ${taskRef(i.made_task_id)}` : ""}`;
     default:
       return "open in the Inbox";
   }
@@ -120,7 +120,7 @@ function outcome(i: IdeaRow): string {
 // What the prompt lists: ideas on no task or on a task still open. One about
 // a closed task is not in the work the model reads, so it costs tokens for
 // nothing; the refusal (repeatsPastIdea) still reads every idea.
-export function promptIdeas(past: IdeaRow[]): IdeaRow[] {
+export function promptIdeas(store: Store, past: IdeaRow[]): IdeaRow[] {
   return past.filter((i) => {
     if (!i.task_id) {
       return true;
@@ -137,7 +137,7 @@ export function pastIdeasBlock(past: IdeaRow[]): string {
   return past
     .map(
       (i) =>
-        `- [${outcome(i)}, ${i.created_at.slice(0, 10)}] ${i.title}${i.task_id ? ` (about ${store.taskRef(i.task_id)})` : ""}`,
+        `- [${outcome(i)}, ${i.created_at.slice(0, 10)}] ${i.title}${i.task_id ? ` (about ${taskRef(i.task_id)})` : ""}`,
     )
     .join("\n");
 }
@@ -161,7 +161,7 @@ export function repeatsPastIdea(
       (p) => p.status === IdeaStatus.dismissed && p.task_id === idea.taskId,
     );
     if (dismissed) {
-      return `${store.taskRef(idea.taskId)}'s idea #${dismissed.id} was dismissed`;
+      return `${taskRef(idea.taskId)}'s idea #${dismissed.id} was dismissed`;
     }
   }
   return null;
@@ -180,24 +180,25 @@ export interface AdvisorRun {
 // Unchanged work gets the same ideas back, so the model is asked only when
 // the picture moved (or the owner asked for a run: force).
 export async function runAdvisor(
+  store: Store,
   seams: Pick<Seams, "brain">,
   config: RikerConfig,
   at = new Date(),
   force = false,
 ): Promise<AdvisorRun> {
-  const picture = workPicture(at);
+  const picture = workPicture(store, at);
   const hash = createHash("sha256").update(picture).digest("hex");
   if (!force && hash === store.kvGet(LAST_PICTURE)) {
     store.kvSet(LAST_RUN, at.toISOString());
     return { added: 0, skipped: "work unchanged" };
   }
-  if (!force && capReached(config, at)) {
+  if (!force && capReached(store, config, at)) {
     // Not marked run: the next tick after the cap lifts asks.
     return { added: 0, skipped: "daily spend cap reached" };
   }
-  const past = pastIdeas(at);
-  const result = await think(seams, {
-    prompt: `${picture}\n\nIdeas from the last ${PAST_IDEAS_DAYS} days (and any still open) about open work, with what the owner did with each:\n${pastIdeasBlock(promptIdeas(past))}\n\nToday is ${at.toISOString().slice(0, 10)}.`,
+  const past = pastIdeas(store, at);
+  const result = await think(store, seams, {
+    prompt: `${picture}\n\nIdeas from the last ${PAST_IDEAS_DAYS} days (and any still open) about open work, with what the owner did with each:\n${pastIdeasBlock(promptIdeas(store, past))}\n\nToday is ${at.toISOString().slice(0, 10)}.`,
     system: [
       `You are the Advisor in Riker, the owner's work manager. Look at the work and say what is late, slipped, not followed up, or worth bringing up - at most three ideas. Never repeat an idea listed as already said, under any words: one still open is already in the Inbox, one approved is already a task, and one dismissed means the owner does not want it (leave its task alone unless something new happened to it). Fewer is better; zero is fine.`,
       docsBlock(config, { persona: true, job: true, learned: true }),
@@ -209,7 +210,7 @@ export async function runAdvisor(
   const answer = result.structured as IdeasAnswer | null;
   let added = 0;
   for (const idea of answer?.ideas ?? []) {
-    const ref = idea.task ? store.parseTaskRef(idea.task) : null;
+    const ref = idea.task ? parseTaskRef(idea.task) : null;
     const taskId = ref && store.getTask(ref) ? ref : null;
     const why = repeatsPastIdea({ title: idea.title, taskId }, past);
     if (why) {

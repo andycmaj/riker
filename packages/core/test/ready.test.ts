@@ -14,7 +14,7 @@ import {
   workMerged,
 } from "../src/lifecycle";
 import { filterOf, RAIL_FILTERS, RailFilter } from "../src/rail";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import {
   AgentState,
   Kind,
@@ -23,6 +23,8 @@ import {
   TaskStatus,
 } from "../src/types";
 import { freshHome } from "./support/helpers";
+
+let store: Store;
 
 // Ready for review: the agent is finished and the result waits on
 // the owner. docs/rail-status-design.md has the states and the lane order.
@@ -39,7 +41,13 @@ function coding() {
 
 function start(taskId: number, startedBy: "riker" | "owner" = "riker") {
   const id = `s${++n}`;
-  sessionStarted({ id, taskId, kind: SessionKind.tmux, cwd: "/w", startedBy });
+  sessionStarted(store, {
+    id,
+    taskId,
+    kind: SessionKind.tmux,
+    cwd: "/w",
+    startedBy,
+  });
   return { taskId, sessionId: id };
 }
 
@@ -48,12 +56,14 @@ const lane = (id: number, facts: Partial<Parameters<typeof laneOf>[1]> = {}) =>
   laneOf(fresh(id), { hasPendingAction: false, ...facts });
 
 describe("ready for review", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   test("done on an owner's session leaves the task open, ready, yours to close", () => {
     const t = coding();
     const ref = start(t.id, "owner");
-    handleDone(ref, { summary: "committed 5199e4c, not pushed" });
+    handleDone(store, ref, { summary: "committed 5199e4c, not pushed" });
     expect(fresh(t.id).status).toBe(TaskStatus.open);
     expect(fresh(t.id).agent_state).toBe(AgentState.ready);
     expect(lane(t.id)).toBe(Lane.ready);
@@ -64,17 +74,17 @@ describe("ready for review", () => {
   test("reading the result keeps an open task ready; only closing ends it", () => {
     const t = coding();
     const ref = start(t.id, "owner");
-    workFinished(ref, { summary: "done", closes: false });
+    workFinished(store, ref, { summary: "done", closes: false });
     store.updateTask(t.id, { unread_result: 0 });
     expect(lane(t.id)).toBe(Lane.ready);
-    taskClosed(t.id);
+    taskClosed(store, t.id);
     expect(lane(t.id)).toBe(Lane.done);
   });
 
   test("a task its agent closed is ready until the result is read", () => {
     const t = coding();
     const ref = start(t.id);
-    handleDone(ref, { summary: "fixed" });
+    handleDone(store, ref, { summary: "fixed" });
     expect(fresh(t.id).status).toBe(TaskStatus.done);
     expect(lane(t.id)).toBe(Lane.ready);
     store.updateTask(t.id, { unread_result: 0 });
@@ -84,23 +94,24 @@ describe("ready for review", () => {
   test("winding down and the window closing leave it ready", () => {
     const t = coding();
     const ref = start(t.id, "owner");
-    workFinished(ref, { summary: "done", closes: false });
+    workFinished(store, ref, { summary: "done", closes: false });
     handleHook(
+      store,
       "stop",
       { last_assistant_message: "Next steps: yours to close" },
       ref,
     );
-    sessionActivity(ref, AgentState.waiting, "asked you something");
+    sessionActivity(store, ref, AgentState.waiting, "asked you something");
     expect(fresh(t.id).agent_state).toBe(AgentState.ready);
-    sessionEnded(ref, "its window closed");
+    sessionEnded(store, ref, "its window closed");
     expect(fresh(t.id).agent_state).toBe(AgentState.ready);
   });
 
   test("new input from the owner clears it", () => {
     const t = coding();
     const ref = start(t.id, "owner");
-    workFinished(ref, { summary: "done", closes: false });
-    handleHook("prompt", {}, ref);
+    workFinished(store, ref, { summary: "done", closes: false });
+    handleHook(store, "prompt", {}, ref);
     expect(fresh(t.id).agent_state).toBe(AgentState.working);
     expect(lane(t.id)).toBe(Lane.working);
   });
@@ -108,8 +119,8 @@ describe("ready for review", () => {
   test("restarting the agent clears it", () => {
     const t = coding();
     const ref = start(t.id, "owner");
-    workFinished(ref, { summary: "done", closes: false });
-    sessionEnded(ref, "claude exited");
+    workFinished(store, ref, { summary: "done", closes: false });
+    sessionEnded(store, ref, "claude exited");
     start(t.id, "owner");
     expect(fresh(t.id).agent_state).toBe(AgentState.working);
     expect(fresh(t.id).unread_result).toBe(0);
@@ -117,8 +128,11 @@ describe("ready for review", () => {
 
   test("new work landing on the task clears it", () => {
     const t = coding();
-    workFinished(start(t.id, "owner"), { summary: "done", closes: false });
-    finishSuperseded(t.id);
+    workFinished(store, start(t.id, "owner"), {
+      summary: "done",
+      closes: false,
+    });
+    finishSuperseded(store, t.id);
     expect(fresh(t.id).agent_state).toBe(AgentState.none);
     expect(lane(t.id)).not.toBe(Lane.ready);
   });
@@ -134,22 +148,28 @@ describe("ready for review", () => {
       kind: Kind.general,
       channel: "owner",
     });
-    turnFinished(start(a.id), { asking: null });
-    turnFinished(start(b.id), { asking: "which one?" });
+    turnFinished(store, start(a.id), { asking: null });
+    turnFinished(store, start(b.id), { asking: "which one?" });
     expect(lane(a.id)).toBe(Lane.ready);
     expect(lane(b.id)).toBe(Lane.waiting);
   });
 
   test("merged outranks ready: merged work only waits to be closed", () => {
     const t = coding();
-    workFinished(start(t.id, "owner"), { summary: "done", closes: false });
-    workMerged(t.id, "into main");
+    workFinished(store, start(t.id, "owner"), {
+      summary: "done",
+      closes: false,
+    });
+    workMerged(store, t.id, "into main");
     expect(lane(t.id)).toBe(Lane.merged);
   });
 
   test("ready outranks an open PR and a blocker; a waiting agent and a draft outrank ready", () => {
     const t = coding();
-    workFinished(start(t.id, "owner"), { summary: "done", closes: false });
+    workFinished(store, start(t.id, "owner"), {
+      summary: "done",
+      closes: false,
+    });
     expect(lane(t.id, { prState: PrState.open })).toBe(Lane.ready);
     expect(lane(t.id, { blockers: 1 })).toBe(Lane.ready);
     expect(lane(t.id, { hasPendingAction: true })).toBe(Lane.approve);

@@ -6,15 +6,17 @@ import {
   heardWhere,
   whereThingsStand,
 } from "../src/assistant";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import { Kind, TurnRole } from "../src/types";
 import { freshHome, withLimit } from "./support/helpers";
 import { testSeams, useBrain } from "./support/seams";
 
+let store: Store;
+
 let calls: BrainCall[];
 
 beforeEach(() => {
-  freshHome();
+  store = freshHome();
   calls = [];
   useBrain(async (call) => {
     calls.push(call);
@@ -50,10 +52,10 @@ describe("Where things stand", () => {
         taskId: store.homeTask().id,
         role: TurnRole.you,
         author: "you",
-        body: `what about @${store.taskRef(named.id)}`,
+        body: `what about @${taskRef(named.id)}`,
       }),
     ];
-    const prompt = assistantPrompt(turns, "typed", false);
+    const prompt = assistantPrompt(store, turns, "typed", false);
     expect(prompt).toContain("## Where things stand\nNow: ");
     expect(prompt).toContain("Open work: 2 tasks (2 open, 0 later)");
     expect(prompt).toContain("tasks lists them");
@@ -63,23 +65,30 @@ describe("Where things stand", () => {
 
   test("a fresh session gets the whole picture even with one heard", () => {
     task("one");
-    const where = whereThingsStand();
-    const prompt = assistantPrompt([], "typed", false, where, where);
+    const where = whereThingsStand(store);
+    const prompt = assistantPrompt(store, [], "typed", false, where, where);
     expect(prompt).toContain("Open work: 1 task (1 open, 0 later)");
     expect(prompt).not.toContain("unchanged");
   });
 
   test("a resumed session with nothing heard gets the whole picture", () => {
     task("one");
-    const prompt = assistantPrompt([], "typed", true, whereThingsStand(), null);
+    const prompt = assistantPrompt(
+      store,
+      [],
+      "typed",
+      true,
+      whereThingsStand(store),
+      null,
+    );
     expect(prompt).toContain("## Where things stand\nNow: ");
     expect(prompt).toContain("Open work: 1 task");
   });
 
   test("a resumed session gets one line when nothing changed", () => {
     task("one");
-    const where = whereThingsStand();
-    const prompt = assistantPrompt([], "typed", true, where, where);
+    const where = whereThingsStand(store);
+    const prompt = assistantPrompt(store, [], "typed", true, where, where);
     expect(prompt).toContain(
       "## Where things stand: unchanged since your last turn\nNow: ",
     );
@@ -89,13 +98,14 @@ describe("Where things stand", () => {
   test("a resumed session gets only the lines that changed", () => {
     task("one");
     store.createProject({ name: "steady", tmuxSession: "steady" });
-    const heard = whereThingsStand();
+    const heard = whereThingsStand(store);
     task("two");
     const prompt = assistantPrompt(
+      store,
       [],
       "typed",
       true,
-      whereThingsStand(),
+      whereThingsStand(store),
       heard,
     );
     expect(prompt).toContain("changed since your last turn");
@@ -122,7 +132,7 @@ describe("Where things stand", () => {
         body: "how is @rocket going",
       }),
     ];
-    const prompt = assistantPrompt(turns, "typed", false);
+    const prompt = assistantPrompt(store, turns, "typed", false);
     expect(prompt).toContain("## Projects the owner named");
     expect(prompt).toContain("Get to orbit.");
     expect(prompt).toContain("1 open task");
@@ -131,12 +141,16 @@ describe("Where things stand", () => {
 
   test("the pool sends the picture once per session, then what moved", async () => {
     const home = store.homeTask();
-    const pool = new AgentPool({ seams: testSeams(), config: withLimit(4) });
+    const pool = new AgentPool({
+      store,
+      seams: testSeams(),
+      config: withLimit(4),
+    });
     say(home.id, "first");
     await pool.request(home.id, "typed", "owner");
     expect(calls[0].prompt).toContain("Open work: 0 tasks");
     const session = calls[0].sessionId!;
-    expect(heardWhere(session)).toBe(whereThingsStand());
+    expect(heardWhere(store, session)).toBe(whereThingsStand(store));
 
     say(home.id, "second");
     await pool.request(home.id, "typed", "owner");
@@ -147,6 +161,6 @@ describe("Where things stand", () => {
     say(home.id, "third");
     await pool.request(home.id, "typed", "owner");
     expect(calls[2].prompt).toContain("+ Open work: 1 task (1 open");
-    expect(heardWhere("another-session")).toBeNull();
+    expect(heardWhere(store, "another-session")).toBeNull();
   });
 });

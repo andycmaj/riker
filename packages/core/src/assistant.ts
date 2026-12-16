@@ -21,7 +21,7 @@ import { mentionedProjects, mentionedTasks } from "./mentions";
 import { docsBlock } from "./prompts";
 import { findTasks, projectBrief, projectLine, taskDetail } from "./lookup";
 import { planHeadings } from "./plan";
-import { BRIEF_STYLE, MOVES } from "./moves";
+import { argText, BRIEF_STYLE, MOVES } from "./moves";
 import { docDraftsDir } from "./paths";
 import { TOOLS_NAME, toolsEnv, toolsRules } from "./self";
 import * as store from "./store";
@@ -76,10 +76,10 @@ export function movesHelp(
         .filter(([name]) => name !== spec.positional)
         .map(([name, arg]) =>
           arg.flag
-            ? `[--${name}: ${arg.help}]`
+            ? `[--${name}: ${argText(arg)}]`
             : arg.required
-              ? `--${name} <${arg.help}>`
-              : `[--${name} <${arg.help}>]`,
+              ? `--${name} <${argText(arg)}>`
+              : `[--${name} <${argText(arg)}>]`,
         )
         .join(" ");
       return `- move ${verb}${positional}${flags ? ` ${flags}` : ""}: ${spec.help}`;

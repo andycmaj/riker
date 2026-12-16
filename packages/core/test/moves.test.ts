@@ -448,7 +448,7 @@ describe("making and placing tasks", () => {
   test("a bad kind or repo is refused before anything is made", async () => {
     expect(
       (await engine.runMove("new", { title: "x", kind: "home" })).result,
-    ).toStartWith("kind must be");
+    ).toBe("--kind takes general | coding | reply | task: got home");
     expect(
       (await engine.runMove("new", { title: "x", repo: "nope" })).result,
     ).toBe("nope is not owner/repo");
@@ -1230,7 +1230,7 @@ describe("links", () => {
     expect(codingBrief(config(), task)).toContain(block);
     expect(codingBrief(config(), task)).not.toContain("Link:");
     expect(movesHelp()).toContain(
-      "- move link RIKER-0000 <url> [--title <what it is, in a few words>] [--as <refs (default), follows, works_on or reviews>]",
+      "- move link RIKER-0000 <url> [--title <what it is, in a few words>] [--as <how the task has it: refs a doc or ticket, follows a thread, works_on or reviews a PR (one of: refs | follows | works_on | reviews; default: refs)>]",
     );
   });
 });
@@ -1308,12 +1308,12 @@ describe("link --as", () => {
       [
         "mentions",
         pr,
-        "--as mentions is not one of refs, follows, works_on, reviews",
+        "--as takes refs | follows | works_on | reviews: got mentions",
       ],
       [
         "came_from",
         pr,
-        "--as came_from is not one of refs, follows, works_on, reviews",
+        "--as takes refs | follows | works_on | reviews: got came_from",
       ],
     ] as const) {
       expect(await engine.runMove("link", { task: ref, url, as })).toEqual({

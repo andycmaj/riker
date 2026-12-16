@@ -2,6 +2,7 @@
 // database. --file carries text a shell would mangle (quotes, $, newlines).
 
 import { describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -70,6 +71,26 @@ describe("riker-tools note", () => {
 
 // `move note` is asked of the running Riker: the test stands in for it,
 // reading the move riker-tools queued and finishing it.
+// The first move queued in a home, read without migrating: the test opening
+// the database for real while riker-tools migrates it fails one of the two.
+function firstMove(db: string): { verb: string; args: string } | null {
+  try {
+    const ro = new Database(db, { readonly: true });
+    try {
+      return ro
+        .query<{ verb: string; args: string }, []>(
+          "SELECT verb, args FROM moves ORDER BY id LIMIT 1",
+        )
+        .get();
+    } finally {
+      ro.close();
+    }
+  } catch {
+    // riker-tools has not made the database, or its tables, yet.
+    return null;
+  }
+}
+
 describe("riker-tools move note --file", () => {
   test("the file's text rides the move as its text, quotes and $ intact", async () => {
     const home = mkdtempSync(join(tmpdir(), "riker-note-"));
@@ -89,22 +110,18 @@ describe("riker-tools move note --file", () => {
       },
     );
     process.env.RIKER_HOME = home;
-    let queued: ReturnType<typeof store.pendingMoves>[number] | undefined;
-    for (let i = 0; i < 200 && !queued; i++) {
+    let seen: { verb: string; args: string } | null = null;
+    for (let i = 0; i < 200 && !seen; i++) {
       await Bun.sleep(50);
-      try {
-        useDb(openDb(paths.db()));
-        queued = store.pendingMoves()[0];
-      } catch {
-        // riker-tools has not made the database yet.
-      }
+      seen = firstMove(paths.db());
     }
-    expect(queued?.verb).toBe("note");
-    expect(JSON.parse(queued!.args)).toEqual({
+    expect(seen?.verb).toBe("note");
+    expect(JSON.parse(seen!.args)).toEqual({
       task: "RIKER-0310",
       text: tricky,
     });
-    store.abandonMove(queued!.id, "the test is not Riker");
+    useDb(openDb(paths.db()));
+    store.abandonMove(store.pendingMoves()[0].id, "the test is not Riker");
     expect(await proc.exited).toBe(1);
   }, 30_000);
 

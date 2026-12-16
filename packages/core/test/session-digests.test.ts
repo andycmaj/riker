@@ -194,7 +194,7 @@ describe("switches", () => {
     expect(store.getProject(project.id)!.story).toBe(1);
     expect(
       (await engine.runMove("story", { task: ref, to: "maybe" })).result,
-    ).toContain("say on, off or default");
+    ).toBe("--to takes on | off | default: got maybe");
   });
 });
 

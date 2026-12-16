@@ -19,19 +19,24 @@ import { spendReport } from "./spend";
 import { nextSteps } from "./next-step";
 import * as store from "./store";
 import { winDetail, winsDay } from "./wins-board";
-import { Kind, type TaskRow } from "./types";
+import { Kind, SessionKind, type TaskRow } from "./types";
 
 export type Track = (tables: readonly Table[]) => void;
 
-// A task's brief can be edited until an agent has started from it.
+// A task's brief can be edited until an agent has started from it. Coding
+// work's agent is the claude in tmux: a chat session from before the task
+// became coding never read the coding brief, and no start resumes it.
 export function briefEditable(taskId: number): boolean {
   const task = store.getTask(taskId);
-  return (
-    Boolean(task) &&
-    task?.kind !== Kind.home &&
-    task?.kind !== Kind.manager &&
-    !store.latestSession(taskId)
-  );
+  if (!task || task.kind === Kind.home || task.kind === Kind.manager) {
+    return false;
+  }
+  if (task.kind === Kind.coding) {
+    return !store
+      .sessionsForTask(taskId)
+      .some((s) => s.kind === SessionKind.tmux);
+  }
+  return !store.latestSession(taskId);
 }
 
 function rail(now: Date, pending: Set<number>): RailSection[] {

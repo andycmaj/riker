@@ -1,3 +1,4 @@
+import type { Store } from "@riker/core/store";
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,6 +15,8 @@ import { paths } from "../src/paths";
 import { fakeBrain, freshHome } from "./support/helpers";
 import { testSeams } from "./support/seams";
 
+let store: Store;
+
 const read = () =>
   existsSync(paths.log()) ? readFileSync(paths.log(), "utf8") : "";
 
@@ -25,27 +28,27 @@ afterEach(() => {
 
 describe("log settings", () => {
   test("off by default", () => {
-    freshHome();
+    store = freshHome();
     expect(resolveLogSettings({})).toBeNull();
     logger("x").error("nobody hears this");
     expect(existsSync(paths.log())).toBe(false);
   });
 
   test("dev mode logs debug and up", () => {
-    freshHome();
+    store = freshHome();
     expect(resolveLogSettings({ RIKER_DEV: "1" })?.level).toBe("debug");
     expect(resolveLogSettings({ RIKER_DEV: "0" })).toBeNull();
   });
 
   test("config turns it on at its level", () => {
-    freshHome({ log: { enabled: true, level: "warn" } });
+    store = freshHome({ log: { enabled: true, level: "warn" } });
     const s = resolveLogSettings({});
     expect(s?.level).toBe("warn");
     expect(s?.file).toBe(paths.log());
   });
 
   test("RIKER_LOG wins over config and dev mode", () => {
-    freshHome({ log: { enabled: true, level: "warn" } });
+    store = freshHome({ log: { enabled: true, level: "warn" } });
     expect(resolveLogSettings({ RIKER_LOG: "trace" })?.level).toBe("trace");
     expect(resolveLogSettings({ RIKER_LOG: "on" })?.level).toBe("debug");
     expect(resolveLogSettings({ RIKER_LOG: "off", RIKER_DEV: "1" })).toBeNull();
@@ -61,7 +64,7 @@ describe("log settings", () => {
 
 describe("writing", () => {
   test("lines below the level are dropped", () => {
-    freshHome({ log: { enabled: true, level: "info" } });
+    store = freshHome({ log: { enabled: true, level: "info" } });
     const log = logger("slack");
     log.debug("noise");
     log.info("connected", { transport: "token" });
@@ -77,7 +80,7 @@ describe("writing", () => {
   });
 
   test("time() logs a duration, at warn when it failed", () => {
-    freshHome({ log: { enabled: true, level: "debug" } });
+    store = freshHome({ log: { enabled: true, level: "debug" } });
     const log = logger("github");
     log.time("poll")({ fresh: 2 });
     log.time("poll")({ ok: false });
@@ -87,7 +90,7 @@ describe("writing", () => {
   });
 
   test("rolls over past maxBytes, keeping one old file", () => {
-    freshHome({ log: { enabled: true, level: "info", maxBytes: 200 } });
+    store = freshHome({ log: { enabled: true, level: "info", maxBytes: 200 } });
     const log = logger("x");
     for (let i = 0; i < 10; i++) {
       log.info(`line ${i}`, { pad: "x".repeat(40) });
@@ -98,10 +101,10 @@ describe("writing", () => {
   });
 
   test("a file it cannot write never throws", () => {
-    freshHome({ log: { enabled: true, level: "info" } });
+    store = freshHome({ log: { enabled: true, level: "info" } });
     const blocker = join(paths.home(), "blocker");
     writeFileSync(blocker, "");
-    freshHome({
+    store = freshHome({
       log: { enabled: true, level: "info", file: join(blocker, "riker.log") },
     });
     expect(() => logger("x").error("lost")).not.toThrow();
@@ -118,9 +121,9 @@ describe("writing", () => {
 
 describe("brain tracing", () => {
   test("every call is traced with its timing", async () => {
-    freshHome({ log: { enabled: true, level: "trace" } });
+    store = freshHome({ log: { enabled: true, level: "trace" } });
     fakeBrain(() => ({ ok: true }));
-    await think(testSeams(), { prompt: "hello there", model: "haiku" });
+    await think(store, testSeams(), { prompt: "hello there", model: "haiku" });
     const text = read();
     expect(text).toContain("brain: call ");
     expect(text).toContain('"prompt":"hello there"');

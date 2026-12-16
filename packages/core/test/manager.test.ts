@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { assistantAllow } from "../src/assistant";
 import type { BrainCall } from "../src/brain";
-import { db } from "../src/db";
 import { Engine } from "../src/engine";
 import { standingLine } from "../src/journal";
 import { projectDetail, railProjects } from "../src/lookup";
@@ -9,7 +8,7 @@ import { managerCall, managerSystem, overseerCandidates } from "../src/manager";
 import { SHELL_HOWTO } from "../src/capabilities";
 import { managerAsker } from "../src/moves";
 import { ManagerMark, managerMark } from "../src/rail";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import {
   AgentState,
   Kind,
@@ -22,16 +21,18 @@ import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 import { testSeams, useMux } from "./support/seams";
 
+let store: Store;
+
 const NOW = frozenClock();
 
 let engine: Engine;
 let calls: BrainCall[];
 
 beforeEach(() => {
-  freshHome({ repos: { "acme/api": "/src/api" } });
+  store = freshHome({ repos: { "acme/api": "/src/api" } });
   calls = fakeBrain(() => null, { costUsd: 0.01 });
   useMux(new FakeMux());
-  engine = new Engine({ seams: testSeams(), config: testConfig() });
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
 });
 
 function project(name = "Billing") {
@@ -47,7 +48,9 @@ function taskIn(projectId: number, title: string, kind: Kind = Kind.general) {
 }
 
 const events = (taskId: number) =>
-  db().query("SELECT kind FROM task_events WHERE task_id = ?").all(taskId) as {
+  store.db
+    .query("SELECT kind FROM task_events WHERE task_id = ?")
+    .all(taskId) as {
     kind: string;
   }[];
 
@@ -56,7 +59,7 @@ describe("a project's manager", () => {
     const p = project();
     const work = taskIn(p.id, "Invoice export");
     expect(store.managerOf(p.id)).toBeNull();
-    expect(railProjects()[0]?.manager).toBeNull();
+    expect(railProjects(store)[0]?.manager).toBeNull();
 
     await engine.desk.sayToProject(p.id, "where are we?");
     const manager = store.managerOf(p.id)!;
@@ -67,7 +70,7 @@ describe("a project's manager", () => {
     expect(store.closedTasks().map((t) => t.id)).not.toContain(manager.id);
     expect(store.agentStates().map((t) => t.id)).not.toContain(manager.id);
     expect(events(manager.id)).toEqual([]);
-    expect(railProjects()[0]?.manager?.id).toBe(manager.id);
+    expect(railProjects(store)[0]?.manager?.id).toBe(manager.id);
   });
 
   test("a turn reads the project whole, asks as the manager and counts as manager spend", async () => {
@@ -76,7 +79,7 @@ describe("a project's manager", () => {
     const work = taskIn(p.id, "Invoice export");
     await engine.desk.sayToProject(
       p.id,
-      `what is left on @${store.taskRef(work.id)}?`,
+      `what is left on @${taskRef(work.id)}?`,
     );
     await until(
       () =>
@@ -92,7 +95,7 @@ describe("a project's manager", () => {
     expect(call.env).toMatchObject({ RIKER_ASKED_BY: managerAsker(manager) });
     expect(call.prompt).toContain("## The project now");
     expect(call.prompt).toContain("Bill customers monthly.");
-    expect(call.prompt).toContain(`${store.taskRef(work.id)} [general, open`);
+    expect(call.prompt).toContain(`${taskRef(work.id)} [general, open`);
     expect(call.prompt).toContain("## Tasks the owner named");
     expect(call.prompt).not.toContain("Manager: ");
     expect(call.spend).toMatchObject({
@@ -114,7 +117,7 @@ describe("a project's manager", () => {
       tmuxSession: "billing",
       repos: ["acme/api", "acme/web"],
     });
-    const system = managerSystem(testConfig().get(), p);
+    const system = managerSystem(store, testConfig().get(), p);
     expect(system).toContain(SHELL_HOWTO);
     expect(SHELL_HOWTO).toContain(
       "Search and read files with the Grep, Glob and Read tools",
@@ -124,6 +127,7 @@ describe("a project's manager", () => {
     expect(system).toContain("- acme/web: not checked out on this machine");
 
     const call = managerCall(
+      store,
       testConfig().get(),
       store.ensureManager(p.id),
       p,
@@ -154,6 +158,7 @@ describe("a project's manager", () => {
       },
     };
     const call = managerCall(
+      store,
       granted,
       store.ensureManager(p.id),
       p,
@@ -180,6 +185,7 @@ describe("a project's manager", () => {
     expect(home.filter((r) => /notion-(create|update)/.test(r))).toEqual([]);
 
     const plain = managerCall(
+      store,
       config,
       store.ensureManager(p.id),
       p,
@@ -203,13 +209,13 @@ describe("a project's manager", () => {
     expect(
       await engine.runMove(
         "retitle",
-        { task: store.taskRef(mine.id), title: "CSV export" },
+        { task: taskRef(mine.id), title: "CSV export" },
         by,
       ),
     ).toMatchObject({ ok: true });
     const outside = await engine.runMove(
       "retitle",
-      { task: store.taskRef(theirs.id), title: "x" },
+      { task: taskRef(theirs.id), title: "x" },
       by,
     );
     expect(outside).toMatchObject({ ok: false });
@@ -253,7 +259,7 @@ describe("a project's manager", () => {
     expect(
       await engine.runMove(
         "retitle",
-        { task: store.taskRef(manager.id), title: "x" },
+        { task: taskRef(manager.id), title: "x" },
         by,
       ),
     ).toMatchObject({ ok: false });
@@ -263,13 +269,13 @@ describe("a project's manager", () => {
     const p = project();
     const manager = store.ensureManager(p.id);
     const done = await engine.runMove("done", {
-      task: store.taskRef(manager.id),
+      task: taskRef(manager.id),
     });
     expect(done).toMatchObject({ ok: false });
     expect(done.result).toContain("Billing's manager");
     expect(
       await engine.runMove("tell", {
-        task: store.taskRef(manager.id),
+        task: taskRef(manager.id),
         text: "status?",
       }),
     ).toMatchObject({ ok: true });
@@ -293,9 +299,9 @@ describe("a project's manager", () => {
     });
     const fresh = store.getProject(p.id)!;
     expect(fresh.standing).toBe("Export done.\nNext: dunning.");
-    expect(projectDetail(fresh)).toContain("Standing (");
-    expect(projectDetail(fresh)).toContain(
-      `Manager: ${store.taskRef(manager.id)}`,
+    expect(projectDetail(store, fresh)).toContain("Standing (");
+    expect(projectDetail(store, fresh)).toContain(
+      `Manager: ${taskRef(manager.id)}`,
     );
     expect(standingLine(fresh)[0]).toContain("Export done.; Next: dunning.");
     // Its own write is not echoed into its chat; the owner's is.
@@ -325,7 +331,7 @@ describe("promoting a task to manager", () => {
     ).toEqual([overview.id]);
 
     const moved = await engine.runMove("manager", {
-      task: store.taskRef(overview.id),
+      task: taskRef(overview.id),
     });
     expect(moved).toMatchObject({ ok: true });
     expect(store.managerOf(p.id)?.id).toBe(overview.id);
@@ -344,7 +350,7 @@ describe("promoting a task to manager", () => {
     store.ensureManager(p.id);
     const again = taskIn(p.id, "Other overview");
     const second = await engine.runMove("manager", {
-      task: store.taskRef(again.id),
+      task: taskRef(again.id),
     });
     expect(second).toMatchObject({ ok: false });
     expect(second.result).toContain("already has a manager");

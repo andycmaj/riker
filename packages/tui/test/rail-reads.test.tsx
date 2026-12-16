@@ -5,10 +5,12 @@ import { join } from "node:path";
 import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { configureLog } from "@riker/core/log";
 import { resetPerf } from "@riker/core/perf";
 import { readTally } from "@riker/core/read-model";
+
+let store: Store;
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -29,6 +31,7 @@ test("a redraw reads action turns and projects once, not once per row", async ()
   home = mkdtempSync(join(tmpdir(), "riker-rail-reads-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   // Perf counts reads only while the log is on.
   configureLog(() => ({ enabled: true, level: "error" }));
   resetPerf();

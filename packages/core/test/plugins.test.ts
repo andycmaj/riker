@@ -7,19 +7,21 @@ import type {
   DraftKind,
   RikerPlugin,
 } from "../src/plugins";
-import * as store from "../src/store";
+import { type Store, type NewMessage, taskRef } from "../src/store";
 import { Kind, MessageState, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 import { testSeams, useMux } from "./support/seams";
 
+let store: Store;
+
 const NOW = frozenClock();
 
 let engine: Engine | null = null;
 
 beforeEach(() => {
-  freshHome();
+  store = freshHome();
   useMux(new FakeMux());
 });
 
@@ -46,7 +48,7 @@ class FakeConnector implements Connector {
   }
 }
 
-function message(n: number): store.NewMessage {
+function message(n: number): NewMessage {
   return {
     // Channel is still core's closed list (github, slack, owner).
     channel: "slack",
@@ -64,6 +66,7 @@ describe("a plugin's connectors", () => {
   test("are attached at construction, started and stopped with the engine, and keyed by name", () => {
     const c = new FakeConnector();
     engine = new Engine({
+      store,
       seams: testSeams(),
       config: testConfig(),
       plugins: [{ name: "p", connectors: [c] }],
@@ -87,6 +90,7 @@ describe("a plugin's connectors", () => {
   test("are not started on the fixture day, and say so", () => {
     const c = new FakeConnector();
     engine = new Engine({
+      store,
       seams: testSeams(),
       config: testConfig(),
       offline: true,
@@ -104,6 +108,7 @@ describe("a plugin's connectors", () => {
     expect(
       () =>
         new Engine({
+          store,
           seams: testSeams(),
           config: testConfig(),
           plugins: [
@@ -119,6 +124,7 @@ describe("a plugin's connectors", () => {
   test("ingest inserts once; without triage the message waits untriaged", async () => {
     const c = new FakeConnector();
     engine = new Engine({
+      store,
       seams: testSeams(),
       config: testConfig(),
       offline: true,
@@ -139,7 +145,7 @@ describe("a plugin's triage", () => {
     const plugin: RikerPlugin = {
       name: "judge",
       triage: {
-        arrived: (m) => void arrived.push(m.id),
+        arrived: (_store, m) => void arrived.push(m.id),
         next: async () => {
           const due = store.dueMessages(NOW.toISOString())[0];
           if (!due || !store.claimMessage(due.id)) {
@@ -158,6 +164,7 @@ describe("a plugin's triage", () => {
     };
     const c = new FakeConnector();
     engine = new Engine({
+      store,
       seams: testSeams(),
       config: testConfig(),
       offline: true,
@@ -178,6 +185,7 @@ describe("a plugin's triage", () => {
     expect(
       () =>
         new Engine({
+          store,
           seams: testSeams(),
           config: testConfig(),
           plugins: [
@@ -190,6 +198,7 @@ describe("a plugin's triage", () => {
 
   test("without it, r says so", async () => {
     engine = new Engine({
+      store,
       seams: testSeams(),
       config: testConfig(),
       offline: true,
@@ -236,6 +245,7 @@ describe("a plugin's drafts and guards", () => {
 
   test("a draft goes out through the kind that made it, in its words", async () => {
     engine = new Engine({
+      store,
       seams: testSeams(),
       config: testConfig(),
       offline: true,
@@ -250,6 +260,7 @@ describe("a plugin's drafts and guards", () => {
 
   test("with no kind for its type, nothing goes and it says why", async () => {
     engine = new Engine({
+      store,
       seams: testSeams(),
       config: testConfig(),
       offline: true,
@@ -263,6 +274,7 @@ describe("a plugin's drafts and guards", () => {
     expect(
       () =>
         new Engine({
+          store,
           seams: testSeams(),
           config: testConfig(),
           offline: true,
@@ -276,6 +288,7 @@ describe("a plugin's drafts and guards", () => {
 
   test("a guard holds a move instead of running it", async () => {
     engine = new Engine({
+      store,
       seams: testSeams(),
       config: testConfig(),
       offline: true,
@@ -283,7 +296,7 @@ describe("a plugin's drafts and guards", () => {
         {
           name: "g",
           guards: [
-            (verb, _args, by) =>
+            (_store, verb, _args, by) =>
               by === "remote" && verb === "done" ? "held for a yes" : null,
           ],
         },
@@ -294,7 +307,7 @@ describe("a plugin's drafts and guards", () => {
       kind: Kind.general,
       channel: "owner",
     });
-    const ref = store.taskRef(t.id);
+    const ref = taskRef(t.id);
     expect(await engine.runMove("done", { task: ref }, "remote")).toEqual({
       ok: true,
       result: "held for a yes",
@@ -312,6 +325,7 @@ describe("a plugin's config", () => {
     expect(
       () =>
         new Engine({
+          store,
           seams: testSeams(),
           config: testConfig(),
           offline: true,
@@ -321,6 +335,7 @@ describe("a plugin's config", () => {
     expect(
       () =>
         new Engine({
+          store,
           seams: testSeams(),
           config: testConfig(),
           offline: true,

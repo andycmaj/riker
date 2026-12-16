@@ -20,7 +20,7 @@ import { unreadFeedback } from "@riker/core/feedback";
 import { pollGithub } from "@riker/github/ingest";
 import { prChip, prsByTask, type PrRef } from "@riker/core/pr";
 import { prBatchQuery, prPeople, readPrView } from "@riker/github/pr-status";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { Kind, PrChecks, PrReview, PrState } from "@riker/core/types";
 import {
   diffLines,
@@ -48,6 +48,8 @@ import {
 } from "@riker/core/test/support/helpers";
 import { advanceClock, frozenClock } from "@riker/core/test/support/clock";
 import { testSeams, useMux } from "@riker/core/test/support/seams";
+
+let store: Store;
 
 // The sim stamps each event with the clock: one second apart.
 frozenClock();
@@ -98,7 +100,7 @@ async function status(n: number) {
 }
 
 beforeEach(() => {
-  freshHome();
+  store = freshHome();
   useMux(new FakeMux());
   file = join(process.env.RIKER_HOME ?? "", "sim", "github.json");
 });
@@ -268,6 +270,7 @@ describe("the engine on the sim", () => {
     const s = simState({ work: { taskId: work.id, ...checkout.work } });
     const github = githubPlugin({ api: simApi(file), prs: simPrFetch(file) });
     const engine = new Engine({
+      store,
       seams: testSeams(),
       config: testConfig(),
       offline: true,
@@ -277,13 +280,13 @@ describe("the engine on the sim", () => {
       advanceClock(1000);
       const done = applyEvent(s, step.event);
       saveState(file, s);
-      linkOpened(s, done);
+      linkOpened(store, s, done);
       await github.connector.poll(true);
       await engine.triageInbox();
     }
-    const feedback = unreadFeedback(work.id);
+    const feedback = unreadFeedback(store, work.id);
     expect(feedback.map((m) => m.author)).toEqual(["alice", "alice"]);
-    const pr = prStatusOf(work.id);
+    const pr = prStatusOf(store, work.id);
     expect(pr?.state).toBe(PrState.merged);
     expect(prChip(pr!).text).toBe("#1 merged");
     expect(store.getTask(work.id)?.merged_at).not.toBeNull();
@@ -301,6 +304,7 @@ describe("the engine on the sim", () => {
     const s = simState({ work: { taskId: work.id, ...checkout.work } });
     const github = githubPlugin({ api: simApi(file), prs: simPrFetch(file) });
     new Engine({
+      store,
       seams: testSeams(),
       config: testConfig(),
       offline: true,
@@ -309,14 +313,14 @@ describe("the engine on the sim", () => {
     const step = async (e?: SimEvent) => {
       if (e) {
         advanceClock(1000);
-        linkOpened(s, applyEvent(s, e));
+        linkOpened(store, s, applyEvent(s, e));
       }
       saveState(file, s);
       await github.connector.poll(true);
       await Bun.sleep(5);
     };
     const key = `github:${SIM_REPO.toLowerCase()}#1`;
-    const waiting = () => prsByTask().feedback.get(work.id) ?? null;
+    const waiting = () => prsByTask(store).feedback.get(work.id) ?? null;
     // The first read watches the PR from then on.
     await step({ type: "pr-open", mine: true, reviewer: "alice" });
     expect(store.reviewsSince(key)).not.toBeNull();

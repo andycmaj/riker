@@ -7,7 +7,9 @@ import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import type { StartResult } from "@riker/core/driver";
-import * as store from "@riker/core/store";
+import { type Store, taskRef } from "@riker/core/store";
+
+let store: Store;
 
 const ID = 6; // CSV import fails on a BOM: a coding task in the demo
 
@@ -28,6 +30,7 @@ test("a start in flight shows on the rail and the Canvas, and s again is refused
   home = mkdtempSync(join(tmpdir(), "riker-agent-starting-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   const task = store.getTask(ID)!;
   const driver = engine.drivers.for(task);
   let starts = 0;
@@ -67,7 +70,7 @@ test("a start in flight shows on the rail and the Canvas, and s again is refused
   pressKeys(setup.mockInput, "a,s");
   await settle();
   // The toast wraps at its width: "RIKER-0006 is already" / "starting".
-  expect(setup.captureCharFrame()).toContain(`${store.taskRef(ID)} is already`);
+  expect(setup.captureCharFrame()).toContain(`${taskRef(ID)} is already`);
   expect(starts).toBe(1);
 
   letGo();

@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { db } from "../src/db";
 import { taskDetail } from "../src/lookup";
-import * as store from "../src/store";
+import { type Store, NOTES_PER_TASK } from "../src/store";
 import { Kind, NoteLabel, TaskStatus } from "../src/types";
 import { freshHome } from "./support/helpers";
+
+let store: Store;
 
 function task(title: string): number {
   return store.createTask({ title, kind: Kind.coding, channel: "owner" }).id;
@@ -18,14 +19,14 @@ function note(
 ): void {
   const row = store.addNote(`agent ${taskId ?? "home"}`, label, body, taskId);
   const at = new Date(Date.UTC(2026, 10, 21, 9, minute++)).toISOString();
-  db().run("UPDATE notes SET created_at = ? WHERE id = ?", [at, row.id]);
+  store.db.run("UPDATE notes SET created_at = ? WHERE id = ?", [at, row.id]);
 }
 
 const board = () => store.listNotes().map((n) => n.body);
 
 describe("the notes board", () => {
   beforeEach(() => {
-    freshHome();
+    store = freshHome();
     minute = 0;
   });
 
@@ -57,7 +58,7 @@ describe("the notes board", () => {
       "merged: working on",
       "merged: ready to push",
     ]);
-    const detail = taskDetail(store.getTask(merged)!);
+    const detail = taskDetail(store, store.getTask(merged)!);
     expect(detail).toContain("[ready to push]: merged: ready to push");
     expect(detail).toContain("[working on]: merged: working on");
   });
@@ -66,12 +67,12 @@ describe("the notes board", () => {
     const busy = task("Busy");
     const quiet = task("Quiet");
     note("quiet: one", quiet);
-    for (let i = 1; i <= store.NOTES_PER_TASK + 2; i++) {
+    for (let i = 1; i <= NOTES_PER_TASK + 2; i++) {
       note(`busy: ${i}`, busy);
     }
     note("home: one", null);
     note("home: two", null);
-    const n = store.NOTES_PER_TASK;
+    const n = NOTES_PER_TASK;
     expect(board()).toEqual([
       "home: two",
       "home: one",

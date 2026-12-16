@@ -20,7 +20,7 @@ import {
   type StreamAcc,
 } from "../src/brain";
 import { EdgeKind } from "../src/edges";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import {
   AgentState,
   Kind,
@@ -31,6 +31,8 @@ import {
 import { fakeBrain, freshHome, withLimit, config } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 import { testSeams } from "./support/seams";
+
+let store: Store;
 
 const NOW = frozenClock();
 
@@ -82,7 +84,9 @@ function slackTask(): number {
 }
 
 describe("general agent turns", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   test("a turn answers in three sections and sets up the reply on the thread it came from", async () => {
     const taskId = slackTask();
@@ -94,6 +98,7 @@ describe("general agent turns", () => {
       action: { kind: "reply", text: "42 seats." },
     }));
     const pool = new AgentPool({
+      store,
       seams: testSeams(),
       config: withLimit(4),
       drafts,
@@ -125,6 +130,7 @@ describe("general agent turns", () => {
       action: { kind: "reply", text: `draft ${++n}` },
     }));
     const pool = new AgentPool({
+      store,
       seams: testSeams(),
       config: withLimit(4),
       drafts,
@@ -146,11 +152,11 @@ describe("general agent turns", () => {
       next: "Which licence tier?",
       state: "asking",
     }));
-    await new AgentPool({ seams: testSeams(), config: withLimit(4) }).request(
-      taskId,
-      "x",
-      "owner",
-    );
+    await new AgentPool({
+      store,
+      seams: testSeams(),
+      config: withLimit(4),
+    }).request(taskId, "x", "owner");
     const task = store.getTask(taskId)!;
     expect(task.agent_state).toBe(AgentState.waiting);
     expect(task.agent_says).toBe("Which licence tier?");
@@ -159,7 +165,11 @@ describe("general agent turns", () => {
   test("riker-started turns queue past Agents at once; owner-started ones never wait", async () => {
     const ids = [slackTask(), slackTask(), slackTask()];
     fakeBrain(() => ({ about: "a", did: "b", next: "c", state: "done" }));
-    const pool = new AgentPool({ seams: testSeams(), config: withLimit(1) });
+    const pool = new AgentPool({
+      store,
+      seams: testSeams(),
+      config: withLimit(1),
+    });
     const first = pool.request(ids[0], "x", "riker");
     expect(pool.request(ids[1], "x", "riker")).toBeNull();
     expect(store.getTask(ids[1])!.agent_state).toBe(AgentState.queued);
@@ -169,7 +179,9 @@ describe("general agent turns", () => {
 });
 
 describe("coding agent", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   test("launch carries hooks, the brief and the task's env", () => {
     const t = store.createTask({
@@ -177,14 +189,14 @@ describe("coding agent", () => {
       kind: Kind.coding,
       channel: "owner",
     });
-    const launch = codingLaunch(config(), t);
+    const launch = codingLaunch(store, config(), t);
     expect(launch.argv[0]).toBe("claude");
     expect(launch.argv).toContain("--settings");
     expect(launch.env.RIKER_TASK_ID).toBe(String(t.id));
     const brief =
       launch.argv[launch.argv.indexOf("--append-system-prompt-file") + 1]!;
     expect(readFileSync(brief, "utf8")).toContain(
-      `## The task\n${store.taskRef(t.id)}: Fix export`,
+      `## The task\n${taskRef(t.id)}: Fix export`,
     );
     const hooks = hookSettings().hooks as Record<string, unknown>;
     expect(Object.keys(hooks)).toEqual([
@@ -207,7 +219,7 @@ describe("coding agent", () => {
       summary: "+ a changed line\n".repeat(10000),
     });
     const note = "look at the parser first ".repeat(400);
-    const launch = codingLaunch(config(), t, { note });
+    const launch = codingLaunch(store, config(), t, { note });
     expect(launch.argv.join(" ").length).toBeLessThan(4000);
     const brief =
       launch.argv[launch.argv.indexOf("--append-system-prompt-file") + 1]!;
@@ -220,14 +232,12 @@ describe("coding agent", () => {
     const first = launch.argv.at(-1)!;
     const file = /read (\S+) first/.exec(first)?.[1];
     expect(file && readFileSync(file, "utf8")).toBe(note);
-    expect(first.startsWith(`Work ${store.taskRef(t.id)}: Review #12.`)).toBe(
-      true,
-    );
+    expect(first.startsWith(`Work ${taskRef(t.id)}: Review #12.`)).toBe(true);
 
     // A short note is typed as it is; a resume says only the note.
-    const short = codingLaunch(config(), t, { note: "parser first" });
+    const short = codingLaunch(store, config(), t, { note: "parser first" });
     expect(short.argv.at(-1)).toContain("Note from the owner: parser first");
-    const resumed = codingLaunch(config(), t, { resume: "s-1", note });
+    const resumed = codingLaunch(store, config(), t, { resume: "s-1", note });
     expect(resumed.argv.at(-1)).toMatch(
       /^The owner left you a note too long to type here: read \S+ first\.$/,
     );
@@ -247,37 +257,43 @@ describe("coding agent", () => {
       startedBy: "riker",
     });
     const env = { taskId: t.id, sessionId: "s1" };
-    handleHook("prompt", {}, env);
+    handleHook(store, "prompt", {}, env);
     expect(store.getTask(t.id)!.agent_state).toBe(AgentState.working);
     handleHook(
+      store,
       "tool",
       { tool_name: "Edit", tool_input: { file_path: "src/export.ts" } },
       env,
     );
     expect(store.getSession("s1")!.last_tool).toBe("Edit src/export.ts");
-    handleHook("stop", {}, env);
+    handleHook(store, "stop", {}, env);
     expect(store.getTask(t.id)!.agent_state).toBe(AgentState.idle);
-    handleHook("prompt", {}, env);
+    handleHook(store, "prompt", {}, env);
     handleHook(
+      store,
       "stop",
       { last_assistant_message: "Tests pass.\n\nShall I merge it into main?" },
       env,
     );
     expect(store.getTask(t.id)!.agent_state).toBe(AgentState.waiting);
     expect(store.getTask(t.id)!.agent_says).toBe("Shall I merge it into main?");
-    handleDone(env, { summary: "Export keeps transfers; 14 tests green" });
+    handleDone(store, env, {
+      summary: "Export keeps transfers; 14 tests green",
+    });
     const task = store.getTask(t.id)!;
     expect(task.agent_state).toBe(AgentState.ready);
     // nobody asked from outside, Riker started it: done, and unread until read
     expect(task.status).toBe(TaskStatus.done);
     expect(task.unread_result).toBe(1);
-    handleHook("end", {}, env);
+    handleHook(store, "end", {}, env);
     expect(store.getTask(t.id)!.agent_state).toBe(AgentState.ready);
   });
 });
 
 describe("turn signals", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   function live() {
     const t = store.createTask({
@@ -297,9 +313,10 @@ describe("turn signals", () => {
 
   test("claude's idle notice changes nothing; a permission prompt waits on you", () => {
     const env = live();
-    handleHook("prompt", {}, env);
-    handleHook("stop", {}, env);
+    handleHook(store, "prompt", {}, env);
+    handleHook(store, "stop", {}, env);
     handleHook(
+      store,
       "notification",
       {
         message: "Claude is waiting for your input",
@@ -309,12 +326,14 @@ describe("turn signals", () => {
     );
     expect(store.getTask(env.taskId)!.agent_state).toBe(AgentState.idle);
     handleHook(
+      store,
       "notification",
       { message: "Claude is waiting for your input" },
       env,
     );
     expect(store.getTask(env.taskId)!.agent_state).toBe(AgentState.idle);
     handleHook(
+      store,
       "notification",
       { message: "Claude needs your permission to use Bash" },
       env,
@@ -343,7 +362,7 @@ describe("turn signals", () => {
         }),
       ].join("\n"),
     );
-    handleHook("stop", { transcript_path: path }, env);
+    handleHook(store, "stop", { transcript_path: path }, env);
     expect(store.getTask(env.taskId)!.agent_state).toBe(AgentState.waiting);
   });
 
@@ -355,14 +374,16 @@ describe("turn signals", () => {
 
   test("a session end says why", () => {
     const env = live();
-    handleHook("end", { reason: "prompt_input_exit" }, env);
+    handleHook(store, "end", { reason: "prompt_input_exit" }, env);
     expect(store.getTask(env.taskId)!.agent_state).toBe(AgentState.stopped);
     expect(store.getSession("s1")!.end_reason).toBe("claude exited");
   });
 });
 
 describe("artifact links", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   const linked = (taskId: number) =>
     store.linksForTask(taskId).map((l) => [l.title, l.url]);
@@ -388,7 +409,7 @@ describe("artifact links", () => {
       tool_response:
         "Published https://claude.ai/code/artifact/0b7c-41aa. This session now watches it.",
     };
-    handleHook("made", publish, env);
+    handleHook(store, "made", publish, env);
     expect(linked(t.id)).toEqual([
       ["release-notes", "https://claude.ai/code/artifact/0b7c-41aa"],
     ]);
@@ -401,12 +422,13 @@ describe("artifact links", () => {
       "you",
       "Release notes",
     );
-    handleHook("made", publish, env);
+    handleHook(store, "made", publish, env);
     expect(linked(t.id)).toEqual([
       ["Release notes", "https://claude.ai/code/artifact/0b7c-41aa"],
     ]);
 
     handleHook(
+      store,
       "made",
       {
         tool_name: "mcp__claude_ai_Claude_Docs__batch",

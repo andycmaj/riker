@@ -9,8 +9,10 @@ import { setGuideTool } from "@riker/code-review-plannotator/guide";
 import { bigRepo } from "@riker/code-review-plannotator/test/support/repo";
 import { BrainError, type Brain, type BrainResult } from "@riker/core/brain";
 import { isRunning } from "@riker/core/action-runs";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { TurnRole } from "@riker/core/types";
+
+let store: Store;
 
 const ID = 6; // CSV import fails on a BOM: a coding task in the demo
 
@@ -39,6 +41,7 @@ test("a,x on a task cancels the guide running there", async () => {
     throw new BrainError("stopped");
   };
   const engine = installFixture("demo", { brain });
+  store = engine.store;
   store.updateTask(ID, { worktree: bigRepo(1) });
 
   setGuideTool({

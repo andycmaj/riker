@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { linkPr } from "@riker/core/feedback";
 import { prChip, prLine, prQueueWord } from "@riker/core/pr";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import type { Tone } from "@riker/core/lanes";
 import { Kind, type PrStatusRow } from "@riker/core/types";
 import { freshHome, prStatusOf } from "@riker/core/test/support/helpers";
@@ -19,7 +19,11 @@ import {
   type PrFetch,
 } from "../src/pr-status";
 
-beforeEach(() => freshHome());
+let store: Store;
+
+beforeEach(() => {
+  store = freshHome();
+});
 
 function issueTask(threadKey = "github:acme/ledger#214") {
   return store.createTask({
@@ -121,7 +125,7 @@ function byUrl(
 
 function prTask(n: number) {
   const t = issueTask(`github:acme/ledger#${1000 + n}`);
-  linkPr(t.id, `https://github.com/acme/ledger/pull/${n}`);
+  linkPr(store, t.id, `https://github.com/acme/ledger/pull/${n}`);
   return t;
 }
 
@@ -129,9 +133,9 @@ describe("refreshing", () => {
   test("stores what gh said, and only tasks with a PR ask", async () => {
     const t = issueTask();
     issueTask("github:acme/ledger#300");
-    linkPr(t.id, "https://github.com/acme/ledger/pull/230");
+    linkPr(store, t.id, "https://github.com/acme/ledger/pull/230");
     const asked: string[] = [];
-    const r = await refreshPrStatuses({
+    const r = await refreshPrStatuses(store, {
       fetch: byUrl(async (url) => {
         asked.push(url);
         return {
@@ -143,7 +147,7 @@ describe("refreshing", () => {
     });
     expect(r).toMatchObject({ asked: 1, ok: 1, failed: 0 });
     expect(asked).toEqual(["https://github.com/acme/ledger/pull/230"]);
-    expect(prStatusOf(t.id)).toMatchObject({
+    expect(prStatusOf(store, t.id)).toMatchObject({
       number: 230,
       state: "open",
       review: "approved",
@@ -154,10 +158,10 @@ describe("refreshing", () => {
 
   test("reads every PR a task works on, each into its own row, once", async () => {
     const t = issueTask();
-    linkPr(t.id, "https://github.com/acme/ledger/pull/230");
-    linkPr(t.id, "https://github.com/acme/api/pull/7");
+    linkPr(store, t.id, "https://github.com/acme/ledger/pull/230");
+    linkPr(store, t.id, "https://github.com/acme/api/pull/7");
     const asked: string[] = [];
-    const r = await refreshPrStatuses({
+    const r = await refreshPrStatuses(store, {
       fetch: byUrl(async (url) => {
         asked.push(url);
         return {
@@ -175,7 +179,7 @@ describe("refreshing", () => {
     expect(store.prStatus("github:acme/api#7")?.state).toBe("merged");
     // A merged PR is not read again.
     asked.length = 0;
-    await refreshPrStatuses({
+    await refreshPrStatuses(store, {
       fetch: byUrl(async (url) => {
         asked.push(url);
         return { state: "OPEN", statusCheckRollup: [] };
@@ -186,21 +190,21 @@ describe("refreshing", () => {
 
   test("keeps the branch a PR merges into, and a failed read keeps the last one", async () => {
     const t = issueTask();
-    linkPr(t.id, "https://github.com/acme/ledger/pull/230");
-    await refreshPrStatuses({
+    linkPr(store, t.id, "https://github.com/acme/ledger/pull/230");
+    await refreshPrStatuses(store, {
       fetch: byUrl(async () => ({
         state: "OPEN",
         baseRefName: "stack-2-parser",
         statusCheckRollup: [],
       })),
     });
-    expect(prStatusOf(t.id)?.base).toBe("stack-2-parser");
-    await refreshPrStatuses({
+    expect(prStatusOf(store, t.id)?.base).toBe("stack-2-parser");
+    await refreshPrStatuses(store, {
       fetch: byUrl(async () => {
         throw new Error("HTTP 502");
       }),
     });
-    expect(prStatusOf(t.id)).toMatchObject({
+    expect(prStatusOf(store, t.id)).toMatchObject({
       base: "stack-2-parser",
       error: "HTTP 502",
     });
@@ -208,13 +212,14 @@ describe("refreshing", () => {
 
   test("a merged PR is not asked again; a failing one keeps being asked", async () => {
     const t = issueTask();
-    linkPr(t.id, "https://github.com/acme/ledger/pull/230");
+    linkPr(store, t.id, "https://github.com/acme/ledger/pull/230");
     await refreshPrStatus(
+      store,
       store.getTask(t.id)!,
       byUrl(async () => ({ state: "MERGED" })),
     );
     let asked = 0;
-    await refreshPrStatuses({
+    await refreshPrStatuses(store, {
       fetch: byUrl(async () => {
         asked++;
         return { state: "MERGED" };
@@ -225,14 +230,15 @@ describe("refreshing", () => {
 
   test("an unchanged read does not wake the TUI", async () => {
     const t = issueTask();
-    linkPr(t.id, "https://github.com/acme/ledger/pull/230");
+    linkPr(store, t.id, "https://github.com/acme/ledger/pull/230");
     const same = byUrl(async () => ({ state: "OPEN" }));
-    await refreshPrStatus(store.getTask(t.id)!, same);
+    await refreshPrStatus(store, store.getTask(t.id)!, same);
     let woke = 0;
     const off = store.onChange(() => woke++);
-    await refreshPrStatus(store.getTask(t.id)!, same);
+    await refreshPrStatus(store, store.getTask(t.id)!, same);
     expect(woke).toBe(0);
     await refreshPrStatus(
+      store,
       store.getTask(t.id)!,
       byUrl(async () => ({ state: "CLOSED" })),
     );
@@ -243,7 +249,7 @@ describe("refreshing", () => {
   test("a gh failure on one PR does not stop the rest", async () => {
     const a = prTask(1);
     const b = prTask(2);
-    const r = await refreshPrStatuses({
+    const r = await refreshPrStatuses(store, {
       fetch: byUrl(async (url) => {
         if (url.endsWith("/1")) {
           throw new Error("no auth");
@@ -252,8 +258,8 @@ describe("refreshing", () => {
       }),
     });
     expect(r).toMatchObject({ ok: 1, failed: 1, error: "no auth" });
-    expect(prStatusOf(b.id)?.number).toBe(2);
-    expect(prStatusOf(a.id)).toBeNull();
+    expect(prStatusOf(store, b.id)?.number).toBe(2);
+    expect(prStatusOf(store, a.id)).toBeNull();
   });
 
   test("a batch per call, not one call each, a wave of them at once", async () => {
@@ -265,7 +271,7 @@ describe("refreshing", () => {
     let inFlight = 0;
     let most = 0;
     const read = byUrl(async () => ({ state: "OPEN" }), null, calls);
-    const r = await refreshPrStatuses({
+    const r = await refreshPrStatuses(store, {
       fetch: async (prs) => {
         inFlight++;
         most = Math.max(most, inFlight);
@@ -282,11 +288,11 @@ describe("refreshing", () => {
 
   test("a failed read says so, and marks the old read stale", async () => {
     const t = prTask(7);
-    await refreshPrStatuses({
+    await refreshPrStatuses(store, {
       fetch: byUrl(async () => ({ state: "OPEN", reviewDecision: "APPROVED" })),
     });
-    expect(prChip(prStatusOf(t.id)!).text).toBe("#7 ✓ approved");
-    const r = await refreshPrStatuses({
+    expect(prChip(prStatusOf(store, t.id)!).text).toBe("#7 ✓ approved");
+    const r = await refreshPrStatuses(store, {
       fetch: async () => {
         throw new Error(
           "HTTP 502: Bad Gateway (https://api.github.com/graphql)",
@@ -295,7 +301,7 @@ describe("refreshing", () => {
     });
     expect(r).toMatchObject({ asked: 1, ok: 0, failed: 1, limited: null });
     expect(r.error).toContain("502");
-    const row = prStatusOf(t.id)!;
+    const row = prStatusOf(store, t.id)!;
     expect(row.review).toBe("approved");
     expect(row.error).toContain("502");
     expect(prChip(row)).toEqual({
@@ -303,8 +309,10 @@ describe("refreshing", () => {
       tone: "muted",
     });
     expect(prLine(row)).toContain("stale, last read failed: HTTP 502");
-    await refreshPrStatuses({ fetch: byUrl(async () => ({ state: "OPEN" })) });
-    expect(prStatusOf(t.id)!.error).toBeNull();
+    await refreshPrStatuses(store, {
+      fetch: byUrl(async () => ({ state: "OPEN" })),
+    });
+    expect(prStatusOf(store, t.id)!.error).toBeNull();
   });
 
   test("a rate limit stops the round: no more calls after its wave", async () => {
@@ -313,7 +321,7 @@ describe("refreshing", () => {
       prTask(i);
     }
     let calls = 0;
-    const r = await refreshPrStatuses({
+    const r = await refreshPrStatuses(store, {
       fetch: async () => {
         calls++;
         throw new Error(
@@ -333,7 +341,7 @@ describe("refreshing", () => {
     }
     const calls: string[][] = [];
     const budget = { remaining: 40, resetAt: "2026-11-16T18:00:00Z" };
-    const r = await refreshPrStatuses({
+    const r = await refreshPrStatuses(store, {
       fetch: byUrl(async () => ({ state: "OPEN" }), budget, calls),
       reserve: 100,
     });
@@ -357,14 +365,14 @@ describe("refreshing", () => {
       }
       return { state: "OPEN" };
     });
-    await refreshPrStatuses({ fetch, gate });
+    await refreshPrStatuses(store, { fetch, gate });
     asked.length = 0;
-    const r = await refreshPrStatuses({ fetch, gate });
+    const r = await refreshPrStatuses(store, { fetch, gate });
     expect(asked).toEqual(["https://github.com/acme/ledger/pull/2"]);
     expect(r.skipped).toBe(1);
     t += 2 * 60_000 + 1;
     asked.length = 0;
-    await refreshPrStatuses({ fetch, gate });
+    await refreshPrStatuses(store, { fetch, gate });
     expect(asked).toHaveLength(2);
   });
 });
@@ -672,7 +680,7 @@ describe("the merge status ladder, from GitHub's answer", () => {
         const batch = readPrBatch([ref], { data: { p0: { pullRequest: pr } } });
         return batch.views.get(ref.url) as GhPrView;
       });
-    await refreshPrStatuses({
+    await refreshPrStatuses(store, {
       fetch: fetch(
         node({
           isInMergeQueue: true,
@@ -680,20 +688,20 @@ describe("the merge status ladder, from GitHub's answer", () => {
         }),
       ),
     });
-    expect(prStatusOf(t.id)).toMatchObject({
+    expect(prStatusOf(store, t.id)).toMatchObject({
       queue: "queued",
       queue_position: 1,
     });
     let woke = 0;
     const off = store.onChange(() => woke++);
-    await refreshPrStatuses({
+    await refreshPrStatuses(store, {
       fetch: fetch(
         node(removed("2026-11-18T11:00:00Z", "Failed status checks")),
       ),
     });
     off();
     expect(woke).toBe(1);
-    expect(prStatusOf(t.id)).toMatchObject({
+    expect(prStatusOf(store, t.id)).toMatchObject({
       queue: "removed",
       queue_position: null,
       queue_reason: "Failed status checks",
@@ -756,7 +764,7 @@ describe("reviews on the owner's PRs", () => {
 
   function workTask() {
     const t = issueTask();
-    linkPr(t.id, PR);
+    linkPr(store, t.id, PR);
     return t;
   }
 
@@ -768,12 +776,12 @@ describe("reviews on the owner's PRs", () => {
   test("the first read only marks where a PR's reviews start; later ones make nodes", async () => {
     workTask();
     const fetch = answer([review(1, "octo")], [thread(1)]);
-    await refreshPrStatuses({ fetch, watch });
+    await refreshPrStatuses(store, { fetch, watch });
     expect(store.reviewsSince(KEY)).not.toBeNull();
     expect(store.reviewsOfPr(KEY)).toEqual([]);
     // Watched from long ago: the review is newer, so it is a node now.
     store.setReviewsSince(KEY, T0);
-    await refreshPrStatuses({ fetch, watch });
+    await refreshPrStatuses(store, { fetch, watch });
     expect(store.reviewsOfPr(KEY)).toMatchObject([
       {
         key: `${KEY}/review/1`,
@@ -792,11 +800,11 @@ describe("reviews on the owner's PRs", () => {
   test("a resolved thread handles its review on the next read", async () => {
     workTask();
     store.setReviewsSince(KEY, T0);
-    await refreshPrStatuses({
+    await refreshPrStatuses(store, {
       fetch: answer([review(1, "octo")], [thread(1)]),
       watch,
     });
-    await refreshPrStatuses({
+    await refreshPrStatuses(store, {
       fetch: answer([review(1, "octo")], [thread(1, true)]),
       watch,
     });
@@ -809,7 +817,7 @@ describe("reviews on the owner's PRs", () => {
   test("the owner's and CI bots' reviews make none; a PR it only reviews is not watched", async () => {
     workTask();
     store.setReviewsSince(KEY, T0);
-    await refreshPrStatuses({
+    await refreshPrStatuses(store, {
       fetch: answer([
         review(1, "me"),
         review(2, "github-actions", {
@@ -833,7 +841,13 @@ describe("reviews on the owner's PRs", () => {
     });
     store.addEdge(asked.id, "reviews", other, "triage");
     store.setReviewsSince("github:acme/ledger#231", T0);
-    await refreshPrStatus(asked, answer([review(4, "octo")]), undefined, watch);
+    await refreshPrStatus(
+      store,
+      asked,
+      answer([review(4, "octo")]),
+      undefined,
+      watch,
+    );
     expect(store.reviewsOfPr("github:acme/ledger#231")).toEqual([]);
   });
 });

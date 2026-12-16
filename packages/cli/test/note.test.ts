@@ -5,9 +5,9 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openDb, bindDb } from "@riker/core/db";
+import { openDb } from "@riker/core/db";
 import { paths } from "@riker/core/paths";
-import * as store from "@riker/core/store";
+import { makeStore, type Store } from "@riker/core/store";
 
 const TOOLS = join(import.meta.dir, "../src/riker-tools.ts");
 
@@ -30,8 +30,12 @@ function run(home: string, args: string[], stdin?: string) {
 
 function notes(home: string) {
   process.env.RIKER_HOME = home;
-  bindDb(openDb(paths.db()));
-  return store.listNotes(10).map((n) => ({ label: n.label, body: n.body }));
+  const db = openDb(paths.db());
+  const out = makeStore(db)
+    .listNotes(10)
+    .map((n) => ({ label: n.label, body: n.body }));
+  db.close();
+  return out;
 }
 
 const tricky = `ready: "quoted", $HOME and \`ticks\`\nsecond line`;
@@ -89,11 +93,12 @@ describe("riker-tools move note --file", () => {
       },
     );
     process.env.RIKER_HOME = home;
-    let queued: ReturnType<typeof store.pendingMoves>[number] | undefined;
+    let store: Store | undefined;
+    let queued: ReturnType<Store["pendingMoves"]>[number] | undefined;
     for (let i = 0; i < 200 && !queued; i++) {
       await Bun.sleep(50);
       try {
-        bindDb(openDb(paths.db()));
+        store ??= makeStore(openDb(paths.db()));
         queued = store.pendingMoves()[0];
       } catch {
         // riker-tools has not made the database yet.
@@ -104,7 +109,7 @@ describe("riker-tools move note --file", () => {
       task: "RIKER-0310",
       text: tricky,
     });
-    store.abandonMove(queued!.id, "the test is not Riker");
+    store!.abandonMove(queued!.id, "the test is not Riker");
     expect(await proc.exited).toBe(1);
   }, 30_000);
 

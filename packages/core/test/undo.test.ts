@@ -1,9 +1,8 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { db } from "../src/db";
 import { Engine } from "../src/engine";
 import { HELD_FOR_START } from "../src/lifecycle";
 import { localDay } from "../src/rail";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import { UndoStack } from "../src/undo";
 import {
   AgentState,
@@ -19,20 +18,22 @@ import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 import { testSeams, useMux } from "./support/seams";
 
+let store: Store;
+
 const NOW = frozenClock();
 
 let engine: Engine;
 let fake: FakeMux;
 
 beforeEach(() => {
-  freshHome({ repos: {} });
+  store = freshHome({ repos: {} });
   fakeBrain(() => null);
   fake = new FakeMux();
   useMux(fake);
-  engine = new Engine({ seams: testSeams(), config: testConfig() });
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
 });
 
-const ref = store.taskRef;
+const ref = taskRef;
 const undo = () => engine.desk.undo();
 const task = (title = "Fix the build", kind: Kind = Kind.general) =>
   engine.desk.newTask(title, kind);
@@ -291,9 +292,9 @@ describe("ctrl+z undoes the last move", () => {
     engine.desk.setPriority(t.id, Priority.urgent);
     // Nothing in Riker deletes a task row; a raw delete stands in, past the
     // rows that point at it.
-    db().run("PRAGMA foreign_keys = OFF");
-    db().run("DELETE FROM tasks WHERE id = ?", [t.id]);
-    db().run("PRAGMA foreign_keys = ON");
+    store.db.run("PRAGMA foreign_keys = OFF");
+    store.db.run("DELETE FROM tasks WHERE id = ?", [t.id]);
+    store.db.run("PRAGMA foreign_keys = ON");
     expect(await undo()).toEqual({
       ok: false,
       text: `Can't undo priority ${ref(t.id)}: ${ref(t.id)} is gone`,
@@ -350,7 +351,9 @@ describe("ignore and reopen (AUG-0186)", () => {
     return m.id;
   };
   const corrections = () =>
-    db().query("SELECT COUNT(*) AS n FROM corrections").get() as { n: number };
+    store.db.query("SELECT COUNT(*) AS n FROM corrections").get() as {
+      n: number;
+    };
 
   test("ignore drops it, says who on the task, learns nothing, and ctrl+z takes all of it back", async () => {
     const t = task("Look at the flaky test");
@@ -421,7 +424,7 @@ describe("ignore and reopen (AUG-0186)", () => {
     expect(store.turnsForTask(t.id).at(-1)?.body).toBe(
       "Reopened by assistant (was dropped)",
     );
-    const events = db()
+    const events = store.db
       .query(
         "SELECT kind, detail FROM task_events WHERE task_id = ? ORDER BY id",
       )

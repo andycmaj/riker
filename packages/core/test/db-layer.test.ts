@@ -1,22 +1,15 @@
-// The store's handle is bound by whoever owns the database, never opened by
-// reaching for it: the Db layer opens, migrates and closes riker.db for its
-// scope, a plain entry point opens it on its first store call, and the
+// A store is made over one database by whoever owns it and handed down:
+// two stores keep their own rows and their own listeners, the Db layer
+// opens, migrates and closes riker.db and makes the store over it, and the
 // store's calls stay synchronous inside Effect (Db.useSync, Db.batch).
 
 import { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { Effect, Exit, Layer } from "effect";
-import {
-  bindDb,
-  db,
-  NoDatabase,
-  openDb,
-  openHomeDb,
-  SCHEMA_KEY,
-  SCHEMA_VERSION,
-} from "../src/db";
+import { openDb, SCHEMA_KEY, SCHEMA_VERSION } from "../src/db";
+import { inTmux } from "../src/driver";
+import { Engine as RikerEngine } from "../src/engine";
 import {
   Brain,
   Config,
@@ -29,17 +22,17 @@ import {
   Sender,
   StraySource,
 } from "../src/engine-layer";
-import { paths } from "../src/paths";
-import * as store from "../src/store";
+import { makeStore, type Store } from "../src/store";
 import { Channel, Kind } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
 import { testSeams } from "./support/seams";
 
+let store: Store;
 let file: string;
 
 beforeEach(() => {
-  freshHome();
+  store = freshHome();
   file = join(process.env.RIKER_HOME!, "scoped.db");
 });
 
@@ -53,80 +46,91 @@ function isClosed(handle: Database): boolean {
   }
 }
 
-// A process that binds no database, as one whose entry point forgot to.
-const UNBOUND = `
-import * as store from "${join(import.meta.dir, "../src/store.ts")}";
-try {
-  store.homeTask();
-  console.log("read");
-} catch (err) {
-  console.log(err.constructor.name);
-}
-`;
+const owned = (s: Store) =>
+  s.createTask({ title: "Mine", kind: Kind.general, channel: Channel.owner });
 
-describe("the store's handle", () => {
-  test("with nothing bound, a store call throws NoDatabase and opens no riker.db", async () => {
-    const proc = Bun.spawn(["bun", "-e", UNBOUND], {
-      env: { ...process.env, RIKER_HOME: process.env.RIKER_HOME },
-      stdout: "pipe",
+describe("a store", () => {
+  test("reads and writes only its own database", () => {
+    const other = makeStore(openDb(":memory:"));
+    const task = owned(store);
+    expect(store.getTask(task.id)?.title).toBe("Mine");
+    expect(other.listTasks()).toEqual([]);
+    other.db.close();
+  });
+
+  test("wakes only its own listeners", () => {
+    const other = makeStore(openDb(":memory:"));
+    let mine = 0;
+    let theirs = 0;
+    store.onChange(() => mine++);
+    other.onChange(() => theirs++);
+    owned(store);
+    expect(mine).toBeGreaterThan(0);
+    expect(theirs).toBe(0);
+    other.db.close();
+  });
+
+  test("batches only its own writes into one notification", () => {
+    const other = makeStore(openDb(":memory:"));
+    let theirs = 0;
+    other.onChange(() => theirs++);
+    store.batch(() => {
+      owned(store);
+      owned(other);
+      expect(theirs).toBe(1);
     });
-    const out = (await new Response(proc.stdout).text()).trim();
-    expect(await proc.exited).toBe(0);
-    expect(out).toBe(NoDatabase.name);
-    expect(existsSync(paths.db())).toBe(false);
+    other.db.close();
   });
 
-  test("a binding puts back the one it covered", () => {
-    const was = db();
-    const mine = openDb(":memory:");
-    const unbind = bindDb(mine);
-    expect(db()).toBe(mine);
-    unbind();
-    expect(db()).toBe(was);
+  test("two engines on two stores share no rows and wake no one else's views", () => {
+    const other = makeStore(openDb(":memory:"));
+    const make = (s: Store) =>
+      new RikerEngine({
+        store: s,
+        seams: testSeams(),
+        config: testConfig(),
+        offline: true,
+      });
+    const a = make(store);
+    const b = make(other);
+    let woken = 0;
+    b.store.onChange(() => woken++);
+    const task = a.desk.newTask("On a", Kind.general);
+    expect(a.store.getTask(task.id)?.title).toBe("On a");
+    expect(b.store.listTasks()).toEqual([]);
+    expect(woken).toBe(0);
+    other.db.close();
   });
 
-  test("openHomeDb opens on the first store call, and its close closes it", () => {
-    const was = db();
-    const close = openHomeDb(file);
-    expect(existsSync(file)).toBe(false);
-    store.homeTask();
-    expect(existsSync(file)).toBe(true);
-    const handle = db();
-    expect(handle.filename).toBe(file);
-    close();
-    expect(isClosed(handle)).toBe(true);
-    expect(db()).toBe(was);
+  test("is a parameter: a function called without one does not type-check", () => {
+    const task = owned(store);
+    // @ts-expect-error: inTmux takes the store first
+    const call = () => inTmux(task);
+    expect(call).toBeDefined();
+    expect(inTmux(store, task)).toBe(false);
   });
 });
 
 describe("the Db layer", () => {
-  test("opens and migrates the file, binds it for its scope and closes it after", async () => {
-    const was = db();
+  test("opens and migrates the file, makes the store over it and closes it after", async () => {
     const inScope = await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const handle = yield* Db;
-          const task = yield* Db.useSync(() =>
-            store.createTask({
-              title: "Scoped",
-              kind: Kind.general,
-              channel: Channel.owner,
-            }),
-          );
-          expect(db()).toBe(handle);
-          expect(handle.filename).toBe(file);
-          return { handle, id: task.id };
+          const scoped = yield* Db;
+          const task = yield* Db.useSync(owned);
+          expect(scoped.db.filename).toBe(file);
+          expect(store.getTask(task.id)).toBeNull();
+          return { scoped, id: task.id };
         }).pipe(Effect.provide(Db.open(file))),
       ),
     );
-    expect(isClosed(inScope.handle)).toBe(true);
-    expect(db()).toBe(was);
+    expect(isClosed(inScope.scoped.db)).toBe(true);
 
     const reopened = openDb(file);
     const row = reopened
       .query("SELECT title FROM tasks WHERE id = ?")
       .get(inScope.id) as { title: string } | null;
-    expect(row?.title).toBe("Scoped");
+    expect(row?.title).toBe("Mine");
     reopened.close();
   });
 
@@ -145,21 +149,17 @@ describe("the Db layer", () => {
     );
   });
 
-  test("a stand-in is bound for its scope and left open", async () => {
-    const was = db();
-    const mine = openDb(file);
+  test("a store the caller made is the one it gives, left open", async () => {
+    const mine = makeStore(openDb(file));
     const seen = await Effect.runPromise(
-      Effect.scoped(
-        Db.useSync(() => db()).pipe(Effect.provide(Db.layer(mine))),
-      ),
+      Effect.scoped(Db.useSync((s) => s).pipe(Effect.provide(Db.layer(mine)))),
     );
     expect(seen).toBe(mine);
-    expect(db()).toBe(was);
-    expect(isClosed(mine)).toBe(false);
-    mine.close();
+    expect(isClosed(mine.db)).toBe(false);
+    mine.db.close();
   });
 
-  test("closes after the engine stops, never under it", async () => {
+  test("hands the engine its store and closes it after the engine stops", async () => {
     const closedAt: string[] = [];
     const seams = Layer.mergeAll(
       Config.layer(testConfig()),
@@ -169,16 +169,18 @@ describe("the Db layer", () => {
       Embedder.layer(testSeams().embedder),
       StraySource.layer(testSeams().strays),
     );
-    const handle = await Effect.runPromise(
+    const scoped = await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
           const { engine } = yield* Engine;
+          const given = yield* Db;
+          expect(engine.store).toBe(given);
           const stop = engine.stop.bind(engine);
           engine.stop = () => {
-            closedAt.push(isClosed(db()) ? "closed" : "open");
+            closedAt.push(isClosed(given.db) ? "closed" : "open");
             stop();
           };
-          return yield* Db;
+          return given;
         }).pipe(
           Effect.provide(
             engineLayer({ offline: true }).pipe(
@@ -189,35 +191,35 @@ describe("the Db layer", () => {
       ),
     );
     expect(closedAt).toEqual(["open"]);
-    expect(isClosed(handle)).toBe(true);
+    expect(isClosed(scoped.db)).toBe(true);
   });
 });
 
 describe("Db.batch", () => {
   test("runs its reads and writes as one transaction", async () => {
     const id = await Effect.runPromise(
-      Db.batch(() => {
-        const task = store.createTask({
+      Db.batch((s) => {
+        const task = s.createTask({
           title: "One",
           kind: Kind.general,
           channel: Channel.owner,
         });
-        store.updateTask(task.id, { title: "Two" });
+        s.updateTask(task.id, { title: "Two" });
         return task.id;
-      }).pipe(Effect.provide(Db.layer(db()))),
+      }).pipe(Effect.provide(Db.layer(store))),
     );
     expect(store.getTask(id)?.title).toBe("Two");
   });
 
   test("fails with DbLocked while another connection holds the write lock", async () => {
-    const mine = openDb(file);
-    mine.exec("PRAGMA busy_timeout = 0");
+    const mine = makeStore(openDb(file));
+    mine.db.exec("PRAGMA busy_timeout = 0");
     const other = new Database(file);
     other.exec("BEGIN IMMEDIATE");
     try {
       const got = await Effect.runPromise(
-        Db.batch(() =>
-          store.createTask({
+        Db.batch((s) =>
+          s.createTask({
             title: "x",
             kind: Kind.general,
             channel: Channel.owner,
@@ -234,7 +236,7 @@ describe("Db.batch", () => {
     } finally {
       other.exec("ROLLBACK");
       other.close();
-      mine.close();
+      mine.db.close();
     }
   });
 
@@ -242,7 +244,7 @@ describe("Db.batch", () => {
     const exit = await Effect.runPromiseExit(
       Db.batch(() => {
         throw new Error("not a lock");
-      }).pipe(Effect.provide(Db.layer(db()))),
+      }).pipe(Effect.provide(Db.layer(store))),
     );
     expect(Exit.isFailure(exit)).toBe(true);
     expect(String(Exit.isFailure(exit) ? exit.cause : "")).toContain(

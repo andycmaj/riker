@@ -8,9 +8,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
-import * as store from "@riker/core/store";
+import { type Store, taskRef } from "@riker/core/store";
 import { TaskStatus } from "@riker/core/types";
 import { installFixture } from "@riker/fixtures/demo";
+
+let store: Store;
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -25,6 +27,7 @@ async function boot() {
   home = mkdtempSync(join(tmpdir(), "riker-done-unmerged-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   const setup = await testRender(() => <App engine={engine} />, {
     width: 160,
     height: 45,
@@ -64,7 +67,7 @@ test("d on a task whose PR is open asks; Enter keeps it open", async () => {
   const retry = taskTitled("Retry webhook deliveries");
   await goTo("retry webhook");
   await press("t,d");
-  expect(frame()).toContain(`Mark ${store.taskRef(retry.id)} done?`);
+  expect(frame()).toContain(`Mark ${taskRef(retry.id)} done?`);
   expect(frame()).toContain(`PR #91 is open, not merged. ${ASK}`);
   expect(frame()).toContain("No, keep it open");
   await enter();

@@ -1,3 +1,4 @@
+import type { Store } from "@riker/core/store";
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,6 +8,8 @@ import { envName, LEGACY } from "@riker/core/brand";
 import { defaultHome } from "@riker/core/paths";
 import { config, freshHome } from "@riker/core/test/support/helpers";
 import { demoHome, seedDemo } from "../src/demo";
+
+let store: Store;
 
 describe("demo home", () => {
   test("a home you named is the demo's", () => {
@@ -78,11 +81,11 @@ describe("a demo run's home", () => {
 
 describe("the demo day's Inbox", () => {
   test("outlives the start's expiry sweep", () => {
-    freshHome();
-    seedDemo();
-    const before = inboxRows().length;
+    store = freshHome();
+    seedDemo(store);
+    const before = inboxRows(store).length;
     expect(before).toBeGreaterThan(0);
-    expect(expireInbox(config())).toEqual({ messages: 0, ideas: 0 });
-    expect(inboxRows().filter((r) => !r.archived)).toHaveLength(before);
+    expect(expireInbox(store, config())).toEqual({ messages: 0, ideas: 0 });
+    expect(inboxRows(store).filter((r) => !r.archived)).toHaveLength(before);
   });
 });

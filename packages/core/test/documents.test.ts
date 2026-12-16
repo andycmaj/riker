@@ -21,14 +21,18 @@ import { linkTarget, urlsIn } from "../src/links";
 import { paths } from "../src/paths";
 import { EdgeKind } from "../src/edges";
 import { maybePr, parseSubject, projectNode, taskNode } from "../src/subjects";
-import * as store from "../src/store";
+import { type Store, type DocumentSources, taskRef } from "../src/store";
 import { Kind, NoteLabel, TurnRole, Verdict } from "../src/types";
 import { freshHome } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 
+let store: Store;
+
 const NOW = frozenClock();
 
-beforeEach(() => freshHome());
+beforeEach(() => {
+  store = freshHome();
+});
 
 interface FixtureTask {
   id: number;
@@ -45,7 +49,7 @@ interface FixtureLink {
   created_at: string;
 }
 
-type Edge = store.DocumentSources["edges"][number];
+type Edge = DocumentSources["edges"][number];
 
 function edge(
   from: string,
@@ -75,13 +79,13 @@ function edge(
 
 // What is stored, as the edges a task's URL, threads and links make.
 function sources(
-  patch: Partial<Omit<store.DocumentSources, "edges" | "tasks">> & {
+  patch: Partial<Omit<DocumentSources, "edges" | "tasks">> & {
     tasks?: FixtureTask[];
     taskLinks?: (FixtureLink & { task_id: number })[];
     projectLinks?: (FixtureLink & { project_id: number })[];
     threads?: { task_id: number; thread_key: string; linked_at: string }[];
   } = {},
-): store.DocumentSources {
+): DocumentSources {
   const tasks = patch.tasks ?? [
     {
       id: 10,
@@ -486,7 +490,7 @@ describe("from the store", () => {
       task.id,
       EdgeKind.refs,
       proof,
-      `agent ${store.taskRef(task.id)}`,
+      `agent ${taskRef(task.id)}`,
       "Proof",
     );
     store.addProjectEdge(project.id, `file://${proof}`, "riker", null);

@@ -18,8 +18,10 @@ import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import { writeJournal } from "@riker/core/journal";
 import { EdgeKind } from "@riker/core/edges";
-import * as store from "@riker/core/store";
+import { type Store, taskRef } from "@riker/core/store";
 import { frozenClock } from "@riker/core/test/support/clock";
+
+let store: Store;
 
 const NOW = frozenClock();
 
@@ -44,6 +46,7 @@ async function boot() {
   home = mkdtempSync(join(tmpdir(), "riker-reader-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   const setup = await testRender(() => <App engine={engine} />, {
     width: 140,
     height: 50,
@@ -97,7 +100,7 @@ test("V reads a task's story as markdown, and e rewrites it in $EDITOR", async (
   if (process.env.READER_FRAMES) {
     writeFileSync(process.env.READER_FRAMES, `${shown}\n`);
   }
-  expect(shown).toContain(`${store.taskRef(task.id)} story`);
+  expect(shown).toContain(`${taskRef(task.id)} story`);
   // Rendered, not raw: the headings lose their hashes.
   expect(shown).toContain("Pinned by the owner");
   expect(shown).not.toContain("## Pinned");
@@ -132,6 +135,7 @@ test("o,j on a project reads its journal as markdown, markers left out", async (
   const { frame, press, goTo, frameWith } = await boot();
   const project = store.listProjects().find((p) => p.name === "ledger fixes")!;
   writeJournal(
+    store,
     project,
     "2026-11-24 10:00  RIKER-0001  journal-entry-0241  (agent)\nOutcome: ready for review\n\nDid:\n- wrote the reader",
     NOW.toISOString(),
@@ -161,6 +165,7 @@ test("a task's project keys act on its project: o,j reads, p,i talks", async () 
     .find((t) => t.title === "CSV import fails on a BOM")!;
   const project = store.getProject(task.project_id!)!;
   writeJournal(
+    store,
     project,
     "2026-11-24 10:00  RIKER-0001  task-journal-0241  (agent)",
     NOW.toISOString(),
@@ -181,6 +186,7 @@ test("e on the journal edits a copy; an entry Riker wrote meanwhile is kept", as
   const { frame, press, goTo, frameWith } = await boot();
   const project = store.listProjects().find((p) => p.name === "ledger fixes")!;
   const file = writeJournal(
+    store,
     project,
     "2026-11-24 10:00  RIKER-0001  made  (first)",
     NOW.toISOString(),

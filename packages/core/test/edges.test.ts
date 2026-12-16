@@ -1,12 +1,15 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { db } from "../src/db";
 import { EdgeKind } from "../src/edges";
 import { relatedText, taskLine } from "../src/lookup";
-import * as store from "../src/store";
+import type { Store, NewTask } from "../src/store";
 import { Kind } from "../src/types";
 import { freshHome } from "./support/helpers";
 
-beforeEach(() => freshHome());
+let store: Store;
+
+beforeEach(() => {
+  store = freshHome();
+});
 
 type Row = {
   from_key: string;
@@ -16,7 +19,7 @@ type Row = {
 };
 
 function edges(): Row[] {
-  return db()
+  return store.db
     .query(
       "SELECT from_key, kind, to_key, note FROM edges ORDER BY from_key, kind, to_key",
     )
@@ -29,7 +32,7 @@ function edgesOf(node: string): string[] {
     .map((e) => `${e.kind} ${e.to_key}`);
 }
 
-function task(extra: Partial<store.NewTask> = {}) {
+function task(extra: Partial<NewTask> = {}) {
   return store.createTask({
     title: "t",
     kind: Kind.coding,
@@ -137,7 +140,7 @@ describe("writes", () => {
   test("a PR Subject learns it is a PR and where it opens", () => {
     const t = task({ threadKey: "github:Acme/App#3" });
     const subject = () =>
-      db()
+      store.db
         .query("SELECT type, url FROM subjects WHERE key = ?")
         .get("github:acme/app#3");
     expect(subject()).toEqual({
@@ -219,7 +222,7 @@ describe("mentions", () => {
   }
 
   function evidence(from: string, to: string): unknown {
-    const row = db()
+    const row = store.db
       .query(
         "SELECT evidence FROM edges WHERE from_key = ? AND kind = 'mentions' AND to_key = ?",
       )
@@ -269,7 +272,7 @@ describe("mentions", () => {
     expect(evidence("slack:D1:dm", "github:acme/app#40")).toEqual({
       messages: [a.id, c.id],
     });
-    const at = db()
+    const at = store.db
       .query("SELECT at FROM edges WHERE to_key = 'github:acme/app#40'")
       .get();
     expect(at).toEqual({ at: a.received_at });
@@ -384,14 +387,14 @@ test("related reads as lines: the start, its tasks, its Subjects", () => {
     "https://github.com/acme/app/pull/40",
     "you",
   );
-  expect(relatedText("https://github.com/acme/app/pull/40/files")).toBe(
+  expect(relatedText(store, "https://github.com/acme/app/pull/40/files")).toBe(
     [
       "github:acme/app#40",
       "Tasks:",
-      `- 1 hop: ${taskLine(store.getTask(t.id)!)}`,
+      `- 1 hop: ${taskLine(store, store.getTask(t.id)!)}`,
     ].join("\n"),
   );
-  expect(relatedText("github:acme/app#9")).toBe(
+  expect(relatedText(store, "github:acme/app#9")).toBe(
     "github:acme/app#9: not a Subject Riker has seen",
   );
 });

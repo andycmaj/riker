@@ -9,7 +9,7 @@ import {
   SCHEMA_VERSION,
   schemaVersion,
   TooOld,
-  useDb,
+  bindDb,
 } from "../src/db";
 import { databaseReport } from "../src/db-report";
 import { EdgeKind } from "../src/edges";
@@ -37,7 +37,7 @@ CREATE TABLE task_links (
 function schemaOne(edgesMade = true): string {
   const file = join(process.env.RIKER_HOME!, "riker.db");
   const old = openDb(file);
-  useDb(old);
+  bindDb(old);
   const t = store.createTask({
     title: "t",
     kind: Kind.coding,
@@ -83,7 +83,7 @@ describe("upgrading a home", () => {
   test("the first open copies riker.db, makes a row with no edge one, then drops the link tables", () => {
     const file = schemaOne();
     const opened = openDb(file);
-    useDb(opened);
+    bindDb(opened);
     const backup = `${file}.before-drop-link-tables`;
     expect(existsSync(backup)).toBe(true);
     const copy = new Database(backup, { readonly: true });

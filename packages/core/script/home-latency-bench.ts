@@ -19,7 +19,7 @@ import { AgentPool } from "../src/agents";
 import { removeAtExit, scratchHome } from "../src/scratch-home";
 import { claudeBrain, type Brain, type BrainResult } from "../src/brain";
 import { DEFAULT_CONFIG, fixedConfig } from "../src/config";
-import { openDb, useDb } from "../src/db";
+import { openDb, bindDb } from "../src/db";
 import { ensureDocs } from "../src/docs";
 import { Engine } from "../src/engine";
 import { paths } from "../src/paths";
@@ -56,7 +56,7 @@ setToolsCliPath(TOOLS);
 
 process.env.RIKER_HOME = scratchHome("riker-home-bench-");
 removeAtExit(process.env.RIKER_HOME);
-useDb(openDb(paths.db()));
+bindDb(openDb(paths.db()));
 ensureDocs();
 const rail = store.createProject({
   name: "rail-polish",

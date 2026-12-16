@@ -421,9 +421,9 @@ simple-english plugin:
 ```
 
 The role gets the Skill tool, and the plugin loads with `--plugin-dir` and
-its hooks off. A skill can widen what a role may run, because its
-`allowed-tools` join the session when the skill runs. So Riker loads a
-plugin only when every rule its skills ask for is granted. If a skill asks
+its hooks off. A skill can add to what a role can run: once the skill runs,
+its `allowed-tools` join the session. So if a rule that its skills ask for is
+not granted, Riker does not load the plugin. If a skill asks
 for a command, grant that command to the same capability in
 `capabilities.commands`. For example, take a plugin whose skill declares
 `allowed-tools: Bash(plannotator annotate:*)`:
@@ -464,11 +464,12 @@ any role. Its `capability` field names it (see Task actions below):
 `capabilities.styles` gives a role a writing style. Coding agents load your
 own Claude Code settings, so they already use your `outputStyle`. Headless
 agents skip those settings, and a plugin loaded there runs no hooks. A style
-names a Claude Code output style: `plugin:style`, a bare plugin name when the
-plugin brings one style, or an absolute path to a `.md` file. Riker reads that
-file and puts its text at the end of the role's system prompt. Each role takes
-its own style, and a role with none keeps its prompt as it is. So to give the
-Assistant and the project managers the simple-english plugin's style:
+names a Claude Code output style: `plugin:style`, an absolute path to a `.md`
+file, or a bare plugin name. A bare name works only for a plugin with one
+style. Riker reads that file and puts its text at the end of the role's
+system prompt. Each role takes its own style, and a role with none keeps its
+prompt as it is. So to give the Assistant and the project managers the
+simple-english plugin's style:
 
 ```json
 "capabilities": {
@@ -480,7 +481,7 @@ Assistant and the project managers the simple-english plugin's style:
 ```
 
 A style that is not installed is logged in `riker.log` and changes nothing.
-The skills a role may run stay in `capabilities.grants`, as above.
+The skills that a role can run stay in `capabilities.grants`, as above.
 
 All of it together: task agents read Slack and Notion, make Claude Docs and
 have the simple-english skills. The Assistant reads Slack, Claude Docs and

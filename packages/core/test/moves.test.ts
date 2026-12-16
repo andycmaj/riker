@@ -1122,11 +1122,44 @@ describe("links", () => {
     }
   });
 
+  test("a ~/ path attaches as the file's absolute path; unlink takes either", async () => {
+    const home = process.env.HOME;
+    process.env.HOME = join(paths.home(), "me");
+    try {
+      const task = engine.desk.newTask("Prove the fix", Kind.general);
+      const ref = store.taskRef(task.id);
+      const proof = join(paths.home(), "me", "proof.txt");
+      mkdirSync(dirname(proof), { recursive: true });
+      writeFileSync(proof, "red, then green");
+      const out = await engine.runMove("link", {
+        task: ref,
+        url: "~/proof.txt",
+      });
+      expect(out).toEqual({ ok: true, result: `linked ${proof} to ${ref}` });
+      expect(store.linksForTask(task.id).map((l) => l.url)).toEqual([proof]);
+      const missing = await engine.runMove("link", {
+        task: ref,
+        url: "~/nope.txt",
+      });
+      expect(missing.result).toBe(
+        `${join(paths.home(), "me", "nope.txt")} is not a file on disk`,
+      );
+      const off = await engine.runMove("unlink", {
+        task: ref,
+        url: "~/proof.txt",
+      });
+      expect(off.ok).toBe(true);
+      expect(store.linksForTask(task.id)).toEqual([]);
+    } finally {
+      process.env.HOME = home;
+    }
+  });
+
   test("other schemes and relative paths are refused", async () => {
     const task = engine.desk.newTask("Plan the launch", Kind.general);
     const bad = [
       "docs/plan.md",
-      "~/plan.md",
+      "~other/plan.md",
       "javascript:alert(1)",
       "JavaScript:alert(1)",
       "ftp://files.test/plan",
@@ -1148,7 +1181,7 @@ describe("links", () => {
       url: "javascript:alert(1)",
     });
     expect(out.result).toBe(
-      "javascript:alert(1) is not an http(s) URL or a file's absolute path",
+      "javascript:alert(1) is not an http(s) URL or a file's absolute or ~/ path",
     );
     expect(store.linksForTask(task.id)).toEqual([]);
   });

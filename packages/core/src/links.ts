@@ -1,9 +1,12 @@
 // What a link attached to a task or project may be, and how it opens. A web
 // address goes to the system opener; a file on disk goes to $EDITOR and
 // never to the opener, since `open` on a path runs whatever handles it.
+// A file is an absolute path, ~/path or a file: URL; a relative path is
+// refused, since the engine that checks it runs in another directory.
 
 import { statSync } from "node:fs";
-import { isAbsolute } from "node:path";
+import { homedir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export type LinkTarget =
@@ -13,7 +16,7 @@ export type LinkTarget =
 // The target a stored link names, or null when it is neither: a stored
 // link may predate the check, so readers ask this rather than trust it.
 export function linkTarget(link: string): LinkTarget | null {
-  const clean = link.trim();
+  const clean = storedLink(link);
   if (!clean) {
     return null;
   }
@@ -40,15 +43,24 @@ export function linkTarget(link: string): LinkTarget | null {
   }
 }
 
-// The link as it is stored: trimmed, otherwise as given, so unlink matches
-// it with the same words. A file must be a regular file now (not a folder,
-// not an app bundle); one that goes later shows as gone.
-export function checkLink(link: string): string | Error {
+// The link as it is stored and matched: trimmed, ~/ spelled out (a quoted
+// ~ reaches here unexpanded) from $HOME as a shell would, otherwise as
+// given, so unlink matches it with the same words.
+export function storedLink(link: string): string {
   const clean = link.trim();
+  return clean === "~" || clean.startsWith("~/")
+    ? join(process.env.HOME || homedir(), clean.slice(1))
+    : clean;
+}
+
+// A file must be a regular file now (not a folder, not an app bundle); one
+// that goes later shows as gone.
+export function checkLink(link: string): string | Error {
+  const clean = storedLink(link);
   const target = linkTarget(clean);
   if (!target) {
     return new Error(
-      `${clean || "url"} is not an http(s) URL or a file's absolute path`,
+      `${clean || "url"} is not an http(s) URL or a file's absolute or ~/ path`,
     );
   }
   if (target.type === "file" && !isFile(target.path)) {
@@ -78,4 +90,16 @@ export function urlsIn(text: string): string[] {
     }
   }
   return [...out];
+}
+
+// A file an agent names from its own directory, as the link to store: the
+// engine checks links from elsewhere, so a relative path is made absolute
+// here, where it means something.
+export function fileLink(given: string, cwd: string): string | Error {
+  const target = linkTarget(given);
+  if (target?.type === "web") {
+    return new Error(`${target.url} is a web address, not a file`);
+  }
+  const path = target?.path ?? resolve(cwd, given.trim());
+  return isFile(path) ? path : new Error(`${path} is not a file on disk`);
 }

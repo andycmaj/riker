@@ -100,7 +100,7 @@ export function ChatMode() {
     if (!task) {
       return [];
     }
-    return actionsFor(riker.desk.config(), task)
+    return actionsFor(riker.store, riker.desk.config(), task)
       .map((a): PaletteExtra => ({
         id: `action-${a.name}`,
         group: PaletteGroup.row,
@@ -248,9 +248,11 @@ export function ChatMode() {
       child,
       closed: isClosed(t),
       inProject: t.project_id !== null,
-      actions: actionsFor(riker.desk.config(), riker.task(t.id) ?? t).map(
-        (a) => a.name,
-      ),
+      actions: actionsFor(
+        riker.store,
+        riker.desk.config(),
+        riker.task(t.id) ?? t,
+      ).map((a) => a.name),
       actionRunning: riker.actionRunning(t.id),
     };
   });
@@ -262,7 +264,7 @@ export function ChatMode() {
       return false;
     }
     const t = riker.task(item.task.id);
-    return Boolean(t && showsTabs(terminals, t, riker.isLive(t)));
+    return Boolean(t && showsTabs(riker.store, terminals, t, riker.isLive(t)));
   };
 
   // What the palette's context mode is about: the row the keys act on.

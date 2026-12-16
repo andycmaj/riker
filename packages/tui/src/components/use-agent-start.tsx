@@ -52,7 +52,7 @@ export function useAgentStart(
     if (!task) {
       return;
     }
-    const coding = inTmux(task);
+    const coding = inTmux(desk.store, task);
     if (coding && terminals.forTask(taskId)?.running) {
       return showTask(taskId, attach);
     }

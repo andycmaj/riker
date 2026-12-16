@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { pastIdeas, PAST_IDEAS_DAYS, runAdvisor } from "../src/advisor";
-import { db } from "../src/db";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import { IdeaStatus, Kind, TaskStatus } from "../src/types";
 import { config, fakeBrain, freshHome } from "./support/helpers";
 import { testSeams } from "./support/seams";
+
+let store: Store;
 
 const AT = new Date("2026-11-21T12:00:00Z");
 
@@ -21,12 +22,14 @@ function ideaAt(
   const idea = store.addIdea(title, "body", taskId);
   store.setIdeaStatus(idea.id, status);
   const when = new Date(AT.getTime() - daysAgo * 86400000).toISOString();
-  db().run("UPDATE ideas SET created_at = ? WHERE id = ?", [when, idea.id]);
+  store.db.run("UPDATE ideas SET created_at = ? WHERE id = ?", [when, idea.id]);
   return idea.id;
 }
 
 describe("the Advisor remembers what it already said", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   test("the prompt lists the last 30 days of ideas with their outcome", async () => {
     const renewal = task("Renewal for Acme");
@@ -37,13 +40,13 @@ describe("the Advisor remembers what it already said", () => {
     ideaAt("Old and gone", null, IdeaStatus.dismissed, PAST_IDEAS_DAYS + 1);
     ideaAt("Old but still open", null, IdeaStatus.open, PAST_IDEAS_DAYS + 5);
     const calls = fakeBrain(() => ({ ideas: [] }));
-    await runAdvisor(testSeams(), config(), AT, true);
+    await runAdvisor(store, testSeams(), config(), AT, true);
     const prompt = calls[0].prompt;
     expect(prompt).toContain(
-      `[dismissed, 2026-11-18] Ping Acme on the renewal (about ${store.taskRef(renewal)})`,
+      `[dismissed, 2026-11-18] Ping Acme on the renewal (about ${taskRef(renewal)})`,
     );
     expect(prompt).toContain(
-      `[approved as ${store.taskRef(made)}, 2026-11-16] Chase the invoice`,
+      `[approved as ${taskRef(made)}, 2026-11-16] Chase the invoice`,
     );
     expect(prompt).toContain(
       "[open in the Inbox, 2026-10-17] Old but still open",
@@ -62,7 +65,9 @@ describe("the Advisor remembers what it already said", () => {
     const calls = fakeBrain(() => ({
       ideas: [{ title: "Follow up on the ledger", body: "b" }],
     }));
-    expect((await runAdvisor(testSeams(), config(), AT, true)).added).toBe(0);
+    expect(
+      (await runAdvisor(store, testSeams(), config(), AT, true)).added,
+    ).toBe(0);
     expect(calls[0].prompt).not.toContain("Follow up on the ledger");
     expect(calls[0].prompt).toContain(
       "[dismissed, 2026-11-17] Plan the offsite",
@@ -78,16 +83,18 @@ describe("the Advisor remembers what it already said", () => {
         {
           title: "Acme renewal is slipping",
           body: "b",
-          task: store.taskRef(renewal),
+          task: taskRef(renewal),
         },
         {
           title: "Hiring loop has no owner",
           body: "b",
-          task: store.taskRef(other),
+          task: taskRef(other),
         },
       ],
     }));
-    expect((await runAdvisor(testSeams(), config(), AT, true)).added).toBe(1);
+    expect(
+      (await runAdvisor(store, testSeams(), config(), AT, true)).added,
+    ).toBe(1);
     expect(store.openIdeas().map((i) => i.title)).toEqual([
       "Hiring loop has no owner",
     ]);
@@ -106,11 +113,13 @@ describe("the Advisor remembers what it already said", () => {
         {
           title: "Acme renewal is slipping",
           body: "b",
-          task: store.taskRef(renewal),
+          task: taskRef(renewal),
         },
       ],
     }));
-    expect((await runAdvisor(testSeams(), config(), AT, true)).added).toBe(1);
+    expect(
+      (await runAdvisor(store, testSeams(), config(), AT, true)).added,
+    ).toBe(1);
   });
 
   test("a repeated title is refused whatever became of it, and within one answer", async () => {
@@ -124,8 +133,10 @@ describe("the Advisor remembers what it already said", () => {
         { title: "Write the recap", body: "b" },
       ],
     }));
-    expect((await runAdvisor(testSeams(), config(), AT, true)).added).toBe(1);
-    expect(pastIdeas(AT).map((i) => i.title)).toEqual([
+    expect(
+      (await runAdvisor(store, testSeams(), config(), AT, true)).added,
+    ).toBe(1);
+    expect(pastIdeas(store, AT).map((i) => i.title)).toEqual([
       "Chase the invoice",
       "Book the offsite",
       "Write the recap",

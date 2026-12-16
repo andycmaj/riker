@@ -3,22 +3,24 @@ import { Engine } from "../src/engine";
 import { Lane } from "../src/lanes";
 import { handleDone } from "../src/hooks";
 import { buildRail, flattenRail } from "../src/rail";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import { Kind, SessionKind, TaskStatus, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 import { testSeams, useMux } from "./support/seams";
 
+let store: Store;
+
 const NOW = frozenClock();
 
 let engine: Engine;
 
 beforeEach(() => {
-  freshHome({ repos: {} });
+  store = freshHome({ repos: {} });
   fakeBrain(() => null);
   useMux(new FakeMux());
-  engine = new Engine({ seams: testSeams(), config: testConfig() });
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
 });
 
 const move = async (verb: string, args: Record<string, string>, by = "you") => {
@@ -51,7 +53,7 @@ describe("blocked on another task", () => {
     const waits = engine.desk.newTask("ship", Kind.task);
     const a = engine.desk.newTask("api", Kind.task);
     const b = engine.desk.newTask("docs", Kind.task);
-    const ref = store.taskRef;
+    const ref = taskRef;
     expect(
       (await move("block_on", { task: ref(waits.id), on: ref(a.id) })).status,
     ).toBe("done");
@@ -74,7 +76,7 @@ describe("blocked on another task", () => {
     const a = engine.desk.newTask("a", Kind.task);
     const b = engine.desk.newTask("b", Kind.task);
     const c = engine.desk.newTask("c", Kind.task);
-    const ref = store.taskRef;
+    const ref = taskRef;
     await move("block_on", { task: ref(a.id), on: ref(b.id) });
     await move("block_on", { task: ref(b.id), on: ref(c.id) });
     expect(
@@ -96,7 +98,7 @@ describe("blocked on another task", () => {
   test("an agent may block its own task; an agent that closes its task frees what waits on it", async () => {
     const waits = engine.desk.newTask("ship", Kind.coding);
     const blocker = engine.desk.newTask("api", Kind.coding);
-    const ref = store.taskRef;
+    const ref = taskRef;
     const by = `agent ${ref(waits.id)}`;
     expect(
       (await move("block_on", { task: ref(waits.id), on: ref(blocker.id) }, by))
@@ -110,6 +112,7 @@ describe("blocked on another task", () => {
       startedBy: "riker",
     });
     handleDone(
+      store,
       { taskId: blocker.id, sessionId: "s" },
       { summary: "api shipped" },
     );
@@ -151,7 +154,7 @@ describe("Wins", () => {
     const carried = engine.desk.carryWin(open, day);
     expect(carried).toEqual({
       ok: true,
-      text: `${store.taskRef(open)} is a Win today (1/5)`,
+      text: `${taskRef(open)} is a Win today (1/5)`,
     });
     expect(engine.desk.carryWin(open, day).text).toContain(
       "is a Win today already",
@@ -176,7 +179,7 @@ describe("Wins", () => {
 
   test("the win move pins and unpins; an agent may not", async () => {
     const t = engine.desk.newTask("t", Kind.task);
-    const ref = store.taskRef(t.id);
+    const ref = taskRef(t.id);
     expect((await move("win", { task: ref })).result).toContain(
       "is a Win today (1/5)",
     );

@@ -7,7 +7,7 @@
 // Continue. docs/rail-status-design.md has the states and how they move.
 
 import { now } from "./db";
-import * as store from "./store";
+import { type Store, taskRef } from "./store";
 import {
   AgentState,
   TaskStatus,
@@ -26,7 +26,7 @@ export interface AgentRef {
 export const HELD_FOR_START = "held for you: press Start";
 
 // A coding task waits for the owner's Start; nothing runs it by itself.
-export function holdForStart(taskId: number): void {
+export function holdForStart(store: Store, taskId: number): void {
   store.updateTask(taskId, {
     agent_state: AgentState.queued,
     queue_reason: HELD_FOR_START,
@@ -35,7 +35,7 @@ export function holdForStart(taskId: number): void {
 
 // The hold a kind change put on, taken back (ctrl+z): it never started, so
 // there is nothing to continue.
-export function holdReleased(taskId: number): void {
+export function holdReleased(store: Store, taskId: number): void {
   const task = store.getTask(taskId);
   if (
     task?.agent_state === AgentState.queued &&
@@ -49,7 +49,7 @@ export function holdReleased(taskId: number): void {
 }
 
 // Held back by the pool's limit, with the reason the rail shows.
-export function queued(taskId: number, reason: string): void {
+export function queued(store: Store, taskId: number, reason: string): void {
   store.updateTask(taskId, {
     agent_state: AgentState.queued,
     queue_reason: reason,
@@ -57,7 +57,7 @@ export function queued(taskId: number, reason: string): void {
 }
 
 // Start was taken back before it ran: nothing to continue, nothing lost.
-export function startCancelled(taskId: number): void {
+export function startCancelled(store: Store, taskId: number): void {
   const task = store.getTask(taskId);
   if (task?.agent_state === AgentState.queued) {
     store.updateTask(taskId, {
@@ -78,7 +78,7 @@ export interface StartedSession {
 
 // A session begins, or a saved one is picked up again under the same id. The
 // task is working from here, open again if it had been put away.
-export function sessionStarted(s: StartedSession): SessionRow {
+export function sessionStarted(store: Store, s: StartedSession): SessionRow {
   return store.batch(() => {
     if (store.getSession(s.id)) {
       store.updateSession(s.id, {
@@ -123,6 +123,7 @@ export type LiveState =
   | typeof AgentState.waiting;
 
 export function sessionActivity(
+  store: Store,
   ref: AgentRef,
   state: LiveState,
   says: string | null,
@@ -153,8 +154,17 @@ export function sessionActivity(
 
 // A turn is over: the agent asks something (waiting) or rests at its prompt
 // (idle).
-export function turnEnded(ref: AgentRef, asking: string | null): void {
-  sessionActivity(ref, asking ? AgentState.waiting : AgentState.idle, asking);
+export function turnEnded(
+  store: Store,
+  ref: AgentRef,
+  asking: string | null,
+): void {
+  sessionActivity(
+    store,
+    ref,
+    asking ? AgentState.waiting : AgentState.idle,
+    asking,
+  );
 }
 
 // Why a session came to an end. However it ended, the task is stopped and s
@@ -171,7 +181,11 @@ export const EndReason = {
 
 // A task whose agent had already finished keeps ready: the result still
 // waits on the owner. Closed work is left as closing left it.
-export function sessionEnded(ref: AgentRef, reason: string): void {
+export function sessionEnded(
+  store: Store,
+  ref: AgentRef,
+  reason: string,
+): void {
   const task = store.getTask(ref.taskId);
   const finished = task?.agent_state === AgentState.ready;
   store.batch(() => {
@@ -194,6 +208,7 @@ export function sessionEnded(ref: AgentRef, reason: string): void {
 // waiting on an answer.
 // A chat agent has no idle: its process is gone once the turn is.
 export function turnFinished(
+  store: Store,
   ref: AgentRef,
   outcome: { asking: string | null; at?: string },
 ): void {
@@ -216,6 +231,7 @@ export function turnFinished(
 // rail until the result is read; otherwise it is open and ready until the
 // owner closes it (or new work starts the agent again).
 export function workFinished(
+  store: Store,
   ref: AgentRef,
   outcome: { summary: string; closes: boolean },
 ): void {
@@ -244,14 +260,14 @@ export function workFinished(
       );
     }
     if (outcome.closes) {
-      blockerResolved(ref.taskId);
+      blockerResolved(store, ref.taskId);
     }
   });
 }
 
 // Mark done always does the same things: closed, unsent draft retired, any
 // live agent stopped (the caller stops its process), off the rail.
-export function taskClosed(taskId: number, by = "you"): void {
+export function taskClosed(store: Store, taskId: number, by = "you"): void {
   store.batch(() => {
     store.retirePendingActions(taskId);
     const task = store.getTask(taskId);
@@ -288,13 +304,18 @@ export function taskClosed(taskId: number, by = "you"): void {
         end_reason: EndReason.closed,
       });
     }
-    blockerResolved(taskId);
+    blockerResolved(store, taskId);
   });
 }
 
 // Not a task after all: gone from the rail, and nothing waits on it. Its
 // chat says who dropped it and why, since the rail no longer shows it.
-export function taskDropped(taskId: number, by = "you", why = ""): void {
+export function taskDropped(
+  store: Store,
+  taskId: number,
+  by = "you",
+  why = "",
+): void {
   store.batch(() => {
     store.updateTask(taskId, {
       status: TaskStatus.dropped,
@@ -311,12 +332,12 @@ export function taskDropped(taskId: number, by = "you", why = ""): void {
       role: TurnRole.trigger,
       body: `Dropped by ${by} (ignore)${why.trim() ? `: ${why.trim()}` : ""}. d reopens it.`,
     });
-    blockerResolved(taskId);
+    blockerResolved(store, taskId);
   });
 }
 
 // Open again, by the owner's say: no agent starts (Start does that).
-export function taskReopened(taskId: number, by = "you"): void {
+export function taskReopened(store: Store, taskId: number, by = "you"): void {
   const task = store.getTask(taskId);
   if (!task) {
     return;
@@ -334,7 +355,7 @@ export function taskReopened(taskId: number, by = "you"): void {
 
 // New work landed on a task whose agent was ready for review: that result is
 // read, and the task is nobody's until an agent picks it up again.
-export function finishSuperseded(taskId: number): void {
+export function finishSuperseded(store: Store, taskId: number): void {
   const task = store.getTask(taskId);
   if (task?.agent_state === AgentState.ready) {
     store.updateTask(taskId, {
@@ -346,7 +367,7 @@ export function finishSuperseded(taskId: number): void {
 
 // A task others wait on is done or dropped: each of them hears it, and is
 // unblocked by it. What still blocks one is named.
-export function blockerResolved(blockerId: number): void {
+export function blockerResolved(store: Store, blockerId: number): void {
   const blocker = store.getTask(blockerId);
   if (!blocker) {
     return;
@@ -355,11 +376,11 @@ export function blockerResolved(blockerId: number): void {
   store.batch(() => {
     for (const dependent of store.dependentsOf(blockerId)) {
       store.removeBlocker(dependent, blockerId);
-      const left = store.blockersOf(dependent).map((id) => store.taskRef(id));
+      const left = store.blockersOf(dependent).map((id) => taskRef(id));
       store.addTurn({
         taskId: dependent,
         role: TurnRole.trigger,
-        body: `${store.taskRef(blockerId)} ${how}: ${blocker.title}; ${
+        body: `${taskRef(blockerId)} ${how}: ${blocker.title}; ${
           left.length
             ? `still blocked by ${left.join(", ")}`
             : "nothing blocks this now"
@@ -370,7 +391,7 @@ export function blockerResolved(blockerId: number): void {
 }
 
 // Its branch landed: ready to clean up, and still the owner's to close.
-export function workMerged(taskId: number, how: string): void {
+export function workMerged(store: Store, taskId: number, how: string): void {
   store.batch(() => {
     store.updateTask(taskId, { merged_at: now() });
     store.addTurn({
@@ -382,7 +403,7 @@ export function workMerged(taskId: number, how: string): void {
 }
 
 // New work on a branch that had landed: open again.
-export function mergeUndone(taskId: number): void {
+export function mergeUndone(store: Store, taskId: number): void {
   store.batch(() => {
     store.updateTask(taskId, { merged_at: null });
     store.addTurn({
@@ -394,7 +415,7 @@ export function mergeUndone(taskId: number): void {
 }
 
 // The draft an agent was waiting on went out: it is no longer asking.
-export function draftSent(taskId: number): void {
+export function draftSent(store: Store, taskId: number): void {
   const task = store.getTask(taskId);
   if (task?.agent_state === AgentState.waiting) {
     store.updateTask(taskId, { agent_says: null });
@@ -405,6 +426,7 @@ export function draftSent(taskId: number): void {
 // keeps coding agents up across restarts (reconcile asks it which still are).
 // A chat turn cut off reads as stopped, with Continue.
 export function recoverAtBoot(
+  store: Store,
   isRunning: (taskId: number) => boolean,
   survives: (session: SessionRow) => boolean,
 ): void {
@@ -413,7 +435,11 @@ export function recoverAtBoot(
       if (survives(s)) {
         continue;
       }
-      sessionEnded({ taskId: s.task_id, sessionId: s.id }, EndReason.restart);
+      sessionEnded(
+        store,
+        { taskId: s.task_id, sessionId: s.id },
+        EndReason.restart,
+      );
     }
     for (const task of store.listTasks()) {
       // The queue that held it waiting its turn died with the last Riker.
@@ -421,7 +447,7 @@ export function recoverAtBoot(
         task.agent_state === AgentState.queued &&
         task.queue_reason !== HELD_FOR_START
       ) {
-        holdForStart(task.id);
+        holdForStart(store, task.id);
       }
       if (
         task.agent_state === AgentState.working &&

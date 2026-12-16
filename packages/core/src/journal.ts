@@ -29,7 +29,7 @@ import { paths } from "./paths";
 import { mergeText } from "./proposals";
 import { storyFromDigest } from "./story";
 import type { Seams } from "./seams";
-import * as store from "./store";
+import { type Store, taskRef } from "./store";
 import {
   DigestBy,
   ProjectEventKind,
@@ -71,7 +71,7 @@ export function slug(name: string): string {
 // A project's folder: its journal now, its tasks' documents later
 // (tasks/<REF>/ beside it). Kept by id once made, so a rename does not
 // strand the file.
-export function projectDir(project: ProjectRow): string {
+export function projectDir(store: Store, project: ProjectRow): string {
   const key = `journal.dir.${project.id}`;
   const known = store.kvGet(key);
   if (known) {
@@ -95,6 +95,7 @@ export type DirMove = (typeof DirMove)[keyof typeof DirMove];
 // link to the new one, because agents already running were told it; the
 // project's docs that pointed into it point at the new path.
 export function renameProjectDir(
+  store: Store,
   project: ProjectRow,
   name: string,
 ): { move: DirMove; from: string | null; to: string } {
@@ -119,12 +120,17 @@ export function renameProjectDir(
     log.warn("could not leave a link at the old journal folder", { from, err });
   }
   store.kvSet(key, to);
-  relinkDocs(project.id, from, to);
+  relinkDocs(store, project.id, from, to);
   return { move: DirMove.moved, from, to };
 }
 
 // A doc's URL may be stored as file://<path> or as the bare path.
-function relinkDocs(projectId: number, from: string, to: string): void {
+function relinkDocs(
+  store: Store,
+  projectId: number,
+  from: string,
+  to: string,
+): void {
   for (const link of store.linksForProject(projectId)) {
     const scheme = link.url.startsWith("file://") ? "file://" : "";
     const path = link.url.slice(scheme.length);
@@ -137,12 +143,16 @@ function relinkDocs(projectId: number, from: string, to: string): void {
   }
 }
 
-export function journalFile(project: ProjectRow): string {
-  return join(projectDir(project), "journal.md");
+export function journalFile(store: Store, project: ProjectRow): string {
+  return join(projectDir(store, project), "journal.md");
 }
 
-export function archiveFile(project: ProjectRow, month: string): string {
-  return join(projectDir(project), "journal", `${month}.md`);
+export function archiveFile(
+  store: Store,
+  project: ProjectRow,
+  month: string,
+): string {
+  return join(projectDir(store, project), "journal", `${month}.md`);
 }
 
 // ── what it says ────────────────────────────────────────────────────────
@@ -186,7 +196,7 @@ export function renderEntry(task: TaskRow, d: DigestRow): string {
     ),
   ].filter(Boolean);
   const parts = [
-    `${stamp(d.at)}  ${store.taskRef(task.id)}  ${task.title}  (${d.by === "agent" ? "agent" : "written up by the watcher"})\nOutcome: ${OUTCOME_WORDS[d.outcome] ?? d.outcome}`,
+    `${stamp(d.at)}  ${taskRef(task.id)}  ${task.title}  (${d.by === "agent" ? "agent" : "written up by the watcher"})\nOutcome: ${OUTCOME_WORDS[d.outcome] ?? d.outcome}`,
     list("Did", d.did),
     list("Decisions", d.decisions),
     list("Learned", d.learned),
@@ -229,7 +239,7 @@ export function renderLine(
   words?: string,
 ): string {
   const said = words ?? EVENT_WORDS[e.kind]?.(e) ?? e.kind;
-  return `${stamp(e.at)}  ${store.taskRef(task.id)}  ${said}  (${task.title})`;
+  return `${stamp(e.at)}  ${taskRef(task.id)}  ${said}  (${task.title})`;
 }
 
 // Lines a version added and took out against the one before it: a line
@@ -261,7 +271,7 @@ function writer(by: string): string {
 }
 
 // A version in a few words: "rewritten by the manager, +6 -2".
-export function versionWords(v: PlanVersionRow): string {
+export function versionWords(store: Store, v: PlanVersionRow): string {
   const before =
     v.n > 1 ? (store.planVersion(v.project_id, v.n - 1)?.text ?? "") : "";
   const { added, removed } = lineChanges(before, v.text);
@@ -275,18 +285,18 @@ export function versionWords(v: PlanVersionRow): string {
 }
 
 // A plan version's line: the plan has no ref, so its version stands there.
-export function planLine(v: PlanVersionRow): string {
-  return `${stamp(v.at)}  plan v${v.n}  ${versionWords(v)}`;
+export function planLine(store: Store, v: PlanVersionRow): string {
+  return `${stamp(v.at)}  plan v${v.n}  ${versionWords(store, v)}`;
 }
 
 // One line per open task in the project: where its latest digest left it.
-export function statusLines(project: ProjectRow): string[] {
+export function statusLines(store: Store, project: ProjectRow): string[] {
   const open = store
     .listTasks()
     .filter((t) => t.project_id === project.id && t.status === TaskStatus.open);
   return open.map((t) => {
     const d = store.latestDigest(t.id);
-    const ref = store.taskRef(t.id);
+    const ref = taskRef(t.id);
     if (!d) {
       return `${ref}  ${t.title}: no session written up yet`;
     }
@@ -452,7 +462,7 @@ function writeAtomic(file: string, text: string): void {
 }
 
 // The journal is a doc of its project, so every brief there names it.
-function register(project: ProjectRow, file: string): void {
+function register(store: Store, project: ProjectRow, file: string): void {
   const url = `file://${file}`;
   if (store.projectLink(project.id, url)) {
     return;
@@ -461,11 +471,12 @@ function register(project: ProjectRow, file: string): void {
 }
 
 export function writeJournal(
+  store: Store,
   project: ProjectRow,
   entry: string,
   at: string,
 ): string {
-  const file = journalFile(project);
+  const file = journalFile(store, project);
   const month = monthOf(at);
   const placed = placeEntry(readOr(file), {
     title: `${project.name}: journal`,
@@ -473,11 +484,11 @@ export function writeJournal(
     month,
     status: [
       ...standingLine(store.getProject(project.id) ?? project),
-      ...statusLines(project),
+      ...statusLines(store, project),
     ],
   });
   for (const [m, entries] of placed.rolled) {
-    const archive = archiveFile(project, m);
+    const archive = archiveFile(store, project, m);
     writeAtomic(
       archive,
       placeRolled(readOr(archive), `${project.name}: journal, ${m}`, entries),
@@ -489,7 +500,7 @@ export function writeJournal(
       project: project.id,
     });
   }
-  register(project, file);
+  register(store, project, file);
   return file;
 }
 
@@ -498,7 +509,11 @@ export function writeJournal(
 const CURSOR = "journal.events";
 
 // A finished session's digest: the one `done` wrote just before the event.
-function digestFor(task: TaskRow, e: TaskEventRow): DigestRow | null {
+function digestFor(
+  store: Store,
+  task: TaskRow,
+  e: TaskEventRow,
+): DigestRow | null {
   const d = store.latestDigest(task.id);
   if (!d) {
     return null;
@@ -510,7 +525,7 @@ function digestFor(task: TaskRow, e: TaskEventRow): DigestRow | null {
 // The agent wrote this run of the session up with done (its entry is the
 // `finished` one). A resumed session keeps its id, so only a digest since
 // the session last ended counts.
-function doneSince(sessionId: string, e: TaskEventRow): boolean {
+function doneSince(store: Store, sessionId: string, e: TaskEventRow): boolean {
   const before = store.sessionEndedBefore(sessionId, e.id)?.at ?? "";
   return store
     .digestsForSession(sessionId)
@@ -519,6 +534,7 @@ function doneSince(sessionId: string, e: TaskEventRow): boolean {
 
 // What one event adds: an entry, a line, or nothing.
 async function heard(
+  store: Store,
   seams: Seams,
   config: RikerConfig,
   e: TaskEventRow,
@@ -533,30 +549,31 @@ async function heard(
   if (e.kind === TaskEventKind.ended) {
     const session = e.detail ? store.getSession(e.detail) : null;
     if (!session) {
-      noteWatched(e.id, "its session is gone");
+      noteWatched(store, e.id, "its session is gone");
       return;
     }
     if (session.end_reason === EndReason.restart) {
-      noteWatched(e.id, "its session ended on a restart");
+      noteWatched(store, e.id, "its session ended on a restart");
       return;
     }
-    if (doneSince(session.id, e)) {
-      noteWatched(e.id, null);
+    if (doneSince(store, session.id, e)) {
+      noteWatched(store, e.id, null);
       return;
     }
-    if (!digestWanted(config, task)) {
-      noteWatched(e.id, "no write-up is wanted");
+    if (!digestWanted(store, config, task)) {
+      noteWatched(store, e.id, "no write-up is wanted");
       return;
     }
-    const watched = await watchSession(seams, config, task, session);
-    noteWatched(e.id, watched.digest ? null : watched.why);
-    if (watched.digest && storySwitch(config, task).on) {
-      storyFromDigest(watched.digest);
+    const watched = await watchSession(store, seams, config, task, session);
+    noteWatched(store, e.id, watched.digest ? null : watched.why);
+    if (watched.digest && storySwitch(store, config, task).on) {
+      storyFromDigest(store, watched.digest);
     }
     if (!journal || !project) {
       return;
     }
     writeJournal(
+      store,
       project,
       watched.digest
         ? renderEntry(task, watched.digest)
@@ -569,12 +586,17 @@ async function heard(
     return;
   }
   if (e.kind === TaskEventKind.finished) {
-    const d = digestFor(task, e);
-    writeJournal(project, d ? renderEntry(task, d) : renderLine(task, e), e.at);
+    const d = digestFor(store, task, e);
+    writeJournal(
+      store,
+      project,
+      d ? renderEntry(task, d) : renderLine(task, e),
+      e.at,
+    );
     return;
   }
   if (EVENT_WORDS[e.kind]) {
-    writeJournal(project, renderLine(task, e), e.at);
+    writeJournal(store, project, renderLine(task, e), e.at);
   }
 }
 
@@ -583,10 +605,10 @@ let running = false;
 const PLAN_CURSOR = "journal.plans";
 
 // A plan version's line, when its project's journal is on.
-function heardPlan(config: RikerConfig, v: PlanVersionRow): void {
+function heardPlan(store: Store, config: RikerConfig, v: PlanVersionRow): void {
   const project = store.getProject(v.project_id);
   if (project && journalSwitch(config, project).on) {
-    writeJournal(project, planLine(v), v.at);
+    writeJournal(store, project, planLine(store, v), v.at);
   }
 }
 
@@ -604,16 +626,24 @@ export function projectLine(e: ProjectEventRow): string {
 }
 
 // The owner's toggle of a project's switch, when its journal is on.
-function heardProject(config: RikerConfig, e: ProjectEventRow): void {
+function heardProject(
+  store: Store,
+  config: RikerConfig,
+  e: ProjectEventRow,
+): void {
   const project = store.getProject(e.project_id);
   if (project && journalSwitch(config, project).on) {
-    writeJournal(project, projectLine(e), e.at);
+    writeJournal(store, project, projectLine(e), e.at);
   }
 }
 
 // Where a cursor stands, or null on a first look, which starts it at the
 // newest row: history writes nothing.
-function cursorAt(key: string, newest: () => number): number | null {
+function cursorAt(
+  store: Store,
+  key: string,
+  newest: () => number,
+): number | null {
   const cursor = store.kvGet(key);
   if (cursor === null) {
     store.kvSet(key, String(newest()));
@@ -629,6 +659,7 @@ function cursorAt(key: string, newest: () => number): number | null {
 // nothing, and forgets its cursors once: what happens while off is never
 // written up, and turning one on is a first look again.
 export async function journalTick(
+  store: Store,
   seams: Seams,
   config: RikerConfig,
 ): Promise<number> {
@@ -650,15 +681,15 @@ export async function journalTick(
       }
       return 0;
     }
-    const events = cursorAt(CURSOR, store.lastTaskEventId);
-    const versions = cursorAt(PLAN_CURSOR, store.lastPlanVersionId);
-    const toggles = cursorAt(PROJECT_CURSOR, store.lastProjectEventId);
+    const events = cursorAt(store, CURSOR, store.lastTaskEventId);
+    const versions = cursorAt(store, PLAN_CURSOR, store.lastPlanVersionId);
+    const toggles = cursorAt(store, PROJECT_CURSOR, store.lastProjectEventId);
     const items = [
       ...(events === null ? [] : store.taskEventsAfter(events)).map((e) => ({
         at: e.at,
         run: async () => {
           try {
-            await heard(seams, config, e);
+            await heard(store, seams, config, e);
           } catch (err) {
             log.error("journal event failed", {
               event: e.id,
@@ -666,7 +697,7 @@ export async function journalTick(
               err: err instanceof Error ? err.name : "error",
             });
             if (e.kind === TaskEventKind.ended) {
-              noteWatched(e.id, "the write-up failed");
+              noteWatched(store, e.id, "the write-up failed");
             }
           }
           store.kvSet(CURSOR, String(e.id));
@@ -677,7 +708,7 @@ export async function journalTick(
           at: v.at,
           run: () => {
             try {
-              heardPlan(config, v);
+              heardPlan(store, config, v);
             } catch (err) {
               log.error("journal plan version failed", {
                 project: v.project_id,
@@ -694,7 +725,7 @@ export async function journalTick(
         (e) => ({
           at: e.at,
           run: () => {
-            heardProject(config, e);
+            heardProject(store, config, e);
             store.kvSet(PROJECT_CURSOR, String(e.id));
             return Promise.resolve();
           },
@@ -712,8 +743,8 @@ export async function journalTick(
   }
 }
 
-export function journalExists(project: ProjectRow): boolean {
-  return existsSync(journalFile(project));
+export function journalExists(store: Store, project: ProjectRow): boolean {
+  return existsSync(journalFile(store, project));
 }
 
 // ── reading it ──────────────────────────────────────────────────────────
@@ -753,9 +784,10 @@ export function journalMarkdown(file: string): string {
 
 // The journal's file and what it says now, or null before its first entry.
 export function readJournal(
+  store: Store,
   project: ProjectRow,
 ): { file: string; text: string } | null {
-  const file = journalFile(project);
+  const file = journalFile(store, project);
   if (!existsSync(file)) {
     return null;
   }
@@ -776,6 +808,7 @@ export type JournalSave = (typeof JournalSave)[keyof typeof JournalSave];
 // engine may have written an entry since; saving the copy whole would drop
 // it, so the edit goes over the file as it is now (git merge-file).
 export function saveJournalEdit(
+  store: Store,
   project: ProjectRow,
   base: string,
   edited: string,
@@ -783,7 +816,7 @@ export function saveJournalEdit(
   if (edited === base) {
     return JournalSave.unchanged;
   }
-  const file = journalFile(project);
+  const file = journalFile(store, project);
   const now = readOr(file);
   const merged = mergeText(edited, base, now);
   if (merged === null) {

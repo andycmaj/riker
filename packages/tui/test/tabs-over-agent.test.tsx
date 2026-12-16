@@ -9,8 +9,10 @@ import { join } from "node:path";
 import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { pressKeys } from "./support/keys";
+
+let store: Store;
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -35,6 +37,7 @@ async function boot() {
   process.env.RIKER_HOME = home;
   const log = join(home, "agent-bytes");
   const engine = installFixture("demo");
+  store = engine.store;
   const csv = store.listTasks().find((t) => t.title === CSV)!;
   const isLive = engine.desk.isLive.bind(engine.desk);
   engine.desk.isLive = (t) => t.id === csv.id || isLive(t);

@@ -6,7 +6,7 @@
 // budget (gate.ts) and is thrown as GhThrottled, whose message says until
 // when. Nothing here retries: the connector's clock is the only retry.
 
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { errorMessage, logger } from "@riker/core/log";
 import {
   clockTime,
@@ -225,6 +225,8 @@ export interface CallOptions {
 export interface GithubClientOptions {
   run?: GhRun;
   clock?: GateClock;
+  // Where a pause is kept across restarts; none keeps it in memory only.
+  store?: Store;
 }
 
 const PAUSE_KEY = (budget: GhBudget) => `github.pause.${budget}`;
@@ -234,18 +236,22 @@ export class GithubClient {
   private baseMs: () => number = () => 120_000;
   private run: GhRun;
   private clock: GateClock | undefined;
+  private store: Store | undefined;
 
   constructor(options: GithubClientOptions = {}) {
     this.run = options.run ?? spawnGh;
     this.clock = options.clock;
+    this.store = options.store;
   }
 
-  // The poll interval, which the gate's backoff steps from.
-  pollEvery(baseMs: () => number): void {
+  // The engine's store, where pauses are kept, and the poll interval, which
+  // the gate's backoff steps from.
+  attach(store: Store, baseMs: () => number): void {
+    this.store = store;
     this.baseMs = baseMs;
   }
 
-  // Made on first use, once the store is open. A pause outlives a restart:
+  // Made on first use, once the store is attached. A pause outlives a restart:
   // GitHub's reset does not move because Riker did.
   gate(): GithubGate {
     if (this.theGate) {
@@ -254,7 +260,7 @@ export class GithubClient {
     const gate = new GithubGate(() => this.baseMs(), this.clock);
     for (const budget of Object.values(GhBudget)) {
       try {
-        const saved = store.kvGet(PAUSE_KEY(budget));
+        const saved = this.store?.kvGet(PAUSE_KEY(budget));
         if (!saved) {
           continue;
         }
@@ -289,7 +295,7 @@ export class GithubClient {
   private saved(budget: GhBudget): Pause | null {
     const p = this.gate().pause(budget);
     if (p) {
-      store.kvSet(PAUSE_KEY(budget), JSON.stringify(p));
+      this.store?.kvSet(PAUSE_KEY(budget), JSON.stringify(p));
     }
     return p;
   }

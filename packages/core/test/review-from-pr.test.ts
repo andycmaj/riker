@@ -6,7 +6,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { codingLaunch } from "../src/agents";
-import { db } from "../src/db";
 import { EdgeKind } from "../src/edges";
 import { Engine } from "../src/engine";
 import { putEdge, seeGithub } from "../src/identities";
@@ -14,12 +13,14 @@ import { runMove } from "../src/moves";
 import { claimGithubLogin } from "../src/people";
 import { prsByTask, selfReviewedPr, taskPr } from "../src/pr";
 import { mergedReviews } from "../src/review-merge";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import { Kind, PrState, TaskStatus, TurnRole } from "../src/types";
 import { frozenClock } from "./support/clock";
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome, testConfig } from "./support/helpers";
 import { testSeams, useMux } from "./support/seams";
+
+let store: Store;
 
 const THEIRS = "https://github.com/acme/api/pull/40";
 const MINE = "https://github.com/acme/api/pull/41";
@@ -31,20 +32,20 @@ let engine: Engine;
 let mux: FakeMux;
 
 beforeEach(() => {
-  freshHome({ autostart: false, repos: { "acme/api": "/src/api" } });
+  store = freshHome({ autostart: false, repos: { "acme/api": "/src/api" } });
   mux = new FakeMux();
   useMux(mux);
-  claimGithubLogin("andy");
+  claimGithubLogin(store, "andy");
   const now = NOW.toISOString();
   putEdge(
-    db(),
+    store.db,
     MINE_KEY,
     EdgeKind.authoredBy,
-    seeGithub(db(), "andy", now),
+    seeGithub(store.db, "andy", now),
     "ingest",
     now,
   );
-  engine = new Engine({ seams: testSeams(), config: testConfig() });
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
 });
 
 function source(title: string, edge: EdgeKind, url: string) {
@@ -108,9 +109,9 @@ describe("someone else's PR", () => {
         .turnsForTask(id)
         .filter((t) => t.role === TurnRole.trigger)
         .map((t) => t.body);
-    expect(said(r.task.id)[0]).toContain(`Made from ${store.taskRef(src.id)}`);
+    expect(said(r.task.id)[0]).toContain(`Made from ${taskRef(src.id)}`);
     expect(said(src.id).at(-1)).toContain(
-      `made ${store.taskRef(r.task.id)} to review acme/api#40`,
+      `made ${taskRef(r.task.id)} to review acme/api#40`,
     );
   });
 });
@@ -122,8 +123,8 @@ describe("the owner's own PR", () => {
     expect(r.own).toBe(true);
     expect(store.holderOf(MINE_KEY)?.id).toBe(src.id);
     expect(store.openTaskForThread(MINE_KEY)?.id).toBe(src.id);
-    expect(selfReviewedPr(r.task)?.url).toBe(MINE);
-    expect(taskPr(r.task)?.url).toBe(MINE);
+    expect(selfReviewedPr(store, r.task)?.url).toBe(MINE);
+    expect(taskPr(store, r.task)?.url).toBe(MINE);
     expect(store.tasksFromReviewRequests().has(r.task.id)).toBe(true);
     expect(store.tasksFromReviewRequests().has(src.id)).toBe(false);
   });
@@ -131,7 +132,7 @@ describe("the owner's own PR", () => {
   test("the rail wears the PR on the review's own row, and the source keeps its child row", () => {
     const src = source("Build the export", EdgeKind.worksOn, MINE);
     const r = made(engine.desk.reviewFromPr(MINE, src.id));
-    const { prs } = prsByTask();
+    const { prs } = prsByTask(store);
     expect(prs.get(r.task.id)?.review?.key).toBe(MINE_KEY);
     expect(prs.get(src.id)?.rows.map((p) => p.key)).toEqual([MINE_KEY]);
   });
@@ -139,7 +140,7 @@ describe("the owner's own PR", () => {
   test("its brief reviews on the worktree and sends the notes to the source", () => {
     const src = source("Build the export", EdgeKind.worksOn, MINE);
     const r = made(engine.desk.reviewFromPr(MINE, src.id));
-    const launch = codingLaunch(config(), r.task);
+    const launch = codingLaunch(store, config(), r.task);
     expect(launch.argv).toContain("--plugin-dir");
     const brief = readFileSync(
       launch.argv[launch.argv.indexOf("--append-system-prompt-file") + 1]!,
@@ -147,7 +148,7 @@ describe("the owner's own PR", () => {
     );
     expect(brief).toContain(`reviews the owner's own PR ${MINE}`);
     expect(brief).toContain("plannotator review --json --base origin/<base>");
-    expect(brief).toContain(`notes go to ${store.taskRef(src.id)}`);
+    expect(brief).toContain(`notes go to ${taskRef(src.id)}`);
     expect(brief).not.toContain("Post to GitHub sends the review");
   });
 
@@ -159,10 +160,11 @@ describe("the owner's own PR", () => {
       message: "# Code Review Feedback\n\n## a.ts\n\nrename this",
     });
     const said = await runMove(
+      store,
       engine.desk,
       "review_closed",
-      { task: store.taskRef(r.task.id), output: notes },
-      `agent ${store.taskRef(r.task.id)}`,
+      { task: taskRef(r.task.id), output: notes },
+      `agent ${taskRef(r.task.id)}`,
     );
     expect(said.ok).toBe(true);
     expect(store.getTask(r.task.id)!.status).toBe(TaskStatus.done);
@@ -178,16 +180,17 @@ describe("the owner's own PR", () => {
     const src = source("Build the export", EdgeKind.worksOn, MINE);
     const r = made(engine.desk.reviewFromPr(MINE, src.id));
     const said = await runMove(
+      store,
       engine.desk,
       "review_closed",
       {
-        task: store.taskRef(r.task.id),
+        task: taskRef(r.task.id),
         output: JSON.stringify({
           decision: "dismissed",
           message: "Review session closed without feedback.",
         }),
       },
-      `agent ${store.taskRef(r.task.id)}`,
+      `agent ${taskRef(r.task.id)}`,
     );
     expect(said.ok).toBe(true);
     expect(store.getTask(r.task.id)!.status).toBe(TaskStatus.open);
@@ -211,7 +214,7 @@ describe("the owner's own PR", () => {
       fetched_at: NOW.toISOString(),
       error: null,
     });
-    expect(mergedReviews().map((m) => m.taskId)).toContain(r.task.id);
+    expect(mergedReviews(store).map((m) => m.taskId)).toContain(r.task.id);
   });
 });
 
@@ -219,9 +222,10 @@ describe("the review move", () => {
   test("makes one from a URL and a source, and says so", async () => {
     const src = source("Talk about api#40", EdgeKind.refs, THEIRS);
     const r = await runMove(
+      store,
       engine.desk,
       "review",
-      { url: THEIRS, from: store.taskRef(src.id) },
+      { url: THEIRS, from: taskRef(src.id) },
       "you",
     );
     expect(r.ok).toBe(true);
@@ -230,6 +234,7 @@ describe("the review move", () => {
 
   test("refuses what is not a pull request", async () => {
     const r = await runMove(
+      store,
       engine.desk,
       "review",
       { url: "https://example.com/x" },

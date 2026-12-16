@@ -8,7 +8,7 @@ import { checkMerges, unmergedWork } from "../src/merge";
 import { TmuxMux } from "../src/mux";
 import type { Connector } from "../src/plugins";
 import { EdgeKind } from "../src/edges";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import {
   AgentState,
   Kind,
@@ -21,12 +21,14 @@ import { config, freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 import { testSeams, useMux } from "./support/seams";
 
+let store: Store;
+
 const NOW = frozenClock();
 
 let fake: FakeMux;
 
 beforeEach(() => {
-  freshHome({ repos: { "acme/api": "/src/api" } });
+  store = freshHome({ repos: { "acme/api": "/src/api" } });
   fake = new FakeMux();
   useMux(fake);
 });
@@ -75,7 +77,7 @@ describe("merged", () => {
   test("a fresh branch level with main and no PR is not merged", async () => {
     const id = branchTask();
     store.updateTask(id, { worktree: "/src/api.fix-export" });
-    expect(await checkMerges(config())).toBe(0);
+    expect(await checkMerges(store, config())).toBe(0);
     const task = store.getTask(id)!;
     expect(task.merged_at).toBeNull();
     expect(laneOf(task, { hasPendingAction: false })).not.toBe(Lane.merged);
@@ -85,8 +87,8 @@ describe("merged", () => {
   test("a merged PR marks the task merged, once, and it is not done", async () => {
     const id = branchTask();
     prState(id, "merged");
-    expect(await checkMerges(config())).toBe(1);
-    expect(await checkMerges(config())).toBe(0);
+    expect(await checkMerges(store, config())).toBe(1);
+    expect(await checkMerges(store, config())).toBe(0);
     const task = store.getTask(id)!;
     expect(task.merged_at).not.toBeNull();
     expect(task.status).toBe(TaskStatus.open);
@@ -98,7 +100,7 @@ describe("merged", () => {
     for (const state of ["open", "draft", "closed"] as const) {
       const id = branchTask(`b-${state}`);
       prState(id, state);
-      expect(await checkMerges(config())).toBe(0);
+      expect(await checkMerges(store, config())).toBe(0);
       expect(store.getTask(id)!.merged_at).toBeNull();
     }
   });
@@ -109,7 +111,7 @@ describe("merged", () => {
     const closed = branchTask("closed");
     store.updateTask(closed, { merged_at: NOW.toISOString() });
     prState(closed, "closed");
-    expect(await checkMerges(config())).toBe(2);
+    expect(await checkMerges(store, config())).toBe(2);
     expect(store.getTask(bare)!.merged_at).toBeNull();
     expect(store.getTask(closed)!.merged_at).toBeNull();
     expect(triggers(bare).at(-1)).toContain("not merged yet");
@@ -121,7 +123,7 @@ describe("merged", () => {
       url: "https://github.com/acme/api/pull/12",
       merged_at: NOW.toISOString(),
     });
-    expect(await checkMerges(config())).toBe(0);
+    expect(await checkMerges(store, config())).toBe(0);
     expect(store.getTask(id)!.merged_at).not.toBeNull();
   });
 });
@@ -142,6 +144,7 @@ describe("a turn's end", () => {
 
   function engineWith(c: Connector) {
     return new Engine({
+      store,
       seams: testSeams(),
       config: testConfig(),
       offline: true,
@@ -181,7 +184,7 @@ describe("a turn's end", () => {
     expect(store.getTask(id)!.merged_at).not.toBeNull();
     expect(triggers(id).at(-1)).toContain("Merged (PR #12)");
     // Once: the clock's sweep after it finds nothing new.
-    expect(await checkMerges(config())).toBe(0);
+    expect(await checkMerges(store, config())).toBe(0);
   });
 
   test("a turn's end on a branch with no PR does not mark it", async () => {
@@ -212,7 +215,7 @@ describe("unmerged work at done", () => {
     });
   }
   const ask = (id: number) =>
-    unmergedWork(testSeams(), config(), store.getTask(id)!);
+    unmergedWork(store, testSeams(), config(), store.getTask(id)!);
 
   test("every task not merged asks, with or without a PR or branch", async () => {
     const chat = store.createTask({

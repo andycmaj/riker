@@ -23,7 +23,7 @@ import {
 import { remoteLink, TokenRemoteLink } from "../src/remote-links";
 import { confirmGuard, slackPlugin } from "../src/index";
 import { remoteConfig } from "../src/config";
-import * as store from "@riker/core/store";
+import { type Store, taskRef } from "@riker/core/store";
 import {
   AgentState,
   Kind,
@@ -34,6 +34,8 @@ import {
 import { freshHome, testConfig } from "@riker/core/test/support/helpers";
 import { frozenClock } from "@riker/core/test/support/clock";
 import { testSeams, useBrain } from "@riker/core/test/support/seams";
+
+let store: Store;
 
 const NOW = frozenClock();
 
@@ -104,7 +106,7 @@ async function settled(): Promise<void> {
 }
 
 beforeEach(async () => {
-  freshHome({ remote: { enabled: true, pollSeconds: 15, notify: [] } });
+  store = freshHome({ remote: { enabled: true, pollSeconds: 15, notify: [] } });
   calls = [];
   useBrain(async (call) => {
     calls.push(call);
@@ -120,11 +122,13 @@ beforeEach(async () => {
   ran = [];
   // The Slack plugin's hold, without its pollers: this test drives a Remote.
   engine = new Engine({
+    store,
     seams: testSeams(),
     config: testConfig(),
     plugins: [{ name: "slack", guards: [confirmGuard] }],
   });
   remote = new Remote({
+    store,
     link,
     config: testConfig(),
     say: (id, text, author) => engine.desk.say(id, text, author),
@@ -326,6 +330,7 @@ describe("config and links", () => {
     const prior = process.env.SLACK_TOKEN;
     delete process.env.SLACK_TOKEN;
     const link = remoteLink(
+      store,
       mergeConfig({ remote: { enabled: true } }),
       testSeams(),
     );
@@ -337,6 +342,7 @@ describe("config and links", () => {
 
   test("claude-mcp needs the conversation named", async () => {
     const link = remoteLink(
+      store,
       mergeConfig({
         slack: { transport: "claude-mcp" },
         remote: { enabled: true },
@@ -371,6 +377,7 @@ describe("held moves from Slack", () => {
     useBrain(async (call) => {
       calls.push(call);
       const moved = await runMove(
+        store,
         engine.desk,
         verb,
         args,
@@ -419,7 +426,7 @@ describe("held moves from Slack", () => {
   });
 
   test("stop is held, its answer asks for a yes, and yes in the thread runs it as the owner's", async () => {
-    const ref = store.taskRef(task.id);
+    const ref = taskRef(task.id);
     assistantAsks("stop", { task: ref });
     const msg = await askedInSlack(`stop ${ref}`);
     expect(held[0]).toContain("held for the owner's yes");
@@ -450,7 +457,7 @@ describe("held moves from Slack", () => {
   });
 
   test("a move the Assistant may make anyway is not held", async () => {
-    const ref = store.taskRef(task.id);
+    const ref = taskRef(task.id);
     assistantAsks("retitle", { task: ref, title: "flaky e2e test" });
     await askedInSlack("rename it");
     expect(held[0]).not.toContain("held");
@@ -458,7 +465,7 @@ describe("held moves from Slack", () => {
   });
 
   test("no leaves it, and says so", async () => {
-    const ref = store.taskRef(task.id);
+    const ref = taskRef(task.id);
     assistantAsks("done", { task: ref });
     const msg = await askedInSlack(`close ${ref}`);
     link.messages = [owner("no", { threadTs: msg.ts })];
@@ -471,7 +478,7 @@ describe("held moves from Slack", () => {
   });
 
   test("anything else drops the hold and goes to the Assistant", async () => {
-    const ref = store.taskRef(task.id);
+    const ref = taskRef(task.id);
     assistantAsks("done", { task: ref });
     const msg = await askedInSlack(`close ${ref}`);
     assistantAsks("retitle", { task: ref, title: "flaky test" });
@@ -480,11 +487,11 @@ describe("held moves from Slack", () => {
     await settled();
     expect(ran).toHaveLength(0);
     expect(calls).toHaveLength(2);
-    expect(pendingConfirms()).toHaveLength(0);
+    expect(pendingConfirms(store)).toHaveLength(0);
   });
 
   test("a yes after the hold lapsed runs nothing", async () => {
-    const ref = store.taskRef(task.id);
+    const ref = taskRef(task.id);
     assistantAsks("stop", { task: ref });
     const msg = await askedInSlack(`stop ${ref}`);
     const old = new Date(
@@ -503,7 +510,7 @@ describe("held moves from Slack", () => {
   });
 
   test("a top-level yes counts when one hold waits", async () => {
-    const ref = store.taskRef(task.id);
+    const ref = taskRef(task.id);
     assistantAsks("stop", { task: ref });
     const msg = await askedInSlack(`stop ${ref}`);
     link.messages = [owner("Yes!")];
@@ -514,13 +521,14 @@ describe("held moves from Slack", () => {
 
   test("a move from the terminal Assistant is never held", async () => {
     const out = await runMove(
+      store,
       engine.desk,
       "stop",
-      { task: store.taskRef(task.id) },
+      { task: taskRef(task.id) },
       "assistant",
     );
     expect(out.result).toContain("stopped");
-    expect(pendingConfirms()).toHaveLength(0);
+    expect(pendingConfirms(store)).toHaveLength(0);
   });
 });
 
@@ -550,7 +558,7 @@ describe("notifications", () => {
     store.updateTask(coding.id, { agent_state: AgentState.ready });
     store.updateTask(chat.id, { agent_state: AgentState.ready });
     await remote.tick();
-    const ref = store.taskRef(coding.id);
+    const ref = taskRef(coding.id);
     expect(link.posts.map((p) => p.text)).toEqual([
       `${REPLY_MARK} ${ref} finished: fix login`,
     ]);
@@ -562,7 +570,7 @@ describe("notifications", () => {
     });
     await remote.tick();
     expect(link.posts.at(-1)?.text).toBe(
-      `${REPLY_MARK} ${store.taskRef(chat.id)} is waiting for you: answer Ruth\n> Send it as is?`,
+      `${REPLY_MARK} ${taskRef(chat.id)} is waiting for you: answer Ruth\n> Send it as is?`,
     );
     await remote.tick();
     expect(link.posts).toHaveLength(2);

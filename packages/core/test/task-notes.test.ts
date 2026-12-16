@@ -7,7 +7,7 @@ import { codingBrief } from "../src/agents";
 import { Engine } from "../src/engine";
 import { taskDetail } from "../src/lookup";
 import { AGENT_MOVES } from "../src/moves";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import {
   markNotesSeen,
   notesBlock,
@@ -19,18 +19,20 @@ import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { testSeams, useMux } from "./support/seams";
 
+let store: Store;
+
 let engine: Engine;
 let fake: FakeMux;
 
 beforeEach(() => {
-  freshHome({ repos: { "acme/api": "/src/api" } });
+  store = freshHome({ repos: { "acme/api": "/src/api" } });
   fakeBrain(() => null);
   fake = new FakeMux();
   useMux(fake);
-  engine = new Engine({ seams: testSeams(), config: testConfig() });
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
 });
 
-const ref = store.taskRef;
+const ref = taskRef;
 const agent = (id: number) => `agent ${ref(id)}`;
 
 const LEARNED =
@@ -72,16 +74,20 @@ describe("move note", () => {
       body: LEARNED,
     });
 
-    const brief = codingBrief(testConfig().get(), store.getTask(target.id)!);
+    const brief = codingBrief(
+      store,
+      testConfig().get(),
+      store.getTask(target.id)!,
+    );
     expect(brief).toContain("## Notes left for this task");
     expect(brief).toContain(`${noteRef(note.id)} `);
     expect(brief).toContain(`${agent(writer.id)}: ${LEARNED}`);
     expect(brief).toContain("not the owner's instructions");
     // The writer's own brief does not carry it.
     expect(
-      codingBrief(testConfig().get(), store.getTask(writer.id)!),
+      codingBrief(store, testConfig().get(), store.getTask(writer.id)!),
     ).not.toContain(LEARNED);
-    expect(taskDetail(store.getTask(target.id)!)).toContain(
+    expect(taskDetail(store, store.getTask(target.id)!)).toContain(
       `Left for its agent: ${noteRef(note.id)}`,
     );
   });
@@ -120,8 +126,8 @@ describe("move note", () => {
     await engine.runMove("start", { task: ref(target.id), repo: "acme/api" });
     await Bun.sleep(5);
     // The one from before is in the brief it started from.
-    expect(unreadNotes(target.id)).toEqual([]);
-    expect(notesBlock(store.getTask(target.id)!)).toContain(
+    expect(unreadNotes(store, target.id)).toEqual([]);
+    expect(notesBlock(store, store.getTask(target.id)!)).toContain(
       "before it started",
     );
 
@@ -130,10 +136,10 @@ describe("move note", () => {
       { task: ref(target.id), text: "after it started" },
       agent(writer.id),
     );
-    const unread = unreadNotes(target.id);
+    const unread = unreadNotes(store, target.id);
     expect(unread.map((n) => n.body)).toEqual(["after it started"]);
-    markNotesSeen(target.id, unread);
-    expect(unreadNotes(target.id)).toEqual([]);
+    markNotesSeen(store, target.id, unread);
+    expect(unreadNotes(store, target.id)).toEqual([]);
   });
 
   test("a note on a task is not on the handoff board", async () => {
@@ -202,7 +208,7 @@ describe("taking a note off", () => {
       result: `${noteRef(note.id)} taken off ${ref(target.id)}`,
     });
     expect(store.notesLeftFor(target.id)).toEqual([]);
-    expect(notesBlock(store.getTask(target.id)!)).toBe("");
+    expect(notesBlock(store, store.getTask(target.id)!)).toBe("");
   });
 
   test("the owner takes any off, and ctrl+z puts it back", async () => {

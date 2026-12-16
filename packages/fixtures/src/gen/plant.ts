@@ -3,6 +3,7 @@
 // against a known answer (the evals' corpus). The PR's words never give the
 // bug away; the generator keeps it in its own state.
 
+import type { Store } from "@riker/core/store";
 import { claudeBrain, think } from "@riker/core/brain";
 import { SpendRole } from "@riker/core/types";
 import type { Change } from "./target";
@@ -34,9 +35,14 @@ interface Answer {
 
 export const PLANT_MODEL = "haiku";
 
-export async function plant(path: string, content: string): Promise<Planted> {
+export async function plant(
+  store: Store,
+  path: string,
+  content: string,
+): Promise<Planted> {
   // Outside Riker: the generator always asks the real model.
   const result = await think(
+    store,
     { brain: claudeBrain },
     {
       model: PLANT_MODEL,

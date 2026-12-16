@@ -123,7 +123,7 @@ export function useViewer() {
     for (const id of viewersToClose(terminals.list(), task?.id ?? null, live)) {
       terminals.close(id);
     }
-    if (task && inTmux(task) && riker.isLive(task)) {
+    if (task && inTmux(riker.store, task) && riker.isLive(task)) {
       void attachViewer(task.id);
     }
   });

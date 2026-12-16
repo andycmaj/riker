@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { Engine } from "@riker/core/engine";
 import { myOpenPrs } from "@riker/core/my-prs";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { PrChecks, PrReview, PrState } from "@riker/core/types";
 import { FakeMux } from "@riker/core/test/support/fake-mux";
 import { freshHome, testConfig } from "@riker/core/test/support/helpers";
@@ -16,8 +16,10 @@ import {
 import type { GqlAnswer } from "../src/pr-status";
 import { testSeams, useMux } from "@riker/core/test/support/seams";
 
+let store: Store;
+
 beforeEach(() => {
-  freshHome();
+  store = freshHome();
   useMux(new FakeMux());
 });
 
@@ -101,7 +103,7 @@ describe("the owner's open PRs from GitHub's search", () => {
   });
 
   test("writes each PR's read and its title, and replaces the list", async () => {
-    await refreshMyPrs(async () =>
+    await refreshMyPrs(store, async () =>
       readMyPrs(
         answer(
           hit("acme/web", 7),
@@ -117,13 +119,17 @@ describe("the owner's open PRs from GitHub's search", () => {
     });
     expect(store.prStatus("github:acme/api#2")?.state).toBe(PrState.draft);
     expect(store.subject("github:acme/web#7")?.title).toBe("change 7");
-    expect(myOpenPrs().prs.map((p) => p.key)).toEqual([
+    expect(myOpenPrs(store).prs.map((p) => p.key)).toEqual([
       "github:acme/web#7",
       "github:acme/api#2",
     ]);
     // Merged since: the next search leaves it out.
-    await refreshMyPrs(async () => readMyPrs(answer(hit("acme/api", 2))));
-    expect(myOpenPrs().prs.map((p) => p.key)).toEqual(["github:acme/api#2"]);
+    await refreshMyPrs(store, async () =>
+      readMyPrs(answer(hit("acme/api", 2))),
+    );
+    expect(myOpenPrs(store).prs.map((p) => p.key)).toEqual([
+      "github:acme/api#2",
+    ]);
   });
 });
 
@@ -143,19 +149,24 @@ describe("the poll lists them", () => {
         : ok("core", args[2] === "user" ? { login: "me" } : []);
     const github = githubPlugin({ run });
     new Engine({
+      store,
       seams: testSeams(),
       config: testConfig(),
       offline: true,
       plugins: [github],
     });
     await github.connector.poll();
-    expect(myOpenPrs().prs.map((p) => p.key)).toEqual(["github:acme/web#7"]);
+    expect(myOpenPrs(store).prs.map((p) => p.key)).toEqual([
+      "github:acme/web#7",
+    ]);
     search = () => ({
       code: 1,
       stdout: "",
       stderr: "gh: Bad gateway (HTTP 502)",
     });
     await github.connector.poll(true);
-    expect(myOpenPrs().prs.map((p) => p.key)).toEqual(["github:acme/web#7"]);
+    expect(myOpenPrs(store).prs.map((p) => p.key)).toEqual([
+      "github:acme/web#7",
+    ]);
   });
 });

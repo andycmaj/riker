@@ -7,6 +7,7 @@
 // a session on the simple one for a new session that reads the talk back
 // (docs/assistant-lifecycle.md).
 
+import type { Store } from "./store";
 import { REF_WORD } from "./brand";
 import { lastDenials } from "./capabilities";
 import type { RikerConfig } from "./config";
@@ -49,7 +50,7 @@ const POLITE =
 // The owner's words since the last answer, when they are one short line
 // that is a single move or lookup naming no project: what the simple model
 // can do as well as the full one.
-export function simpleAsk(turns: TurnRow[]): boolean {
+export function simpleAsk(store: Store, turns: TurnRow[]): boolean {
   if (lastDenials(turns).length) {
     return false;
   }
@@ -62,7 +63,7 @@ export function simpleAsk(turns: TurnRow[]): boolean {
   if (!said || said.length > SIMPLE_MAX_CHARS || said.includes("\n")) {
     return false;
   }
-  if (mentionedProjects(said).length) {
+  if (mentionedProjects(store, said).length) {
     return false;
   }
   if ((said.match(REF) ?? []).length > 1) {
@@ -91,13 +92,14 @@ export interface HomeModel {
 // `session` is the session the turn would resume, after leaveSession had
 // its say; null when it starts a new one anyway.
 export function homeModel(
+  store: Store,
   config: RikerConfig,
   turns: TurnRow[],
   session: SessionRow | null,
 ): HomeModel {
   const full = config.brain.assistantModel;
   const cheap = config.brain.assistantSimpleModel ?? "";
-  const simple = cheap !== "" && simpleAsk(turns);
+  const simple = cheap !== "" && simpleAsk(store, turns);
   const want = simple ? cheap : full;
   if (!session) {
     return { model: want, leave: null, simple };

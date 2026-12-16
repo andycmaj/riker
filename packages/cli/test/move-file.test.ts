@@ -6,9 +6,9 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bindDb, openDb } from "@riker/core/db";
+import { openDb } from "@riker/core/db";
 import { paths } from "@riker/core/paths";
-import * as store from "@riker/core/store";
+import { makeStore, type Store } from "@riker/core/store";
 
 const TOOLS = join(import.meta.dir, "../src/riker-tools.ts");
 
@@ -16,10 +16,11 @@ const BRIEF = `# What to change\n\nQuotes "here", $HOME and \`ticks\`.\n`;
 
 // A home whose database exists, so riker-tools and the test never both
 // migrate a new one at once.
+let store: Store;
 function newHome(): string {
   const home = mkdtempSync(join(tmpdir(), "riker-move-file-"));
   process.env.RIKER_HOME = home;
-  bindDb(openDb(paths.db()));
+  store = makeStore(openDb(paths.db()));
   return home;
 }
 
@@ -34,7 +35,7 @@ async function queued(home: string, argv: string[], ok: boolean) {
     stdout: "pipe",
     stderr: "pipe",
   });
-  let move: ReturnType<typeof store.pendingMoves>[number] | undefined;
+  let move: ReturnType<Store["pendingMoves"]>[number] | undefined;
   for (let i = 0; i < 200 && !move; i++) {
     await Bun.sleep(50);
     move = store.pendingMoves()[0];

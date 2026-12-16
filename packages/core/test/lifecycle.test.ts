@@ -14,7 +14,7 @@ import {
   turnFinished,
   workFinished,
 } from "../src/lifecycle";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import {
   AgentState,
   Kind,
@@ -24,6 +24,8 @@ import {
 } from "../src/types";
 import { freshHome } from "./support/helpers";
 
+let store: Store;
+
 let n = 0;
 
 function task(kind: Kind = Kind.general) {
@@ -32,13 +34,15 @@ function task(kind: Kind = Kind.general) {
 
 function start(taskId: number, kind: SessionKind = SessionKind.chat) {
   const id = `s${++n}`;
-  sessionStarted({ id, taskId, kind, cwd: "/tmp", startedBy: "riker" });
+  sessionStarted(store, { id, taskId, kind, cwd: "/tmp", startedBy: "riker" });
   return { taskId, sessionId: id };
 }
 
 const agentOf = (id: number) => store.getTask(id)!.agent_state;
 
-beforeEach(() => freshHome());
+beforeEach(() => {
+  store = freshHome();
+});
 
 describe("starting", () => {
   test("a new session puts the task to work and clears what the last one left", () => {
@@ -61,8 +65,8 @@ describe("starting", () => {
   test("the same id again revives the saved session instead of making one", () => {
     const t = task();
     const ref = start(t.id);
-    sessionEnded(ref, AgentState.stopped);
-    sessionStarted({
+    sessionEnded(store, ref, AgentState.stopped);
+    sessionStarted(store, {
       ...ref,
       id: ref.sessionId,
       kind: SessionKind.chat,
@@ -85,17 +89,17 @@ describe("starting", () => {
 
   test("held and queued are both queued, with their reason", () => {
     const a = task(Kind.coding);
-    holdForStart(a.id);
+    holdForStart(store, a.id);
     expect(store.getTask(a.id)!.queue_reason).toBe("held for you: press Start");
-    queued(a.id, "waiting its turn");
+    queued(store, a.id, "waiting its turn");
     expect(store.getTask(a.id)!.queue_reason).toBe("waiting its turn");
-    startCancelled(a.id);
+    startCancelled(store, a.id);
     expect(agentOf(a.id)).toBe(AgentState.stopped);
     expect(store.getTask(a.id)!.queue_reason).toBeNull();
     // Cancel only undoes a queue; a working agent is not touched.
     const b = task();
     start(b.id);
-    startCancelled(b.id);
+    startCancelled(store, b.id);
     expect(agentOf(b.id)).toBe(AgentState.working);
   });
 });
@@ -105,6 +109,7 @@ describe("while live", () => {
     const t = task();
     const ref = start(t.id);
     sessionActivity(
+      store,
       ref,
       AgentState.waiting,
       "asked you something",
@@ -113,7 +118,7 @@ describe("while live", () => {
     expect(agentOf(t.id)).toBe(AgentState.waiting);
     expect(store.getTask(t.id)!.agent_says).toBe("asked you something");
     expect(store.getSession(ref.sessionId)!.last_tool).toBe("AskUserQuestion");
-    sessionActivity(ref, AgentState.working, null);
+    sessionActivity(store, ref, AgentState.working, null);
     expect(agentOf(t.id)).toBe(AgentState.working);
     expect(store.getTask(t.id)!.agent_says).toBeNull();
   });
@@ -121,15 +126,15 @@ describe("while live", () => {
   test("a finished agent stays finished while it winds down, until it works again", () => {
     const t = task(Kind.coding);
     const ref = start(t.id, SessionKind.tmux);
-    workFinished(ref, { summary: "shipped", closes: false });
-    sessionActivity(ref, AgentState.waiting, "is waiting at its prompt");
+    workFinished(store, ref, { summary: "shipped", closes: false });
+    sessionActivity(store, ref, AgentState.waiting, "is waiting at its prompt");
     expect(agentOf(t.id)).toBe(AgentState.ready);
-    sessionEnded(ref, AgentState.stopped);
+    sessionEnded(store, ref, AgentState.stopped);
     expect(agentOf(t.id)).toBe(AgentState.ready);
     expect(store.getSession(ref.sessionId)!.state).toBe(AgentState.ready);
     expect(store.getSession(ref.sessionId)!.ended_at).not.toBeNull();
     // A new prompt is new work.
-    sessionActivity(ref, AgentState.working, null);
+    sessionActivity(store, ref, AgentState.working, null);
     expect(agentOf(t.id)).toBe(AgentState.working);
   });
 });
@@ -138,8 +143,8 @@ describe("ending", () => {
   test("stopped on open work leaves the task stopped and silent", () => {
     const t = task();
     const ref = start(t.id);
-    sessionActivity(ref, AgentState.waiting, "needs you");
-    sessionEnded(ref, AgentState.stopped);
+    sessionActivity(store, ref, AgentState.waiting, "needs you");
+    sessionEnded(store, ref, AgentState.stopped);
     const fresh = store.getTask(t.id)!;
     expect(fresh.agent_state).toBe(AgentState.stopped);
     expect(fresh.agent_says).toBeNull();
@@ -149,7 +154,7 @@ describe("ending", () => {
   test("saved is the owner's stop, which resumes", () => {
     const t = task(Kind.coding);
     const ref = start(t.id, SessionKind.tmux);
-    sessionEnded(ref, AgentState.stopped);
+    sessionEnded(store, ref, AgentState.stopped);
     expect(agentOf(t.id)).toBe(AgentState.stopped);
     expect(store.getSession(ref.sessionId)!.state).toBe(AgentState.stopped);
   });
@@ -157,21 +162,21 @@ describe("ending", () => {
   test("a session ending on a closed task does not reopen the agent's state", () => {
     const t = task();
     const ref = start(t.id);
-    taskClosed(t.id);
+    taskClosed(store, t.id);
     expect(agentOf(t.id)).toBe(AgentState.stopped);
-    sessionEnded(ref, AgentState.stopped);
+    sessionEnded(store, ref, AgentState.stopped);
     expect(agentOf(t.id)).toBe(AgentState.stopped);
   });
 
   test("a chat turn finishes as done, or as asking with the question", () => {
     const t = task();
     const ref = start(t.id);
-    turnFinished(ref, { asking: "Which tier?" });
+    turnFinished(store, ref, { asking: "Which tier?" });
     expect(agentOf(t.id)).toBe(AgentState.waiting);
     expect(store.getTask(t.id)!.agent_says).toBe("Which tier?");
     expect(store.getSession(ref.sessionId)!.ended_at).not.toBeNull();
     const again = start(t.id);
-    turnFinished(again, { asking: null });
+    turnFinished(store, again, { asking: null });
     expect(agentOf(t.id)).toBe(AgentState.ready);
     expect(store.getTask(t.id)!.agent_says).toBeNull();
   });
@@ -181,7 +186,7 @@ describe("finishing work", () => {
   test("finished work that closes is done by the agent and unread", () => {
     const t = task(Kind.coding);
     const ref = start(t.id, SessionKind.tmux);
-    workFinished(ref, { summary: "merged #12", closes: true });
+    workFinished(store, ref, { summary: "merged #12", closes: true });
     const fresh = store.getTask(t.id)!;
     expect(fresh.status).toBe(TaskStatus.done);
     expect(fresh.closed_by).toBe("agent");
@@ -201,7 +206,7 @@ describe("finishing work", () => {
       fromTaskId: from.id,
     });
     const ref = start(t.id, SessionKind.tmux);
-    workFinished(ref, { summary: "ready", closes: false });
+    workFinished(store, ref, { summary: "ready", closes: false });
     expect(store.getTask(t.id)!.status).toBe(TaskStatus.open);
     const told = store.turnsForTask(from.id).at(-1)!;
     expect(told.role).toBe(TurnRole.trigger);
@@ -211,23 +216,23 @@ describe("finishing work", () => {
   test("new work on a finished task takes the finish back", () => {
     const t = task();
     const ref = start(t.id);
-    turnFinished(ref, { asking: null });
+    turnFinished(store, ref, { asking: null });
     store.updateTask(t.id, { unread_result: 1 });
-    finishSuperseded(t.id);
+    finishSuperseded(store, t.id);
     expect(agentOf(t.id)).toBe(AgentState.none);
     expect(store.getTask(t.id)!.unread_result).toBe(0);
     // Only a finish is superseded; a working agent keeps going.
     const u = task();
     start(u.id);
-    finishSuperseded(u.id);
+    finishSuperseded(store, u.id);
     expect(agentOf(u.id)).toBe(AgentState.working);
   });
 
   test("sending the draft an agent waited on clears what it said", () => {
     const t = task();
     const ref = start(t.id);
-    turnFinished(ref, { asking: "send it?" });
-    draftSent(t.id);
+    turnFinished(store, ref, { asking: "send it?" });
+    draftSent(store, t.id);
     expect(store.getTask(t.id)!.agent_says).toBeNull();
     expect(agentOf(t.id)).toBe(AgentState.waiting);
   });
@@ -247,7 +252,7 @@ describe("closing", () => {
       channel: "C1",
       text: "hi",
     });
-    taskClosed(t.id);
+    taskClosed(store, t.id);
     const fresh = store.getTask(t.id)!;
     expect(fresh.status).toBe(TaskStatus.done);
     expect(fresh.agent_state).toBe(AgentState.stopped);
@@ -258,12 +263,12 @@ describe("closing", () => {
 
   test("closing a finished task keeps the finish, and a queued one is saved", () => {
     const done = task();
-    turnFinished(start(done.id), { asking: null });
-    taskClosed(done.id);
+    turnFinished(store, start(done.id), { asking: null });
+    taskClosed(store, done.id);
     expect(agentOf(done.id)).toBe(AgentState.ready);
     const held = task(Kind.coding);
-    holdForStart(held.id);
-    taskClosed(held.id);
+    holdForStart(store, held.id);
+    taskClosed(store, held.id);
     expect(agentOf(held.id)).toBe(AgentState.stopped);
   });
 });
@@ -277,6 +282,7 @@ describe("recovering at boot", () => {
     const orphan = task();
     store.updateTask(orphan.id, { agent_state: AgentState.working });
     recoverAtBoot(
+      store,
       () => false,
       (s) => s.kind === SessionKind.tmux,
     );
@@ -290,9 +296,10 @@ describe("recovering at boot", () => {
   test("a task left waiting its turn is held for Start: its queue died with Riker", () => {
     const waiting = task();
     const held = task();
-    queued(waiting.id, "waiting its turn (4 agents at once)");
-    holdForStart(held.id);
+    queued(store, waiting.id, "waiting its turn (4 agents at once)");
+    holdForStart(store, held.id);
     recoverAtBoot(
+      store,
       () => false,
       () => false,
     );
@@ -305,6 +312,7 @@ describe("recovering at boot", () => {
     const t = task();
     store.updateTask(t.id, { agent_state: AgentState.working });
     recoverAtBoot(
+      store,
       (id) => id === t.id,
       () => false,
     );

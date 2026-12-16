@@ -13,7 +13,7 @@ import {
   SUBJECT_CHARS,
   type InboxRow,
 } from "../src/inbox";
-import * as store from "../src/store";
+import type { Store, NewMessage } from "../src/store";
 import {
   IdeaStatus,
   Kind,
@@ -23,10 +23,14 @@ import {
 } from "../src/types";
 import { freshHome } from "./support/helpers";
 
-beforeEach(() => freshHome());
+let store: Store;
+
+beforeEach(() => {
+  store = freshHome();
+});
 
 let n = 0;
-function message(extra: Partial<store.NewMessage> = {}): MessageRow {
+function message(extra: Partial<NewMessage> = {}): MessageRow {
   n++;
   return store.insertMessage({
     channel: "slack",
@@ -45,7 +49,7 @@ function filed(
   verdict: Verdict | null,
   reason: string | null,
   task = false,
-  extra: Partial<store.NewMessage> = {},
+  extra: Partial<NewMessage> = {},
 ) {
   const m = message(extra);
   const taskId = task
@@ -74,7 +78,7 @@ describe("each row says where it went", () => {
     const greeting = filed(null, "a greeting; waits for the ask");
     const untriaged = message();
     const own = filed(null, "your own message", false, { fromMe: true });
-    const rows = byKey(inboxRows());
+    const rows = byKey(inboxRows(store));
     expect(rows.get(`m${made.id}`)!.result).toBe(InboxResult.task);
     expect(rows.get(`m${joined.id}`)!.result).toBe(InboxResult.attached);
     expect(rows.get(`m${fyi.id}`)!.result).toBe(InboxResult.fyi);
@@ -89,7 +93,7 @@ describe("each row says where it went", () => {
     const open = store.addIdea("Follow up with Sam", "body", null);
     const done = store.addIdea("Old idea", "body", null);
     store.setIdeaStatus(done.id, IdeaStatus.dismissed);
-    const rows = byKey(inboxRows());
+    const rows = byKey(inboxRows(store));
     expect(rows.get(`i${open.id}`)).toMatchObject({
       source: "advisor",
       result: InboxResult.idea,
@@ -100,7 +104,7 @@ describe("each row says where it went", () => {
   test("newest first", () => {
     message();
     message();
-    const rows = inboxRows();
+    const rows = inboxRows(store);
     expect(rows[0]!.at > rows[1]!.at).toBe(true);
   });
 });
@@ -120,9 +124,9 @@ describe("the badge counts what is on you", () => {
       store.addIdea("gone", "body", null).id,
       IdeaStatus.dismissed,
     );
-    expect(inboxCount()).toBe(2);
+    expect(inboxCount(store)).toBe(2);
     expect(
-      inboxRows().filter((r) => inFilter(r, InboxFilter.attention)),
+      inboxRows(store).filter((r) => inFilter(r, InboxFilter.attention)),
     ).toHaveLength(2);
   });
 });
@@ -139,7 +143,7 @@ describe("filters", () => {
       store.addIdea("gone", "body", null).id,
       IdeaStatus.dismissed,
     );
-    const rows = inboxRows();
+    const rows = inboxRows(store);
     const shown = rows
       .filter((r) => inFilter(r, InboxFilter.actionable))
       .map((r) => r.result);
@@ -156,18 +160,18 @@ describe("filters", () => {
     const joined = filed(null, "joined RIKER-0001", true);
     const failed = failedTriage();
     const untriaged = message();
-    expect(inboxCount()).toBe(1);
+    expect(inboxCount(store)).toBe(1);
     for (const m of [made, joined, failed, untriaged]) {
       store.markMessageRead(m.id);
     }
-    const rows = inboxRows();
+    const rows = inboxRows(store);
     expect(
       rows.filter((r) => inFilter(r, InboxFilter.actionable)),
     ).toHaveLength(0);
     expect(rows.filter((r) => inFilter(r, InboxFilter.attention))).toHaveLength(
       0,
     );
-    expect(inboxCount()).toBe(0);
+    expect(inboxCount(store)).toBe(0);
     // Still under all, and what it made is still made.
     expect(rows.filter((r) => inFilter(r, InboxFilter.all))).toHaveLength(4);
     expect(rows.filter((r) => inFilter(r, InboxFilter.task))).toHaveLength(1);
@@ -188,7 +192,7 @@ describe("filters", () => {
 
   test("search reads subject, sender and source", () => {
     message({ body: "the payroll export drops transfers", authorName: "Erin" });
-    const [row] = inboxRows();
+    const [row] = inboxRows(store);
     expect(matchesQuery(row!, "payroll")).toBe(true);
     expect(matchesQuery(row!, "erin")).toBe(true);
     expect(matchesQuery(row!, "slack")).toBe(true);
@@ -199,7 +203,7 @@ describe("filters", () => {
 describe("private bodies stay short", () => {
   test("a subject is one line, capped", () => {
     message({ body: `${"x".repeat(200)}\nsecond line` });
-    const [row] = inboxRows();
+    const [row] = inboxRows(store);
     expect(row!.subject.length).toBeLessThanOrEqual(SUBJECT_CHARS);
     expect(row!.subject).not.toContain("second line");
   });
@@ -210,7 +214,7 @@ describe("private bodies stay short", () => {
       title: "acme/api#12 issue: export drops transfers",
       body: "long body",
     });
-    expect(inboxRows()[0]!.subject).toBe(
+    expect(inboxRows(store)[0]!.subject).toBe(
       "acme/api#12 issue: export drops transfers",
     );
   });

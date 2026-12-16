@@ -30,11 +30,13 @@ import {
 import { taskDetail } from "../src/lookup";
 import { pin, storyText, undoStory } from "../src/story";
 import { localDay } from "../src/rail";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import { DigestBy, Kind, SessionKind, SpendRole } from "../src/types";
 import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { TEST_NOW, withClock } from "./support/clock";
 import { testSeams } from "./support/seams";
+
+let store: Store;
 
 let n = 0;
 
@@ -47,7 +49,11 @@ function on(journal: boolean, story: boolean): RikerConfig {
 }
 
 function setup(cfg: Partial<RikerConfig> = {}) {
-  freshHome({ journal: { enabled: true }, story: { enabled: true }, ...cfg });
+  store = freshHome({
+    journal: { enabled: true },
+    story: { enabled: true },
+    ...cfg,
+  });
   const project = store.createProject({
     name: `Proj ${++n}`,
     tmuxSession: `p${n}`,
@@ -63,7 +69,7 @@ function setup(cfg: Partial<RikerConfig> = {}) {
 
 function start(taskId: number, transcript?: string) {
   const id = `sess-${++n}`;
-  sessionStarted({
+  sessionStarted(store, {
     id,
     taskId,
     kind: SessionKind.tmux,
@@ -143,27 +149,30 @@ describe("switches", () => {
       story: { enabled: false },
     });
     const cfg = config();
-    expect(storySwitch(cfg, task)).toEqual({
+    expect(storySwitch(store, cfg, task)).toEqual({
       on: false,
       from: SwitchFrom.config,
     });
-    expect(digestWanted(cfg, task)).toBe(false);
+    expect(digestWanted(store, cfg, task)).toBe(false);
 
     store.updateProject(project.id, { story: 1, journal: 1 });
     const t = store.getTask(task.id)!;
-    expect(storySwitch(cfg, t)).toEqual({ on: true, from: SwitchFrom.project });
+    expect(storySwitch(store, cfg, t)).toEqual({
+      on: true,
+      from: SwitchFrom.project,
+    });
     expect(journalSwitch(cfg, store.getProject(project.id))).toEqual({
       on: true,
       from: SwitchFrom.project,
     });
 
     store.updateTask(task.id, { story: 0 });
-    expect(storySwitch(cfg, store.getTask(task.id)!)).toEqual({
+    expect(storySwitch(store, cfg, store.getTask(task.id)!)).toEqual({
       on: false,
       from: SwitchFrom.task,
     });
     // The journal still wants the digest.
-    expect(digestWanted(cfg, store.getTask(task.id)!)).toBe(true);
+    expect(digestWanted(store, cfg, store.getTask(task.id)!)).toBe(true);
   });
 
   test("story and journal moves set the rows; default clears them; ctrl+z puts a task's back", async () => {
@@ -171,8 +180,12 @@ describe("switches", () => {
       journal: { enabled: false },
       story: { enabled: false },
     });
-    const engine = new Engine({ seams: testSeams(), config: testConfig() });
-    const ref = store.taskRef(task.id);
+    const engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+    });
+    const ref = taskRef(task.id);
     expect(
       (await engine.runMove("story", { task: ref, to: "on" })).result,
     ).toContain("story: on (task)");
@@ -204,6 +217,7 @@ describe("done writes the digest", () => {
     const { task } = setup();
     const ref = start(task.id);
     handleDone(
+      store,
       ref,
       {
         summary: "built it",
@@ -244,6 +258,7 @@ describe("done writes the digest", () => {
   test("no flags: the summary is what it did; secrets never stored", () => {
     const { task } = setup();
     handleDone(
+      store,
       start(task.id),
       { summary: "pushed with ghp_abcdefghijklmnopqrstuvwxyz0123" },
       undefined,
@@ -258,6 +273,7 @@ describe("done writes the digest", () => {
       story: { enabled: false },
     });
     handleDone(
+      store,
       start(task.id),
       { summary: "x", digest: { next: ["y"] } },
       undefined,
@@ -280,7 +296,7 @@ describe("done writes the digest", () => {
   test("the stop hook keeps the transcript path", () => {
     const { task } = setup();
     const ref = start(task.id);
-    handleHook("stop", { transcript_path: "/t/x.jsonl" }, ref);
+    handleHook(store, "stop", { transcript_path: "/t/x.jsonl" }, ref);
     expect(store.getSession(ref.sessionId)!.transcript_path).toBe("/t/x.jsonl");
   });
 });
@@ -289,13 +305,15 @@ describe("the story", () => {
   test("pins ride on every version; undo steps back and keeps them", () => {
     const { task } = setup();
     handleDone(
+      store,
       start(task.id),
       { summary: "a", digest: { next: ["first"] } },
       undefined,
       config(),
     );
-    pin(task.id, "keep the file plain text");
+    pin(store, task.id, "keep the file plain text");
     handleDone(
+      store,
       start(task.id),
       { summary: "b", digest: { next: ["second"] } },
       undefined,
@@ -305,24 +323,27 @@ describe("the story", () => {
     expect(cur.next).toBe("second");
     expect(cur.pinned).toBe("keep the file plain text");
 
-    const back = undoStory(task.id)!;
+    const back = undoStory(store, task.id)!;
     expect(back.by).toBe("undo");
     expect(back.next).toBe("first");
     expect(back.pinned).toBe("keep the file plain text");
     expect(store.storiesFor(task.id)).toHaveLength(4);
-    expect(pin(task.id, "keep the file plain text")).toBeNull();
-    expect(pin(task.id, "keep the file plain text", true)!.pinned).toBe("");
+    expect(pin(store, task.id, "keep the file plain text")).toBeNull();
+    expect(pin(store, task.id, "keep the file plain text", true)!.pinned).toBe(
+      "",
+    );
   });
 
   test("plain text, owner's pins first, empty parts left out", () => {
     const { task } = setup();
     handleDone(
+      store,
       start(task.id),
       { summary: "did it", digest: { next: ["n1", "n2"] } },
       undefined,
       config(),
     );
-    pin(task.id, "owner goal");
+    pin(store, task.id, "owner goal");
     const text = storyText(store.currentStory(task.id)!);
     expect(text).toBe(
       "Pinned by the owner:\n- owner goal\n\nNow:\n- did it\n\nNext steps:\n- n1\n- n2",
@@ -332,30 +353,32 @@ describe("the story", () => {
 
   test("the coding brief carries the story and asks for the digest flags", () => {
     const { task } = setup();
-    expect(codingBrief(config(), task)).toContain("--learned");
+    expect(codingBrief(store, config(), task)).toContain("--learned");
     handleDone(
+      store,
       start(task.id),
       { summary: "half done", digest: { next: ["finish"] } },
       undefined,
       config(),
     );
-    const brief = codingBrief(config(), store.getTask(task.id)!);
+    const brief = codingBrief(store, config(), store.getTask(task.id)!);
     expect(brief).toContain("Story so far");
     expect(brief).toContain("- finish");
     expect(
-      codingBrief(on(false, false), store.getTask(task.id)!),
+      codingBrief(store, on(false, false), store.getTask(task.id)!),
     ).not.toContain("--learned");
   });
 
   test("riker-tools task shows the switch and the story", () => {
     const { task } = setup();
     handleDone(
+      store,
       start(task.id),
       { summary: "s", digest: { next: ["go on"] } },
       undefined,
       config(),
     );
-    const detail = taskDetail(store.getTask(task.id)!, 12, config());
+    const detail = taskDetail(store, store.getTask(task.id)!, 12, config());
     expect(detail).toContain("story: on (config)");
     expect(detail).toContain("Next steps:\n- go on");
   });
@@ -417,9 +440,10 @@ describe("placing an entry", () => {
 describe("the journal", () => {
   test("every task event lands; a done session is one full entry; registered as a project doc", async () => {
     const { project, task } = setup();
-    expect(await journalTick(testSeams(), config())).toBe(0); // first look: history writes nothing
+    expect(await journalTick(store, testSeams(), config())).toBe(0); // first look: history writes nothing
     const ref = start(task.id);
     handleDone(
+      store,
       ref,
       {
         summary: "built it",
@@ -432,18 +456,18 @@ describe("the journal", () => {
       undefined,
       config(),
     );
-    sessionEnded(ref, EndReason.exited);
-    workMerged(task.id, "merged by hand");
+    sessionEnded(store, ref, EndReason.exited);
+    workMerged(store, task.id, "merged by hand");
     const calls = fakeBrain(() => ({}));
-    await journalTick(testSeams(), config());
+    await journalTick(store, testSeams(), config());
     expect(calls).toHaveLength(0);
 
-    const file = journalFile(project);
+    const file = journalFile(store, project);
     expect(file).toBe(
       join(process.env.RIKER_HOME!, "projects", `proj-${n - 1}`, "journal.md"),
     );
     const text = readFileSync(file, "utf8");
-    const ref0 = store.taskRef(task.id);
+    const ref0 = taskRef(task.id);
     expect(text).toContain(
       `${ref0}  ${task.title}  (agent)\nOutcome: ready for review`,
     );
@@ -453,7 +477,7 @@ describe("the journal", () => {
     expect(text).not.toContain("session ended");
     expect(text.indexOf("merged")).toBeLessThan(text.indexOf("Outcome:"));
     expect(store.linksForProject(project.id).map((l) => l.url)).toEqual([file]);
-    await journalTick(testSeams(), config());
+    await journalTick(store, testSeams(), config());
     expect(store.linksForProject(project.id)).toHaveLength(1);
   });
 
@@ -462,32 +486,32 @@ describe("the journal", () => {
       journal: { enabled: false },
       story: { enabled: false },
     });
-    await journalTick(testSeams(), on(true, false));
+    await journalTick(store, testSeams(), on(true, false));
     expect(store.kvGet("journal.events")).not.toBeNull();
-    await journalTick(testSeams(), config());
+    await journalTick(store, testSeams(), config());
     expect(store.kvGet("journal.events")).toBeNull();
-    workMerged(task.id, "while off");
-    await journalTick(testSeams(), config());
+    workMerged(store, task.id, "while off");
+    await journalTick(store, testSeams(), config());
     expect(store.kvGet("journal.events")).toBeNull();
     store.updateProject(project.id, { journal: 1 });
-    await journalTick(testSeams(), config());
-    await journalTick(testSeams(), config());
-    expect(existsSync(journalFile(project))).toBe(false);
+    await journalTick(store, testSeams(), config());
+    await journalTick(store, testSeams(), config());
+    expect(existsSync(journalFile(store, project))).toBe(false);
   });
 
   test("off for the project: no file", async () => {
     const { project, task } = setup();
     store.updateProject(project.id, { journal: 0 });
-    await journalTick(testSeams(), config());
-    workMerged(task.id, "x");
-    await journalTick(testSeams(), config());
-    expect(existsSync(journalFile(project))).toBe(false);
+    await journalTick(store, testSeams(), config());
+    workMerged(store, task.id, "x");
+    await journalTick(store, testSeams(), config());
+    expect(existsSync(journalFile(store, project))).toBe(false);
   });
 
   test("a month's first write moves last month's entries to their own file", async () => {
     const { project, task } = setup();
-    await journalTick(testSeams(), config());
-    const file = journalFile(project);
+    await journalTick(store, testSeams(), config());
+    const file = journalFile(store, project);
     const old = placeEntry("", {
       title: "t",
       entry: "from october",
@@ -498,29 +522,29 @@ describe("the journal", () => {
     const { mkdirSync } = await import("node:fs");
     mkdirSync(join(file, ".."), { recursive: true });
     writeFileSync(file, old);
-    workMerged(task.id, "x");
-    await journalTick(testSeams(), config());
+    workMerged(store, task.id, "x");
+    await journalTick(store, testSeams(), config());
     expect(readFileSync(file, "utf8")).not.toContain("from october");
-    expect(readFileSync(archiveFile(project, "2026-10"), "utf8")).toContain(
-      "from october",
-    );
+    expect(
+      readFileSync(archiveFile(store, project, "2026-10"), "utf8"),
+    ).toContain("from october");
   });
 });
 
 describe("the watcher", () => {
   test("a session that changed something and ended without done is written up from its new lines only", async () => {
     const { project, task } = setup();
-    await journalTick(testSeams(), config());
+    await journalTick(store, testSeams(), config());
     const path = join(process.env.RIKER_HOME!, "t.jsonl");
     writeFileSync(path, jsonl(said("old work"), edit("/w/old.ts")));
     const ref = start(task.id, path);
     // A first run of the session was written up by done.
-    handleDone(ref, { summary: "first run" }, undefined, config());
-    sessionEnded(ref, EndReason.exited);
-    await journalTick(testSeams(), config());
+    handleDone(store, ref, { summary: "first run" }, undefined, config());
+    sessionEnded(store, ref, EndReason.exited);
+    await journalTick(store, testSeams(), config());
     // Resumed: same id, more work, then it ends with no done.
     start(task.id);
-    sessionStarted({
+    sessionStarted(store, {
       id: ref.sessionId,
       taskId: task.id,
       kind: SessionKind.tmux,
@@ -536,8 +560,8 @@ describe("the watcher", () => {
       did: ["new.ts half done"],
       next: ["finish new.ts"],
     }));
-    sessionEnded(ref, EndReason.window);
-    await journalTick(testSeams(), config());
+    sessionEnded(store, ref, EndReason.window);
+    await journalTick(store, testSeams(), config());
 
     expect(calls).toHaveLength(1);
     expect(calls[0].model).toBe("haiku");
@@ -548,7 +572,7 @@ describe("the watcher", () => {
     const d = store.latestDigest(task.id)!;
     expect(d.by).toBe(DigestBy.watcher);
     expect(store.currentStory(task.id)!.next).toBe("finish new.ts");
-    const text = readFileSync(journalFile(project), "utf8");
+    const text = readFileSync(journalFile(store, project), "utf8");
     expect(text).toContain(
       "(written up by the watcher)\nOutcome: stopped before it finished",
     );
@@ -556,32 +580,32 @@ describe("the watcher", () => {
 
   test("nothing changed: no model call, one line", async () => {
     const { project, task } = setup();
-    await journalTick(testSeams(), config());
+    await journalTick(store, testSeams(), config());
     const path = join(process.env.RIKER_HOME!, "r.jsonl");
     writeFileSync(path, jsonl(said("looked around"), read("/w/a.ts")));
     const ref = start(task.id, path);
     const calls = fakeBrain(() => ({}));
-    sessionEnded(ref, EndReason.exited);
-    await journalTick(testSeams(), config());
+    sessionEnded(store, ref, EndReason.exited);
+    await journalTick(store, testSeams(), config());
     expect(calls).toHaveLength(0);
-    expect(readFileSync(journalFile(project), "utf8")).toContain(
+    expect(readFileSync(journalFile(store, project), "utf8")).toContain(
       "session ended; nothing changed",
     );
   });
 
   test("Riker's own restart is not a session's end", async () => {
     const { project, task } = setup();
-    await journalTick(testSeams(), config());
+    await journalTick(store, testSeams(), config());
     const ref = start(task.id);
-    sessionEnded(ref, EndReason.restart);
-    await journalTick(testSeams(), config());
-    expect(existsSync(journalFile(project))).toBe(false);
+    sessionEnded(store, ref, EndReason.restart);
+    await journalTick(store, testSeams(), config());
+    expect(existsSync(journalFile(store, project))).toBe(false);
   });
 
   test("past the daily cap it asks nothing", () =>
     withClock(TEST_NOW, async () => {
       const { task } = setup({ spend: { capEnabled: true, dailyUsd: 0.01 } });
-      await journalTick(testSeams(), config());
+      await journalTick(store, testSeams(), config());
       store.addSpend({
         day: localDay(TEST_NOW),
         taskId: null,
@@ -597,11 +621,14 @@ describe("the watcher", () => {
       writeFileSync(path, jsonl(edit("/w/x.ts")));
       const ref = start(task.id, path);
       const calls = fakeBrain(() => ({ did: ["x"], next: [] }));
-      sessionEnded(ref, EndReason.exited);
-      await journalTick(testSeams(), config());
+      sessionEnded(store, ref, EndReason.exited);
+      await journalTick(store, testSeams(), config());
       expect(calls).toHaveLength(0);
       expect(
-        readFileSync(journalFile(store.getProject(task.project_id!)!), "utf8"),
+        readFileSync(
+          journalFile(store, store.getProject(task.project_id!)!),
+          "utf8",
+        ),
       ).toContain(
         "session ended; not written up: the daily spend cap is reached",
       );

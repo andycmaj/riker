@@ -9,20 +9,22 @@ import { Engine } from "../src/engine";
 import { readMoveFiles } from "../src/move-files";
 import { MOVES } from "../src/moves";
 import { docDraftsDir } from "../src/paths";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import { Kind, MoveStatus } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { testSeams, useMux } from "./support/seams";
 import { askMove } from "./support/move-files";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 
+let store: Store;
+
 let engine: Engine;
 
 beforeEach(() => {
-  freshHome({ repos: { "acme/api": "/src/api" } });
+  store = freshHome({ repos: { "acme/api": "/src/api" } });
   fakeBrain(() => null);
   useMux(new FakeMux());
-  engine = new Engine({ seams: testSeams(), config: testConfig() });
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
 });
 
 function write(path: string, text: string): string {
@@ -86,7 +88,7 @@ describe("the engine never opens a path a move names", () => {
 
   test("a path given to any file move is refused, and no file call sees it", async () => {
     const task = engine.desk.newTask("Target", Kind.coding, "old brief");
-    const ref = store.taskRef(task.id);
+    const ref = taskRef(task.id);
     const secret = write(join(home(), "secret", "key.md"), "SECRET-MARKER\n");
     spies = SPIED.map((name) => spyOn(fs, name));
     bunFile = spyOn(Bun, "file");
@@ -189,7 +191,7 @@ describe("riker-tools reads the file", () => {
 
   test("a draft goes once the move is made; a refused move keeps it", async () => {
     const task = engine.desk.newTask("Target", Kind.general, "old");
-    const ref = store.taskRef(task.id);
+    const ref = taskRef(task.id);
     const draft = write(join(docDraftsDir(), "b.md"), "# new brief\n");
     const refused = await askMove(engine, "brief", {
       task: "RIKER-9999",

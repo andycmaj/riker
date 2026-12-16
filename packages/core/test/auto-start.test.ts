@@ -16,7 +16,7 @@ import {
   STEPS_OPEN,
   writeStepFile,
 } from "../src/plan";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import {
   AgentState,
   Kind,
@@ -30,12 +30,14 @@ import { config, freshHome } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 import { testSeams, useMux } from "./support/seams";
 
+let store: Store;
+
 frozenClock();
 
 let fake: FakeMux;
 
 beforeEach(() => {
-  freshHome({ repos: { "acme/api": "/src/api" } });
+  store = freshHome({ repos: { "acme/api": "/src/api" } });
   fake = new FakeMux();
   useMux(fake);
 });
@@ -64,11 +66,11 @@ function task(p: ProjectRow, title: string, kind: Kind = Kind.coding): TaskRow {
 }
 
 function brief(p: ProjectRow, t: TaskRow, where = "packages/core/src/poll.ts") {
-  writeStepFile(p, t.id, BRIEF(where));
+  writeStepFile(store, p, t.id, BRIEF(where));
 }
 
 function plan(p: ProjectRow, body: string) {
-  const file = planFile(p);
+  const file = planFile(store, p);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, `# Billing\n\n${STEPS_OPEN}\n${body}\n${STEPS_CLOSE}\n`);
 }
@@ -80,7 +82,7 @@ const reasons = (r: AutoReading, t: TaskRow) =>
   r.steps.find((v) => v.task?.id === t.id)?.why ?? null;
 
 const check = (p: ProjectRow, slotFree = true) =>
-  readyStep(p, { config: config(), mux: testSeams().mux, slotFree });
+  readyStep(store, p, { config: config(), mux: testSeams().mux, slotFree });
 
 describe("readyStep", () => {
   test("off, nothing is read and nothing starts", async () => {
@@ -107,9 +109,7 @@ describe("readyStep", () => {
 
     let r = await check(p);
     expect(r.ready?.task?.id).toBe(a.id);
-    expect(reasons(r, b)).toEqual([
-      `waits on ${store.taskRef(a.id)} being done`,
-    ]);
+    expect(reasons(r, b)).toEqual([`waits on ${taskRef(a.id)} being done`]);
     expect(r.steps.find((v) => v.task?.id === b.id)?.next).toBe(false);
 
     // a ran and merged: b still waits on a being done.
@@ -119,9 +119,7 @@ describe("readyStep", () => {
     });
     r = await check(p);
     expect(r.ready).toBeNull();
-    expect(reasons(r, b)).toEqual([
-      `waits on ${store.taskRef(a.id)} being done`,
-    ]);
+    expect(reasons(r, b)).toEqual([`waits on ${taskRef(a.id)} being done`]);
 
     store.updateTask(a.id, { status: TaskStatus.done });
     r = await check(p);
@@ -141,9 +139,7 @@ describe("readyStep", () => {
     plan(p, ["## Ingest", step(a), step(b), "## Docs", step(c)].join("\n"));
     const r = await check(p);
     expect(reasons(r, a)).toEqual(["its agent ran before: yours to resume"]);
-    expect(reasons(r, b)).toEqual([
-      `waits on ${store.taskRef(a.id)} being done`,
-    ]);
+    expect(reasons(r, b)).toEqual([`waits on ${taskRef(a.id)} being done`]);
     expect(reasons(r, c)).toEqual([]);
     expect(r.ready?.task?.id).toBe(c.id);
   });
@@ -165,16 +161,17 @@ describe("readyStep", () => {
     store.updateTask(waiting.id, { waiting_on: "Sam" });
     const held = task(p, "Decide on Linear");
     const thin = task(p, "Thin brief");
-    writeStepFile(p, thin.id, "What to change\nSomething.\n");
+    writeStepFile(store, p, thin.id, "What to change\nSomething.\n");
     const vague = task(p, "Vague where");
     writeStepFile(
+      store,
       p,
       vague.id,
       "What to change\nX.\n\nWhere\nsomewhere in the code\n\nWhy\nY.\n",
     );
     const nofile = task(p, "No brief");
     const failed = task(p, "Failed before");
-    markAutoFailed(failed.id, "it needs a path");
+    markAutoFailed(store, failed.id, "it needs a path");
     const ran = task(p, "Ran before");
     store.createSession({
       id: "s-ran",
@@ -217,9 +214,7 @@ describe("readyStep", () => {
     const r = await check(p);
     expect(reasons(r, later)).toEqual(["put away for later"]);
     expect(reasons(r, general)).toEqual(["a general task: no agent to start"]);
-    expect(reasons(r, blocked)).toEqual([
-      `blocked by ${store.taskRef(blocker.id)}`,
-    ]);
+    expect(reasons(r, blocked)).toEqual([`blocked by ${taskRef(blocker.id)}`]);
     expect(reasons(r, waiting)).toEqual(["waits on Sam"]);
     expect(reasons(r, held)).toEqual(["held: yours to start"]);
     expect(reasons(r, thin)).toEqual(["its brief has no Where, Why"]);
@@ -232,7 +227,7 @@ describe("readyStep", () => {
     ]);
     expect(reasons(r, ran)).toEqual(["its agent ran before: yours to resume"]);
     expect(reasons(r, theirs)).toEqual([
-      `${store.taskRef(theirs.id)} is in another project`,
+      `${taskRef(theirs.id)} is in another project`,
     ]);
     const unmade = r.steps.find((v) => v.step.text === "Write the docs");
     expect(unmade?.why).toEqual(["not made yet: no task to start"]);
@@ -260,7 +255,7 @@ describe("readyStep", () => {
 
     let r = await check(p);
     expect(reasons(r, a)).toEqual([
-      `touches core/plan.ts, ${store.taskRef(live.id)} is changing it`,
+      `touches core/plan.ts, ${taskRef(live.id)} is changing it`,
     ]);
     expect(r.ready).toBeNull();
 
@@ -272,7 +267,7 @@ describe("readyStep", () => {
     brief(p, a, "acme/api");
     r = await check(p);
     expect(reasons(r, a)).toEqual([
-      `touches acme/api, ${store.taskRef(live.id)} is changing it`,
+      `touches acme/api, ${taskRef(live.id)} is changing it`,
     ]);
   });
 
@@ -287,7 +282,7 @@ describe("readyStep", () => {
 
     let r = await check(p);
     expect(r.blocked).toBe(
-      `${store.taskRef(a.id)}'s agent is at work: one at a time`,
+      `${taskRef(a.id)}'s agent is at work: one at a time`,
     );
     expect(r.ready).toBeNull();
     expect(reasons(r, b)).toEqual([]);

@@ -323,7 +323,9 @@ export function BoardMode() {
       closed: Boolean(t && isClosed(t)),
       ...(t
         ? {
-            actions: actionsFor(riker.desk.config(), t).map((a) => a.name),
+            actions: actionsFor(riker.store, riker.desk.config(), t).map(
+              (a) => a.name,
+            ),
             actionRunning: riker.actionRunning(t.id),
           }
         : {}),

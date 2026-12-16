@@ -6,11 +6,13 @@ import { rmSync } from "node:fs";
 import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
-import { openDb, bindDb } from "@riker/core/db";
+import { openDb } from "@riker/core/db";
 import { Engine } from "@riker/core/engine";
 import { DEFAULT_CONFIG, fixedConfig } from "@riker/core/config";
-import * as store from "@riker/core/store";
+import { makeStore, type Store } from "@riker/core/store";
 import { testSeams } from "@riker/core/test/support/seams";
+
+let store: Store;
 
 let destroy: (() => void) | undefined;
 afterEach(() => {
@@ -24,8 +26,9 @@ afterEach(() => {
 
 // A restart: the database opened again from disk, and a new engine over it.
 function restarted(): Engine {
-  bindDb(openDb());
+  store = makeStore(openDb());
   return new Engine({
+    store,
     seams: testSeams(),
     config: fixedConfig({ ...DEFAULT_CONFIG, autostart: false }),
     offline: true,
@@ -66,6 +69,7 @@ async function mount(engine: Engine) {
 
 test("a folded project is still folded after a restart", async () => {
   const engine = installFixture("demo");
+  store = engine.store;
   let ui = await mount(engine);
   await ui.goTo("ledger fixes");
   expect(ui.projectRow()).toContain("⊟ ledger fixes");

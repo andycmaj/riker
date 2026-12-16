@@ -17,7 +17,9 @@ import { getTheme } from "@andycmaj/opentui-app";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import { EdgeKind } from "@riker/core/edges";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
+
+let store: Store;
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -53,6 +55,7 @@ async function demoAt(row: number, seed?: () => void) {
   chmodSync(join(bin, "ghdash"), 0o755);
   process.env.PATH = `${bin}:${path}`;
   const engine = installFixture("demo");
+  store = engine.store;
   seed?.();
   const setup = await testRender(() => <App engine={engine} />, {
     width: 160,

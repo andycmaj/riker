@@ -8,7 +8,7 @@ import { draftSent } from "./lifecycle";
 import { logger } from "./log";
 import type { DraftKind, RikerPlugin } from "./plugins";
 import type { Seams } from "./seams";
-import * as store from "./store";
+import type { Store } from "./store";
 import {
   ActionState,
   TurnRole,
@@ -22,7 +22,7 @@ export type Sender = (
   config: RikerConfig,
 ) => Promise<string>;
 
-export function lastIncoming(taskId: number): MessageRow | null {
+export function lastIncoming(store: Store, taskId: number): MessageRow | null {
   const messages = store.messagesForTask(taskId).filter((m) => !m.from_me);
   return messages[messages.length - 1] ?? null;
 }
@@ -52,12 +52,16 @@ export class Drafts {
 
   // The model says what to send; where it goes comes from the thread itself,
   // never from the model: the first kind that can answer its last message.
-  for(task: TaskRow, answer: TurnAnswer["action"]): DraftAction | null {
+  for(
+    store: Store,
+    task: TaskRow,
+    answer: TurnAnswer["action"],
+  ): DraftAction | null {
     const text = answer?.text.trim();
     if (!answer || !text) {
       return null;
     }
-    const message = lastIncoming(task.id);
+    const message = lastIncoming(store, task.id);
     if (!message) {
       return null;
     }
@@ -115,6 +119,7 @@ const log = logger("outbound");
 
 // Sends the pending action on a task. A refused act sends nothing and says why.
 export async function sendPending(
+  store: Store,
   config: RikerConfig,
   taskId: number,
   drafts: Drafts,
@@ -140,7 +145,7 @@ export async function sendPending(
         role: TurnRole.trigger,
         body: `Sent: ${receipt}`,
       });
-      draftSent(taskId);
+      draftSent(store, taskId);
     });
     return receipt;
   } catch (err) {
@@ -160,7 +165,11 @@ export async function sendPending(
 // The owner rewrote the draft before sending. Returns the words it replaced
 // (the caller keeps them as a correction: editing a draft teaches voice).
 // The waiting draft, dropped unsent: its words, or null when none waits.
-export function dismissPending(taskId: number, drafts: Drafts): string | null {
+export function dismissPending(
+  store: Store,
+  taskId: number,
+  drafts: Drafts,
+): string | null {
   const pending = store.pendingAction(taskId);
   if (!pending) {
     return null;
@@ -170,6 +179,7 @@ export function dismissPending(taskId: number, drafts: Drafts): string | null {
 }
 
 export function editPending(
+  store: Store,
   taskId: number,
   text: string,
   drafts: Drafts,

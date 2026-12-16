@@ -111,7 +111,7 @@ Tests live beside their package (`packages/<name>/test/`).
   outbound (drafts; plugins send), learning, the Assistant, the Advisor and
   the engine that ties them together and runs its plugins. Triage and the
   connections are plugin packages. Unit-test it in `packages/core/test/` with
-  `freshHome()` and `fakeBrain()`.
+  `freshHome()` (which returns the test's store) and `fakeBrain()`.
 - **The brain is `claude -p`** (`core/brain.ts`), a seam (below): a fixture
   hands in its own, a test `fakeBrain()` or `useBrain()`. User settings are skipped (`--setting-sources ""`) so the
   user's hooks never leak into what triage reads back.
@@ -318,7 +318,9 @@ Tests live beside their package (`packages/<name>/test/`).
   rest sit on the Riker context. Each read names the tables it queries, and
   re-runs only when one of them changes: triggers bump a counter per table
   in `table_versions`, so a write from any process says what it touched. A
-  new read is one entry in `reads()`; `packages/core/test/read-model.test.ts` fails if its
+  new read is one entry in `reads(store, desk)` (a function that takes the
+  store first is wrapped in `on()`, so a view never passes it);
+  `packages/core/test/read-model.test.ts` fails if its
   SQL touches a table it does not name. Pure row helpers (`taskRef`,
   `turnSteps`) are `core/rows.ts`.
 - **The rail has a cursor and a selection** (`cursorKey` and `selectedKey`
@@ -941,16 +943,22 @@ read them, not your memory of v3.
   `engineLayer` requires every one and gathers them into the plain
   `Seams` object (`core/seams.ts`) it hands the engine, so a layer that
   leaves one out does not type-check.
-- **The database has an owner.** The store reads the handle its owner
-  binds (`bindDb`, `core/db.ts`), and nothing opens one by reaching for
-  it: a store call with nothing bound throws `NoDatabase`. `Db.live`
-  opens and migrates riker.db, binds it for its scope and closes it
-  after the engine stops; `Db.layer(handle)` binds one the caller owns
-  (`freshHome()`'s). A plain entry point (the TUI, riker-tools, a
-  script) calls `openHomeDb()`, which opens on the first store call; a
-  fixture binds its scratch database over it.
+- **The store is handed down.** `makeStore(db)` (`core/store.ts`) is one
+  object over one database, with its own change listeners and batch
+  counter; no module holds one. Whoever owns the database makes it:
+  `Db.live` opens and migrates riker.db, makes the store and closes it
+  after the engine stops, `Db.layer(store)` gives one the caller made
+  (`freshHome()` returns the test's), and a plain entry point (the TUI,
+  riker-tools, a script, the fixture day, the sim) makes one at start.
+  The engine hands it to its pool, drivers, desk, plugins
+  (`ConnectorContext.store`, the `Triage` calls, move guards) and the
+  read model; the TUI context has `riker.store`. A class reads
+  `this.store`; a free function that reads the store takes it first
+  (`inTmux(store, task)`), so one that forgets it does not type-check.
+  The brain gets it as its second argument from `think()`.
 - **The store stays synchronous.** Effect code calls it through
-  `Db.useSync(() => ...)`, and a transaction through `Db.batch(fn)`,
+  `Db.useSync((store) => ...)`, and a transaction through
+  `Db.batch((store) => ...)`,
   which fails with `DbLocked` when another process held the write lock
   past `busy_timeout`. Nothing awaits between a read and the write it
   guards; where a write must follow a long await (a model call, the
@@ -965,7 +973,7 @@ read them, not your memory of v3.
   ```ts
   test("drains on its next look", () =>
     runEngine(
-      engineTest(fake),
+      engineTest(store, fake),
       Effect.gen(function* () {
         const { engine, idle, spawn } = yield* EngineService;
         yield* TestClock.adjust("250 millis");
@@ -975,7 +983,7 @@ read them, not your memory of v3.
     ));
   ```
 
-  `engineTest(mux)` uses `freshHome()`'s config and database and the
+  `engineTest(store, mux)` uses `freshHome()`'s config and store and the
   seams the test set (`fakeBrain()`, `useSender()`, ...), so those still
   run in `beforeEach`; `packages/core/test/engine-timers.test.ts` is a whole
   file to copy. The layer has started the engine before the body runs,

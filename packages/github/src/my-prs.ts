@@ -5,11 +5,10 @@
 // shows is asked: no reviews or threads (a task's PR read has those), so
 // the query stays a few points for 100 PRs.
 
-import { db } from "@riker/core/db";
 import { upsertSubject } from "@riker/core/edges";
 import { setMyOpenPrs, type MyPr } from "@riker/core/my-prs";
 import { prKey, prUrl } from "@riker/core/pr";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { parseSubject } from "@riker/core/subjects";
 import type { GithubClient } from "./client";
 import type { GhRemaining } from "./gate";
@@ -117,14 +116,17 @@ export function myPrsVia(client: GithubClient): MyPrsFetch {
 
 // Lists the owner's open PRs and writes each one's read. A search that
 // fails leaves the last list as it was; the caller says why.
-export async function refreshMyPrs(fetch: MyPrsFetch): Promise<MyPrsAnswer> {
+export async function refreshMyPrs(
+  store: Store,
+  fetch: MyPrsFetch,
+): Promise<MyPrsAnswer> {
   const got = await fetch();
   const at = new Date().toISOString();
   store.batch(() => {
     for (const { pr, view } of got.prs) {
       const ref = parseSubject(pr.url);
       if (ref) {
-        upsertSubject(db(), ref, at, pr.title);
+        upsertSubject(store.db, ref, at, pr.title);
       }
       store.setPrStatus({
         subject_key: pr.key,
@@ -137,6 +139,7 @@ export async function refreshMyPrs(fetch: MyPrsFetch): Promise<MyPrsAnswer> {
       });
     }
     setMyOpenPrs(
+      store,
       got.prs.map((p) => p.pr),
       at,
     );

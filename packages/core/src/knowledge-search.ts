@@ -13,7 +13,7 @@ import { dot, modelEmbedder, type Embedder } from "./embed";
 import { logger } from "./log";
 import { toolsArgv } from "./self";
 import type { Seams } from "./seams";
-import * as store from "./store";
+import type { Store } from "./store";
 import type { KnowledgeRow } from "./types";
 
 const log = logger("knowledge");
@@ -63,6 +63,7 @@ export const SEARCH_NEW_VECTORS = 5;
 // another model or an older text (at most maxNew of them; the rest are left
 // out until a later call makes them).
 export async function liveVectors(
+  store: Store,
   e: Embedder,
   maxNew = Infinity,
 ): Promise<Map<number, Float32Array>> {
@@ -104,7 +105,11 @@ export function ftsQuery(text: string): string | null {
 
 // No keyword index (a SQLite without FTS5): entries with more of the words
 // first, the way search read before there was one.
-function substringHits(text: string, limit: number): KnowledgeRow[] {
+function substringHits(
+  store: Store,
+  text: string,
+  limit: number,
+): KnowledgeRow[] {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   return store
     .listKnowledge()
@@ -118,9 +123,13 @@ function substringHits(text: string, limit: number): KnowledgeRow[] {
     .map((x) => x.e);
 }
 
-function keywordHits(text: string, limit: number): KnowledgeRow[] {
+function keywordHits(
+  store: Store,
+  text: string,
+  limit: number,
+): KnowledgeRow[] {
   if (!store.knowledgeFts()) {
-    return substringHits(text, limit);
+    return substringHits(store, text, limit);
   }
   const match = ftsQuery(text);
   return match ? store.knowledgeKeywordHits(match, limit) : [];
@@ -146,18 +155,19 @@ export interface SearchResult {
 }
 
 export async function searchKnowledge(
+  store: Store,
   seams: Pick<Seams, "embedder">,
   query: string,
   opts: { limit?: number; maxNew?: number } = {},
 ): Promise<SearchResult> {
   const limit = opts.limit ?? 8;
   const e = await seams.embedder({});
-  const lexical = keywordHits(query, CANDIDATES);
+  const lexical = keywordHits(store, query, CANDIDATES);
   const score = new Map<number, number>();
   lexical.forEach((entry, rank) => score.set(entry.id, 1 / (RRF_K + rank)));
   const sims = new Map<number, number>();
   if (e) {
-    const vectors = await liveVectors(e, opts.maxNew);
+    const vectors = await liveVectors(store, e, opts.maxNew);
     const q = await e.embed(e.queryPrefix + query);
     nearest(q, vectors, CANDIDATES).forEach(({ id, similarity }, rank) => {
       sims.set(id, similarity);
@@ -186,6 +196,7 @@ export interface KnowledgeMatch {
 // Live entries that say much what `text` says: at or over `min`, closest
 // first. Empty with no model.
 export async function similarKnowledge(
+  store: Store,
   seams: Pick<Seams, "embedder">,
   text: string,
   opts: {
@@ -198,7 +209,7 @@ export async function similarKnowledge(
   if (!e) {
     return [];
   }
-  const vectors = await liveVectors(e);
+  const vectors = await liveVectors(store, e);
   const q = await e.embed(text);
   return nearest(q, vectors, opts.limit ?? 3, new Set(opts.exclude ?? []))
     .filter((n) => n.similarity >= (opts.min ?? MATCH_MIN))
@@ -210,6 +221,7 @@ export async function similarKnowledge(
 
 // What else in Knowledge is about what entry `id` is about.
 export async function relatedKnowledge(
+  store: Store,
   seams: Pick<Seams, "embedder">,
   id: number,
   opts: { limit?: number } = {},
@@ -218,7 +230,7 @@ export async function relatedKnowledge(
   if (!entry) {
     return [];
   }
-  return similarKnowledge(seams, entryText(entry), {
+  return similarKnowledge(store, seams, entryText(entry), {
     min: SEARCH_MIN,
     limit: opts.limit ?? 5,
     exclude: [id],
@@ -230,6 +242,7 @@ export async function relatedKnowledge(
 // maxNew 0: only entries that already have a vector (the engine's process
 // must not stop to embed a whole store; knowledge index does that).
 export async function closePairs(
+  store: Store,
   seams: Pick<Seams, "embedder">,
   opts: { min?: number; maxNew?: number } = {},
 ): Promise<{ a: number; b: number; similarity: number }[]> {
@@ -238,7 +251,7 @@ export async function closePairs(
     return [];
   }
   const min = opts.min ?? MATCH_MIN;
-  const list = [...(await liveVectors(e, opts.maxNew))];
+  const list = [...(await liveVectors(store, e, opts.maxNew))];
   const pairs: { a: number; b: number; similarity: number }[] = [];
   for (let i = 0; i < list.length; i++) {
     for (let j = i + 1; j < list.length; j++) {

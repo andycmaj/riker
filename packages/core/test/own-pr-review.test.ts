@@ -2,25 +2,26 @@
 // review it) is not a Code Review, and a task's PRs nest under its Win row
 // as they do under its own (RIKER-1038).
 import { beforeEach, describe, expect, test } from "bun:test";
-import { db } from "../src/db";
 import { EdgeKind } from "../src/edges";
 import { putEdge, seeGithub } from "../src/identities";
 import { claimGithubLogin } from "../src/people";
 import { prsByTask } from "../src/pr";
 import { buildRail } from "../src/rail";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import { Kind } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 import { useMux } from "./support/seams";
 
+let store: Store;
+
 const NOW = frozenClock();
 
 beforeEach(() => {
-  freshHome();
+  store = freshHome();
   useMux(new FakeMux());
-  claimGithubLogin("andy");
+  claimGithubLogin(store, "andy");
 });
 
 const at = (h: number) => new Date(Date.UTC(2026, 10, 5, h)).toISOString();
@@ -54,7 +55,7 @@ function asked(taskId: number, n: number, openedBy: string | null) {
 const pull = (n: number) => `https://github.com/acme/web/pull/${n}`;
 
 function rail(wins: number[] = []) {
-  const { prs, states } = prsByTask();
+  const { prs, states } = prsByTask(store);
   return buildRail({
     tasks: store.listTasks(),
     pendingActions: new Set(),
@@ -78,10 +79,10 @@ describe("Code Reviews leaves out the owner's own PRs", () => {
     const t = task("my change");
     const now = NOW.toISOString();
     putEdge(
-      db(),
+      store.db,
       "github:acme/web#2",
       EdgeKind.authoredBy,
-      seeGithub(db(), "andy", now),
+      seeGithub(store.db, "andy", now),
       "ingest",
       now,
     );

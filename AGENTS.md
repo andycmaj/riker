@@ -740,14 +740,18 @@ Tests live beside their package (`packages/<name>/test/`).
   `keymap.ts`) keeps more keys for Riker (`"ctrl+z": "riker"`, a binding
   there naming the command the key runs on the app or Canvas) or sends a
   default on (`"ctrl+e": "pass"`); the last detach key never passes.
-- k,j typed fast (an escape sequence, `escape: true` in the `input` and
-  `terminal` scopes) goes back to the rail from the chat box or an attached
-  agent. The engine never sees it: the box types the k and takes it back
-  out (`useInputEscapes`), an agent's passthrough holds it and sends it on
-  a timeout or a break. A terminal with no agent (the editor, ghdash) never
-  gets it, so its j and k never wait; nor does a split focused in the
-  agent's window (annodiff's nvim from `riker-tools pane`), which the host
-  asks tmux about while attached (`Mux.splitFocused`).
+- k,j typed fast (an escape sequence, `escape: true` in the `input`,
+  `canvas`, `board` and `terminal` scopes) goes back to the rail from
+  everywhere but vim. The engine never sees it: the box types the k and
+  takes it back out (`useInputEscapes`), the Canvas and the Board move on
+  the k at once and take the j (`usePaneEscapes`), and a terminal's
+  passthrough holds the k and sends it on a timeout or a break. Only vim
+  gets k,j raw: a terminal where vim or nvim has the keys (the editor, the
+  vim claude opens with ctrl+g, annodiff's nvim split off the agent), so
+  its j and k never wait. The host asks while attached
+  (`core/vim-keys.ts`: vim in the tty's foreground group, by ps; an
+  agent's through `Mux.vimFocused` on its window's active pane), never
+  tmux's `pane_current_command`, which names only the group's leader.
 - `[` goes back (closing a dialog with no text box, leaving the Canvas
   first: a layer with no target under every other, `shell.tsx`) and `g,h`
   goes Home.

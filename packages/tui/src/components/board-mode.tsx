@@ -19,6 +19,7 @@ import {
   truncate,
   useFocus,
   usePane,
+  usePaneEscapes,
   useScope,
   useTheme,
   WhichKey,
@@ -205,9 +206,14 @@ export function BoardMode() {
       return false;
     };
 
+  // k,j typed fast goes back to Chat's rail: k moves at once, and a j right
+  // after it leaves instead of moving.
+  usePaneEscapes("board", { target: p.target });
+
   useScope(
     "board",
     {
+      [Commands.ESCAPE_RAIL]: () => riker.setMode(ViewMode.chat),
       [Commands.NAV_DOWN]: () => vertical(1),
       [Commands.NAV_UP]: () => vertical(-1),
       [Commands.NAV_TOP]: () =>

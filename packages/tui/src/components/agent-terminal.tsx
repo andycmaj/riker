@@ -2,9 +2,9 @@
 // Canvas has focus and the session runs, every key goes to it except the
 // terminal scope's: ctrl+\ detaches (focus back to the rail, the session
 // keeps running), ctrl+e shows or hides the rail and leaves you attached,
-// and any key config's keys.terminal keeps does what it does elsewhere. On
-// an agent, k,j typed fast detaches too (an escape sequence), unless a split
-// in its window has the keys (a diff viewer in nvim).
+// and any key config's keys.terminal keeps does what it does elsewhere. k,j
+// typed fast detaches too (an escape sequence), unless vim has the keys
+// there (vim-keys.ts): only vim gets k,j raw.
 // A paste goes in too, bracketed when the program asked for it. Shown but
 // detached, the screen is greyed out under a veil, so it is plain that
 // typing goes elsewhere.
@@ -30,9 +30,10 @@ import { encodeKey } from "../terminal/key-encode";
 import { LinkMark } from "./link-mark";
 import { useKeyFor } from "./ui";
 
-// Often enough that a split the agent opens while you watch takes j and k
-// before you type in it; one tmux call each.
-const SPLIT_POLL_MS = 500;
+// Often enough that vim opened while you watch (claude's ctrl+g, a diff
+// viewer split off the agent) takes j and k before you type in it; a tmux
+// call and a ps each.
+const VIM_POLL_MS = 500;
 
 // Just the screen: adopts the session's renderable while mounted. The Canvas
 // keeps one mounted as you move between live tasks, so it follows the id;
@@ -96,14 +97,13 @@ export function TerminalHost(props: {
   attached: () => boolean;
   pane: () => Renderable | undefined;
   onDetach: () => void;
-  // An agent's terminal (it has a tmux window of its own): it takes the
-  // escape sequence back to the rail. The editor and ghdash get their j and
-  // k at once.
+  // An agent's terminal (it has a tmux window of its own): shown connecting
+  // before tmux answers.
   agent?: boolean;
-  // Whether a split in the agent's window has the keys (a diff viewer in
-  // nvim), which then gets j and k at once, as a terminal with no agent does.
-  // Asked while attached, so a split the agent opens is seen in time.
-  splitFocused?: () => Promise<boolean>;
+  // Whether vim has the keys, which then gets j and k at once. Asked while
+  // attached, so vim opened in the session is seen in time. Default: vim on
+  // the session's own terminal; an agent's asks tmux about its window.
+  vimFocused?: () => Promise<boolean>;
 }) {
   const terminals = useTerminals();
   const theme = useTheme();
@@ -116,22 +116,25 @@ export function TerminalHost(props: {
       terminals.write(props.id, bytes);
     }
   };
-  let split = false;
+  let vim = false;
   const passthrough = useKeyPassthrough(
     "terminal",
     (event) => write(encodeKey(event)),
     {
       target: props.pane,
       enabled: () => running() && props.attached(),
-      escapes: () => Boolean(props.agent) && !split,
+      escapes: () => !vim,
     },
   );
   createEffect(() => {
-    const ask = props.splitFocused;
-    if (!ask || !running() || !props.attached()) {
+    const id = props.id;
+    const ask = props.vimFocused ?? (() => terminals.vimFocused(id));
+    if (!running() || !props.attached()) {
       return;
     }
     let asking = false;
+    // An answer that lands after detach is for a session no longer typed in.
+    let live = true;
     const check = () => {
       if (asking) {
         return;
@@ -139,21 +142,28 @@ export function TerminalHost(props: {
       asking = true;
       ask()
         .then((focused) => {
-          split = focused;
+          if (!live) {
+            return;
+          }
+          vim = focused;
           if (focused) {
             passthrough.flush();
           }
         })
         .catch(() => {
-          split = false;
+          vim = false;
         })
         .finally(() => {
           asking = false;
         });
     };
     check();
-    const timer = setInterval(check, SPLIT_POLL_MS);
-    onCleanup(() => clearInterval(timer));
+    const timer = setInterval(check, VIM_POLL_MS);
+    onCleanup(() => {
+      live = false;
+      clearInterval(timer);
+      vim = false;
+    });
   });
 
   createEffect(() => {

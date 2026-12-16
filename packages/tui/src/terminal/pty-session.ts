@@ -171,6 +171,10 @@ export class PtySession {
     });
   }
 
+  get pid(): number {
+    return this.proc.pid;
+  }
+
   write(data: string): void {
     if (this.running) {
       this.proc.terminal?.write(data);

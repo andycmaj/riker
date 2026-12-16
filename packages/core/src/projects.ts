@@ -884,12 +884,12 @@ export async function jumpToProject(
   return jumpTo(session.id);
 }
 
-// Whether the task's window has a split in focus (a diff viewer), so keys
-// typed into its viewer reach that and not claude.
-export async function splitFocused(taskId: number): Promise<boolean> {
+// Whether vim has the keys in the task's window (the editor claude opens,
+// a diff viewer split off it), so k,j typed into its viewer reach vim.
+export async function vimFocused(taskId: number): Promise<boolean> {
   const window =
     store.latestSession(taskId)?.tmux_window ?? (await liveWindow(taskId));
-  return window ? mux().splitFocused(window) : false;
+  return window ? mux().vimFocused(window) : false;
 }
 
 export function viewerName(taskId: number): string {

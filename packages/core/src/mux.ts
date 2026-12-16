@@ -20,6 +20,7 @@ import {
 import { logger } from "./log";
 import { CMD, LEGACY, legacyOption, NAME, option, optionFormat } from "./brand";
 import { shellQuote, toolsCommand } from "./self";
+import { vimOnTty } from "./vim-keys";
 
 const log = logger("mux");
 
@@ -133,10 +134,10 @@ export interface Mux {
   paneAlive(paneId: string): Promise<boolean>;
   // The panes of a window, or null when tmux has no such window.
   windowPanes(windowId: string): Promise<string[] | null>;
-  // Whether a split has focus in the window rather than its first pane
-  // (claude): keys typed into its viewer then go to the split (a diff viewer
-  // in nvim). False when tmux cannot say.
-  splitFocused(windowId: string): Promise<boolean>;
+  // Whether vim or nvim has the keys in the window's active pane (the editor
+  // claude opens with ctrl+g, a diff viewer split off it): k,j typed into
+  // its viewer then go to vim. False when tmux or ps cannot say.
+  vimFocused(windowId: string): Promise<boolean>;
   // Moves your own tmux client (the one Riker runs in) to the session, or to
   // one of its windows. The session is named because a viewer links the
   // same window, and tmux would otherwise land you in the viewer.
@@ -362,9 +363,10 @@ export const PLACEHOLDER_COMMAND = ["cat", "-"];
 const LEGACY_VIEWER_PREFIX = `${LEGACY.cmd}-view-`;
 const WATCH_PREFIX = `${VIEWER_PREFIX}watch-`;
 
-// Structural changes worth a reconcile; pane output never is.
-const SPLIT_CACHE_MS = 30_000;
+// How long a window's active pane is trusted while watching (TmuxMux).
+const ACTIVE_CACHE_MS = 30_000;
 
+// Structural changes worth a reconcile; pane output never is.
 const WATCHED = new Set([
   "window-add",
   "window-close",
@@ -465,14 +467,15 @@ export function socketFromEnv(tmux = process.env.TMUX): TmuxSocket | null {
 export class TmuxMux implements Mux {
   private server: Server;
   private socket: TmuxSocket;
-  // An attached agent terminal asks splitFocused twice a second. While
+  // An attached agent terminal asks vimFocused twice a second. While
   // watch's control client is attached, tmux announces every change of a
   // window's active pane (window-pane-changed reaches it for windows in any
-  // session), so an answer holds until one comes for its window. The TTL is
-  // a backstop for an event missed some other way.
-  private splitsWatched = false;
-  private splits = new Map<string, { focused: boolean; at: number }>();
-  private splitsEpoch = 0;
+  // session), so the active pane's tty holds until one comes for its window.
+  // The TTL is a backstop for an event missed some other way. What runs on
+  // that tty is asked of ps every time: tmux says nothing when it changes.
+  private activeWatched = false;
+  private active = new Map<string, { tty: string | null; at: number }>();
+  private activeEpoch = 0;
 
   // A name is config's tmuxSocket; none is your default server.
   constructor(socket?: TmuxSocket | string) {
@@ -924,41 +927,50 @@ export class TmuxMux implements Mux {
     }
   }
 
-  async splitFocused(windowId: string): Promise<boolean> {
-    const known = this.splits.get(windowId);
-    if (this.splitsWatched && known && Date.now() - known.at < SPLIT_CACHE_MS) {
-      return known.focused;
+  async vimFocused(windowId: string): Promise<boolean> {
+    const tty = await this.activeTty(windowId);
+    return tty ? vimOnTty(tty) : false;
+  }
+
+  private async activeTty(windowId: string): Promise<string | null> {
+    const known = this.active.get(windowId);
+    if (
+      this.activeWatched &&
+      known &&
+      Date.now() - known.at < ACTIVE_CACHE_MS
+    ) {
+      return known.tty;
     }
-    const epoch = this.splitsEpoch;
-    const focused = await this.readSplitFocused(windowId);
+    const epoch = this.activeEpoch;
+    const tty = await this.readActiveTty(windowId);
     // An event that came while tmux was asked makes this answer stale.
-    if (this.splitsWatched && epoch === this.splitsEpoch) {
-      this.splits.set(windowId, { focused, at: Date.now() });
+    if (this.activeWatched && epoch === this.activeEpoch) {
+      this.active.set(windowId, { tty, at: Date.now() });
     }
-    return focused;
+    return tty;
   }
 
-  private forgetSplits(windowId?: string): void {
-    this.splitsEpoch++;
+  private forgetActive(windowId?: string): void {
+    this.activeEpoch++;
     if (windowId) {
-      this.splits.delete(windowId);
+      this.active.delete(windowId);
     } else {
-      this.splits.clear();
+      this.active.clear();
     }
   }
 
-  private async readSplitFocused(windowId: string): Promise<boolean> {
+  private async readActiveTty(windowId: string): Promise<string | null> {
     try {
-      const active = await this.cmd("list-panes", [
+      const panes = await this.cmd("list-panes", [
         "-t",
         windowId,
         "-F",
-        "#{pane_active}",
+        "#{pane_active} #{pane_tty}",
       ]);
-      const panes = active.map((p) => p.trim()).filter(Boolean);
-      return panes.length > 1 && panes[0] !== "1";
+      const active = panes.map((p) => p.trim()).find((p) => p.startsWith("1 "));
+      return active?.slice(2).trim() || null;
     } catch {
-      return false;
+      return null;
     }
   }
 
@@ -1138,8 +1150,8 @@ export class TmuxMux implements Mux {
     stream.ready().then(
       () => {
         if (!signal.aborted) {
-          this.forgetSplits();
-          this.splitsWatched = true;
+          this.forgetActive();
+          this.activeWatched = true;
         }
       },
       () => {},
@@ -1149,21 +1161,21 @@ export class TmuxMux implements Mux {
       for await (const event of stream) {
         if (stream.dropped !== dropped) {
           dropped = stream.dropped;
-          this.forgetSplits();
+          this.forgetActive();
         }
         switch (event.kind) {
           case "window-pane-changed":
           case "window-close":
           case "unlinked-window-close":
-            this.forgetSplits(event.windowId);
+            this.forgetActive(event.windowId);
             break;
           case "reconnecting":
-            this.splitsWatched = false;
-            this.forgetSplits();
+            this.activeWatched = false;
+            this.forgetActive();
             break;
           case "reconnected":
-            this.forgetSplits();
-            this.splitsWatched = true;
+            this.forgetActive();
+            this.activeWatched = true;
             break;
           default:
             break;
@@ -1173,8 +1185,8 @@ export class TmuxMux implements Mux {
         }
       }
     } finally {
-      this.splitsWatched = false;
-      this.forgetSplits();
+      this.activeWatched = false;
+      this.forgetActive();
       await stream.close();
     }
   }

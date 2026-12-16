@@ -34,6 +34,7 @@ import {
   useFocus,
   useInputEscapes,
   usePane,
+  usePaneEscapes,
   useScope,
   useTheme,
 } from "@andycmaj/opentui-app";
@@ -298,6 +299,7 @@ export function Canvas(props: {
         [Commands.SCROLL_PAGEDOWN]: () => scrollRef?.scrollBy(0.8, "viewport"),
         [Commands.SCROLL_PAGEUP]: () => scrollRef?.scrollBy(-0.8, "viewport"),
         [Commands.BACK_TO_RAIL]: leave,
+        [Commands.ESCAPE_RAIL]: leave,
         [Commands.CANVAS_TAB_1]: () => showTab(TaskTab.brief),
         [Commands.CANVAS_TAB_2]: () => showTab(TaskTab.notes),
         [Commands.CANVAS_TAB_3]: () => showTab(TaskTab.updates),
@@ -318,6 +320,14 @@ export function Canvas(props: {
     ),
     { target: () => pane },
   );
+
+  // k,j typed fast goes back to the rail: k scrolls at once, and a j right
+  // after it leaves instead of scrolling. An attached terminal holds the
+  // sequence itself (agent-terminal.tsx), and the chat box its own.
+  usePaneEscapes("canvas", {
+    target: () => pane,
+    enabled: () => terminals.attached() === null,
+  });
 
   // ghdash goes when the selection moves on: it polls GitHub while it runs.
   const prDash = usePrDash();
@@ -423,7 +433,7 @@ export function Canvas(props: {
                         pane={() => pane}
                         onDetach={leave}
                         agent
-                        splitFocused={() => riker.desk.splitFocused(t().id)}
+                        vimFocused={() => riker.desk.vimFocused(t().id)}
                       />
                     )}
                   </Show>

@@ -26,7 +26,7 @@ import {
   reconcile,
   renameProject,
   slug,
-  splitFocused,
+  vimFocused,
   startTask,
   viewerArgv,
   watchTmux,
@@ -456,14 +456,14 @@ describe("starting a task", () => {
   });
 });
 
-test("a split has focus only in the task's own window", async () => {
+test("vim has the keys only in the task's own window", async () => {
   const t = codingTask();
   await startTask(config(), t.id);
   const window = store.latestSession(t.id)!.tmux_window!;
-  expect(await splitFocused(t.id)).toBe(false);
-  fake.splitFocus.add(window);
-  expect(await splitFocused(t.id)).toBe(true);
-  expect(await splitFocused(codingTask().id)).toBe(false);
+  expect(await vimFocused(t.id)).toBe(false);
+  fake.vimFocus.add(window);
+  expect(await vimFocused(t.id)).toBe(true);
+  expect(await vimFocused(codingTask().id)).toBe(false);
 });
 
 describe("closing, moving, reconciling", () => {

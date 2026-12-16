@@ -18,6 +18,7 @@ import { readClipboard } from "../terminal/clipboard";
 import { terminalReplies } from "../terminal/replies";
 import { ViewportTerminalRenderable } from "../terminal/viewport-terminal";
 import { LinkTracker, type Link } from "@riker/core/link-state";
+import { ttyOf, vimOnTty } from "@riker/core/vim-keys";
 
 // How much of the background a veiled terminal shows through: enough that
 // it reads as asleep, not so much that it cannot be read.
@@ -60,6 +61,8 @@ interface Term {
   modes: TerminalModes;
   host: BoxRenderable | null;
   size: { cols: number; rows: number };
+  // The session's own tty, once asked (undefined until then).
+  tty?: string | null;
 }
 
 interface TerminalsValue {
@@ -80,6 +83,9 @@ interface TerminalsValue {
   // running; the claim returns its release.
   attached: Accessor<string | null>;
   claimKeys: (id: string) => () => void;
+  // Whether vim has the keys on the session's own terminal (the editor, or
+  // one a program there opened), so it gets k,j raw.
+  vimFocused: (id: string) => Promise<boolean>;
   // Greys a terminal's screen out while it is shown but not attached, so it
   // is plain that typing does not go to it.
   veil: (id: string, on: boolean) => void;
@@ -357,6 +363,16 @@ export function TerminalsProvider(props: ParentProps) {
         claimKeys: (id) => {
           setAttached(id);
           return () => setAttached((cur) => (cur === id ? null : cur));
+        },
+        vimFocused: async (id) => {
+          const term = terms.get(id);
+          if (!term?.session.running) {
+            return false;
+          }
+          if (term.tty === undefined) {
+            term.tty = await ttyOf(term.session.pid);
+          }
+          return term.tty ? vimOnTty(term.tty) : false;
         },
         veil: (id, on) => {
           const term = terms.get(id);

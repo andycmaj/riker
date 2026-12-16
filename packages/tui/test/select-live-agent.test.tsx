@@ -52,7 +52,7 @@ async function boot(options: { refuse?: boolean } = {}) {
     }
     return { argv: agent(taskId === csv.id ? "csv" : "other") };
   };
-  engine.desk.splitFocused = async () => false;
+  engine.desk.vimFocused = async () => false;
 
   const setup = await testRender(() => <App engine={engine} />, {
     width: 160,

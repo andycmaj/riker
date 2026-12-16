@@ -1716,9 +1716,9 @@ export class Desk {
     return projects.viewerArgv(taskId);
   }
 
-  // Whether keys in that viewer reach a split (a diff viewer) and not claude.
-  splitFocused(taskId: number) {
-    return projects.splitFocused(taskId);
+  // Whether vim has the keys in that viewer, so it gets k,j raw.
+  vimFocused(taskId: number) {
+    return projects.vimFocused(taskId);
   }
 
   // ── drafts ────────────────────────────────────────────────────────────

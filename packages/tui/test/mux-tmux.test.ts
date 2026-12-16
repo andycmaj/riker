@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -36,8 +37,12 @@ function server(tag: string): string {
   return name;
 }
 
-async function until(check: () => boolean): Promise<void> {
+async function until(
+  check: () => boolean,
+  step?: () => Promise<void>,
+): Promise<void> {
   for (let i = 0; i < 50; i++) {
+    await step?.();
     if (check()) {
       return;
     }
@@ -480,22 +485,65 @@ describe.skipIf(!hasTmux)("window panes", () => {
     expect(await mux.windowPanes(windowId)).toBeNull();
   });
 
-  test("a split has focus only while a pane other than the first is active", async () => {
+  // A stand-in vim: sh under the name nvim, which is what ps reports.
+  function fakeVim(): string {
+    const dir = mkdtempSync(`${tmpdir()}/riker-vim-`);
+    const bin = `${dir}/nvim`;
+    symlinkSync("/bin/sh", bin);
+    return bin;
+  }
+
+  test("vim has the keys only while it runs in the window's active pane", async () => {
     const s = server("s");
     tmux(s, "new-session", "-d", "-s", "proj");
     const windowId = tmux(s, "display", "-p", "-t", "proj:", "#{window_id}");
     const first = tmux(s, "display", "-p", "-t", "proj:", "#{pane_id}");
     const mux = new TmuxMux(s);
-    expect(await mux.splitFocused(windowId)).toBe(false);
-    tmux(s, "split-window", "-Z", "-t", first);
-    expect(await mux.splitFocused(windowId)).toBe(true);
+    expect(await mux.vimFocused(windowId)).toBe(false);
+    tmux(s, "split-window", "-t", first, `${fakeVim()} -c 'sleep 30; true'`);
+    let focused = false;
+    await until(
+      () => focused,
+      async () => {
+        focused = await mux.vimFocused(windowId);
+      },
+    );
+    expect(focused).toBe(true);
     tmux(s, "select-pane", "-t", first);
-    expect(await mux.splitFocused(windowId)).toBe(false);
+    expect(await mux.vimFocused(windowId)).toBe(false);
     tmux(s, "kill-window", "-t", windowId);
-    expect(await mux.splitFocused(windowId)).toBe(false);
+    expect(await mux.vimFocused(windowId)).toBe(false);
   });
 
-  test("while watching, an answer holds until tmux says the window's active pane changed", async () => {
+  // The editor claude opens with ctrl+g runs in claude's own process group,
+  // in claude's pane: tmux names the group's leader, never the editor.
+  test("vim a program starts in its own pane has the keys", async () => {
+    const s = server("s");
+    const vim = fakeVim();
+    tmux(
+      s,
+      "new-session",
+      "-d",
+      "-s",
+      "proj",
+      `sh -c "${vim} -c 'sleep 30; true'; true"`,
+    );
+    const windowId = tmux(s, "display", "-p", "-t", "proj:", "#{window_id}");
+    const mux = new TmuxMux(s);
+    let focused = false;
+    await until(
+      () => focused,
+      async () => {
+        focused = await mux.vimFocused(windowId);
+      },
+    );
+    expect(focused).toBe(true);
+    expect(
+      tmux(s, "display", "-p", "-t", "proj:", "#{pane_current_command}"),
+    ).not.toBe("nvim");
+  });
+
+  test("while watching, the active pane holds until tmux says it changed", async () => {
     const s = server("s");
     tmux(s, "new-session", "-d", "-s", "proj");
     const windowId = tmux(s, "display", "-p", "-t", "proj:", "#{window_id}");
@@ -503,7 +551,7 @@ describe.skipIf(!hasTmux)("window panes", () => {
     const mux = new TmuxMux(s);
     const inner = mux as unknown as {
       server: { cmd: (c: string, a: string[]) => Promise<readonly string[]> };
-      splitsWatched: boolean;
+      activeWatched: boolean;
     };
     let asked = 0;
     const cmd = inner.server.cmd.bind(inner.server);
@@ -516,33 +564,36 @@ describe.skipIf(!hasTmux)("window panes", () => {
     const abort = new AbortController();
     const watching = mux.watch(() => {}, abort.signal);
     try {
-      await until(() => inner.splitsWatched);
-      expect(await mux.splitFocused(windowId)).toBe(false);
-      expect(await mux.splitFocused(windowId)).toBe(false);
+      await until(() => inner.activeWatched);
+      expect(await mux.vimFocused(windowId)).toBe(false);
+      expect(await mux.vimFocused(windowId)).toBe(false);
       expect(asked).toBe(1);
 
-      tmux(s, "split-window", "-t", first);
+      tmux(s, "split-window", "-t", first, `${fakeVim()} -c 'sleep 30; true'`);
       let focused = false;
-      for (let i = 0; i < 50 && !focused; i++) {
-        focused = await mux.splitFocused(windowId);
-        await Bun.sleep(20);
-      }
-      expect(focused).toBe(true);
+      await until(
+        () => focused,
+        async () => {
+          focused = await mux.vimFocused(windowId);
+        },
+      );
       const after = asked;
-      expect(await mux.splitFocused(windowId)).toBe(true);
+      expect(await mux.vimFocused(windowId)).toBe(true);
       expect(asked).toBe(after);
 
       tmux(s, "select-pane", "-t", first);
-      for (let i = 0; i < 50 && focused; i++) {
-        focused = await mux.splitFocused(windowId);
-        await Bun.sleep(20);
-      }
+      await until(
+        () => !focused,
+        async () => {
+          focused = await mux.vimFocused(windowId);
+        },
+      );
       expect(focused).toBe(false);
     } finally {
       abort.abort();
       await watching.catch(() => {});
     }
-    expect(inner.splitsWatched).toBe(false);
+    expect(inner.activeWatched).toBe(false);
   });
 });
 

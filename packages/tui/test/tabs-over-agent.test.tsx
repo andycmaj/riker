@@ -39,7 +39,7 @@ async function boot() {
   const isLive = engine.desk.isLive.bind(engine.desk);
   engine.desk.isLive = (t) => t.id === csv.id || isLive(t);
   engine.desk.viewer = async () => ({ argv: agent(log) });
-  engine.desk.splitFocused = async () => false;
+  engine.desk.vimFocused = async () => false;
 
   const setup = await testRender(() => <App engine={engine} />, {
     width: 160,

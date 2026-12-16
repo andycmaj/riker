@@ -133,16 +133,23 @@ export function rateHeaders(headers: Map<string, string>): RateHeaders {
   };
 }
 
-// GraphQL answers a spent budget with 200 and an error of type RATE_LIMITED.
+// GraphQL answers a spent budget with 200 and an error: GitHub's docs say
+// type RATE_LIMITED, and it also answers type RATE_LIMIT with code
+// graphql_rate_limit.
 function graphqlLimited(body: string): string | null {
-  if (!body.includes("RATE_LIMITED")) {
+  if (!/RATE_LIMIT|graphql_rate_limit/.test(body)) {
     return null;
   }
   try {
     const answer = JSON.parse(body) as {
-      errors?: { type?: string; message?: string }[];
+      errors?: { type?: string; code?: string; message?: string }[];
     };
-    const e = answer.errors?.find((x) => x.type === "RATE_LIMITED");
+    const e = answer.errors?.find(
+      (x) =>
+        x.type === "RATE_LIMITED" ||
+        x.type === "RATE_LIMIT" ||
+        x.code === "graphql_rate_limit",
+    );
     return e ? (e.message ?? "rate limited") : null;
   } catch {
     return null;

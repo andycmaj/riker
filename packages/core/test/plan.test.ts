@@ -29,6 +29,7 @@ import {
 import * as store from "../src/store";
 import { Kind, TaskStatus } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
+import { askMove } from "./support/move-files";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 
@@ -219,13 +220,13 @@ describe("a project's plan", () => {
       "plan.md",
       `# Billing\nWhat it is for.\n\n${fence("## Export", "- [ ] CSV")}\n`,
     );
-    const first = await engine.runMove("plan", {
+    const first = await askMove(engine, "plan", {
       project: "Billing",
       file,
       base: "0",
     });
     expect(first.result).toContain("no Steps section yet");
-    const out = await engine.runMove("plan", {
+    const out = await askMove(engine, "plan", {
       project: "Billing",
       file: draft("plan.md", readFileSync(file, "utf8")),
       base: "0",

@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import { DEFAULT_CONFIG } from "../src/config";
 import {
   ARCHIVE,
@@ -53,6 +59,7 @@ import { inTmux } from "../src/driver";
 import { docDraftsDir } from "../src/paths";
 import { REAL_JOB } from "./support/doc-fixture";
 import { FakeMux } from "./support/fake-mux";
+import { askMove } from "./support/move-files";
 import { fakeBrain, freshHome, testConfig, config } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 
@@ -632,7 +639,8 @@ describe("onboarding", () => {
     const offer = onboardingTask()!;
     const file = join(docDraftsDir(), "JOB.md");
     writeFileSync(file, REAL_JOB);
-    const ok = store.enqueueMove(
+    const ok = await askMove(
+      engine,
       "propose_doc",
       { doc: "JOB", file, reason: "interview" },
       "assistant",
@@ -642,14 +650,14 @@ describe("onboarding", () => {
       join(docDraftsDir(), "STYLE.md"),
       "# STYLE\n\n## Tone\nShort.\n",
     );
-    const bare = store.enqueueMove(
+    const bare = await askMove(
+      engine,
       "propose_doc",
       { doc: "STYLE", file: "STYLE.md" },
       "assistant",
     );
-    await engine.drainMoves();
-    expect(store.getMove(ok.id)!.result).toContain("JOB.md proposed on");
-    expect(store.getMove(bare.id)!.status).toBe(MoveStatus.done);
+    expect(ok.result).toContain("JOB.md proposed on");
+    expect(bare.ok).toBe(true);
     const [job] = store
       .proposalsForTask(offer.id)
       .filter((p) => p.doc === "JOB.md");
@@ -657,25 +665,29 @@ describe("onboarding", () => {
     expect(existsSync(file)).toBe(false);
   });
 
-  test("propose_doc reads no file outside the drafts folder", async () => {
+  test("propose_doc takes a file anywhere, and keeps one outside drafts", async () => {
     const engine = new Engine({ config: testConfig() });
-    const outside = join(process.env.RIKER_HOME!, "config.json");
-    writeFileSync(outside, "{}");
+    const outside = join(process.env.RIKER_HOME!, "work", "JOB.md");
+    mkdirSync(dirname(outside), { recursive: true });
+    writeFileSync(outside, "# JOB\n\nfrom a work folder\n");
+    const ok = await askMove(
+      engine,
+      "propose_doc",
+      { doc: "JOB", file: outside },
+      "assistant",
+    );
+    expect(ok.result).toContain("JOB.md proposed on");
+    expect(existsSync(outside)).toBe(true);
     const cases = [
-      [{ doc: "JOB", file: outside }, "must be in"],
-      [{ doc: "JOB", file: "../../config.json" }, "must be in"],
-      [{ doc: "JOB", file: "nope.md" }, "no such file"],
+      [{ doc: "JOB", file: "nope.md" }, "cannot read nope.md"],
       [{ doc: "JOB" }, "needs --file or --text"],
       [{ doc: "JOB", file: "x.md", text: "y" }, "not both"],
     ] as const;
-    const moves = cases.map(([args]) =>
-      store.enqueueMove("propose_doc", { ...args }, "assistant"),
-    );
-    await engine.drainMoves();
-    cases.forEach(([, want], i) =>
-      expect(store.getMove(moves[i]!.id)!.result).toContain(want),
-    );
-    expect(existsSync(outside)).toBe(true);
+    for (const [args, want] of cases) {
+      expect(
+        (await askMove(engine, "propose_doc", { ...args }, "assistant")).result,
+      ).toContain(want);
+    }
   });
 
   test("the Assistant may write only in the drafts folder", () => {

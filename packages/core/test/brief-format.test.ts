@@ -3,8 +3,8 @@
 // is read back: the agent's prompt, riker-tools task, a task action.
 
 import { beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { codingBrief, codingLaunch, turnPrompt } from "../src/agents";
 import { assistantSystem } from "../src/assistant";
 import { Engine } from "../src/engine";
@@ -16,6 +16,7 @@ import { labeled } from "../src/rows";
 import * as store from "../src/store";
 import { MoveStatus } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
+import { askMove } from "./support/move-files";
 import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
 
 const BRIEF = [
@@ -46,7 +47,7 @@ function draft(name: string, text: string): string {
 }
 
 async function made(args: Record<string, string>) {
-  const out = await engine.runMove("new", {
+  const out = await askMove(engine, "new", {
     title: "Readable briefs",
     kind: "coding",
     repo: "acme/api",
@@ -93,7 +94,7 @@ describe("a brief with blank lines", () => {
 
   test("a refused move keeps its draft to call again with", async () => {
     const file = draft("kept.txt", BRIEF);
-    const out = await engine.runMove("new", {
+    const out = await askMove(engine, "new", {
       title: "x",
       project: "nope",
       file,
@@ -102,23 +103,27 @@ describe("a brief with blank lines", () => {
     expect(existsSync(file)).toBe(true);
   });
 
-  test("takes --brief or --file, not both, and only a file in drafts", async () => {
+  test("takes --brief or --file, not both", async () => {
     const file = draft("both.txt", BRIEF);
     expect(
-      (await engine.runMove("new", { title: "x", brief: "y", file })).result,
+      (await askMove(engine, "new", { title: "x", brief: "y", file })).result,
     ).toBe("give --brief or --file, not both");
-    const outside = join(process.env.RIKER_HOME!, "elsewhere.txt");
-    writeFileSync(outside, BRIEF);
-    expect(
-      (await engine.runMove("new", { title: "x", file: outside })).result,
-    ).toStartWith("the file must be in");
+  });
+
+  test("comes from a file anywhere the caller can read, which it keeps", async () => {
+    const outside = join(process.env.RIKER_HOME!, "work", "437", "brief.md");
+    mkdirSync(dirname(outside), { recursive: true });
+    writeFileSync(outside, `# Heading\n\n${BRIEF}\n`);
+    const task = await made({ file: outside });
+    expect(task.summary).toBe(`# Heading\n\n${BRIEF}`);
+    expect(existsSync(outside)).toBe(true);
   });
 
   test("move brief rewrites it from a file or inline, breaks kept", async () => {
     const task = await made({ brief: "one line" });
     const ref = store.taskRef(task.id);
     const file = draft("again.txt", BRIEF);
-    expect((await engine.runMove("brief", { task: ref, file })).ok).toBe(true);
+    expect((await askMove(engine, "brief", { task: ref, file })).ok).toBe(true);
     expect(store.getTask(task.id)!.summary).toBe(BRIEF);
     expect(existsSync(file)).toBe(false);
     expect(

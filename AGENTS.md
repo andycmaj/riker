@@ -457,6 +457,11 @@ Tests live beside their package (`packages/<name>/test/`).
   inserts a `moves` row and waits; the engine claims it on `data_version`,
   runs it, and writes one line back. A new verb goes in the registry, nowhere
   else. A move that would open a dialog answers `needs ...` in words instead.
+  A move's `--file` (any path the caller can read, `-` for stdin) is read by
+  riker-tools in the caller's process (`core/move-files.ts`) and its text
+  rides the row; `runMove` refuses a path, so the engine never opens a file
+  a move names. A file from `drafts/docs` (where the Assistant writes
+  Markdown) goes once the move is made.
   `AGENT_MOVES` is what a task's agent may ask for, on its own task and the
   tasks it made (`from_task_id`; its `new` defaults `--from` to its own),
   plus `note` on any open task: a note for that task's agent

@@ -56,6 +56,11 @@ import {
   taskLine,
 } from "@riker/core/lookup";
 import { extraPositionals, MOVES, waitForMove } from "@riker/core/moves";
+import {
+  dropDrafts,
+  readMoveFiles,
+  type MoveFiles,
+} from "@riker/core/move-files";
 import { peopleText, personText } from "@riker/core/people";
 import {
   formatNotes,
@@ -944,19 +949,22 @@ function moveCommand(verb: string) {
           values[name] = String(value);
         }
       }
-      for (const [name, arg] of Object.entries(spec.args)) {
-        if (arg.fileInto && values[name]) {
-          if (values[arg.fileInto]) {
-            console.error(`give the ${arg.fileInto} or --${name}, not both`);
-            process.exit(1);
-          }
-          values[arg.fileInto] = await readText(values[name], verb);
-          delete values[name];
-        }
+      // The file is read here, as the caller, so the engine never opens a
+      // path a move names.
+      let files: MoveFiles;
+      try {
+        files = await readMoveFiles(spec, values, {
+          cwd: process.cwd(),
+          stdin: () => Bun.stdin.text(),
+        });
+      } catch (err) {
+        console.error(`riker-tools move ${verb}: ${errorMessage(err)}`);
+        process.exit(1);
       }
-      const move = store.enqueueMove(verb, values, author());
+      const move = store.enqueueMove(verb, files.values, author());
       const row = await waitForMove(move.id);
       if (row.status === MoveStatus.done) {
+        dropDrafts(files);
         console.log(row.result);
       } else {
         console.error(row.result);

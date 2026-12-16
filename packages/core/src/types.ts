@@ -137,6 +137,11 @@ export interface TaskRow {
   // When it became coding work from another kind (desk.ts setKind); null
   // for tasks made as coding.
   converted_at?: string | null;
+  // The next step a model made of it, and the write-up, note and turn it was
+  // made from (core/next-step.ts). Optional: rows built by hand may leave
+  // them out.
+  next_step?: string | null;
+  next_step_from?: string | null;
 }
 
 export const ProjectStatus = {
@@ -681,6 +686,8 @@ export const SpendRole = {
   action: "action",
   // A session's digest the watcher wrote (core/digest-watcher.ts).
   digest: "digest",
+  // A task's next step, when nothing written says it (core/next-step.ts).
+  nextStep: "next-step",
   // The review activity generator's planted changes (fixtures gen).
   gen: "gen",
   other: "other",

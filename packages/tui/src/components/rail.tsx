@@ -188,11 +188,10 @@ export function Rail(props: { actions: TaskActions }) {
   // owner is looking at: the row anchoring the view (the cursor's, while in
   // view, else the first in view) stays on the same screen line. Only the
   // cursor moving scrolls to it.
-  function keepView(before: RailSection[], after: RailSection[]) {
+  function keepView(was: Map<string, RowSpan>, now: Map<string, RowSpan>) {
     if (!scrollRef) {
       return;
     }
-    const was = rowsOf(before, detailed);
     const top = scrollRef.scrollTop;
     const view = scrollRef.viewport.height ?? 10;
     const inView = (r: RowSpan) =>
@@ -205,25 +204,30 @@ export function Rail(props: { actions: TaskActions }) {
     if (!anchor) {
       return;
     }
-    const now = rowsOf(after, detailed).get(anchor.key);
-    if (!now) {
+    const moved = now.get(anchor.key);
+    if (!moved) {
       return;
     }
-    const want = Math.max(0, top + now.top - anchor.top);
+    const want = Math.max(0, top + moved.top - anchor.top);
     if (want !== top) {
       scrollTo(want);
     }
   }
 
+  // The rows as last laid out, kept: a next step that comes or goes changes
+  // a row's height, so the old rail measured now would not be what it was.
+  let laidOut = new Map<string, RowSpan>();
   createEffect(
     on(
-      [riker.cursorKey, riker.shownRail],
-      ([key, rail], prev: [string | null, RailSection[]] | undefined) => {
+      [riker.cursorKey, riker.shownRail, riker.nextSteps],
+      ([key, rail], prev) => {
+        const rows = rowsOf(rail, detailed);
         if (!prev || prev[0] !== key) {
           showCursorRow(key);
         } else {
-          keepView(prev[1], rail);
+          keepView(laidOut, rows);
         }
+        laidOut = rows;
       },
     ),
   );

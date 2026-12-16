@@ -16,6 +16,7 @@ import { projectPlan } from "./plan";
 import { prsByTask, taskPr, taskPrStatus, workPrs } from "./pr";
 import { buildRail, localDay, type RailSection } from "./rail";
 import { spendReport } from "./spend";
+import { nextSteps } from "./next-step";
 import * as store from "./store";
 import { winDetail, winsDay } from "./wins-board";
 import { Kind, type TaskRow } from "./types";
@@ -130,6 +131,7 @@ function reads(desk: LiveCheck) {
     turns: [[T.turns], store.turnsForTask],
     pendingAction: [[T.turns], store.pendingAction],
     latestActionTurns: [[T.turns], store.latestActionTurns],
+    nextSteps: [[T.tasks, T.digests, T.notes, T.turns], nextSteps],
     messages: [[T.messages], store.messagesForTask],
     message: [[T.messages], store.getMessage],
     taskLinks: [[T.edges, T.subjects], store.linksForTask],

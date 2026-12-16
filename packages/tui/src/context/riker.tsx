@@ -81,6 +81,8 @@ interface RikerContextValue extends ReadModel {
   // row reading latestActionTurns itself ran the query once per row on
   // every redraw and spinner frame.
   actionTurn: (taskId: number) => TurnRow | undefined;
+  // Each open task's next step in words (core/next-step.ts), one read too.
+  nextSteps: Accessor<Map<number, string>>;
   // A project by id, from one read shared by every row, as actionTurn.
   projectOf: (projectId: number) => ProjectRow | null;
   // Every row, folded ones included.
@@ -294,6 +296,11 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
   const pending = createMemo(() => reads.tasksWithPendingAction());
   const actionTurns = createMemo(() => reads.latestActionTurns());
   const actionTurn = (taskId: number) => actionTurns().get(taskId);
+  // Read again on every turns write, so rows hear only of a step that moved.
+  const nextSteps = createMemo(() => reads.nextSteps(), undefined, {
+    equals: (a, b) =>
+      a.size === b.size && [...b].every(([id, step]) => a.get(id) === step),
+  });
   const projectsById = createMemo(() => reads.projectsById());
   const projectOf = (projectId: number) =>
     projectsById().get(projectId) ?? null;
@@ -743,6 +750,7 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
         isStarting,
         actionRunning,
         actionTurn,
+        nextSteps,
         projectOf,
         rail,
         items,

@@ -14,6 +14,9 @@ import { installFixture } from "@riker/fixtures/demo";
 import * as store from "@riker/core/store";
 import { Kind } from "@riker/core/types";
 
+// Eighty wheel steps take about 5 s, bun's default limit, on a busy machine.
+const SCROLL_MS = 20_000;
+
 let destroy: (() => void) | undefined;
 let home: string | undefined;
 afterEach(() => {
@@ -81,25 +84,54 @@ test("a write while the rail is scrolled leaves it where it was", async () => {
   expect(rail()).toEqual(scrolled);
 });
 
-test("rows added above the view keep the rows in view on screen", async () => {
-  const { settle, rail, wheel } = await boot();
-  await wheel("down", 40);
-  const before = rail();
-  expect(before.join("\n")).not.toContain("System");
+test(
+  "rows added above the view keep the rows in view on screen",
+  async () => {
+    const { settle, rail, wheel } = await boot();
+    await wheel("down", 40);
+    const before = rail();
+    expect(before.join("\n")).not.toContain("System");
 
-  // System tasks sit under their own heading above Tasks, far above the
-  // rail's bottom.
-  for (const title of ["Same person one?", "Same person two?"]) {
-    store.createTask({ title, kind: Kind.system, channel: "owner" });
-  }
-  await settle();
-  await settle();
-  expect(rail()).toEqual(before);
+    // System tasks sit under their own heading above Tasks, far above the
+    // rail's bottom.
+    for (const title of ["Same person one?", "Same person two?"]) {
+      store.createTask({ title, kind: Kind.system, channel: "owner" });
+    }
+    await settle();
+    await settle();
+    expect(rail()).toEqual(before);
 
-  // The new rows are there, above.
-  await wheel("up", 40);
-  expect(rail().join("\n")).toContain("System");
-});
+    // The new rows are there, above.
+    await wheel("up", 40);
+    expect(rail().join("\n")).toContain("System");
+  },
+  SCROLL_MS,
+);
+
+// A next step makes its row a line taller: one found for a row above the
+// view moves nothing in it, though a note rebuilds no rail.
+test(
+  "a next step that shows up above the view keeps the rows in view",
+  async () => {
+    const { settle, rail, wheel } = await boot();
+    for (const title of ["Same person one?", "Same person two?"]) {
+      store.createTask({ title, kind: Kind.system, channel: "owner" });
+    }
+    await settle();
+    await wheel("down", 40);
+    const before = rail();
+    const above = store
+      .listTasks()
+      .find((t) => t.title === "Same person one?")!;
+    store.addNote("agent", "note", "Next: merge the two", above.id);
+    await settle();
+    await settle();
+    expect(rail()).toEqual(before);
+    await wheel("up", 40);
+    expect(rail().join("\n")).toContain("next: merge the two");
+  },
+  SCROLL_MS,
+);
 
 test("moving the cursor still brings its row into view", async () => {
   const { setup, settle, rail, wheel } = await boot();

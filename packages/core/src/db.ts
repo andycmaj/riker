@@ -774,6 +774,9 @@ const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
   // When the owner made a general or task one into coding work: its coding
   // brief carries the whole conversation up to then (core/agents.ts).
   { table: "tasks", column: "converted_at", ddl: "TEXT" },
+  // Its next step as a model made it, and what from (core/next-step.ts).
+  { table: "tasks", column: "next_step", ddl: "TEXT" },
+  { table: "tasks", column: "next_step_from", ddl: "TEXT" },
   { table: "pr_status", column: "error", ddl: "TEXT" },
   { table: "spend", column: "session_id", ddl: "TEXT" },
   { table: "spend", column: "session_total", ddl: "REAL" },

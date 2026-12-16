@@ -94,8 +94,9 @@ export function blankView(theme: Theme): RowView {
 // What a task's row says of where it stands, whichever row draws it: its
 // bars, mark, priority and tags, its age, and the word for its lane (or
 // the action or start running on it). `busy` is when that word is an
-// action or start. `detail` is the word when it says more than the lane's
-// mark does, a line under the task row's title; null leaves it two lines.
+// action or start. `detail` is the line under the task row's title: its next
+// step where one is known, else the word when it says more than the lane's
+// mark does; null leaves it two lines.
 export interface TaskStanding {
   view: Omit<RowView, "title" | "sub">;
   age: string;
@@ -112,14 +113,26 @@ interface TaskWord {
   starting: boolean;
 }
 
+// Where the work rests until someone takes its next step. Not where an agent
+// moves it on, nor where the lane's own word is the step (send it, close it).
+const NEXT_LANES: ReadonlySet<Lane> = new Set([
+  Lane.ready,
+  Lane.review,
+  Lane.idle,
+  Lane.stopped,
+  Lane.asked,
+  Lane.yours,
+  Lane.theirs,
+]);
+
 // The word a task's row says, without drawing it: the rail reads `detail`
 // to know which rows take three lines.
 export function useTaskWord(): (item: TaskItem) => TaskWord {
   const riker = useRiker();
-  // What its lane says, with the one fact that lane is about: which tasks
-  // block it, why its agent stopped, that its idle agent committed with no
+  // The one fact its lane is about that outranks its next step: which tasks
+  // block it, that its agent failed, that its idle agent committed with no
   // done, that it landed while its agent works.
-  const laneWord = (item: TaskItem) => {
+  const laneFact = (item: TaskItem): string | null => {
     if (item.lane === Lane.blocked) {
       const by = riker.blockers(item.task.id);
       if (by.length) {
@@ -128,7 +141,7 @@ export function useTaskWord(): (item: TaskItem) => TaskWord {
     }
     if (item.lane === Lane.stopped) {
       const why = riker.latestSession(item.task.id)?.end_reason;
-      if (why) {
+      if (why?.startsWith("failed")) {
         return `stopped: ${why}`;
       }
     }
@@ -139,12 +152,6 @@ export function useTaskWord(): (item: TaskItem) => TaskWord {
       (riker.latestSession(item.task.id)?.unwritten_commits ?? 0) > 0
     ) {
       return "finished? no done yet";
-    }
-    // What review means here: read what it closed, or close it yourself.
-    if (item.lane === Lane.ready) {
-      return item.task.status === TaskStatus.done
-        ? "ready: its agent closed it"
-        : "ready: yours to close";
     }
     // Working outranks merged (an agent that landed its branch is often
     // still writing its note), so the word carries the merge.
@@ -163,6 +170,31 @@ export function useTaskWord(): (item: TaskItem) => TaskWord {
         return queued;
       }
     }
+    return null;
+  };
+  // What the task wants next: its agent's question while it waits on you,
+  // else the step its write-up, notes or last turn name (core/next-step.ts).
+  const nextStep = (item: TaskItem): string | null => {
+    if (item.lane === Lane.waiting) {
+      return item.task.agent_says?.replace(/\s+/g, " ").trim() || null;
+    }
+    return NEXT_LANES.has(item.lane)
+      ? (riker.nextSteps().get(item.task.id) ?? null)
+      : null;
+  };
+  const laneWord = (item: TaskItem) => {
+    if (item.lane === Lane.stopped) {
+      const why = riker.latestSession(item.task.id)?.end_reason;
+      if (why) {
+        return `stopped: ${why}`;
+      }
+    }
+    // What review means here: read what it closed, or close it yourself.
+    if (item.lane === Lane.ready) {
+      return item.task.status === TaskStatus.done
+        ? "ready: its agent closed it"
+        : "ready: yours to close";
+    }
     return LANE_META[item.lane].word;
   };
   return (item) => {
@@ -172,17 +204,19 @@ export function useTaskWord(): (item: TaskItem) => TaskWord {
     // A start in flight says so until the agent is up: nothing else on
     // the row moves yet, and a second s would be refused.
     const starting = riker.isStarting(item.task.id);
-    const word = starting
+    const fact = starting
       ? "starting agent…"
       : acting
         ? acting.text
         : item.slipped
           ? "slipped"
-          : laneWord(item);
+          : laneFact(item);
+    const word = fact ?? laneWord(item);
+    const next = fact === null ? nextStep(item) : null;
     return {
       word,
       busy: Boolean(acting || starting),
-      detail: word === LANE_META[item.lane].word ? null : word,
+      detail: next ?? (word === LANE_META[item.lane].word ? null : word),
       acting,
       starting,
     };

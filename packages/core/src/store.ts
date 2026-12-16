@@ -3148,6 +3148,66 @@ export function latestDigest(taskId: number): DigestRow | null {
   );
 }
 
+// What each open task's next step is read from (core/next-step.ts): its
+// last write-up, the last note by or for its agent, its agent's last turn,
+// and the step a model made before. One query for every task.
+export interface NextStepRow {
+  task_id: number;
+  title: string;
+  agent_state: AgentState;
+  merged_at: string | null;
+  next_step: string | null;
+  next_step_from: string | null;
+  digest_id: number | null;
+  digest_at: string | null;
+  digest_did: string | null;
+  digest_next: string | null;
+  digest_blocked: string | null;
+  digest_questions: string | null;
+  note_id: number | null;
+  note_at: string | null;
+  note_body: string | null;
+  turn_id: number | null;
+  turn_did: string | null;
+  turn_next: string | null;
+}
+
+export function nextStepRows(): NextStepRow[] {
+  return all<NextStepRow>(
+    `SELECT t.id AS task_id, t.title, t.agent_state, t.merged_at,
+            t.next_step, t.next_step_from,
+            d.id AS digest_id, d.at AS digest_at, d.did AS digest_did,
+            d.next AS digest_next, d.blocked AS digest_blocked,
+            d.questions AS digest_questions,
+            n.id AS note_id, n.created_at AS note_at, n.body AS note_body,
+            u.id AS turn_id, u.did AS turn_did, u.next AS turn_next
+     FROM tasks t
+     LEFT JOIN digests d ON d.id = (
+       SELECT id FROM digests WHERE task_id = t.id ORDER BY id DESC LIMIT 1)
+     LEFT JOIN (
+       SELECT COALESCE(for_task_id, task_id) AS about, MAX(id) AS id
+       FROM notes WHERE removed_at IS NULL GROUP BY about
+     ) last ON last.about = t.id
+     LEFT JOIN notes n ON n.id = last.id
+     LEFT JOIN turns u ON u.id = (
+       SELECT id FROM turns WHERE role = ? AND task_id = t.id AND status = ?
+       ORDER BY id DESC LIMIT 1)
+     WHERE t.status = 'open' AND t.kind NOT IN ('home', 'manager')`,
+    TurnRole.agent,
+    TurnStatus.done,
+  );
+}
+
+// Leaves updated_at alone: nothing happened to the task.
+export function setNextStep(taskId: number, step: string, from: string): void {
+  run(
+    "UPDATE tasks SET next_step = ?, next_step_from = ? WHERE id = ?",
+    step,
+    from,
+    taskId,
+  );
+}
+
 export type StoryInput = Omit<StoryRow, "id" | "at"> & { at?: string };
 
 export function addStory(v: StoryInput): StoryRow {

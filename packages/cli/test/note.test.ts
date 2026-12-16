@@ -77,6 +77,10 @@ describe("riker-tools note", () => {
 describe("riker-tools move note --file", () => {
   test("the file's text rides the move as its text, quotes and $ intact", async () => {
     const home = mkdtempSync(join(tmpdir(), "riker-note-"));
+    // The database exists first, so riker-tools and the test never both
+    // migrate a new one at once.
+    process.env.RIKER_HOME = home;
+    const store = makeStore(openDb(paths.db()));
     const file = join(home, "note.txt");
     writeFileSync(file, tricky);
     const proc = Bun.spawn(
@@ -92,24 +96,17 @@ describe("riker-tools move note --file", () => {
         stderr: "pipe",
       },
     );
-    process.env.RIKER_HOME = home;
-    let store: Store | undefined;
     let queued: ReturnType<Store["pendingMoves"]>[number] | undefined;
     for (let i = 0; i < 200 && !queued; i++) {
       await Bun.sleep(50);
-      try {
-        store ??= makeStore(openDb(paths.db()));
-        queued = store.pendingMoves()[0];
-      } catch {
-        // riker-tools has not made the database yet.
-      }
+      queued = store.pendingMoves()[0];
     }
     expect(queued?.verb).toBe("note");
     expect(JSON.parse(queued!.args)).toEqual({
       task: "RIKER-0310",
       text: tricky,
     });
-    store!.abandonMove(queued!.id, "the test is not Riker");
+    store.abandonMove(queued!.id, "the test is not Riker");
     expect(await proc.exited).toBe(1);
   }, 30_000);
 

@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { FoundCheckout } from "./checkouts";
 import type { RikerConfig, ConfigSource } from "./config";
-import * as store from "./store";
+import { type Store, projectRepos } from "./store";
 import { TaskStatus, type TaskRow } from "./types";
 import type { Seams } from "./seams";
 
@@ -76,6 +76,7 @@ const anywayKey = (repo: string) => `repo-anyway:${repo}`;
 // Null when a worktree of the repo can be made from the path. A checkout
 // with no GitHub remote passes: there is nothing to compare.
 export function checkPath(
+  store: Store,
   seams: Pick<Seams, "mux">,
   repo: string,
   path: string,
@@ -104,12 +105,13 @@ export function checkPath(
 }
 
 export function checkMapped(
+  store: Store,
   seams: Pick<Seams, "mux">,
   config: RikerConfig,
   repo: string,
 ): CheckoutProblem | null {
   const path = repoPath(config, repo);
-  return path ? checkPath(seams, repo, path) : { kind: "unmapped" };
+  return path ? checkPath(store, seams, repo, path) : { kind: "unmapped" };
 }
 
 export function describeProblem(repo: string, p: CheckoutProblem): string {
@@ -246,6 +248,7 @@ export async function pathNeed(
 // Saved only when worktrees can be made from it. A checkout of another repo
 // is saved: the start that follows asks whether to rename or use it anyway.
 export function mapRepo(
+  store: Store,
   seams: Pick<Seams, "mux">,
   config: ConfigSource,
   repo: string,
@@ -253,7 +256,7 @@ export function mapRepo(
 ): void {
   const clean = checkRepo(repo);
   const full = expandHome(path);
-  const problem = checkPath(seams, clean, full);
+  const problem = checkPath(store, seams, clean, full);
   if (problem && problem.kind !== "mismatch") {
     throw new RepoError(describeProblem(clean, problem));
   }
@@ -265,7 +268,7 @@ export function unmapRepo(config: ConfigSource, repo: string): void {
 }
 
 // The owner's "use it anyway" for a checkout whose remote names another repo.
-export function allowMismatch(repo: string, path: string): void {
+export function allowMismatch(store: Store, repo: string, path: string): void {
   store.kvSet(anywayKey(repo), path);
 }
 
@@ -273,6 +276,7 @@ export function allowMismatch(repo: string, path: string): void {
 // it, the mapping, projects and open tasks. Closed tasks keep the old name
 // as history.
 export function renameRepo(
+  store: Store,
   config: ConfigSource,
   from: string,
   to: string,
@@ -286,7 +290,7 @@ export function renameRepo(
   );
   store.batch(() => {
     for (const p of store.listProjects()) {
-      const list = store.projectRepos(p);
+      const list = projectRepos(p);
       if (!list.includes(from)) {
         continue;
       }
@@ -303,6 +307,7 @@ export function renameRepo(
 }
 
 export async function cloneRepo(
+  store: Store,
   seams: Pick<Seams, "mux">,
   config: ConfigSource,
   repo: string,
@@ -315,24 +320,28 @@ export async function cloneRepo(
   }
   await seams.mux.clone(clean, target);
   forgetScan();
-  mapRepo(seams, config, clean, target);
+  mapRepo(store, seams, config, clean, target);
   return target;
 }
 
 // A coding task you made yourself has no repo yet: offer its project's repos
 // first, then every mapped one.
-export function repoChoices(config: RikerConfig, task: TaskRow): string[] {
+export function repoChoices(
+  store: Store,
+  config: RikerConfig,
+  task: TaskRow,
+): string[] {
   const project = task.project_id ? store.getProject(task.project_id) : null;
-  const ours = project ? store.projectRepos(project) : [];
+  const ours = project ? projectRepos(project) : [];
   const mapped = Object.keys(config.repos);
   return [...new Set([...ours, ...mapped])];
 }
 
-export function setTaskRepo(taskId: number, repo: string): void {
+export function setTaskRepo(store: Store, taskId: number, repo: string): void {
   store.updateTask(taskId, { repo: checkRepo(repo) });
 }
 
-export function clearTaskRepo(taskId: number): void {
+export function clearTaskRepo(store: Store, taskId: number): void {
   store.updateTask(taskId, { repo: null });
 }
 
@@ -355,6 +364,7 @@ export interface RepoReport {
 }
 
 export async function repoReport(
+  store: Store,
   seams: Pick<Seams, "mux">,
   config: RikerConfig,
   fresh = false,
@@ -362,7 +372,7 @@ export async function repoReport(
   const mapped = config.repos;
   const projectsOf = new Map<string, string[]>();
   for (const p of store.listProjects()) {
-    for (const r of store.projectRepos(p)) {
+    for (const r of projectRepos(p)) {
       projectsOf.set(r, [...(projectsOf.get(r) ?? []), p.name]);
     }
   }
@@ -374,7 +384,7 @@ export async function repoReport(
     names.map(async (repo) => ({
       repo,
       path: mapped[repo] ?? null,
-      problem: checkMapped(seams, config, repo),
+      problem: checkMapped(store, seams, config, repo),
       projects: projectsOf.get(repo) ?? [],
       others: await candidates(seams, config, repo),
       clone: cloneDest(config, repo),

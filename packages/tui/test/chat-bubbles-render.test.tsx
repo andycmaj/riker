@@ -11,14 +11,10 @@ import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import { SELF } from "@riker/core/brand";
-import {
-  addTurn,
-  ensureManager,
-  homeTask,
-  listProjects,
-  tasksForProject,
-} from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { TurnRole } from "@riker/core/types";
+
+let store: Store;
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -35,8 +31,8 @@ function seed(taskId: number, author: string) {
     ["second question beta", "Beta answer\n\nBETADETAIL further down"],
     ["third question gamma", "Gamma answer\n\nGAMMADETAIL further down"],
   ]) {
-    addTurn({ taskId, role: TurnRole.you, author: "you", body: q });
-    addTurn({ taskId, role: TurnRole.agent, author, body: a });
+    store.addTurn({ taskId, role: TurnRole.you, author: "you", body: q });
+    store.addTurn({ taskId, role: TurnRole.agent, author, body: a });
   }
 }
 
@@ -44,6 +40,7 @@ async function start(size = { width: 140, height: 70 }) {
   home = mkdtempSync(join(tmpdir(), "riker-chat-bubbles-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   const setup = await testRender(() => <App engine={engine} />, size);
   destroy = () => setup.renderer.destroy();
   const settle = async (ms = 40) => {
@@ -88,7 +85,7 @@ async function start(size = { width: 140, height: 70 }) {
 test("Home shows every turn, each its own card: questions left, answers right", async () => {
   home = undefined;
   const ui = await start();
-  seed(homeTask().id, SELF);
+  seed(store.homeTask().id, SELF);
   await ui.press("g,h");
   await ui.settle(120);
 
@@ -143,24 +140,24 @@ test("every bubble from the owner or a thread keeps its header over its words in
   const ui = await start({ width: 119, height: 61 });
   await ui.press("g,h");
   await ui.settle(120);
-  const id = homeTask().id;
+  const id = store.homeTask().id;
   // A tall bubble far up and a long run after it, arriving while Home is
   // open: the shape that once set a bubble's words over its header.
   const tall = Array.from({ length: 60 }, (_, i) => `tall line ${i}`);
-  addTurn({
+  store.addTurn({
     taskId: id,
     role: TurnRole.you,
     author: "you",
     body: tall.join("\n"),
   });
   for (let i = 0; i < 80; i++) {
-    addTurn({
+    store.addTurn({
       taskId: id,
       role: TurnRole.you,
       author: "you",
       body: `filler ask ${i}`,
     });
-    addTurn({
+    store.addTurn({
       taskId: id,
       role: TurnRole.agent,
       author: SELF,
@@ -168,23 +165,23 @@ test("every bubble from the owner or a thread keeps its header over its words in
     });
   }
   const said = (body: string) =>
-    addTurn({ taskId: id, role: TurnRole.you, author: "you", body });
+    store.addTurn({ taskId: id, role: TurnRole.you, author: "you", body });
   said("consecutive one");
   said("consecutive two");
-  addTurn({
+  store.addTurn({
     taskId: id,
     role: TurnRole.agent,
     author: SELF,
     body: "an answer",
   });
-  addTurn({
+  store.addTurn({
     taskId: id,
     role: TurnRole.incoming,
     author: "Dana",
     body: "heard from a thread",
   });
   said("right after the thread");
-  addTurn({
+  store.addTurn({
     taskId: id,
     role: TurnRole.agent,
     author: SELF,
@@ -214,15 +211,17 @@ test("every bubble from the owner or a thread keeps its header over its words in
 
 test("a project's Canvas is its manager's conversation, with no task list", async () => {
   const ui = await start();
-  const project = listProjects().find((p) => tasksForProject(p.id).length > 0);
+  const project = store
+    .listProjects()
+    .find((p) => store.tasksForProject(p.id).length > 0);
   if (!project) {
     throw new Error("the demo has no project with tasks");
   }
-  const manager = ensureManager(project.id);
+  const manager = store.ensureManager(project.id);
   seed(manager.id, `manager ${project.name}`);
-  const someTask = tasksForProject(project.id).find(
-    (t) => t.id !== manager.id,
-  )!;
+  const someTask = store
+    .tasksForProject(project.id)
+    .find((t) => t.id !== manager.id)!;
 
   await ui.press("/");
   await ui.type(project.name);

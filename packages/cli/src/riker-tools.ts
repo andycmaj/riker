@@ -7,13 +7,14 @@
 import { fileURLToPath } from "node:url";
 import { runMain } from "citty";
 import { loadConfig } from "@riker/core/config";
-import { openHomeDb } from "@riker/core/db";
+import { openDb } from "@riker/core/db";
+import { makeStore } from "@riker/core/store";
 import { configureLog } from "@riker/core/log";
 import { defaultHome, homeUnmoved, legacyHome } from "@riker/core/paths";
 import { flushPerf, startPerf, timing } from "@riker/core/perf";
 import { lastingEntry, setToolsCliPath } from "@riker/core/self";
 import { renderHelp } from "./help";
-import { main, pageOf, pathOf, resolveArgv } from "./tools";
+import { main, pageOf, pathOf, resolveArgv, useStore } from "./tools";
 
 // Run on its own (hooks, agents), riker-tools is its own entry.
 setToolsCliPath(lastingEntry(fileURLToPath(import.meta.url)));
@@ -34,9 +35,8 @@ if (homeUnmoved()) {
   process.exit(1);
 }
 
-// riker.db opens on the first store call: most commands read it, some
-// (pane, --help) never do.
-openHomeDb();
+// One store for the process, over riker.db under the home checked above.
+useStore(makeStore(openDb()));
 
 // A hook is one short process: config.json is read when a line is logged,
 // not on every start.

@@ -4,12 +4,12 @@
 // current again. The owner's pinned lines ride on every version.
 
 import { lines } from "./digests";
-import * as store from "./store";
+import type { Store } from "./store";
 import type { DigestRow, StoryRow } from "./types";
 
 // A new version from a finished session's digest. Goals carry forward
 // unless the digest sets them; the owner's pins always do.
-export function storyFromDigest(digest: DigestRow): StoryRow {
+export function storyFromDigest(store: Store, digest: DigestRow): StoryRow {
   const prev = store.currentStory(digest.task_id);
   return store.addStory({
     task_id: digest.task_id,
@@ -45,6 +45,7 @@ function copyOf(
 // The owner pins a line (a goal, a next step), or takes one off. A pin is
 // a new version, so it is history like any other.
 export function pin(
+  store: Store,
   taskId: number,
   line: string,
   off = false,
@@ -70,7 +71,7 @@ export function pin(
 // The version before the current one made current again, as a new row so
 // the bad one stays in the history. Pins stay as they are now: undoing a
 // rewrite never takes back what the owner wrote.
-export function undoStory(taskId: number): StoryRow | null {
+export function undoStory(store: Store, taskId: number): StoryRow | null {
   const [cur, before] = store.storiesFor(taskId);
   if (!cur || !before) {
     return null;
@@ -113,7 +114,7 @@ export function storyText(v: StoryRow): string {
 }
 
 // The story as an agent's brief or riker-tools reads it, with when.
-export function storyBlock(taskId: number): string | null {
+export function storyBlock(store: Store, taskId: number): string | null {
   const v = store.currentStory(taskId);
   if (!v) {
     return null;
@@ -191,6 +192,7 @@ export function parseStory(
 // The owner's rewrite as a new version, so story_undo steps back from it.
 // The same parts as now is no version at all.
 export function editStory(
+  store: Store,
   taskId: number,
   text: string,
 ): { version: StoryRow | null } | { error: string } {

@@ -12,8 +12,10 @@ import { App } from "../src/app";
 import { resetTaskTabs } from "../src/components/task-tabs";
 import { installFixture } from "@riker/fixtures/demo";
 import type { StartResult } from "@riker/core/driver";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { pressKeys } from "./support/keys";
+
+let store: Store;
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -40,6 +42,7 @@ async function boot({ running = true } = {}) {
   process.env.RIKER_HOME = home;
   const log = join(home, "agent-bytes");
   const engine = installFixture("demo");
+  store = engine.store;
   const csv = store.listTasks().find((t) => t.title === CSV)!;
   const isLive = engine.desk.isLive.bind(engine.desk);
   let up = running;

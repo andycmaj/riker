@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Engine } from "@riker/core/engine";
-import * as store from "@riker/core/store";
+import type { Store, NewMessage } from "@riker/core/store";
 import { MessageState } from "@riker/core/types";
 import { FakeMux } from "@riker/core/test/support/fake-mux";
 import {
@@ -12,10 +12,12 @@ import { slackPlugin } from "../src/index";
 import { EMPTY_CURSOR, type SlackTransport } from "../src/shared";
 import { testSeams, useMux } from "@riker/core/test/support/seams";
 
+let store: Store;
+
 let engine: Engine | null = null;
 
 beforeEach(() => {
-  freshHome();
+  store = freshHome();
   useMux(new FakeMux());
 });
 
@@ -37,7 +39,7 @@ function slackMessage(
   n: number,
   body: string,
   opts: { thread?: string; at?: number } = {},
-): store.NewMessage {
+): NewMessage {
   return {
     channel: "slack",
     externalId: `slack:C1:${n}`,
@@ -52,7 +54,7 @@ function slackMessage(
 }
 
 describe("the Slack poll", () => {
-  function transport(messages: store.NewMessage[]): SlackTransport {
+  function transport(messages: NewMessage[]): SlackTransport {
     return {
       kind: "token",
       available: () => ({ ok: true, detail: "" }),
@@ -70,6 +72,7 @@ describe("the Slack poll", () => {
       transport: transport([slackMessage(1, "hi there, a question")]),
     });
     engine = new Engine({
+      store,
       seams: testSeams(),
       config: testConfig(),
       plugins: [slack],
@@ -95,6 +98,7 @@ describe("the Slack poll", () => {
       transport: transport([slackMessage(1, "Why is the export short?")]),
     });
     engine = new Engine({
+      store,
       seams: testSeams(),
       config: testConfig(),
       plugins: [slack],

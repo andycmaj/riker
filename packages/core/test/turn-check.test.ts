@@ -2,15 +2,19 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { claudeStatuses, QUIET_MS, settleStaleTurns } from "../src/turn-check";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import { AgentState, Kind, SessionKind } from "../src/types";
 import { freshHome } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 
+let store: Store;
+
 const NOW = frozenClock();
 
 describe("stale working", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   function working(id: string) {
     const t = store.createTask({
@@ -38,12 +42,12 @@ describe("stale working", () => {
       ["a", "idle"],
       ["b", "busy"],
     ]);
-    expect(settleStaleTurns(statuses, later)).toEqual(["a"]);
+    expect(settleStaleTurns(store, statuses, later)).toEqual(["a"]);
     expect(store.getTask(interrupted)!.agent_state).toBe(AgentState.idle);
     expect(store.getTask(longTool)!.agent_state).toBe(AgentState.working);
     // Quiet for less than the window: not caught between two tools.
     statuses.set("c", "idle");
-    expect(settleStaleTurns(statuses, NOW.getTime())).toEqual([]);
+    expect(settleStaleTurns(store, statuses, NOW.getTime())).toEqual([]);
     expect(store.getTask(recent)!.agent_state).toBe(AgentState.working);
   });
 

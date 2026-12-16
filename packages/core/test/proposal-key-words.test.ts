@@ -8,11 +8,13 @@ import { DocName } from "../src/docs";
 import { Engine } from "../src/engine";
 import { onboardBrief } from "../src/onboard";
 import { propose, redraftProposals } from "../src/proposals";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import { Kind, ProposalSource } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { testSeams, useMux } from "./support/seams";
 import { freshHome, testConfig } from "./support/helpers";
+
+let store: Store;
 
 // A lone key letter as the old text spelled one: "e: read the diff",
 // "y accepts", "x rejects", "y takes it", "e shows the diff".
@@ -20,12 +22,12 @@ const OLD_KEY =
   /(^|[\s(.])[eyx](:| (shows|accepts|rejects|takes|keeps|with no)\b)/;
 
 beforeEach(() => {
-  freshHome();
+  store = freshHome();
   useMux(new FakeMux());
 });
 
 test("a proposal's task names accept and reject, not keys", () => {
-  const p = propose({
+  const p = propose(store, {
     doc: DocName.style,
     source: ProposalSource.evolve,
     proposed: "# STYLE\n\nTerse.\n",
@@ -38,7 +40,7 @@ test("a proposal's task names accept and reject, not keys", () => {
 });
 
 test("a shipped version's task says what accept and reject do", () => {
-  const p = propose({
+  const p = propose(store, {
     doc: DocName.style,
     source: ProposalSource.shipped,
     proposed: "# STYLE\n\nShipped.\n",
@@ -55,7 +57,13 @@ test("notes with nothing to redraft say accept or reject", async () => {
     kind: Kind.system,
     channel: "owner",
   });
-  await redraftProposals(testSeams(), testConfig().get(), task.id, "why?");
+  await redraftProposals(
+    store,
+    testSeams(),
+    testConfig().get(),
+    task.id,
+    "why?",
+  );
   const said = store.turnsForTask(task.id).at(-1)!.body;
   expect(said).toContain("Nothing here to redraft");
   expect(said).not.toMatch(OLD_KEY);
@@ -75,6 +83,7 @@ test("the onboarding interview tells the owner the moves, not keys", () => {
 
 test("Start on a System task with no agent names accept and reject", async () => {
   const engine = new Engine({
+    store,
     seams: testSeams(),
     config: testConfig(),
     offline: true,

@@ -1,6 +1,7 @@
 // Riker's words for a guide run (@riker/code-review-plannotator does the run):
 // the action's turn, and how the task's actions name reopening its review.
 
+import type { Store } from "./store";
 import {
   reviewNotes,
   type SavedGuide,
@@ -23,11 +24,13 @@ import type { TaskRow } from "./types";
 // on the owner's word only (it spends money), and what running it does.
 // Null when no guide action is offered on the task (turned off in config).
 export function guideOffer(
+  store: Store,
   config: Pick<RikerConfig, "actions">,
   task: TaskRow,
 ): string | null {
   const spec = registeredActions(config).find(
-    (a) => a.output === ActionOutput.guide && whyNotOffered(a, task) === null,
+    (a) =>
+      a.output === ActionOutput.guide && whyNotOffered(store, a, task) === null,
   );
   if (!spec) {
     return null;
@@ -36,9 +39,9 @@ export function guideOffer(
   const checkout = makesCheckout(spec, task)
     ? `it makes the worktree on ${task.branch ?? "its branch"} (no agent starts), then `
     : "it ";
-  const opens = reviewedPr(task)
+  const opens = reviewedPr(store, task)
     ? "opens the pull request in Plannotator with its findings; Post to GitHub there sends your review and closes this task"
-    : selfReviewedPr(task)
+    : selfReviewedPr(store, task)
       ? "opens it in Plannotator with its findings; what you send goes to the task that works on the PR, not GitHub, and this task closes"
       : "opens it in Plannotator with its findings; what you send goes to the agent, not GitHub";
   return `A guided review is ready to run: ${key}\`.\` then "${spec.title}". ${checkout[0]!.toUpperCase()}${checkout.slice(1)}reviews the change headless and ${opens}. Start runs the review agent instead: it reviews the PR itself and opens it in Plannotator with its own guide and comments.`;

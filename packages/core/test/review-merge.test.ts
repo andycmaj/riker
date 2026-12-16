@@ -10,7 +10,7 @@ import { runMove } from "../src/moves";
 import { prsByTask, reviewedPr } from "../src/pr";
 import { buildRail } from "../src/rail";
 import { mergedReviews } from "../src/review-merge";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import {
   AgentState,
   Kind,
@@ -23,6 +23,8 @@ import { freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 import { testSeams, useMux } from "./support/seams";
 
+let store: Store;
+
 const NOW = frozenClock();
 const PR = "https://github.com/acme/api/pull/40";
 const OTHER = "https://github.com/acme/api/pull/41";
@@ -31,10 +33,10 @@ let fake: FakeMux;
 let engine: Engine;
 
 beforeEach(() => {
-  freshHome({ autostart: false, repos: { "acme/api": "/src/api" } });
+  store = freshHome({ autostart: false, repos: { "acme/api": "/src/api" } });
   fake = new FakeMux();
   useMux(fake);
-  engine = new Engine({ seams: testSeams(), config: testConfig() });
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
 });
 
 // A PR someone asked the owner to review, as triage files it.
@@ -72,7 +74,7 @@ const triggers = (id: number) =>
 
 // The rail as the read model builds it, Code Reviews and all.
 function inCodeReviews(id: number): boolean {
-  const { prs, states } = prsByTask();
+  const { prs, states } = prsByTask(store);
   const rail = buildRail({
     tasks: store.listTasks(),
     pendingActions: new Set(),
@@ -124,9 +126,9 @@ describe("a Code Review task's PR", () => {
     const before = triggers(id);
     await engine.checkMerges();
     expect(store.getTask(id)!.status).toBe(TaskStatus.open);
-    expect(reviewedPr(store.getTask(id)!)?.url).toBe(PR);
+    expect(reviewedPr(store, store.getTask(id)!)?.url).toBe(PR);
     expect(triggers(id)).toEqual(before);
-    expect(mergedReviews()).toEqual([]);
+    expect(mergedReviews(store)).toEqual([]);
     expect(inCodeReviews(id)).toBe(false);
   });
 
@@ -136,7 +138,7 @@ describe("a Code Review task's PR", () => {
     await engine.checkMerges();
     expect(store.getTask(id)!.status).toBe(TaskStatus.open);
     expect(inCodeReviews(id)).toBe(true);
-    expect(mergedReviews()).toEqual([]);
+    expect(mergedReviews(store)).toEqual([]);
   });
 
   test("not read yet: the task stays open", async () => {
@@ -161,7 +163,7 @@ describe("a Code Review task's PR", () => {
     prState(PR, "merged");
     await engine.checkMerges();
     expect(store.getTask(id)!.status).toBe(TaskStatus.done);
-    await runMove(engine.desk, "reopen", { task: store.taskRef(id) }, "you");
+    await runMove(store, engine.desk, "reopen", { task: taskRef(id) }, "you");
     expect(store.getTask(id)!.status).toBe(TaskStatus.open);
     await engine.checkMerges();
     expect(store.getTask(id)!.status).toBe(TaskStatus.open);
@@ -203,7 +205,7 @@ describe("a Code Review task with several PRs", () => {
     prState(PR, "merged");
     await engine.checkMerges();
     expect(store.getTask(id)!.status).toBe(TaskStatus.open);
-    expect(reviewedPr(store.getTask(id)!)?.url).toBe(OTHER);
+    expect(reviewedPr(store, store.getTask(id)!)?.url).toBe(OTHER);
   });
 
   test("an unlinked PR linked again by hand stays linked", async () => {
@@ -212,9 +214,10 @@ describe("a Code Review task with several PRs", () => {
     prState(OTHER, "open");
     await engine.checkMerges();
     await runMove(
+      store,
       engine.desk,
       "link",
-      { task: store.taskRef(id), url: PR, as: "reviews" },
+      { task: taskRef(id), url: PR, as: "reviews" },
       "you",
     );
     await engine.checkMerges();

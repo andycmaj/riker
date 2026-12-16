@@ -9,7 +9,7 @@
 // to wake the agent. So a timer that comes due while Riker is closed fires
 // once at the next start, and a crash between the two loses nothing.
 
-import * as store from "./store";
+import { type Store, taskRef } from "./store";
 import {
   Channel,
   TaskStatus,
@@ -214,6 +214,7 @@ export function parseAt(text: string, from: Date): Date {
 // ── setting and listing ──────────────────────────────────────────────────
 
 export function addFollowup(
+  store: Store,
   taskId: number,
   dueAt: Date,
   note: string,
@@ -229,6 +230,7 @@ export function addFollowup(
 }
 
 export function addSchedule(
+  store: Store,
   taskId: number,
   rule: string,
   note: string,
@@ -311,7 +313,7 @@ function titleOf(timer: TimerRow): string {
 
 // Every due timer becomes one message on the inbox, and is done or moves on
 // in the same write. Returns the messages made.
-export function fireDue(at = new Date()): MessageRow[] {
+export function fireDue(store: Store, at = new Date()): MessageRow[] {
   const fired: MessageRow[] = [];
   for (const timer of store.dueTimers(at.toISOString())) {
     store.batch(() => {
@@ -380,6 +382,7 @@ export function ringsForOwner(by: string): boolean {
 // A timer that did something rings (unread: the rail's Due section) until
 // the owner opens its task; one that found nothing to do is read at once.
 function settled(
+  store: Store,
   message: MessageRow,
   task: TaskRow | null,
   reason: string,
@@ -394,18 +397,23 @@ function settled(
 
 // A fired timer, onto its task: a line on the thread, the task back on the
 // rail, and (a follow-up or a schedule) its agent asked to pick it up.
-export function routeTimer(message: MessageRow): TriageOutcome {
+export function routeTimer(store: Store, message: MessageRow): TriageOutcome {
   const meta = timerMeta(message);
   const task = meta ? store.getTask(meta.task) : null;
   if (!meta || !task) {
-    return settled(message, null, "a timer whose task is gone");
+    return settled(store, message, null, "a timer whose task is gone");
   }
-  const ref = store.taskRef(task.id);
+  const ref = taskRef(task.id);
   return store.batch(() => {
     if (meta.kind === TimerKind.remind) {
       // Brought back or put away again since: nothing to do.
       if (task.status !== TaskStatus.later || task.remind_at !== meta.due) {
-        return settled(message, task, `a reminder for ${ref}, already back`);
+        return settled(
+          store,
+          message,
+          task,
+          `a reminder for ${ref}, already back`,
+        );
       }
       store.reopen(task.id);
       store.addTurn({
@@ -414,7 +422,7 @@ export function routeTimer(message: MessageRow): TriageOutcome {
         body: "You asked to be reminded about this today",
         messageId: message.id,
       });
-      return settled(message, task, `reminded you of ${ref}`, true);
+      return settled(store, message, task, `reminded you of ${ref}`, true);
     }
     const what =
       meta.kind === TimerKind.followup
@@ -434,6 +442,7 @@ export function routeTimer(message: MessageRow): TriageOutcome {
       store.reopen(task.id);
     }
     const outcome = settled(
+      store,
       message,
       task,
       `${meta.kind === TimerKind.followup ? "follow-up" : "schedule"} on ${ref}`,

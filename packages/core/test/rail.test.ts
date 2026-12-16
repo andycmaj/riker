@@ -29,7 +29,7 @@ import { railProjects } from "../src/lookup";
 import { taskClosed } from "../src/lifecycle";
 import { fireDue, routeTimer } from "../src/timers";
 import { EdgeKind } from "../src/edges";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import {
   AgentState,
   Kind,
@@ -40,12 +40,16 @@ import {
 import { freshHome } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 
+let store: Store;
+
 const NOW = frozenClock();
 
 const at = (h: number) => new Date(Date.UTC(2026, 10, 5, h)).toISOString();
 
 describe("lanes", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   test("an asking agent outranks a pending draft", () => {
     const t = store.createTask({
@@ -131,7 +135,9 @@ describe("lanes", () => {
 });
 
 describe("rail", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   test("sections in order, rows oldest first, done work gone, agent-finished kept until read", () => {
     const late = store.createTask({
@@ -159,7 +165,7 @@ describe("rail", () => {
       channel: "owner",
       createdAt: at(7),
     });
-    taskClosed(gone.id);
+    taskClosed(store, gone.id);
     const finished = store.createTask({
       title: "finished",
       kind: Kind.coding,
@@ -343,25 +349,27 @@ describe("rail", () => {
       channel: "owner",
     });
     store.remindAt(t.id, at(1));
-    const fired = fireDue(new Date(at(2)));
+    const fired = fireDue(store, new Date(at(2)));
     expect(fired).toHaveLength(1);
-    routeTimer(fired[0]!);
+    routeTimer(store, fired[0]!);
     expect(store.getTask(t.id)!.status).toBe("open");
     expect(store.getTask(t.id)!.remind_at).toBeNull();
     expect(store.turnsForTask(t.id).at(-1)!.body).toBe(
       "You asked to be reminded about this today",
     );
-    expect(fireDue(new Date(at(3)))).toEqual([]);
+    expect(fireDue(store, new Date(at(3)))).toEqual([]);
   });
 });
 
 describe("projects on the rail", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   function railNow() {
     return buildRail({
       home: store.homeTask(),
-      projects: railProjects(),
+      projects: railProjects(store),
       tasks: store.listTasks(),
       pendingActions: new Set(),
       lastHeard: new Map(),
@@ -411,7 +419,7 @@ describe("projects on the rail", () => {
       createdAt: at(3),
     });
     store.updateTask(a.id, { agent_state: AgentState.working });
-    taskClosed(c.id);
+    taskClosed(store, c.id);
 
     const rail = railNow();
     expect(rail.map((s) => s.section)).toEqual(["home", "tasks"]);
@@ -487,12 +495,14 @@ describe("projects on the rail", () => {
 });
 
 describe("the rail's status filter", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   function railNow() {
     return buildRail({
       home: store.homeTask(),
-      projects: railProjects(),
+      projects: railProjects(store),
       tasks: store.listTasks(),
       pendingActions: new Set(),
       lastHeard: new Map(),
@@ -625,12 +635,14 @@ describe("the rail's status filter", () => {
 });
 
 describe("the rail's started filter", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   function railNow() {
     return buildRail({
       home: store.homeTask(),
-      projects: railProjects(),
+      projects: railProjects(store),
       tasks: store.listTasks(),
       pendingActions: new Set(),
       lastHeard: new Map(),
@@ -741,7 +753,9 @@ describe("the rail's started filter", () => {
 });
 
 describe("status model (docs/rail-status-design.md)", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   const coding = (title = "t") =>
     store.createTask({ title, kind: Kind.coding, channel: "owner" });
@@ -801,7 +815,7 @@ describe("status model (docs/rail-status-design.md)", () => {
     const a = coding("a");
     const b = coding("b");
     const c = coding("c");
-    taskClosed(b.id);
+    taskClosed(store, b.id);
     const rail = railWith([c.id, b.id]);
     expect(rail.map((s) => s.section).slice(0, 3)).toEqual([
       "home",
@@ -822,7 +836,7 @@ describe("status model (docs/rail-status-design.md)", () => {
     const a = coding("a");
     const b = coding("b");
     const gone = coding("gone");
-    taskClosed(gone.id);
+    taskClosed(store, gone.id);
     store.addWin(localDay(NOW), a.id);
     const rail = buildRail({
       home: store.homeTask(),

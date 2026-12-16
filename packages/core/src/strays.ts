@@ -21,7 +21,7 @@ import { logger } from "./log";
 import type { PaneInfo } from "./mux";
 import { takeWindow } from "./projects";
 import type { Seams } from "./seams";
-import * as store from "./store";
+import type { Store } from "./store";
 import {
   Channel,
   Kind,
@@ -182,6 +182,7 @@ export function strayRef(s: Stray): string {
 // Running claudes that are nobody's task: not Riker's own, not in a window a
 // task already holds, and not the claude in the window Riker runs in.
 export async function findStrays(
+  store: Store,
   seams: Pick<Seams, "strays" | "mux">,
 ): Promise<Stray[]> {
   const source = seams.strays();
@@ -241,6 +242,7 @@ export function matchStray(strays: Stray[], ref: string): Stray {
 }
 
 export async function adoptStray(
+  store: Store,
   seams: Pick<Seams, "mux">,
   config: RikerConfig,
   stray: Stray,
@@ -275,13 +277,13 @@ export async function adoptStray(
   const ref = { taskId: task.id, sessionId: claude.sessionId };
   if (pane) {
     try {
-      await takeWindow(seams, config, task.id, pane.windowId);
+      await takeWindow(store, seams, config, task.id, pane.windowId);
     } catch (err) {
       // No window, no task: it would sit there with nothing behind it.
       store.updateTask(task.id, { status: TaskStatus.dropped });
       throw err;
     }
-    sessionStarted({
+    sessionStarted(store, {
       id: claude.sessionId,
       taskId: task.id,
       kind: SessionKind.tmux,
@@ -290,17 +292,17 @@ export async function adoptStray(
       tmuxWindow: pane.windowId,
     });
     if (claude.status === "idle") {
-      turnEnded(ref, null);
+      turnEnded(store, ref, null);
     }
   } else {
-    sessionStarted({
+    sessionStarted(store, {
       id: claude.sessionId,
       taskId: task.id,
       kind: SessionKind.tmux,
       cwd: claude.cwd,
       startedBy: "owner",
     });
-    sessionEnded(ref, EndReason.adopted);
+    sessionEnded(store, ref, EndReason.adopted);
   }
   log.info("adopted stray", {
     task: task.id,

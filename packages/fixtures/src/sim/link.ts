@@ -1,6 +1,7 @@
 // What the sim process and `sim:do` share beyond the state file: where the
 // running sim's home is said, and the owner's PR linked to the work task.
 
+import type { Store } from "@riker/core/store";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,10 +27,10 @@ export function pointAt(home: string): void {
 }
 
 // The owner's PR, once opened, is the work task's: as `riker-tools pr` would.
-export function linkOpened(s: SimState, done: Applied): void {
+export function linkOpened(store: Store, s: SimState, done: Applied): void {
   const p = done.opened;
   if (!p || p.author !== s.me || !s.work?.taskId || p.head !== s.work.branch) {
     return;
   }
-  linkPr(s.work.taskId, pullWeb(s, p.number));
+  linkPr(store, s.work.taskId, pullWeb(s, p.number));
 }

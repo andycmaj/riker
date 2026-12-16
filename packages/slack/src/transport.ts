@@ -2,6 +2,7 @@
 
 import type { RikerConfig } from "@riker/core/config";
 import type { Seams } from "@riker/core/seams";
+import type { Store } from "@riker/core/store";
 import { slackConfig, slackToken } from "./config";
 import { ClaudeMcpTransport } from "./claude-mcp";
 import { McpTransport } from "./mcp";
@@ -9,6 +10,7 @@ import type { SlackTransport } from "./shared";
 import { TokenTransport } from "./token";
 
 export function slackTransport(
+  store: Store,
   config: RikerConfig,
   seams: Pick<Seams, "brain">,
 ): SlackTransport {
@@ -16,6 +18,7 @@ export function slackTransport(
     case "claude-mcp":
       return new ClaudeMcpTransport({
         seams,
+        store,
         model: slackConfig.of(config).model,
         server: slackConfig.of(config).mcpServer,
       });

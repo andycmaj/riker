@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { db } from "../src/db";
 import { EdgeKind } from "../src/edges";
 import { writeMembership, writePrPeople } from "../src/identities";
 import { codingBrief } from "../src/agents";
@@ -21,16 +20,20 @@ import {
 } from "../src/people";
 import { acceptProposals, rejectProposals } from "../src/proposals";
 import { searchIndex, search } from "../src/search";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import { Kind, type MessageRow } from "../src/types";
 import { config, freshHome } from "./support/helpers";
 
-beforeEach(() => freshHome());
+let store: Store;
+
+beforeEach(() => {
+  store = freshHome();
+});
 
 type Row = { from_key: string; kind: string; to_key: string; by: string };
 
 function edgesOf(kind: string): Row[] {
-  return db()
+  return store.db
     .query(
       "SELECT from_key, kind, to_key, by FROM edges WHERE kind = ? ORDER BY from_key, to_key",
     )
@@ -92,7 +95,7 @@ describe("identities at ingest", () => {
         teams: ["acme/payments"],
       },
     });
-    const subjects = db()
+    const subjects = store.db
       .query(
         "SELECT key, type, title FROM subjects WHERE type IN ('identity', 'team') ORDER BY key",
       )
@@ -114,7 +117,7 @@ describe("identities at ingest", () => {
   test("GitHub's stand-in author and app logins name nobody", () => {
     github("github");
     github("dependabot[bot]");
-    const n = db()
+    const n = store.db
       .query("SELECT COUNT(*) AS n FROM subjects WHERE type = 'identity'")
       .get() as { n: number };
     expect(n.n).toBe(0);
@@ -127,7 +130,7 @@ describe("identities at ingest", () => {
     expect(pairs(EdgeKind.authoredBy)).toEqual([
       "slack:C1:100.1 -> slack:@U01ROOT",
     ]);
-    const titles = db()
+    const titles = store.db
       .query(
         "SELECT key, title FROM subjects WHERE type = 'identity' ORDER BY key",
       )
@@ -146,7 +149,7 @@ describe("a PR read", () => {
       requested: { me: true, users: ["me", "sam"], teams: [] },
     });
     writePrPeople(
-      db(),
+      store.db,
       "github:acme/ledger#7",
       {
         author: "erin",
@@ -171,38 +174,38 @@ describe("a PR read", () => {
 
 describe("the owner", () => {
   test("the gh login and the Slack self id are person:me, and nothing else is", () => {
-    claimGithubLogin("Andy");
-    claimSlackSelf("U0ME", "Andy C");
+    claimGithubLogin(store, "Andy");
+    claimSlackSelf(store, "U0ME", "Andy C");
     github("erin");
-    const me = mePerson()!;
+    const me = mePerson(store)!;
     expect(me.name).toBe("Andy");
-    expect(myIdentities().sort()).toEqual(["github:@andy", "slack:@U0ME"]);
-    expect(personFor("github:@erin")).toBeNull();
+    expect(myIdentities(store).sort()).toEqual(["github:@andy", "slack:@U0ME"]);
+    expect(personFor(store, "github:@erin")).toBeNull();
     expect(
       edgesOf(EdgeKind.identityOf)
         .map((e) => e.by)
         .sort(),
     ).toEqual(["rule:gh-login", "rule:slack-self"]);
-    claimGithubLogin("andy");
-    expect(listPeople()).toHaveLength(1);
+    claimGithubLogin(store, "andy");
+    expect(listPeople(store)).toHaveLength(1);
   });
 
   test("the owner's teams are the ones their accounts are member_of", () => {
-    claimGithubLogin("andy");
+    claimGithubLogin(store, "andy");
     writeMembership(
-      db(),
+      store.db,
       "github:@andy",
       ["acme/payments", "acme/everyone"],
       "2026-12-01T00:00:00Z",
     );
-    expect(myTeams().sort()).toEqual(["acme/everyone", "acme/payments"]);
+    expect(myTeams(store).sort()).toEqual(["acme/everyone", "acme/payments"]);
     writeMembership(
-      db(),
+      store.db,
       "github:@andy",
       ["acme/payments"],
       "2026-12-02T00:00:00Z",
     );
-    expect(myTeams()).toEqual(["acme/payments"]);
+    expect(myTeams(store)).toEqual(["acme/payments"]);
   });
 });
 
@@ -210,54 +213,54 @@ describe("exact rules", () => {
   test("one email on a Slack and a GitHub account links them, with its evidence", () => {
     github("jdoe");
     slack("U07JANE", "Jane Doe", "200.1");
-    seeSlackProfile("U07JANE", "Jane Doe", "Jane@Acme.com");
-    expect(githubToProfile(5)).toEqual(["jdoe"]);
-    seeGithubProfile("jdoe", "J. Doe", "jane@acme.com");
-    expect(githubToProfile(5)).toEqual([]);
-    expect(runRules()).toEqual({ linked: 1, proposed: 0 });
-    const p = personFor("github:@jdoe");
+    seeSlackProfile(store, "U07JANE", "Jane Doe", "Jane@Acme.com");
+    expect(githubToProfile(store, 5)).toEqual(["jdoe"]);
+    seeGithubProfile(store, "jdoe", "J. Doe", "jane@acme.com");
+    expect(githubToProfile(store, 5)).toEqual([]);
+    expect(runRules(store)).toEqual({ linked: 1, proposed: 0 });
+    const p = personFor(store, "github:@jdoe");
     expect(p).not.toBeNull();
-    expect(personFor("slack:@U07JANE")).toBe(p);
-    expect(listPeople().map((x) => x.name)).toEqual(["Jane Doe"]);
-    const ev = db()
+    expect(personFor(store, "slack:@U07JANE")).toBe(p);
+    expect(listPeople(store).map((x) => x.name)).toEqual(["Jane Doe"]);
+    const ev = store.db
       .query(
         "SELECT by, evidence FROM edges WHERE kind = 'identity_of' AND from_key = 'github:@jdoe'",
       )
       .get() as { by: string; evidence: string };
     expect(ev.by).toBe("rule:email");
     expect(JSON.parse(ev.evidence)).toEqual({ rule: "email" });
-    expect(runRules()).toEqual({ linked: 0, proposed: 0 });
+    expect(runRules(store)).toEqual({ linked: 0, proposed: 0 });
   });
 
   test("with no Slack email to match (the token cannot read emails), no GitHub profile is read", () => {
     github("jdoe");
     slack("U07JANE", "Jane Doe", "200.1");
-    seeSlackProfile("U07JANE", "Jane Doe", null);
-    expect(githubToProfile(5)).toEqual([]);
+    seeSlackProfile(store, "U07JANE", "Jane Doe", null);
+    expect(githubToProfile(store, 5)).toEqual([]);
   });
 
   test("a Slack account with the owner's GitHub email joins person:me", () => {
-    claimGithubLogin("andy");
+    claimGithubLogin(store, "andy");
     slack("U0ME", "Andy C", "200.1");
-    seeSlackProfile("U0ME", "Andy C", "a@x.com");
-    seeGithubProfile("andy", null, "a@x.com");
-    expect(runRules().linked).toBe(1);
-    expect(personFor("slack:@U0ME")).toBe(mePerson()!.id);
+    seeSlackProfile(store, "U0ME", "Andy C", "a@x.com");
+    seeGithubProfile(store, "andy", null, "a@x.com");
+    expect(runRules(store).linked).toBe(1);
+    expect(personFor(store, "slack:@U0ME")).toBe(mePerson(store)!.id);
   });
 
   test("an email rule never joins two people already apart", () => {
-    claimGithubLogin("andy");
-    claimSlackSelf("U0ME", "Andy C");
+    claimGithubLogin(store, "andy");
+    claimSlackSelf(store, "U0ME", "Andy C");
     github("jdoe");
     slack("U07JANE", "Jane Doe", "200.1");
-    seeSlackProfile("U07JANE", "Jane Doe", "jane@acme.com");
-    seeGithubProfile("jdoe", null, "jane@acme.com");
-    runRules();
+    seeSlackProfile(store, "U07JANE", "Jane Doe", "jane@acme.com");
+    seeGithubProfile(store, "jdoe", null, "jane@acme.com");
+    runRules(store);
     // Jane's Slack now claims the owner's GitHub email: two people already.
-    seeGithubProfile("andy", null, "jane@acme.com");
-    expect(runRules()).toEqual({ linked: 0, proposed: 0 });
-    expect(personFor("github:@andy")).toBe(mePerson()!.id);
-    expect(personFor("slack:@U07JANE")).not.toBe(mePerson()!.id);
+    seeGithubProfile(store, "andy", null, "jane@acme.com");
+    expect(runRules(store)).toEqual({ linked: 0, proposed: 0 });
+    expect(personFor(store, "github:@andy")).toBe(mePerson(store)!.id);
+    expect(personFor(store, "slack:@U07JANE")).not.toBe(mePerson(store)!.id);
   });
 });
 
@@ -269,48 +272,50 @@ describe("fuzzy rules propose, and only the owner decides", () => {
 
   test("the same name on two sources is one System task, asked once", () => {
     sameName();
-    expect(runRules()).toEqual({ linked: 0, proposed: 1 });
-    expect(runRules()).toEqual({ linked: 0, proposed: 0 });
+    expect(runRules(store)).toEqual({ linked: 0, proposed: 1 });
+    expect(runRules(store)).toEqual({ linked: 0, proposed: 0 });
     const tasks = store.listTasks().filter((t) => t.kind === Kind.system);
     expect(tasks).toHaveLength(1);
     expect(tasks[0]!.title).toBe(
       "Same person? Jane Doe on Slack, @janedoe on GitHub",
     );
-    expect(personFor("github:@janedoe")).toBeNull();
+    expect(personFor(store, "github:@janedoe")).toBeNull();
     expect(edgesOf(EdgeKind.identityOf)).toEqual([]);
   });
 
   test("y links the pair as one person, by the owner", () => {
     sameName();
-    runRules();
+    runRules(store);
     const task = store.listTasks().find((t) => t.kind === Kind.system)!;
-    expect(acceptProposals(task.id)).toBe(
+    expect(acceptProposals(store, task.id)).toBe(
       "linked github @janedoe and slack Jane Doe as Jane Doe",
     );
-    expect(personFor("github:@janedoe")).toBe(personFor("slack:@U07JANE"));
+    expect(personFor(store, "github:@janedoe")).toBe(
+      personFor(store, "slack:@U07JANE"),
+    );
     expect(edgesOf(EdgeKind.identityOf).map((e) => e.by)).toEqual([
       "owner",
       "owner",
     ]);
-    expect(runRules()).toEqual({ linked: 0, proposed: 0 });
+    expect(runRules(store)).toEqual({ linked: 0, proposed: 0 });
   });
 
   test("x keeps them apart for good", () => {
     sameName();
-    runRules();
+    runRules(store);
     const task = store.listTasks().find((t) => t.kind === Kind.system)!;
-    expect(rejectProposals(task.id)).toBe("kept apart");
+    expect(rejectProposals(store, task.id)).toBe("kept apart");
     expect(pairs(EdgeKind.notIdentityOf)).toEqual([
       "github:@janedoe -> slack:@U07JANE",
     ]);
-    expect(runRules()).toEqual({ linked: 0, proposed: 0 });
-    expect(personFor("github:@janedoe")).toBeNull();
+    expect(runRules(store)).toEqual({ linked: 0, proposed: 0 });
+    expect(personFor(store, "github:@janedoe")).toBeNull();
   });
 
   test("short names say too little to pair", () => {
     github("bob");
     slack("U08BOB", "Bob", "300.1");
-    expect(runRules()).toEqual({ linked: 0, proposed: 0 });
+    expect(runRules(store)).toEqual({ linked: 0, proposed: 0 });
   });
 });
 
@@ -318,10 +323,10 @@ describe("readers", () => {
   function linkedJane(): number {
     github("jdoe", { openedBy: "jdoe" });
     slack("U07JANE", "Jane Doe", "200.1");
-    seeSlackProfile("U07JANE", "Jane Doe", "jane@acme.com");
-    seeGithubProfile("jdoe", null, "jane@acme.com");
-    runRules();
-    return personFor("github:@jdoe")!;
+    seeSlackProfile(store, "U07JANE", "Jane Doe", "jane@acme.com");
+    seeGithubProfile(store, "jdoe", null, "jane@acme.com");
+    runRules(store);
+    return personFor(store, "github:@jdoe")!;
   }
 
   test("@jane in search finds a row her GitHub account wrote on", () => {
@@ -348,14 +353,14 @@ describe("readers", () => {
     };
     const docs = searchIndex([{ section: "work", items: [item] } as never], {
       messages: store.messagesForTasks([task.id]),
-      people: namesByIdentity(),
+      people: namesByIdentity(store),
     });
     const hits = search(docs, "@jane");
     expect(hits.map((h) => h.why)).toEqual(["Jane Doe"]);
   });
 
   test("a coding brief names the people on the task's Subjects, never the owner", () => {
-    claimGithubLogin("andy");
+    claimGithubLogin(store, "andy");
     const jane = linkedJane();
     const task = store.createTask({
       title: "Review CSV",
@@ -365,16 +370,18 @@ describe("readers", () => {
       threadKey: "github:acme/ledger#7",
     });
     github("andy", {}, "github:acme/ledger#7");
-    const block = peopleBlock(task.id)!;
+    const block = peopleBlock(store, task.id)!;
     expect(block).toBe(
       `## People on this task\n- Jane Doe (p${jane}; github @jdoe, slack Jane Doe)`,
     );
-    expect(codingBrief(config(), store.getTask(task.id)!)).toContain(block);
+    expect(codingBrief(store, config(), store.getTask(task.id)!)).toContain(
+      block,
+    );
   });
 
   test("riker-tools person says accounts and what they opened", () => {
     linkedJane();
-    expect(personText("jane")).toContain("opened github:acme/ledger#7");
-    expect(personText("nobody-here")).toBe("no one goes by nobody-here");
+    expect(personText(store, "jane")).toContain("opened github:acme/ledger#7");
+    expect(personText(store, "nobody-here")).toBe("no one goes by nobody-here");
   });
 });

@@ -1,3 +1,4 @@
+import type { Store } from "@riker/core/store";
 import { afterEach, expect, test } from "bun:test";
 import {
   chmodSync,
@@ -12,9 +13,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testRender } from "@opentui/solid";
 import { installFixture } from "@riker/fixtures/demo";
-import * as store from "@riker/core/store";
 import { App } from "../src/app";
 import { pressKeys } from "./support/keys";
+
+let store: Store;
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -44,6 +46,7 @@ async function demo() {
   chmodSync(join(bin, "ghdash"), 0o755);
   process.env.PATH = `${bin}:${path}`;
   const engine = installFixture("demo");
+  store = engine.store;
   const setup = await testRender(() => <App engine={engine} />, {
     width: 160,
     height: 60,

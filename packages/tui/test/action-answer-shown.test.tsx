@@ -11,7 +11,9 @@ import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import type { Brain, BrainResult } from "@riker/core/brain";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
+
+let store: Store;
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -36,6 +38,7 @@ async function boot() {
     isError: false,
   });
   const engine = installFixture("demo", { brain });
+  store = engine.store;
   const csv = store
     .listTasks()
     .find((t) => t.title === "CSV import fails on a BOM");

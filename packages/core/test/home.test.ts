@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { type BrainCall } from "../src/brain";
 import { AgentPool } from "../src/agents";
 import { buildRail } from "../src/rail";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import { heardVia, Kind, TurnRole } from "../src/types";
 import { Engine } from "../src/engine";
 import { transcript } from "../src/transcript";
@@ -14,12 +14,14 @@ import { Effect } from "effect";
 import { Engine as EngineService } from "../src/engine-layer";
 import { testSeams, useBrain } from "./support/seams";
 
+let store: Store;
+
 const NOW = frozenClock();
 
 let calls: BrainCall[];
 
 beforeEach(() => {
-  freshHome();
+  store = freshHome();
   calls = [];
   useBrain(async (call) => {
     calls.push(call);
@@ -75,15 +77,12 @@ describe("Home", () => {
       kind: Kind.general,
       channel: "owner",
     });
-    say(
-      home.id,
-      `make a coding task for @${store.taskRef(job.id)} in riker-mvp`,
-    );
-    await new AgentPool({ seams: testSeams(), config: withLimit(4) }).request(
-      home.id,
-      "the owner typed",
-      "owner",
-    );
+    say(home.id, `make a coding task for @${taskRef(job.id)} in riker-mvp`);
+    await new AgentPool({
+      store,
+      seams: testSeams(),
+      config: withLimit(4),
+    }).request(home.id, "the owner typed", "owner");
 
     const call = calls[0];
     expect(call.tools).toContain("Bash");
@@ -115,7 +114,11 @@ describe("Home", () => {
 
   test("a resumed turn sends only what the owner said since the last answer", async () => {
     const home = store.homeTask();
-    const pool = new AgentPool({ seams: testSeams(), config: withLimit(4) });
+    const pool = new AgentPool({
+      store,
+      seams: testSeams(),
+      config: withLimit(4),
+    });
     say(home.id, "first question");
     await pool.request(home.id, "typed", "owner");
     say(home.id, "second question");
@@ -127,7 +130,7 @@ describe("Home", () => {
 
   test("Start on Home does nothing: the Assistant answers only what you say", () =>
     runEngine(
-      engineTest(new FakeMux()),
+      engineTest(store, new FakeMux()),
       Effect.gen(function* () {
         const { engine, idle, spawn } = yield* EngineService;
         const home = store.homeTask();
@@ -144,11 +147,11 @@ describe("Home", () => {
       kind: Kind.general,
       channel: "owner",
     });
-    await new AgentPool({ seams: testSeams(), config: withLimit(4) }).request(
-      task.id,
-      "go",
-      "owner",
-    );
+    await new AgentPool({
+      store,
+      seams: testSeams(),
+      config: withLimit(4),
+    }).request(task.id, "go", "owner");
     expect(calls[0].env).toMatchObject({ RIKER_TASK_ID: String(task.id) });
     expect(calls[0].env!.PATH).toStartWith(`${process.env.RIKER_HOME}/bin:`);
   });
@@ -217,7 +220,11 @@ test("a denied call is kept on the turn, and the next turn is told not to repeat
     kind: Kind.general,
     channel: "owner",
   });
-  const pool = new AgentPool({ seams: testSeams(), config: withLimit(4) });
+  const pool = new AgentPool({
+    store,
+    seams: testSeams(),
+    config: withLimit(4),
+  });
   await pool.request(task.id, "go", "owner");
   await Bun.sleep(10);
   const first = store
@@ -256,7 +263,11 @@ test("a denied Docs call says on the turn what to grant, and the next turn is to
     kind: Kind.general,
     channel: "owner",
   });
-  const pool = new AgentPool({ seams: testSeams(), config: withLimit(4) });
+  const pool = new AgentPool({
+    store,
+    seams: testSeams(),
+    config: withLimit(4),
+  });
   await pool.request(task.id, "go", "owner");
   await Bun.sleep(10);
   const first = store
@@ -301,7 +312,11 @@ test("a doc a headless agent makes is linked to its task; Home links nothing by 
     kind: Kind.general,
     channel: "owner",
   });
-  const pool = new AgentPool({ seams: testSeams(), config: withLimit(4) });
+  const pool = new AgentPool({
+    store,
+    seams: testSeams(),
+    config: withLimit(4),
+  });
   await pool.request(task.id, "put it in a doc", "owner");
   await Bun.sleep(10);
   expect(store.linksForTask(task.id).map((l) => [l.url, l.title])).toEqual([
@@ -340,7 +355,11 @@ describe("a chat turn leaves a session the cache has lost, or Home's grown too b
 
   test("Home idle past the cache's hour starts a new session that reads the talk back", async () => {
     const home = store.homeTask();
-    const pool = new AgentPool({ seams: testSeams(), config: withLimit(4) });
+    const pool = new AgentPool({
+      store,
+      seams: testSeams(),
+      config: withLimit(4),
+    });
     say(home.id, "first question");
     await pool.request(home.id, "typed", "owner");
     lastAnswerAgo(home.id, 90);
@@ -359,7 +378,11 @@ describe("a chat turn leaves a session the cache has lost, or Home's grown too b
   test("Home within the hour and under the size resumes", async () => {
     contextBrain(20_000);
     const home = store.homeTask();
-    const pool = new AgentPool({ seams: testSeams(), config: withLimit(4) });
+    const pool = new AgentPool({
+      store,
+      seams: testSeams(),
+      config: withLimit(4),
+    });
     say(home.id, "first question");
     await pool.request(home.id, "typed", "owner");
     lastAnswerAgo(home.id, 30);
@@ -371,7 +394,11 @@ describe("a chat turn leaves a session the cache has lost, or Home's grown too b
   test("Home past homeMaxTokens of context starts a new session", async () => {
     contextBrain(70_000);
     const home = store.homeTask();
-    const pool = new AgentPool({ seams: testSeams(), config: withLimit(4) });
+    const pool = new AgentPool({
+      store,
+      seams: testSeams(),
+      config: withLimit(4),
+    });
     say(home.id, "first question");
     await pool.request(home.id, "typed", "owner");
     expect(store.getSession(calls[0].sessionId!)!.context_tokens).toBe(70_000);
@@ -386,7 +413,7 @@ describe("a chat turn leaves a session the cache has lost, or Home's grown too b
     const off = withLimit(4);
     off.update((c) => ({ ...c, chat: { idleMinutes: 0, homeMaxTokens: 0 } }));
     const home = store.homeTask();
-    const pool = new AgentPool({ seams: testSeams(), config: off });
+    const pool = new AgentPool({ store, seams: testSeams(), config: off });
     say(home.id, "first question");
     await pool.request(home.id, "typed", "owner");
     lastAnswerAgo(home.id, 600);
@@ -402,7 +429,11 @@ describe("a chat turn leaves a session the cache has lost, or Home's grown too b
       kind: Kind.general,
       channel: "owner",
     });
-    const pool = new AgentPool({ seams: testSeams(), config: withLimit(4) });
+    const pool = new AgentPool({
+      store,
+      seams: testSeams(),
+      config: withLimit(4),
+    });
     say(task.id, "look into it");
     await pool.request(task.id, "go", "owner");
     say(task.id, "and then?");
@@ -421,6 +452,7 @@ describe("what the plugins tell the Assistant", () => {
     const home = store.homeTask();
     say(home.id, "anything new?");
     const engine = new Engine({
+      store,
       seams: testSeams(),
       config: testConfig(),
       offline: true,
@@ -432,11 +464,11 @@ describe("what the plugins tell the Assistant", () => {
       ],
     });
     await engine.pool.request(home.id, "the owner typed", "owner");
-    await new AgentPool({ seams: testSeams(), config: withLimit(4) }).request(
-      home.id,
-      "again",
-      "owner",
-    );
+    await new AgentPool({
+      store,
+      seams: testSeams(),
+      config: withLimit(4),
+    }).request(home.id, "again", "owner");
     expect(calls[0]!.system).toContain(
       "## Chat\n- Look things up with chat-cli.",
     );
@@ -453,11 +485,11 @@ describe("what the plugins tell the Assistant", () => {
       author: heardVia("Chat"),
       body: "stop RIKER-0002",
     });
-    await new AgentPool({ seams: testSeams(), config: withLimit(4) }).request(
-      home.id,
-      "the owner typed",
-      "owner",
-    );
+    await new AgentPool({
+      store,
+      seams: testSeams(),
+      config: withLimit(4),
+    }).request(home.id, "the owner typed", "owner");
     expect(calls[0]!.env).toMatchObject({
       RIKER_ASKED_BY: "assistant via Chat",
     });

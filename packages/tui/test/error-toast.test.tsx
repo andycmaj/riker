@@ -14,7 +14,9 @@ import { App } from "../src/app";
 import { createToasts, MAX_ERRORS } from "../src/context/toast";
 import { errorHint } from "../src/components/toast";
 import { installFixture } from "@riker/fixtures/demo";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
+
+let store: Store;
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -95,6 +97,7 @@ async function boot(opts: { undoSays?: string } = {}) {
   process.env.RIKER_HOME = home;
   const log = join(home, "agent-bytes");
   const engine = installFixture("demo");
+  store = engine.store;
   const csv = store.listTasks().find((t) => t.title === CSV);
   if (!csv) {
     throw new Error("demo has no CSV task");

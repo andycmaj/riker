@@ -10,9 +10,11 @@ import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import { localDay } from "@riker/core/rail";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { Kind } from "@riker/core/types";
 import { frozenClock } from "@riker/core/test/support/clock";
+
+let store: Store;
 
 const NOW = frozenClock();
 
@@ -31,6 +33,7 @@ async function boot() {
   home = mkdtempSync(join(tmpdir(), "riker-rail-twins-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   const project = store.createProject({
     name: "twins",
     tmuxSession: "twinproj",

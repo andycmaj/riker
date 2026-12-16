@@ -17,7 +17,7 @@ import {
 } from "@riker/core/brain";
 import { DEFAULT_CONFIG, fixedConfig } from "@riker/core/config";
 import { markNoticesSeen } from "@riker/core/notices";
-import { openDb, bindDb } from "@riker/core/db";
+import { openDb } from "@riker/core/db";
 import { ensureDocs } from "@riker/core/docs";
 import { Engine } from "@riker/core/engine";
 import { configureLog, logger } from "@riker/core/log";
@@ -33,7 +33,7 @@ import { setGuidePrReviews } from "@riker/core/run-action";
 import { paths } from "@riker/core/paths";
 import { liveSeams } from "@riker/core/seams";
 import { DEMO_AGENT_SUBCOMMAND, scriptArgv } from "@riker/core/self";
-import * as store from "@riker/core/store";
+import { makeStore, type Store } from "@riker/core/store";
 import { Kind, SpendRole, type TaskRow } from "@riker/core/types";
 import { demoBrain, demoHome, useDemoHome } from "../demo";
 import { makeCheckout, repoRoot, worktreeFor } from "./checkout";
@@ -63,7 +63,7 @@ export interface SimOptions {
   scenario?: string;
 }
 
-function seed(file: string): SimState {
+function seed(store: Store, file: string): SimState {
   const source = repoRoot(dirname(fileURLToPath(import.meta.url)));
   const checkout = makeCheckout(source, paths.home());
   const work = store.createTask({
@@ -89,11 +89,11 @@ function seed(file: string): SimState {
 
 // The demo's canned brain, but triage names a task after what it is about
 // rather than "A demo ask".
-async function simBrain(call: BrainCall): Promise<BrainResult> {
+async function simBrain(call: BrainCall, store: Store): Promise<BrainResult> {
   // A task action (the guided review) runs only on the owner's word, and
   // a canned answer reviews nothing: it is the one real model call.
   if (call.spend?.role === SpendRole.action) {
-    return claudeBrain(call);
+    return claudeBrain(call, store);
   }
   const result = await demoBrain(call);
   const where = call.prompt.match(/^Where: (.+)$/m)?.[1];
@@ -113,11 +113,11 @@ async function simBrain(call: BrainCall): Promise<BrainResult> {
 
 // A task about a sim PR starts in a worktree on that PR's branch, so an
 // agent (or a task action) has a real diff in front of it.
-function simCwd(task: TaskRow, file: string): string | null {
+function simCwd(store: Store, task: TaskRow, file: string): string | null {
   if (task.worktree) {
     return task.worktree;
   }
-  const pr = taskPr(task);
+  const pr = taskPr(store, task);
   const s = loadState(file);
   const pull =
     pr?.repo === s.repo ? s.pulls.find((p) => p.number === pr.number) : null;
@@ -163,13 +163,13 @@ export function installSim(opts: SimOptions): {
     );
   }
   useDemoHome(demoHome(process.env, "riker-sim-"));
-  bindDb(openDb());
+  const store = makeStore(openDb());
   ensureDocs();
-  markNoticesSeen();
+  markNoticesSeen(store);
   const file = statePath(paths.home());
   // The onboarding interview is not what the sim is for.
   store.kvSet("onboard.offered", new Date().toISOString());
-  const state = loadState(file).checkout ? loadState(file) : seed(file);
+  const state = loadState(file).checkout ? loadState(file) : seed(store, file);
   pointAt(paths.home());
 
   const haiku = opts.brain === SimBrain.haiku;
@@ -242,10 +242,11 @@ export function installSim(opts: SimOptions): {
   const engine = new Engine({
     config,
     seams,
+    store,
     noWorktrees: true,
     plugins: [triagePlugin(), github, slackPlugin()],
     launchOverride: (task, launch) => {
-      const cwd = simCwd(task, file) ?? launch.cwd;
+      const cwd = simCwd(store, task, file) ?? launch.cwd;
       const argv = haiku
         ? [launch.argv[0], "--model", "haiku", ...launch.argv.slice(1)]
         : [...scriptArgv(fake, DEMO_AGENT_SUBCOMMAND), task.title];
@@ -266,7 +267,7 @@ export function installSim(opts: SimOptions): {
       void playScenario(opts.scenario, file, {
         onApplied: (done) => {
           log.info("scenario", { said: done.said });
-          linkOpened(loadState(file), done);
+          linkOpened(store, loadState(file), done);
         },
       }).catch((err) => log.error("scenario failed", { err }));
     }

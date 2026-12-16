@@ -21,7 +21,7 @@ import {
   type Pending,
 } from "./confirm";
 import { errorMessage, logger } from "@riker/core/log";
-import * as store from "@riker/core/store";
+import { type Store, taskRef } from "@riker/core/store";
 import {
   AgentState,
   Kind,
@@ -130,7 +130,7 @@ interface RemoteState {
   about: Record<string, string>;
 }
 
-function loadState(): RemoteState {
+function loadState(store: Store): RemoteState {
   try {
     const raw = store.kvGet(STATE_KEY);
     if (raw) {
@@ -152,17 +152,20 @@ function loadState(): RemoteState {
   return { threads: {}, waiting: [], posted: [], outbox: [], about: {} };
 }
 
-function saveState(state: RemoteState): void {
+function saveState(store: Store, state: RemoteState): void {
   store.kvSet(STATE_KEY, JSON.stringify(state));
 }
 
 // The conversation the triage poller must skip: Riker's own talk with the owner.
-export function remoteChannel(config: ConfigSource): string | undefined {
+export function remoteChannel(
+  store: Store,
+  config: ConfigSource,
+): string | undefined {
   const c = remoteConfig.of(config.get());
   if (!c.enabled) {
     return undefined;
   }
-  return c.channel ?? loadState().channel;
+  return c.channel ?? loadState(store).channel;
 }
 
 const nowSeconds = () => (Date.now() / 1000).toFixed(6);
@@ -229,6 +232,7 @@ export function toSlack(text: string): string {
 export interface RemoteDeps {
   link: RemoteLink;
   config: ConfigSource;
+  store: Store;
   // The desk's say: the line goes to Home as the owner's.
   say: (taskId: number, text: string, author: string) => Promise<boolean>;
   // Runs Home's agent again: a line that came while it was mid-turn.
@@ -266,7 +270,7 @@ export function notification(
   state: string,
   when: readonly NotifyWhen[],
 ): string | null {
-  const ref = store.taskRef(task.id);
+  const ref = taskRef(task.id);
   const agentClosed =
     task.status === TaskStatus.done && task.closed_by === "agent";
   if (task.status !== TaskStatus.open && !agentClosed) {
@@ -305,11 +309,11 @@ export class Remote {
     }
     this.busy = true;
     try {
-      const state = loadState();
+      const state = loadState(this.deps.store);
       // The first look starts now: an old "yes" never runs anything.
       if (!state.since) {
         state.since = nowSeconds();
-        saveState(state);
+        saveState(this.deps.store, state);
       }
       const read = await this.deps.link.read({
         channel:
@@ -323,9 +327,9 @@ export class Remote {
       }
       state.channel = read.channel;
       const heard = await this.hear(state, read);
-      saveState(state);
+      saveState(this.deps.store, state);
       this.notice(state);
-      saveState(state);
+      saveState(this.deps.store, state);
       await this.flush(state);
       const answered = await this.answer(state);
       return { heard, answered, channel: read.channel };
@@ -354,7 +358,7 @@ export class Remote {
     const fresh = read.messages
       .filter((m) => newer(m.ts, state.since ?? "0"))
       .sort((a, b) => Number(a.ts) - Number(b.ts));
-    const home = store.homeTask();
+    const home = this.deps.store.homeTask();
     let heard = 0;
     for (const msg of fresh) {
       if (seen.has(msg.ts)) {
@@ -381,7 +385,7 @@ export class Remote {
         about && !text.includes(about) ? `(About ${about}) ${text}` : text,
         SLACK_AUTHOR,
       );
-      const turn = store
+      const turn = this.deps.store
         .turnsForTask(home.id)
         .findLast((t) => t.role === TurnRole.you && t.author === SLACK_AUTHOR);
       if (turn) {
@@ -415,17 +419,17 @@ export class Remote {
     text: string,
   ): Promise<boolean> {
     const kind = answerKind(text);
-    let holds = takeForThread(threadTs);
+    let holds = takeForThread(this.deps.store, threadTs);
     if (!holds.length && kind !== "other" && threadTs === msg.ts) {
-      const bound = pendingConfirms().filter((p) => p.threadTs);
+      const bound = pendingConfirms(this.deps.store).filter((p) => p.threadTs);
       if (bound.length === 1 && bound[0]?.threadTs) {
-        holds = takeForThread(bound[0].threadTs);
+        holds = takeForThread(this.deps.store, bound[0].threadTs);
       }
     }
     if (!holds.length) {
       return false;
     }
-    const home = store.homeTask();
+    const home = this.deps.store.homeTask();
     const replyIn = holds[0]?.threadTs ?? threadTs;
     if (kind === "yes") {
       const lines: string[] = [];
@@ -436,7 +440,7 @@ export class Remote {
             ? outcome.result
             : `could not ${h.says}: ${outcome.result}`,
         );
-        store.addTurn({
+        this.deps.store.addTurn({
           taskId: home.id,
           role: TurnRole.trigger,
           author: SELF,
@@ -451,7 +455,7 @@ export class Remote {
       return true;
     }
     const says = holds.map((h) => h.says).join("; ");
-    store.addTurn({
+    this.deps.store.addTurn({
       taskId: home.id,
       role: TurnRole.trigger,
       author: SELF,
@@ -475,7 +479,7 @@ export class Remote {
       state.seen = undefined;
       return;
     }
-    const tasks = store.listTasks();
+    const tasks = this.deps.store.listTasks();
     const before = state.seen;
     state.seen = Object.fromEntries(
       tasks.map((t) => [String(t.id), t.agent_state]),
@@ -489,7 +493,7 @@ export class Remote {
       }
       const text = notification(task, task.agent_state, when);
       if (text) {
-        state.outbox.push({ text, about: store.taskRef(task.id) });
+        state.outbox.push({ text, about: taskRef(task.id) });
       }
     }
   }
@@ -517,7 +521,7 @@ export class Remote {
         }
       }
       state.outbox.shift();
-      saveState(state);
+      saveState(this.deps.store, state);
     }
   }
 
@@ -527,8 +531,8 @@ export class Remote {
     if (!state.waiting.length) {
       return 0;
     }
-    const home = store.homeTask();
-    const agentTurns = store
+    const home = this.deps.store.homeTask();
+    const agentTurns = this.deps.store
       .turnsForTask(home.id)
       .filter((t) => t.role === TurnRole.agent);
     let answered = 0;
@@ -556,8 +560,8 @@ export class Remote {
           ? toSlack(answerText(turn))
           : `${REPLY_MARK} No answer: the Assistant did not run. Try again, or look in riker.`;
         if (turn) {
-          bindToThread(turn.id, w.threadTs);
-          const holds = pendingConfirms().filter(
+          bindToThread(this.deps.store, turn.id, w.threadTs);
+          const holds = pendingConfirms(this.deps.store).filter(
             (p) => p.threadTs === w.threadTs,
           );
           if (holds.length) {
@@ -575,7 +579,7 @@ export class Remote {
         log.info("answered", { thread: w.threadTs, turn: turn?.id ?? null });
       }
       state.waiting = state.waiting.filter((x) => x !== w);
-      saveState(state);
+      saveState(this.deps.store, state);
     }
     return answered;
   }

@@ -2,6 +2,7 @@
 // so it is plain that typing does not go to it; attaching clears it. The
 // text stays: only its colours fade toward the background.
 
+import type { Store } from "@riker/core/store";
 import { afterEach, expect, test } from "bun:test";
 import { pressKeys } from "./support/keys";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -10,7 +11,8 @@ import { join } from "node:path";
 import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
-import * as store from "@riker/core/store";
+
+let store: Store;
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -31,6 +33,7 @@ async function boot() {
   home = mkdtempSync(join(tmpdir(), "riker-veil-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   const csv = store
     .listTasks()
     .find((t) => t.title === "CSV import fails on a BOM");

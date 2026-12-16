@@ -1,4 +1,4 @@
-// The app's view of the store. Views read through the read model
+// The app's view of the engine's store. Views read through the read model
 // (core/read-model.ts), each read subscribing to the tables it queries. A
 // table's signal bumps when its row in table_versions moves: checked on any
 // in-process write (store.onChange) and when another process commits (an
@@ -17,7 +17,7 @@ import {
 } from "solid-js";
 import { createRequiredContext, PaletteMode } from "@andycmaj/opentui-app";
 import { coalesce } from "@riker/core/coalesce";
-import { dataVersion, TABLES, tableVersions, type Table } from "@riker/core/db";
+import { TABLES, type Table } from "@riker/core/db";
 import type { Desk } from "@riker/core/desk";
 import { Engine, type EngineStatus } from "@riker/core/engine";
 import { laneOf, type BoardColumn, type LaneFacts } from "@riker/core/lanes";
@@ -41,7 +41,7 @@ import {
   type RailSection,
 } from "@riker/core/rail";
 import { lensSections, RailLens, withPrTasks } from "@riker/core/my-prs";
-import { onChange } from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { NavHistory, type Place } from "@riker/core/nav-history";
 import { LinkTracker, motionOn, type Link } from "@riker/core/link-state";
 import { MotionContext } from "./motion";
@@ -62,6 +62,8 @@ export type ViewMode = (typeof ViewMode)[keyof typeof ViewMode];
 // riker.turns(id), riker.pendingAction(id).
 interface RikerContextValue extends ReadModel {
   engine: Engine;
+  // The engine's store, for the few views that write through no desk move.
+  store: Store;
   // The owner's moves: what the keys and the palette call.
   desk: Desk;
   status: Accessor<EngineStatus>;
@@ -178,6 +180,7 @@ const NO_TIMEOUT = new Set(["advisor"]);
 
 export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
   const engine = props.engine;
+  const store = engine.store;
   // One counter per table; a read subscribes to the ones it queries.
   const tableSignals = new Map<Table, [Accessor<number>, Setter<number>]>(
     TABLES.map((t) => [t, createSignal(0)]),
@@ -187,12 +190,12 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
       tableSignals.get(t)![0]();
     }
   };
-  const reads = readModel(track, engine.desk);
-  let seenTables = tableVersions();
+  const reads = readModel(store, track, engine.desk);
+  let seenTables = store.tableVersions();
   const refresh = () => {
     const started = performance.now();
     const tally = perfOn() ? readTally() : null;
-    const next = tableVersions();
+    const next = store.tableVersions();
     const bumped: Table[] = [];
     batch(() => {
       for (const t of TABLES) {
@@ -262,7 +265,7 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
   const bump = () => redraw.schedule();
 
   onMount(() => {
-    const offChange = onChange(bump);
+    const offChange = store.onChange(bump);
     applyLinks(engine.status);
     const offStatus = engine.onStatus((s) => {
       setStatus(s);
@@ -270,9 +273,9 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
     });
     const offStarting = engine.desk.onStarting(setStarting);
     const offActionRuns = engine.desk.onActionRuns(setActionRuns);
-    let seen = dataVersion();
+    let seen = store.dataVersion();
     const poll = setInterval(() => {
-      const v = dataVersion();
+      const v = store.dataVersion();
       if (v !== seen) {
         seen = v;
         count("tui.data_version");
@@ -747,6 +750,7 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
       value={{
         ...reads,
         engine,
+        store,
         desk: engine.desk,
         status,
         links,

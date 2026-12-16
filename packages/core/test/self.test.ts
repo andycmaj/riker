@@ -22,11 +22,13 @@ import {
   toolsCommand,
   toolsMissing,
 } from "../src/self";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import { Kind } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome } from "./support/helpers";
 import { testSeams, useMux, useToolsCliPath } from "./support/seams";
+
+let store: Store;
 
 const TOOLS = join("packages", "cli", "src", "riker-tools.ts");
 const PIN = envName("TOOLS_ENTRY");
@@ -58,7 +60,7 @@ function file(path: string): void {
 // A real repo with a linked worktree, laid out as `wt` makes them: riker-tools
 // in both.
 beforeEach(() => {
-  freshHome();
+  store = freshHome();
   delete process.env[PIN];
   dir = realpathSync(mkdtempSync(join(tmpdir(), "riker-self-")));
   main = join(dir, "riker");
@@ -161,7 +163,7 @@ describe("what briefs and hooks name", () => {
       kind: Kind.coding,
       channel: "github",
     });
-    const launch = codingLaunch(config(), task, {});
+    const launch = codingLaunch(store, config(), task, {});
     const brief =
       launch.argv[launch.argv.indexOf("--append-system-prompt-file") + 1]!;
     const text = `${launch.argv.join(" ")} ${readFileSync(brief, "utf8")}`;
@@ -187,7 +189,7 @@ describe("a riker-tools that is gone", () => {
   });
 
   test("a coding start refuses with words, not an agent whose every call fails", async () => {
-    freshHome({ repos: { "acme/api": "/src/api" } });
+    store = freshHome({ repos: { "acme/api": "/src/api" } });
     const fake = new FakeMux();
     useMux(fake);
     const task = store.createTask({
@@ -196,7 +198,7 @@ describe("a riker-tools that is gone", () => {
       channel: "github",
       repo: "acme/api",
     });
-    const r = await startTask(testSeams(), config(), task.id);
+    const r = await startTask(store, testSeams(), config(), task.id);
     expect(r).toEqual({
       type: "failed",
       error: `riker-tools is gone (${join(wt, TOOLS)}): restart Riker from a checkout that has it`,

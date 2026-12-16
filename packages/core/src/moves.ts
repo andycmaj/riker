@@ -4,8 +4,6 @@
 // another process goes through the `moves` table: riker-tools inserts it and
 // waits, the desk claims it, runs it, and writes back one line of result.
 
-import { readFileSync, realpathSync, rmSync } from "node:fs";
-import { isAbsolute, join, relative } from "node:path";
 import type { NoiseRule } from "./config";
 import type { Desk } from "./desk";
 import { SwitchValue } from "./digests";
@@ -41,7 +39,6 @@ import {
 } from "./subjects";
 import { isClosed } from "./rows";
 import { noteRef, parseNoteRef } from "./task-notes";
-import { docDraftsDir } from "./paths";
 import * as repos from "./repos";
 import * as store from "./store";
 import { matchStray, strayLabel, strayRef, type Stray } from "./strays";
@@ -214,47 +211,13 @@ function noiseRule(args: Record<string, string>): NoiseRule {
   return rule;
 }
 
-// Text the Assistant wrote to a file: a doc for propose_doc, a brief. It
-// cannot always ride on the Bash line: Claude Code denies a command with a
-// line starting with # in a quoted argument, which is every Markdown
-// heading. Only files in the docDrafts folder, so the move cannot be pointed
-// at any file on disk.
-function docDraftFile(given: string): string {
-  const dir = docDraftsDir();
-  let file: string;
-  try {
-    file = realpathSync(isAbsolute(given) ? given : join(dir, given));
-  } catch {
-    throw new MoveError(`no such file: ${given} (write it to ${dir} first)`);
-  }
-  const rel = relative(dir, file);
-  if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
-    throw new MoveError(`the file must be in ${dir}: got ${given}`);
-  }
-  return file;
-}
-
-// A brief given inline or as a draft file; null when neither was. The file
-// goes once the move has made it (drop), so a refused move keeps the draft
-// to call again with. Line breaks are kept: they make a brief readable
-// (BRIEF_STYLE).
+// A brief given inline; null when it was not. Line breaks are kept: they
+// make a brief readable (BRIEF_STYLE).
 function briefText(
   args: Record<string, string>,
   inline: string,
-): { text: string | null; drop(): void } {
-  const given = args[inline]?.trim() ? args[inline] : null;
-  if (given !== null && args.file?.trim()) {
-    throw new MoveError(`give --${inline} or --file, not both`);
-  }
-  if (!args.file?.trim()) {
-    return { text: given, drop() {} };
-  }
-  const file = docDraftFile(args.file.trim());
-  const text = readFileSync(file, "utf8");
-  if (!text.trim()) {
-    throw new MoveError("the brief file is empty");
-  }
-  return { text, drop: () => rmSync(file, { force: true }) };
+): string | null {
+  return args[inline]?.trim() ? args[inline] : null;
 }
 
 // How the Assistant writes a brief. Whitespace over symbols: a newline
@@ -762,7 +725,8 @@ export const MOVES: Record<string, MoveSpec> = {
       },
       brief: { help: "what is to be done, with what the agent needs to know" },
       file: {
-        help: "or the brief in a file you wrote in Riker's drafts/docs folder",
+        help: "or read the brief from a file (- for stdin): Markdown, or text a shell would mangle",
+        fileInto: "brief",
       },
       project: { help: "the project it belongs to" },
       repo: { help: "coding: owner/repo (default: the project's first repo)" },
@@ -799,7 +763,7 @@ export const MOVES: Record<string, MoveSpec> = {
         const made = desk.newTask(
           args.title.trim(),
           kind,
-          step ? "" : (brief.text?.trim() ?? ""),
+          step ? "" : (brief?.trim() ?? ""),
           {
             projectId: project?.id ?? null,
             repo,
@@ -824,9 +788,8 @@ export const MOVES: Record<string, MoveSpec> = {
         return made;
       });
       const linked = step
-        ? desk.linkStep(task.id, step, by, brief.text ?? undefined)
+        ? desk.linkStep(task.id, step, by, brief ?? undefined)
         : null;
-      brief.drop();
       return [
         `${ref(task)} made (${kind}${project ? ` in project ${project.name}` : ""}${repo ? `, repo ${repo}` : ""})${remind !== null ? `, put away until ${store.getTask(task.id)?.remind_at?.slice(0, 10)}` : ""}`,
         linked?.ok
@@ -939,7 +902,8 @@ export const MOVES: Record<string, MoveSpec> = {
     args: {
       text: { help: "the whole new brief" },
       file: {
-        help: "or the brief in a file you wrote in Riker's drafts/docs folder",
+        help: "or read the brief from a file (- for stdin): Markdown, or text a shell would mangle",
+        fileInto: "text",
       },
     },
     run(desk, task, args, by) {
@@ -960,11 +924,10 @@ export const MOVES: Record<string, MoveSpec> = {
         );
       }
       const brief = briefText(args, "text");
-      if (brief.text === null) {
+      if (brief === null) {
         throw new MoveError("brief needs --text or --file");
       }
-      desk.editBrief(task!.id, brief.text, { force: own, by, own });
-      brief.drop();
+      desk.editBrief(task!.id, brief, { force: own, by, own });
       return step
         ? `${ref(task)}'s step brief rewritten (${step.file})`
         : `${ref(task)}'s brief rewritten`;
@@ -1420,7 +1383,8 @@ export const MOVES: Record<string, MoveSpec> = {
     args: {
       project: { help: "the project's name", required: true },
       file: {
-        help: "the whole plan in a file you wrote in Riker's drafts/docs folder",
+        help: "read the plan from a file (- for stdin)",
+        fileInto: "text",
       },
       text: {
         help: "or the whole plan inline (no Markdown headings: use --file)",
@@ -1441,10 +1405,10 @@ export const MOVES: Record<string, MoveSpec> = {
         throw new MoveError(`--base is a version number: got ${args.base}`);
       }
       const plan = briefText(args, "text");
-      if (plan.text === null || !plan.text.trim()) {
+      if (plan === null) {
         throw new MoveError("plan needs --file or --text");
       }
-      const wrote = desk.writePlan(project.id, plan.text, by, base, {
+      const wrote = desk.writePlan(project.id, plan, by, base, {
         steps: args.whole !== "true",
       });
       if (!wrote) {
@@ -1453,7 +1417,6 @@ export const MOVES: Record<string, MoveSpec> = {
       if (!wrote.ok && "why" in wrote) {
         throw new MoveError(wrote.why);
       }
-      plan.drop();
       if (!wrote.ok) {
         return `the plan is at version ${wrote.version} now, not ${base}: your rewrite went to the owner on ${ref(wrote.task)} to reconcile. Read the plan again before another`;
       }
@@ -1631,7 +1594,8 @@ export const MOVES: Record<string, MoveSpec> = {
         required: true,
       },
       file: {
-        help: "the file you wrote the whole doc to, in Riker's drafts/docs folder",
+        help: "read the whole doc from a file (- for stdin)",
+        fileInto: "text",
       },
       text: { help: "the whole doc inline (no Markdown headings: use --file)" },
       reason: { help: "one line: why" },
@@ -1647,13 +1611,9 @@ export const MOVES: Record<string, MoveSpec> = {
           `doc must be PERSONA | JOB | STYLE: got ${args.doc}`,
         );
       }
-      if (!args.file?.trim() === !args.text?.trim()) {
-        throw new MoveError("propose_doc needs --file or --text, not both");
-      }
-      const file = args.file?.trim() ? docDraftFile(args.file.trim()) : null;
-      const text = file ? readFileSync(file, "utf8") : args.text;
-      if (!text.trim()) {
-        throw new MoveError("the doc is empty");
+      const text = args.text;
+      if (!text?.trim()) {
+        throw new MoveError("propose_doc needs --file or --text");
       }
       const p = propose({
         doc,
@@ -1661,9 +1621,6 @@ export const MOVES: Record<string, MoveSpec> = {
         proposed: text.trimEnd() + "\n",
         reason: args.reason ?? "",
       });
-      if (file) {
-        rmSync(file, { force: true });
-      }
       return `${doc} proposed on ${store.taskRef(p.task_id)}: the owner reviews it there`;
     },
   },
@@ -1898,6 +1855,17 @@ export async function runMove(
         result: `an agent changes only its own task (${store.taskRef(own)}), or one it made`,
       };
     }
+  }
+  // The caller reads --file (readMoveFiles); a path that reaches the engine
+  // is refused, so no move can make Riker open a file on disk.
+  const path = Object.entries(spec.args).find(
+    ([name, arg]) => arg.fileInto && args[name]?.trim(),
+  );
+  if (path) {
+    return {
+      ok: false,
+      result: `${verb} takes the text in --${path[1].fileInto}, not a path: riker-tools reads --${path[0]} for you`,
+    };
   }
   const missing = Object.entries(spec.args)
     .filter(([name, arg]) => arg.required && !args[name]?.trim())

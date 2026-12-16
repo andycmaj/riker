@@ -16,7 +16,7 @@ import { AgentPool } from "../src/agents";
 import { removeAtExit, scratchHome } from "../src/scratch-home";
 import { claudeBrain, type Brain, type BrainResult } from "../src/brain";
 import { DEFAULT_CONFIG, fixedConfig } from "../src/config";
-import { openDb, useDb } from "../src/db";
+import { openDb, bindDb } from "../src/db";
 import { ensureDocs } from "../src/docs";
 import { Engine } from "../src/engine";
 import { simpleAsk } from "../src/home-model";
@@ -131,7 +131,7 @@ interface Run {
 async function once(model: string, ask: string): Promise<Run> {
   process.env.RIKER_HOME = scratchHome("riker-home-eval-");
   removeAtExit(process.env.RIKER_HOME);
-  useDb(openDb(paths.db()));
+  bindDb(openDb(paths.db()));
   ensureDocs();
   seed();
   const config = fixedConfig({

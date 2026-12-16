@@ -17,7 +17,7 @@ import {
 import { dirname, join } from "node:path";
 import { defineCommand, runMain } from "citty";
 import { envVar } from "@riker/core/brand";
-import { openDb, useDb } from "@riker/core/db";
+import { openDb, bindDb } from "@riker/core/db";
 import { paths } from "@riker/core/paths";
 import { statePath } from "../sim/github";
 import { POINTER } from "../sim/link";
@@ -172,7 +172,7 @@ function openSpend(plantOn: boolean, target: Target): void {
     );
     process.exit(2);
   }
-  useDb(openDb());
+  bindDb(openDb());
 }
 
 async function newestOpen(

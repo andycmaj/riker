@@ -73,6 +73,7 @@ import {
 import * as projects from "@riker/core/projects";
 import { repoReport, reportText } from "@riker/core/repos";
 import { reportLines, spendReport } from "@riker/core/spend";
+import { openHomeDb } from "@riker/core/db";
 import * as store from "@riker/core/store";
 import { lastingEntry, setToolsCliPath, toolsCommand } from "@riker/core/self";
 import { MoveStatus, NoteLabel, type KnowledgeRow } from "@riker/core/types";
@@ -91,6 +92,10 @@ if (homeUnmoved()) {
   );
   process.exit(1);
 }
+
+// riker.db opens on the first store call: most commands read it, some
+// (pane, --help) never do.
+openHomeDb();
 
 // A hook is one short process: config.json is read when a line is logged,
 // not on every start.

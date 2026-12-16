@@ -9,6 +9,7 @@ import { Glob } from "bun";
 import { join } from "node:path";
 import { Effect, Layer } from "effect";
 import { think, type Brain as BrainFn } from "../src/brain";
+import { db } from "../src/db";
 import { fixedEmbedder } from "../src/embed";
 import { Engine as RikerEngine } from "../src/engine";
 import {
@@ -45,7 +46,7 @@ beforeEach(() => {
 function fakeSeams(sender: Layer.Layer<Sender> = Sender.live) {
   return Layer.mergeAll(
     Config.layer(testConfig()),
-    Db.live,
+    Db.layer(db()),
     Brain.layer(testSeams().brain),
     Mux.layer(new FakeMux()),
     sender,
@@ -102,7 +103,7 @@ describe("the engine's layer", () => {
   test("needs every seam: one left out does not type-check", () => {
     const allButSender = Layer.mergeAll(
       Config.layer(testConfig()),
-      Db.live,
+      Db.layer(db()),
       Brain.layer(testSeams().brain),
       Mux.layer(new FakeMux()),
       Embedder.layer(fixedEmbedder(null)),

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { AgentPool } from "../src/agents";
-import { db, openDb, useDb } from "../src/db";
+import { db, openDb, bindDb } from "../src/db";
 import { paths } from "../src/paths";
 import * as store from "../src/store";
 import { TurnRole, TurnStatus } from "../src/types";
@@ -46,7 +46,7 @@ let file: string;
 beforeEach(() => {
   freshHome({ log: { enabled: true, level: "debug" } });
   file = join(process.env.RIKER_HOME!, "riker.db");
-  useDb(openDb(file));
+  bindDb(openDb(file));
   useBrain(async (call) => ({
     text: "On it.",
     structured: null,

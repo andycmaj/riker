@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openDb, useDb } from "@riker/core/db";
+import { openDb, bindDb } from "@riker/core/db";
 import { paths } from "@riker/core/paths";
 import * as store from "@riker/core/store";
 
@@ -30,7 +30,7 @@ function run(home: string, args: string[], stdin?: string) {
 
 function notes(home: string) {
   process.env.RIKER_HOME = home;
-  useDb(openDb(paths.db()));
+  bindDb(openDb(paths.db()));
   return store.listNotes(10).map((n) => ({ label: n.label, body: n.body }));
 }
 
@@ -93,7 +93,7 @@ describe("riker-tools move note --file", () => {
     for (let i = 0; i < 200 && !queued; i++) {
       await Bun.sleep(50);
       try {
-        useDb(openDb(paths.db()));
+        bindDb(openDb(paths.db()));
         queued = store.pendingMoves()[0];
       } catch {
         // riker-tools has not made the database yet.

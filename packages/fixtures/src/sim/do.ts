@@ -5,7 +5,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { envVar } from "@riker/core/brand";
 import { defineCommand, runMain } from "citty";
-import { openDb, useDb } from "@riker/core/db";
+import { openDb, bindDb } from "@riker/core/db";
 import {
   applyToFile,
   playScenario,
@@ -57,7 +57,7 @@ function apply(args: { home?: string }, event: SimEvent): void {
 function report(home: string, file: string, done: Applied): void {
   if (done.opened) {
     process.env.RIKER_HOME = home;
-    useDb(openDb());
+    bindDb(openDb());
     linkOpened(loadState(file), done);
   }
   console.log(done.said);

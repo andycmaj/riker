@@ -12,7 +12,7 @@ import { taskClosed } from "./lifecycle";
 import { errorMessage, logger } from "./log";
 import { HOLDING, REVIEWING } from "./edges";
 import { prUrl } from "./pr";
-import * as store from "./store";
+import type { Store } from "./store";
 import { githubItem } from "./subjects";
 import {
   AgentState,
@@ -37,7 +37,7 @@ export interface ReviewMerged {
 
 const settledKey = (taskId: number) => `review-merged:${taskId}`;
 
-function settled(taskId: number): Set<string> {
+function settled(store: Store, taskId: number): Set<string> {
   try {
     const raw = store.kvGet(settledKey(taskId));
     return new Set(raw ? (JSON.parse(raw) as string[]) : []);
@@ -46,13 +46,13 @@ function settled(taskId: number): Set<string> {
   }
 }
 
-function settle(taskId: number, keys: string[]): void {
-  const all = new Set([...settled(taskId), ...keys]);
+function settle(store: Store, taskId: number, keys: string[]): void {
+  const all = new Set([...settled(store, taskId), ...keys]);
   store.kvSet(settledKey(taskId), JSON.stringify([...all]));
 }
 
 // What the sweep would do, read from the store alone.
-export function mergedReviews(): ReviewMerged[] {
+export function mergedReviews(store: Store): ReviewMerged[] {
   const reviewTasks = store.tasksFromReviewRequests();
   const byTask = new Map<number, ReturnType<typeof store.taskPrEdges>>();
   for (const e of store.taskPrEdges()) {
@@ -73,7 +73,7 @@ export function mergedReviews(): ReviewMerged[] {
     ) {
       continue;
     }
-    const done = settled(taskId);
+    const done = settled(store, taskId);
     const merged = edges.filter(
       (e) =>
         REVIEWING.includes(e.kind) &&
@@ -116,10 +116,11 @@ export type CloseLeavings = (task: TaskRow) => Promise<CloseResult>;
 
 // The sweep: what it did, one entry per task it changed.
 export async function settleMergedReviews(
+  store: Store,
   close: CloseLeavings,
 ): Promise<ReviewMerged[]> {
   const did: ReviewMerged[] = [];
-  for (const m of mergedReviews()) {
+  for (const m of mergedReviews(store)) {
     const task = store.getTask(m.taskId);
     if (!task || task.agent_state === AgentState.working) {
       continue;
@@ -129,13 +130,13 @@ export async function settleMergedReviews(
     try {
       if (m.act === ReviewMergeAct.close) {
         store.batch(() => {
-          settle(task.id, keys);
+          settle(store, task.id, keys);
           store.addTurn({
             taskId: task.id,
             role: TurnRole.trigger,
             body: `PR ${names} merged, so there is nothing left to review: marked done (reopen brings it back)`,
           });
-          taskClosed(task.id, "riker");
+          taskClosed(store, task.id, "riker");
         });
         const result = await close(task);
         if (result.warnings.length) {
@@ -146,7 +147,7 @@ export async function settleMergedReviews(
         }
       } else {
         store.batch(() => {
-          settle(task.id, keys);
+          settle(store, task.id, keys);
           for (const p of m.prs) {
             store.dropReview(task.id, p.key);
           }

@@ -12,11 +12,11 @@
 // connectors denies every known one its allow list does not name. A connector
 // added on claude.ai shows in full once, then is known.
 
-import * as store from "./store";
+import type { Store } from "./store";
 
 const KEY = "mcp.tools";
 
-export function knownMcpTools(): string[] {
+export function knownMcpTools(store: Store): string[] {
   const raw = store.kvGet(KEY);
   if (!raw) {
     return [];
@@ -33,8 +33,8 @@ export function knownMcpTools(): string[] {
 
 // What an init line listed, added to what is known. Never forgets a name: a
 // call that denied it does not list it, and denying a gone tool is harmless.
-export function learnMcpTools(tools: readonly string[]): void {
-  const known = new Set(knownMcpTools());
+export function learnMcpTools(store: Store, tools: readonly string[]): void {
+  const known = new Set(knownMcpTools(store));
   const before = known.size;
   for (const tool of tools) {
     if (tool.startsWith("mcp__")) {
@@ -48,9 +48,12 @@ export function learnMcpTools(tools: readonly string[]): void {
 
 // The known connector tools `allow` does not name, which the call denies so
 // the model never sees them. Sorted, so the command line is stable.
-export function unusedMcpTools(allow: readonly string[] = []): string[] {
+export function unusedMcpTools(
+  store: Store,
+  allow: readonly string[] = [],
+): string[] {
   const granted = new Set(allow.filter((rule) => rule.startsWith("mcp__")));
-  return knownMcpTools()
+  return knownMcpTools(store)
     .filter((tool) => !granted.has(tool))
     .sort();
 }

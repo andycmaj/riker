@@ -7,11 +7,13 @@ import { ErrorBoundary } from "solid-js";
 import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { SOURCE_MARK } from "@riker/core/rail";
 import { reviewNodes } from "@riker/core/reviews";
 import { SEEN_AFTER_MS } from "../src/context/riker";
 import { frozenClock } from "@riker/core/test/support/clock";
+
+let store: Store;
 
 const NOW = frozenClock();
 
@@ -31,6 +33,7 @@ test("the rail survives a write that turns a task row into a heading", async () 
   home = mkdtempSync(join(tmpdir(), "riker-rail-render-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   const errors: unknown[] = [];
   const setup = await testRender(
     () => (
@@ -69,6 +72,7 @@ test("the rail's only header is the filter pills; the inbox badge is at its foot
   home = mkdtempSync(join(tmpdir(), "riker-rail-render-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   const setup = await testRender(() => <App engine={engine} />, {
     width: 140,
     height: 51,
@@ -100,6 +104,7 @@ test("a task row's sub line is its ref, age and source; no lane word", async () 
   home = mkdtempSync(join(tmpdir(), "riker-rail-render-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   const setup = await testRender(() => <App engine={engine} />, {
     width: 140,
     height: 90,
@@ -156,6 +161,7 @@ async function demoRail() {
   home = mkdtempSync(join(tmpdir(), "riker-rail-render-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   const setup = await testRender(() => <App engine={engine} />, {
     width: 140,
     height: 90,

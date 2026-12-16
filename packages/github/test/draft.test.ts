@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { Drafts } from "@riker/core/outbound";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { freshHome } from "@riker/core/test/support/helpers";
 import { Kind } from "@riker/core/types";
 import { GithubClient } from "../src/client";
@@ -8,9 +8,13 @@ import { githubComment } from "../src/draft";
 import { githubPlugin } from "../src/index";
 import { frozenClock } from "@riker/core/test/support/clock";
 
+let store: Store;
+
 const NOW = frozenClock();
 
-beforeEach(() => freshHome());
+beforeEach(() => {
+  store = freshHome();
+});
 
 function issueTask(type: string) {
   const t = store.createTask({
@@ -38,7 +42,9 @@ describe("a GitHub draft", () => {
 
   test("close-outs only where the system has them", () => {
     const issue = issueTask("Issue");
-    expect(drafts.for(issue, { kind: "merge_pr", text: " done " })).toEqual({
+    expect(
+      drafts.for(store, issue, { kind: "merge_pr", text: " done " }),
+    ).toEqual({
       type: "github_comment",
       repo: "a/b",
       number: 3,
@@ -46,13 +52,13 @@ describe("a GitHub draft", () => {
       close: undefined,
     });
     expect(
-      drafts.for(issue, { kind: "close_issue", text: "fixed" }),
+      drafts.for(store, issue, { kind: "close_issue", text: "fixed" }),
     ).toMatchObject({ close: "issue" });
   });
 
   test("is worded and rewritten by its own kind", () => {
     const pr = issueTask("PullRequest");
-    const draft = drafts.for(pr, { kind: "merge_pr", text: "ship it" })!;
+    const draft = drafts.for(store, pr, { kind: "merge_pr", text: "ship it" })!;
     expect(drafts.describe(draft)).toBe("GitHub comment + merge on a/b#3");
     expect(drafts.text(draft)).toBe("ship it");
     expect(drafts.text(drafts.withText(draft, "lgtm"))).toBe("lgtm");

@@ -3,7 +3,7 @@
 
 import { REF_WORD } from "./brand";
 import { findProject, findTasks } from "./lookup";
-import * as store from "./store";
+import { type Store, taskRef } from "./store";
 import { ProjectStatus, type ProjectRow, type TaskRow } from "./types";
 
 export type Mention =
@@ -65,7 +65,7 @@ function mentionScore(m: Mention, query: string): number | null {
 // stop at; findProject ignores punctuation, so the ref still finds it.
 export function mentionRef(m: Mention): string {
   if (m.type === "task") {
-    return store.taskRef(m.task.id);
+    return taskRef(m.task.id);
   }
   return (
     m.project.name.replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "") ||
@@ -76,9 +76,13 @@ export function mentionRef(m: Mention): string {
 // What `@` offers in a chat box: open work and active projects. Finished
 // work would crowd the short list and is rarely what you mean. Within a
 // score tasks come first, newest first, then projects.
-export function suggestMentions(query: string, limit = 6): Mention[] {
+export function suggestMentions(
+  store: Store,
+  query: string,
+  limit = 6,
+): Mention[] {
   const candidates: Mention[] = [
-    ...findTasks().map((task) => ({ type: "task" as const, task })),
+    ...findTasks(store).map((task) => ({ type: "task" as const, task })),
     ...store
       .listProjects()
       .filter((p) => p.status === ProjectStatus.active)
@@ -108,7 +112,7 @@ export function mentionAt(
 
 // @RIKER-0012 (or a bare RIKER-0012, or AUG-0012 from before the rename) in
 // what the owner typed.
-export function mentionedTasks(text: string): TaskRow[] {
+export function mentionedTasks(store: Store, text: string): TaskRow[] {
   const ids = new Set<number>();
   for (const m of text.matchAll(
     new RegExp(`@?\\b${REF_WORD}-(\\d{1,6})\\b`, "gi"),
@@ -121,10 +125,10 @@ export function mentionedTasks(text: string): TaskRow[] {
 }
 
 // @aug-bootstrap in what the owner typed: an @word that names a project.
-export function mentionedProjects(text: string): ProjectRow[] {
+export function mentionedProjects(store: Store, text: string): ProjectRow[] {
   const found = new Map<number, ProjectRow>();
   for (const m of text.matchAll(/(?:^|\s)@([\w-]+)/g)) {
-    const project = findProject(m[1]);
+    const project = findProject(store, m[1]);
     if (project) {
       found.set(project.id, project);
     }

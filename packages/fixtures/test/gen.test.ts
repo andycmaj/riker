@@ -1,3 +1,4 @@
+import type { Store } from "@riker/core/store";
 // The review activity generator, end to end on the sim: its moves land in
 // the sim's state file and Riker reads them through the real pollGithub,
 // so what it makes is what triage sees. The GitHub target is checked
@@ -28,6 +29,8 @@ import { GEN_AUTHOR, simTarget } from "../src/gen/sim-target";
 import type { Change } from "../src/gen/target";
 import { advanceClock, frozenClock } from "@riker/core/test/support/clock";
 
+let store: Store;
+
 const NOW = frozenClock();
 
 let file: string;
@@ -42,7 +45,7 @@ const changes: Changes = { next: async () => ({ change }) };
 const fresh = () => structuredClone(EMPTY_STATE);
 
 beforeEach(() => {
-  freshHome();
+  store = freshHome();
   file = join(process.env.RIKER_HOME ?? "", "sim", "github.json");
   saveState(file, emptyState({}));
 });
@@ -80,7 +83,7 @@ describe("on the sim", () => {
       body: m!.body,
       meta: JSON.stringify(m!.meta),
     } as MessageRow;
-    expect(reviewIsYours(row, ["sim/reviewers"])).toEqual({
+    expect(reviewIsYours(store, row, ["sim/reviewers"])).toEqual({
       ok: true,
       value: "a review requested from sim/reviewers, a team you watch",
     });

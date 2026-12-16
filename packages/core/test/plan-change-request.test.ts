@@ -12,22 +12,24 @@ import {
   STEPS_CLOSE,
   STEPS_OPEN,
 } from "../src/plan";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import { Kind, TaskStatus, TurnRole } from "../src/types";
 import { frozenClock } from "./support/clock";
 import { FakeMux } from "./support/fake-mux";
 import { testSeams, useMux } from "./support/seams";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 
+let store: Store;
+
 frozenClock();
 
 let engine: Engine;
 
 beforeEach(() => {
-  freshHome({ repos: { "acme/api": "/src/api" } });
+  store = freshHome({ repos: { "acme/api": "/src/api" } });
   fakeBrain(() => null);
   useMux(new FakeMux());
-  engine = new Engine({ seams: testSeams(), config: testConfig() });
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
 });
 
 function project(name = "Billing") {
@@ -45,7 +47,7 @@ function taskIn(projectId: number | null, title: string) {
 }
 
 function writePlanFile(p: { id: number }, text: string) {
-  const file = planFile(store.getProject(p.id)!);
+  const file = planFile(store, store.getProject(p.id)!);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, text);
 }
@@ -80,22 +82,22 @@ function planned() {
 const ask = (
   taskId: number,
   args: Record<string, string>,
-  by = `agent ${store.taskRef(taskId)}`,
+  by = `agent ${taskRef(taskId)}`,
 ) =>
   engine.runMove(
     "request_plan_changes",
-    { task: store.taskRef(taskId), ...args },
+    { task: taskRef(taskId), ...args },
     by,
   );
 
 describe("request_plan_changes", () => {
   test("a task's agent wakes its manager with its ref, its step and its words; the plan is unchanged", async () => {
     const { p, polling, manager } = planned();
-    const file = planFile(store.getProject(p.id)!);
+    const file = planFile(store, store.getProject(p.id)!);
     // The file written above is read as a version of its own first.
-    const version = currentPlan(store.getProject(p.id)!).version;
+    const version = currentPlan(store, store.getProject(p.id)!).version;
     const before = readFileSync(file, "utf8");
-    const ref = store.taskRef(polling.id);
+    const ref = taskRef(polling.id);
 
     const out = await ask(polling.id, {
       change: "Split this step: the webhook half needs its own PR",
@@ -126,7 +128,7 @@ describe("request_plan_changes", () => {
     const { polling, manager } = planned();
     await ask(polling.id, { change: "Add a step to backfill old issues" });
     engine.wakeOnEvents();
-    const ref = store.taskRef(polling.id);
+    const ref = taskRef(polling.id);
     expect(triggers(manager.id).at(-1)).toContain(
       `It names no step; ${ref} is the step "Poll issues every minute".`,
     );
@@ -185,7 +187,7 @@ describe("request_plan_changes", () => {
     const out = await ask(
       polling.id,
       { change: "x" },
-      `agent ${store.taskRef(other.id)}`,
+      `agent ${taskRef(other.id)}`,
     );
     expect(out).toMatchObject({ ok: false });
     expect(out.result).toContain("an agent changes only its own task");
@@ -200,7 +202,11 @@ describe("request_plan_changes", () => {
 describe("what each side reads", () => {
   test("the manager may accept, adjust or decline, and says why it declines; the move is not in its list", () => {
     const { p } = planned();
-    const system = managerSystem(testConfig().get(), store.getProject(p.id)!);
+    const system = managerSystem(
+      store,
+      testConfig().get(),
+      store.getProject(p.id)!,
+    );
     expect(system).toContain("request_plan_changes");
     expect(system).toContain("you need not accept it");
     expect(system).toContain("accept it, adjust it, or decline it");
@@ -212,11 +218,13 @@ describe("what each side reads", () => {
     expect(chatMovesHelp()).toContain("request_plan_changes");
     const { p, polling, manager } = planned();
     const project = store.getProject(p.id)!;
-    expect(planForTask(polling, project)).toContain(
-      `move request_plan_changes ${store.taskRef(polling.id)}`,
+    expect(planForTask(store, polling, project)).toContain(
+      `move request_plan_changes ${taskRef(polling.id)}`,
     );
     store.updateTask(manager.id, { status: TaskStatus.done });
-    expect(planForTask(polling, project)).not.toContain("request_plan_changes");
+    expect(planForTask(store, polling, project)).not.toContain(
+      "request_plan_changes",
+    );
   });
 
   test("a wake with a done task and a request still says to revise the plan", () => {

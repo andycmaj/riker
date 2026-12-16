@@ -3,14 +3,18 @@ import { linkPr } from "../src/feedback";
 import { prChip, prLine, taskPr, unmergedPr } from "../src/pr";
 import { EdgeKind } from "../src/edges";
 import { LANE_META } from "../src/lanes";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import { Kind, TaskStatus, type PrStatusRow } from "../src/types";
 import { freshHome } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 
+let store: Store;
+
 const NOW = frozenClock();
 
-beforeEach(() => freshHome());
+beforeEach(() => {
+  store = freshHome();
+});
 
 function issueTask(threadKey = "github:acme/ledger#214") {
   return store.createTask({
@@ -41,9 +45,9 @@ describe("finding a task's PR", () => {
   test("an issue task has none until its agent links one", () => {
     const t = issueTask();
     message("github:acme/ledger#214", "Issue");
-    expect(taskPr(t)).toBeNull();
-    linkPr(t.id, "https://github.com/acme/ledger/pull/230");
-    expect(taskPr(store.getTask(t.id)!)).toEqual({
+    expect(taskPr(store, t)).toBeNull();
+    linkPr(store, t.id, "https://github.com/acme/ledger/pull/230");
+    expect(taskPr(store, store.getTask(t.id)!)).toEqual({
       repo: "acme/ledger",
       number: 230,
       url: "https://github.com/acme/ledger/pull/230",
@@ -58,7 +62,9 @@ describe("finding a task's PR", () => {
       threadKey: "github:northwind/web#88",
     });
     message("github:northwind/web#88", "PullRequest");
-    expect(taskPr(t)?.url).toBe("https://github.com/northwind/web/pull/88");
+    expect(taskPr(store, t)?.url).toBe(
+      "https://github.com/northwind/web/pull/88",
+    );
   });
 
   test("a PR link attached by hand counts, comments and anchors stripped", () => {
@@ -68,7 +74,7 @@ describe("finding a task's PR", () => {
       channel: "owner",
     });
     store.addEdge(t.id, EdgeKind.refs, "https://notion.so/spec", "you", "spec");
-    expect(taskPr(t)).toBeNull();
+    expect(taskPr(store, t)).toBeNull();
     store.addEdge(
       t.id,
       EdgeKind.refs,
@@ -76,7 +82,7 @@ describe("finding a task's PR", () => {
       "you",
       null,
     );
-    expect(taskPr(t)?.url).toBe("https://github.com/a/b/pull/7");
+    expect(taskPr(store, t)?.url).toBe("https://github.com/a/b/pull/7");
   });
 });
 
@@ -153,7 +159,7 @@ describe("what an open PR says at done", () => {
       store.updateTask(held.id, { status: TaskStatus.done });
     }
     const t = issueTask();
-    linkPr(t.id, PR);
+    linkPr(store, t.id, PR);
     store.setPrStatus({
       subject_key: "github:acme/ledger#230",
       repo: "acme/ledger",
@@ -174,28 +180,32 @@ describe("what an open PR says at done", () => {
   }
 
   test("an open or draft PR is not merged", () => {
-    expect(unmergedPr(withPr("open"))).toBe("PR #230 is open, not merged");
-    expect(unmergedPr(withPr("draft"))).toBe("PR #230 is a draft, not merged");
+    expect(unmergedPr(store, withPr("open"))).toBe(
+      "PR #230 is open, not merged",
+    );
+    expect(unmergedPr(store, withPr("draft"))).toBe(
+      "PR #230 is a draft, not merged",
+    );
   });
 
   test("a stale read says so", () => {
-    expect(unmergedPr(withPr("open", { error: "rate limited" }))).toBe(
+    expect(unmergedPr(store, withPr("open", { error: "rate limited" }))).toBe(
       "PR #230 is open, not merged (as of its last read)",
     );
   });
 
   test("merged, closed, or a local merge: no words", () => {
-    expect(unmergedPr(withPr("merged"))).toBeNull();
-    expect(unmergedPr(withPr("closed"))).toBeNull();
+    expect(unmergedPr(store, withPr("merged"))).toBeNull();
+    expect(unmergedPr(store, withPr("closed"))).toBeNull();
     const local = withPr("open");
     store.updateTask(local.id, { merged_at: NOW.toISOString() });
-    expect(unmergedPr(store.getTask(local.id)!)).toBeNull();
+    expect(unmergedPr(store, store.getTask(local.id)!)).toBeNull();
   });
 
   test("no PR, or one not read yet: no words", () => {
-    expect(unmergedPr(issueTask())).toBeNull();
+    expect(unmergedPr(store, issueTask())).toBeNull();
     const t = issueTask();
-    linkPr(t.id, PR);
-    expect(unmergedPr(store.getTask(t.id)!)).toBeNull();
+    linkPr(store, t.id, PR);
+    expect(unmergedPr(store, store.getTask(t.id)!)).toBeNull();
   });
 });

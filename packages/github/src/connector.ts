@@ -7,7 +7,7 @@ import type {
   ConnectorContext,
   ConnectorState,
 } from "@riker/core/plugins";
-import { db, now } from "@riker/core/db";
+import { now } from "@riker/core/db";
 import { writeMembership } from "@riker/core/identities";
 import {
   claimGithubLogin,
@@ -19,7 +19,6 @@ import { githubIdentity } from "@riker/core/subjects";
 import { errorMessage, logger } from "@riker/core/log";
 import { messageMeta } from "@riker/core/meta";
 import { prKey } from "@riker/core/pr";
-import * as store from "@riker/core/store";
 import { PrState, type TaskRow } from "@riker/core/types";
 import { GithubClient } from "./client";
 import {
@@ -142,7 +141,8 @@ export class GithubConnector implements Connector {
 
   attach(ctx: ConnectorContext): void {
     this.ctx = ctx;
-    this.client.pollEvery(
+    this.client.attach(
+      ctx.store,
       () => githubConfig.of(this.ctx.config.get()).pollSeconds * 1000,
     );
   }
@@ -175,9 +175,9 @@ export class GithubConnector implements Connector {
       return;
     }
     const gate = this.githubGate();
-    const prs = prsToRead(task).filter(
+    const prs = prsToRead(this.ctx.store, task).filter(
       (pr) =>
-        store.prStatus(prKey(pr))?.state !== PrState.merged &&
+        this.ctx.store.prStatus(prKey(pr))?.state !== PrState.merged &&
         gate.prAllowed(pr.url),
     );
     if (prs.length === 0) {
@@ -188,14 +188,20 @@ export class GithubConnector implements Connector {
         return;
       }
       for (const pr of prs) {
-        await refreshPrEndRest(pr, this.api);
+        await refreshPrEndRest(this.ctx.store, pr, this.api);
       }
     };
     if (gate.pause(GhBudget.graphql)) {
       return rest();
     }
     try {
-      await refreshPrStatus(task, this.prs, prs, this.reviewWatch());
+      await refreshPrStatus(
+        this.ctx.store,
+        task,
+        this.prs,
+        prs,
+        this.reviewWatch(),
+      );
       for (const pr of prs) {
         gate.prSucceeded(pr.url);
       }
@@ -206,10 +212,10 @@ export class GithubConnector implements Connector {
         return rest();
       }
       for (const pr of prs) {
-        const last = store.prStatus(prKey(pr));
+        const last = this.ctx.store.prStatus(prKey(pr));
         if (!last || last.error) {
           gate.prFailed(pr.url);
-          store.markPrStale(prKey(pr), message);
+          this.ctx.store.markPrStale(prKey(pr), message);
         } else {
           gate.prSucceeded(pr.url);
         }
@@ -240,7 +246,10 @@ export class GithubConnector implements Connector {
   // the spent budget comes back.
   // Whose reviews on the owner's PRs make nodes, from config as it is now.
   private reviewWatch() {
-    return reviewWatch(githubConfig.of(this.ctx.config.get()).reviewBotsIgnore);
+    return reviewWatch(
+      this.ctx.store,
+      githubConfig.of(this.ctx.config.get()).reviewBotsIgnore,
+    );
   }
 
   private async githubLimited(budget: GhBudget): Promise<void> {
@@ -269,16 +278,16 @@ export class GithubConnector implements Connector {
   private async notifications(api: GhApi): Promise<Notified> {
     const startedAt = now();
     const since =
-      store.kvGet("github.since") ??
+      this.ctx.store.kvGet("github.since") ??
       new Date(Date.now() - 2 * 86400000).toISOString();
     if (!this.login) {
       this.login = await ghLogin(api);
-      claimGithubLogin(this.login);
+      claimGithubLogin(this.ctx.store, this.login);
     }
     let fresh = this.ctx.ingest(
-      await pollGithub(since, api, store.hasBranchTasks, this.login),
+      await pollGithub(since, api, this.ctx.store.hasBranchTasks, this.login),
     );
-    store.kvSet("github.since", startedAt);
+    this.ctx.store.kvSet("github.since", startedAt);
     const watched = await this.watchedIssues(api, this.login, startedAt);
     fresh += watched.fresh;
     await this.people(api, this.login);
@@ -333,7 +342,7 @@ export class GithubConnector implements Connector {
       try {
         const teams = (await api("user/teams?per_page=100")) as GhTeam[];
         writeMembership(
-          db(),
+          this.ctx.store.db,
           githubIdentity(login).key,
           teams
             .map((t) => `${t.organization?.login ?? ""}/${t.slug ?? ""}`)
@@ -345,16 +354,21 @@ export class GithubConnector implements Connector {
         log.warn("teams read failed", { error: errorMessage(err) });
       }
     }
-    for (const who of githubToProfile(PROFILE_READS)) {
+    for (const who of githubToProfile(this.ctx.store, PROFILE_READS)) {
       try {
         const user = (await api(`users/${who}`)) as GhUser;
-        seeGithubProfile(who, user.name ?? null, user.email ?? null);
+        seeGithubProfile(
+          this.ctx.store,
+          who,
+          user.name ?? null,
+          user.email ?? null,
+        );
       } catch (err) {
         unlessRateLimited(err);
-        seeGithubProfile(who, null, null);
+        seeGithubProfile(this.ctx.store, who, null, null);
       }
     }
-    runRules();
+    runRules(this.ctx.store);
   }
 
   // force (the owner's check now) skips a backoff, never a rate limit.
@@ -444,7 +458,7 @@ export class GithubConnector implements Connector {
   private async readPrs(gate: GithubGate): Promise<PrRefresh> {
     try {
       if (this.mine) {
-        await refreshMyPrs(this.mine);
+        await refreshMyPrs(this.ctx.store, this.mine);
       }
     } catch (err) {
       const message = errorMessage(err);
@@ -461,7 +475,7 @@ export class GithubConnector implements Connector {
         };
       }
     }
-    return refreshPrStatuses({
+    return refreshPrStatuses(this.ctx.store, {
       fetch: this.prs,
       gate,
       watch: this.reviewWatch(),

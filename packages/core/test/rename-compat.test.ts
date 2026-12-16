@@ -25,11 +25,13 @@ import { resolveLogSettings } from "../src/log";
 import { mentionedTasks } from "../src/mentions";
 import { homeAliases, paths } from "../src/paths";
 import { toolsBin } from "../src/self";
-import * as store from "../src/store";
+import { type Store, taskRef, parseTaskRef } from "../src/store";
 import { parseClaudeProcess } from "../src/strays";
 import { currentSkill, registeredActions } from "../src/task-actions";
 import { Kind } from "../src/types";
 import { config, freshHome } from "./support/helpers";
+
+let store: Store;
 
 describe("env", () => {
   test("RIKER_* first, then the AUG_* an agent from before the rename has", () => {
@@ -51,10 +53,12 @@ describe("env", () => {
 });
 
 describe("refs", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   test("RIKER- is printed; AUG-, riker- and bare numbers still parse", () => {
-    expect(store.taskRef(12)).toBe("RIKER-0012");
+    expect(taskRef(12)).toBe("RIKER-0012");
     for (const ref of [
       "RIKER-0012",
       "AUG-0012",
@@ -65,7 +69,7 @@ describe("refs", () => {
     ]) {
       expect(refNumber(ref)).toBe(12);
     }
-    expect(store.parseTaskRef("AUG-0076")).toBe(76);
+    expect(parseTaskRef("AUG-0076")).toBe(76);
     expect(refNumber("ledger-12")).toBeNull();
   });
 
@@ -82,7 +86,7 @@ describe("refs", () => {
     });
     const aug = `AUG-${String(a.id).padStart(4, "0")}`;
     expect(
-      mentionedTasks(`about @${aug} and ${store.taskRef(b.id)}`).map(
+      mentionedTasks(store, `about @${aug} and ${taskRef(b.id)}`).map(
         (t) => t.id,
       ),
     ).toEqual([a.id, b.id]);
@@ -108,7 +112,7 @@ test("claudes aug or Riker runs itself are never strays", () => {
 });
 
 test("an action in config that names aug's plugin runs Riker's", () => {
-  freshHome({
+  store = freshHome({
     actions: {
       recap: { skill: "aug:summarize", via: "headless", title: "Recap" },
     },
@@ -121,7 +125,7 @@ test("an action in config that names aug's plugin runs Riker's", () => {
 });
 
 test("aug-tools is on an agent's PATH beside riker-tools", () => {
-  freshHome();
+  store = freshHome();
   const dir = toolsBin();
   expect(readFileSync(join(dir, "aug-tools"), "utf8")).toBe(
     readFileSync(join(dir, "riker-tools"), "utf8"),
@@ -129,7 +133,7 @@ test("aug-tools is on an agent's PATH beside riker-tools", () => {
 });
 
 test("the hook guard lets aug's agents and aug-tagged sessions through", () => {
-  freshHome();
+  store = freshHome();
   const guard = guardScript();
   expect(guard).toContain("$RIKER_TASK_ID$AUG_TASK_ID");
   expect(guard).toContain("#{@riker_project}#{@aug_project}");
@@ -146,7 +150,7 @@ describe("aug's installs are ours but out of date", () => {
   };
 
   beforeEach(() => {
-    freshHome();
+    store = freshHome();
     dir = mkdtempSync(join(tmpdir(), "riker-compat-"));
     process.env.RIKER_HOME = join(dir, ".riker");
     mkdirSync(paths.home());

@@ -64,7 +64,9 @@ describe("config", () => {
 });
 
 describe("a plugin's section", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    freshHome();
+  });
 
   const chat = configSection(
     "chatter",

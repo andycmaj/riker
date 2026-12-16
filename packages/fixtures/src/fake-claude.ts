@@ -5,25 +5,29 @@
 
 import { createInterface } from "node:readline";
 import { envVar } from "@riker/core/brand";
+import { openDb } from "@riker/core/db";
 import { handleDone, handleHook } from "@riker/core/hooks";
 import { Drafts } from "@riker/core/outbound";
 import { githubPlugin } from "@riker/github";
 import { slackPlugin } from "@riker/slack";
+import { makeStore } from "@riker/core/store";
 
 const env = {
   taskId: Number(envVar("TASK_ID")),
   sessionId: envVar("SESSION_ID") ?? "",
 };
+// The demo home's riker.db, which the hooks write as a real agent's do.
+const store = makeStore(openDb());
 const title = process.argv[2] ?? "the task";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const dim = (s: string) => `\x1b[2m${s}\x1b[0m`;
 const orange = (s: string) => `\x1b[38;5;209m${s}\x1b[0m`;
 
 async function work(steps: [string, Record<string, unknown>][]) {
-  handleHook("prompt", {}, env);
+  handleHook(store, "prompt", {}, env);
   for (const [tool, input] of steps) {
     await sleep(900);
-    handleHook("tool", { tool_name: tool, tool_input: input }, env);
+    handleHook(store, "tool", { tool_name: tool, tool_input: input }, env);
     const detail =
       [input.file_path, input.command, input.pattern].find(
         (v) => typeof v === "string",
@@ -54,7 +58,7 @@ console.log(
   "drops inter-company transfers. Want me to keep them and add a test?",
 );
 console.log("");
-handleHook("stop", {}, env);
+handleHook(store, "stop", {}, env);
 
 const rl = createInterface({ input: process.stdin });
 process.stdout.write("> ");
@@ -67,6 +71,7 @@ for await (const line of rl) {
     console.log("");
     console.log(
       handleDone(
+        store,
         env,
         {
           summary:
@@ -84,9 +89,9 @@ for await (const line of rl) {
   }
   await work([["Read", { file_path: "tests/export/test_gl.py" }]]);
   console.log(`Got it ("${line}"). Say "done" when you want me to finish.`);
-  handleHook("stop", {}, env);
+  handleHook(store, "stop", {}, env);
   process.stdout.write("> ");
 }
-handleHook("end", {}, env);
+handleHook(store, "end", {}, env);
 await sleep(200);
 process.exit(0);

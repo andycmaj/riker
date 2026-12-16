@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { adoptHook, type GitInfo } from "../src/adopt";
 import { Engine } from "../src/engine";
 import { createProject } from "../src/projects";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import {
   findStrays,
   matchStray,
@@ -18,6 +18,8 @@ import { AgentState, Kind, SessionKind, TaskStatus } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig, config } from "./support/helpers";
 import { testSeams, useMux, useStrays } from "./support/seams";
+
+let store: Store;
 
 let fake: FakeMux;
 let engine: Engine;
@@ -38,12 +40,12 @@ const source: StraySource = {
 };
 
 beforeEach(() => {
-  freshHome({ repos: {} });
+  store = freshHome({ repos: {} });
   fakeBrain(() => null);
   fake = new FakeMux();
   useMux(fake);
   useStrays(source);
-  engine = new Engine({ seams: testSeams(), config: testConfig() });
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
   claudes = [];
   dead.clear();
 });
@@ -139,7 +141,7 @@ describe("finding strays", () => {
     const gone = await ownSession("old", 201);
     dead.add(gone.pid);
     const known = await ownSession("known", 301);
-    const project = await createProject(testSeams(), config(), {
+    const project = await createProject(store, testSeams(), config(), {
       name: "Riker",
     });
     const task = store.createTask({
@@ -161,21 +163,21 @@ describe("finding strays", () => {
     await fake.tagWindow(tagged.pane!, task.id);
 
     expect(
-      (await findStrays(testSeams())).map((s) => s.claude.sessionId),
+      (await findStrays(store, testSeams())).map((s) => s.claude.sessionId),
     ).toEqual([mine.sessionId]);
   });
 
   test("a pane id from another tmux server is not this one's pane", async () => {
     const claude = await ownSession("elsewhere", 101);
     fake.panePids.set(claude.pane!, 5000);
-    const [stray] = await findStrays(testSeams());
+    const [stray] = await findStrays(store, testSeams());
     expect(stray.pane).toBeNull();
   });
 
   test("named by id, pane, tmux session or pid; an unknown name lists them", async () => {
     const a = await ownSession("beanstream", 101);
     await ownSession("revdiff", 201);
-    const strays = await findStrays(testSeams());
+    const strays = await findStrays(store, testSeams());
     expect(matchStray(strays, "beanstream").claude).toBe(a);
     expect(matchStray(strays, a.pane!).claude).toBe(a);
     expect(matchStray(strays, "bean").claude).toBe(a);
@@ -187,10 +189,10 @@ describe("finding strays", () => {
 describe("adopting a stray", () => {
   test("a claude in tmux becomes a task whose window moves into the project", async () => {
     const claude = await ownSession("beanstream", 101, "idle");
-    const project = await createProject(testSeams(), config(), {
+    const project = await createProject(store, testSeams(), config(), {
       name: "Ledger",
     });
-    const [stray] = await findStrays(testSeams());
+    const [stray] = await findStrays(store, testSeams());
     const task = await engine.desk.adoptStray(stray, project.id);
 
     expect(task.title).toBe("fix-bom");
@@ -208,19 +210,20 @@ describe("adopting a stray", () => {
     expect(session.ended_at).toBeNull();
     // It was idle at its prompt when adopted.
     expect(store.getTask(task.id)!.agent_state).toBe(AgentState.idle);
-    expect(await findStrays(testSeams())).toEqual([]);
+    expect(await findStrays(store, testSeams())).toEqual([]);
   });
 
   test("its hooks then reach the task through the project session", async () => {
     const claude = await ownSession("beanstream", 101);
-    const project = await createProject(testSeams(), config(), {
+    const project = await createProject(store, testSeams(), config(), {
       name: "Ledger",
     });
     const task = await engine.desk.adoptStray(
-      (await findStrays(testSeams()))[0],
+      (await findStrays(store, testSeams()))[0],
       project.id,
     );
     const env = await adoptHook(
+      store,
       testSeams(),
       "stop",
       { session_id: claude.sessionId },
@@ -236,11 +239,11 @@ describe("adopting a stray", () => {
     const shared = { ...git, branch: "main", worktree: false };
     useStrays({ ...source, git: () => shared });
     await ownSession("beanstream", 101);
-    const project = await createProject(testSeams(), config(), {
+    const project = await createProject(store, testSeams(), config(), {
       name: "Ledger",
     });
     const task = await engine.desk.adoptStray(
-      (await findStrays(testSeams()))[0],
+      (await findStrays(store, testSeams()))[0],
       project.id,
     );
     expect(task.title).toBe("beanstream");
@@ -260,11 +263,11 @@ describe("adopting a stray", () => {
       name: "ledger export",
       status: "busy",
     });
-    const project = await createProject(testSeams(), config(), {
+    const project = await createProject(store, testSeams(), config(), {
       name: "Ledger",
     });
     const task = await engine.desk.adoptStray(
-      (await findStrays(testSeams()))[0],
+      (await findStrays(store, testSeams()))[0],
       project.id,
     );
     expect(task.title).toBe("ledger export");
@@ -283,10 +286,10 @@ describe("adopting a stray", () => {
 
   test("a window that cannot be taken leaves no task behind", async () => {
     await ownSession("beanstream", 101);
-    const project = await createProject(testSeams(), config(), {
+    const project = await createProject(store, testSeams(), config(), {
       name: "Ledger",
     });
-    const [stray] = await findStrays(testSeams());
+    const [stray] = await findStrays(store, testSeams());
     fake.windows = [];
     await expect(engine.desk.adoptStray(stray, project.id)).rejects.toThrow();
     expect(
@@ -300,7 +303,7 @@ describe("adopting a stray", () => {
 describe("the adopt move", () => {
   test("lists strays without --claude, adopts one with it", async () => {
     await ownSession("beanstream", 101);
-    await createProject(testSeams(), config(), { name: "Ledger" });
+    await createProject(store, testSeams(), config(), { name: "Ledger" });
     const list = store.enqueueMove("adopt", { project: "Ledger" }, "you");
     await engine.drainMoves();
     expect(store.getMove(list.id)!.result).toStartWith(
@@ -321,7 +324,7 @@ describe("the adopt move", () => {
 
   test("an agent cannot adopt, and an unknown claude says which there are", async () => {
     await ownSession("beanstream", 101);
-    await createProject(testSeams(), config(), { name: "Ledger" });
+    await createProject(store, testSeams(), config(), { name: "Ledger" });
     const byAgent = store.enqueueMove(
       "adopt",
       { project: "Ledger", claude: "beanstream" },

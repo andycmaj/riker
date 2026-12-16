@@ -12,9 +12,11 @@ import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import { EdgeKind } from "@riker/core/edges";
-import * as store from "@riker/core/store";
+import { type Store, taskRef } from "@riker/core/store";
 import { Kind, NoteLabel, TurnRole } from "@riker/core/types";
 import { withClock } from "@riker/core/test/support/clock";
+
+let store: Store;
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -29,6 +31,7 @@ async function boot() {
   home = mkdtempSync(join(tmpdir(), "riker-tabs-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   const setup = await testRender(() => <App engine={engine} />, {
     width: 140,
     height: 45,
@@ -95,14 +98,14 @@ test("a coding task's Canvas is its status over Brief, Notes and Updates", async
   );
   const other = store.listTasks().find((t) => t.id !== task.id)!;
   store.addNote(
-    `agent ${store.taskRef(other.id)}`,
+    `agent ${taskRef(other.id)}`,
     NoteLabel.note,
     "left-for-it-0331",
     other.id,
     task.id,
   );
   store.addNote(
-    `agent ${store.taskRef(task.id)}`,
+    `agent ${taskRef(task.id)}`,
     NoteLabel.workingOn,
     "posted-by-it-0331",
     task.id,
@@ -175,7 +178,7 @@ test("I lists the task's fields: no links, no story", async () => {
   await press("t,i");
   const shown = await frameWith("waiting on", 500);
   keep("info");
-  expect(frame()).toContain(`${store.taskRef(task.id)} · Info 0331`);
+  expect(frame()).toContain(`${taskRef(task.id)} · Info 0331`);
   expect(shown).toContain("ref");
   expect(shown).not.toContain("Info link 0331");
   expect(shown).not.toContain("info-link-0331");

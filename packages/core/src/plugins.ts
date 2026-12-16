@@ -7,6 +7,7 @@
 // Dependencies run one way: a plugin package imports @riker/core, never the
 // reverse, and plugins never import each other.
 
+import type { Store } from "./store";
 import type { TurnAnswer } from "./agents";
 import type { ConfigSection, ConfigSource, RikerConfig } from "./config";
 import type { PrRef } from "./pr";
@@ -47,19 +48,28 @@ export interface Triaged {
 export interface Triage {
   // A fresh message, before it waits its turn (a PR on a task's branch is
   // that task's thread).
-  arrived?(message: MessageRow): void;
+  arrived?(store: Store, message: MessageRow): void;
   // Claims and triages the next due batch; null when nothing is due. A
   // model failure is an outcome; a throw leaves its messages for retry.
-  next(seams: Seams, config: RikerConfig): Promise<Triaged | null>;
+  next(
+    store: Store,
+    seams: Seams,
+    config: RikerConfig,
+  ): Promise<Triaged | null>;
   // One message again, as a new run. The caller has claimed it.
   again(
+    store: Store,
     seams: Seams,
     message: MessageRow,
     config: RikerConfig,
   ): Promise<TriageOutcome>;
   // A message held for the owner made into the task its verdict described,
   // or null when no run gave one.
-  fromHeld(message: MessageRow, config: RikerConfig): TriageOutcome | null;
+  fromHeld(
+    store: Store,
+    message: MessageRow,
+    config: RikerConfig,
+  ): TriageOutcome | null;
 }
 
 // ── connections: where messages come from and where replies go ──────────
@@ -84,6 +94,8 @@ export interface ConnectorContext {
   // The engine's seams (core/seams.ts): a connector reaches outside
   // through these, never a global.
   seams: Seams;
+  // The engine's store: a connector reads and writes through it.
+  store: Store;
   status(): ConnectorStatus;
   setStatus(next: ConnectorStatus): void;
   // Inserts what a poll read (a duplicate is refused) and wakes triage;
@@ -153,6 +165,7 @@ export interface DraftKind<T extends DraftAction = DraftAction> {
 // A move the owner must say yes to before it runs: the guard answers what
 // to say instead (held), or null to let it run.
 export type MoveGuard = (
+  store: Store,
   verb: string,
   args: Record<string, string>,
   by: string,

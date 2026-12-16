@@ -25,7 +25,7 @@ import { planHeadings } from "./plan";
 import { argText, BRIEF_OMITS, BRIEF_STYLE, MOVES } from "./moves";
 import { docDraftsDir } from "./paths";
 import { TOOLS_NAME, toolsEnv, toolsRules } from "./self";
-import * as store from "./store";
+import { type Store, taskRef } from "./store";
 import { transcript } from "./transcript";
 import {
   AgentState,
@@ -150,8 +150,8 @@ export function assistantSystem(
 // `riker-tools tasks` when it needs them, and the tasks a turn names come in
 // full beside it. No clock in it, so it is the same text until the work
 // changes.
-export function whereThingsStand(): string {
-  const open = findTasks();
+export function whereThingsStand(store: Store): string {
+  const open = findTasks(store);
   const projects = store
     .listProjects()
     .filter((p) => p.status === ProjectStatus.active);
@@ -166,14 +166,14 @@ export function whereThingsStand(): string {
   return [
     `Open work: ${open.length} task${open.length === 1 ? "" : "s"} (${open.length - later} open, ${later} later${urgent ? `, ${urgent} urgent` : ""}); ${TOOLS_NAME} tasks lists them.`,
     `Agents: ${agents.join(", ") || "none"}`,
-    `Agents working now: ${working.map((t) => store.taskRef(t.id)).join(", ") || "none"}`,
+    `Agents working now: ${working.map((t) => taskRef(t.id)).join(", ") || "none"}`,
     `Projects: ${projects.length ? "" : "(none)"}`,
     projects
       .map((p) => {
-        const heads = planHeadings(p);
+        const heads = planHeadings(store, p);
         return heads.length
-          ? `${projectLine(p)}\n  plan: ${heads.join(" · ")}`
-          : projectLine(p);
+          ? `${projectLine(store, p)}\n  plan: ${heads.join(" · ")}`
+          : projectLine(store, p);
       })
       .join("\n"),
   ]
@@ -186,7 +186,11 @@ export function whereThingsStand(): string {
 // A project's manager keeps its own under another key.
 const WHERE_KEY = "assistant.where";
 
-export function heardWhere(sessionId: string, key = WHERE_KEY): string | null {
+export function heardWhere(
+  store: Store,
+  sessionId: string,
+  key = WHERE_KEY,
+): string | null {
   const raw = store.kvGet(key);
   if (!raw) {
     return null;
@@ -202,6 +206,7 @@ export function heardWhere(sessionId: string, key = WHERE_KEY): string | null {
 }
 
 export function rememberWhere(
+  store: Store,
   sessionId: string,
   where: string,
   key = WHERE_KEY,
@@ -255,16 +260,17 @@ export function unanswered(turns: TurnRow[]): TurnRow[] {
 // `heard` is what this session was last told of where things stand; only a
 // resumed session has one, and without it the whole picture goes.
 export function assistantPrompt(
+  store: Store,
   turns: TurnRow[],
   reason: string,
   resumed: boolean,
-  where: string = whereThingsStand(),
+  where: string = whereThingsStand(store),
   heard: string | null = null,
 ): string {
   const fresh = unanswered(turns);
   const said = fresh.map((t) => t.body).join("\n");
-  const mentioned = mentionedTasks(said);
-  const projects = mentionedProjects(said);
+  const mentioned = mentionedTasks(store, said);
+  const projects = mentionedProjects(store, said);
   return [
     whereSection(where, resumed ? heard : null),
     // A resumed session remembers the conversation; a new one reads it back.
@@ -272,10 +278,10 @@ export function assistantPrompt(
       ? `\n## Earlier in Home\n${transcript(turns.slice(0, turns.length - fresh.length).slice(-20))}`
       : "",
     mentioned.length
-      ? `\n## Tasks the owner named\n${mentioned.map((t) => taskDetail(t, 8)).join("\n\n---\n\n")}`
+      ? `\n## Tasks the owner named\n${mentioned.map((t) => taskDetail(store, t, 8)).join("\n\n---\n\n")}`
       : "",
     projects.length
-      ? `\n## Projects the owner named\n${projects.map(projectBrief).join("\n\n")}`
+      ? `\n## Projects the owner named\n${projects.map((p) => projectBrief(store, p)).join("\n\n")}`
       : "",
     "",
     deniedNote(turns),
@@ -288,6 +294,7 @@ export function assistantPrompt(
 // `resume` is the session this turn resumes; `where` is the picture it is
 // sent, which the caller remembers for that session once the turn finished.
 export function assistantCall(
+  store: Store,
   config: RikerConfig,
   turns: TurnRow[],
   reason: string,
@@ -311,11 +318,12 @@ export function assistantCall(
   const place = heardFrom(turns);
   return {
     prompt: assistantPrompt(
+      store,
       turns,
       reason,
       Boolean(resume),
       where,
-      resume ? heardWhere(resume) : null,
+      resume ? heardWhere(store, resume) : null,
     ),
     system: assistantSystem(config, lines),
     model,

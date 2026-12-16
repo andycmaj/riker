@@ -16,14 +16,16 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openDb, bindDb } from "../src/db";
+import { openDb } from "../src/db";
 import { migrateHome, planHomeMigration } from "../src/migrate-home";
 import { TmuxMux } from "../src/mux";
 import { EdgeKind } from "../src/edges";
-import * as store from "../src/store";
+import { makeStore, type Store } from "../src/store";
 import { Kind, SessionKind, TurnRole } from "../src/types";
 import { freshHome } from "./support/helpers";
 import { useToolsCliPath } from "./support/seams";
+
+let store: Store;
 
 let root: string;
 let from: string;
@@ -59,7 +61,7 @@ function seedAugHome(): { taskId: number; other: number } {
   );
   const seed = join(root, "seed.db");
   const db = openDb(seed);
-  bindDb(db);
+  store = makeStore(db);
   const task = store.createTask({
     title: "rename aug",
     kind: Kind.coding,
@@ -127,7 +129,7 @@ function seedAugHome(): { taskId: number; other: number } {
 beforeEach(() => {
   // The test's own home for openDb's ensureHome; the migration is told its
   // folders and an empty env, so nothing real is near it.
-  freshHome();
+  store = freshHome();
   root = mkdtempSync(join(tmpdir(), "riker-migrate-"));
   from = join(root, ".aug");
   to = join(root, ".riker");
@@ -319,7 +321,7 @@ describe("the move", () => {
     seedAugHome();
     migrateHome({ env: {}, from, to, alive: none });
     const db = openDb(join(to, "riker.db"));
-    bindDb(db);
+    store = makeStore(db);
     expect(
       store
         .listTasks()

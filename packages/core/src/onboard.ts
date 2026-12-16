@@ -10,7 +10,7 @@ import type { RikerConfig } from "./config";
 import { docBudget, DocName, readDoc } from "./docs";
 import { docDraftsDir } from "./paths";
 import { toolsCommand } from "./self";
-import * as store from "./store";
+import { taskRef } from "./store";
 import type { TaskRow } from "./types";
 
 export const ONBOARD_START =
@@ -22,7 +22,7 @@ export function onboardBrief(config: RikerConfig, task: TaskRow): string {
   const style = docBudget(config, DocName.style);
   const draft = (doc: string) => join(docDraftsDir(), `${doc}.md`);
   return [
-    `You are running Riker's onboarding interview (${store.taskRef(task.id)}). The owner of Riker asked you to interview them in this session and draft their brain docs (PERSONA.md, JOB.md, STYLE.md), which go into every prompt Riker runs.`,
+    `You are running Riker's onboarding interview (${taskRef(task.id)}). The owner of Riker asked you to interview them in this session and draft their brain docs (PERSONA.md, JOB.md, STYLE.md), which go into every prompt Riker runs.`,
     "",
     "1. Look first, without asking: their GitHub (gh's read commands: their repos, teams, the PRs and issues they are on), Slack if you can read it (channels they are in, who they talk to), and Riker's own tasks and projects:",
     `   ${toolsCommand("tasks")}, ${toolsCommand("projects")}, ${toolsCommand("project", "<name>")}, ${toolsCommand("knowledge", "search", "<words>")}`,

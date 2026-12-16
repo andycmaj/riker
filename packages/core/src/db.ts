@@ -694,29 +694,6 @@ function recordEvents(db: Database): void {
   })();
 }
 
-export function tableVersions(): Record<Table, number> {
-  const rows = db().query("SELECT name, v FROM table_versions").all() as {
-    name: Table;
-    v: number;
-  }[];
-  const out = {} as Record<Table, number>;
-  for (const table of TABLES) {
-    out[table] = 0;
-  }
-  for (const row of rows) {
-    out[row.name] = row.v;
-  }
-  return out;
-}
-
-// One table's counter: cheap enough to ask on every short tick.
-export function tableVersion(table: Table): number {
-  const row = db()
-    .query("SELECT v FROM table_versions WHERE name = ?")
-    .get(table) as { v: number } | null;
-  return row?.v ?? 0;
-}
-
 // Columns added after a table first shipped: added in place on an old file.
 const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
   { table: "turns", column: "files", ddl: "TEXT NOT NULL DEFAULT '[]'" },
@@ -1170,58 +1147,6 @@ function backfillTriage(db: Database): void {
       new Date().toISOString(),
     );
   })();
-}
-
-// The store's handle. Whoever owns the database binds it: the Db layer
-// (core/engine-layer.ts) for its scope, a plain entry point for its process
-// (openHomeDb), a test for itself (freshHome). Nothing opens one by
-// reaching for it, so code with nothing bound fails instead of writing to
-// ~/.riker.
-let bound: (() => Database) | null = null;
-
-export class NoDatabase extends Error {}
-
-export function db(): Database {
-  if (!bound) {
-    throw new NoDatabase(
-      "no database is open: an entry point binds one (openHomeDb, the Db layer)",
-    );
-  }
-  return bound();
-}
-
-// Makes `handle` the store's; the function returned puts back what was
-// bound before.
-export function bindDb(handle: Database): () => void {
-  const was = bound;
-  bound = () => handle;
-  return () => {
-    bound = was;
-  };
-}
-
-// riker.db under RIKER_HOME as the store's handle for a plain entry point
-// (the TUI, riker-tools, a script), opened and migrated on the first store
-// call: a command that never reads the store never opens it, and aug's
-// home can move before anything does. The function returned closes it and
-// puts back what was bound before.
-export function openHomeDb(file = paths.db()): () => void {
-  const was = bound;
-  let handle: Database | undefined;
-  bound = () => (handle ??= openDb(file));
-  return () => {
-    handle?.close();
-    bound = was;
-  };
-}
-
-// Bumps when another connection commits; the TUI polls it to know when to
-// re-read without watching files.
-export function dataVersion(): number {
-  const row = db().query("PRAGMA data_version").get() as {
-    data_version: number;
-  };
-  return row.data_version;
 }
 
 // Another process can hold the write lock past busy_timeout.

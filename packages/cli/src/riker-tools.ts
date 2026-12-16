@@ -73,8 +73,8 @@ import {
 import * as projects from "@riker/core/projects";
 import { repoReport, reportText } from "@riker/core/repos";
 import { reportLines, spendReport } from "@riker/core/spend";
-import { openHomeDb } from "@riker/core/db";
-import * as store from "@riker/core/store";
+import { openDb } from "@riker/core/db";
+import { makeStore, taskRef, parseTaskRef } from "@riker/core/store";
 import { lastingEntry, setToolsCliPath, toolsCommand } from "@riker/core/self";
 import { MoveStatus, NoteLabel, type KnowledgeRow } from "@riker/core/types";
 import { defaultHome, homeUnmoved, legacyHome } from "@riker/core/paths";
@@ -93,9 +93,8 @@ if (homeUnmoved()) {
   process.exit(1);
 }
 
-// riker.db opens on the first store call: most commands read it, some
-// (pane, --help) never do.
-openHomeDb();
+// One store for the process, over riker.db under the home checked above.
+const store = makeStore(openDb());
 
 // A hook is one short process: config.json is read when a line is logged,
 // not on every start.
@@ -136,7 +135,7 @@ async function env(): Promise<HookEnv> {
   }
   const pane = process.env.TMUX_PANE;
   if (pane) {
-    const found = await paneEnv(seams(), pane);
+    const found = await paneEnv(store, seams(), pane);
     if (found) {
       return found;
     }
@@ -155,7 +154,7 @@ async function endedElsewhere(sessionId: string): Promise<boolean> {
     return false;
   }
   try {
-    return await projects.endedElsewhere(seams(), sessionId, pane);
+    return await projects.endedElsewhere(store, seams(), sessionId, pane);
   } catch {
     return false;
   }
@@ -176,7 +175,7 @@ function author(): string {
     return asked;
   }
   const id = Number(envVar("TASK_ID"));
-  return id ? `agent ${store.taskRef(id)}` : "you";
+  return id ? `agent ${taskRef(id)}` : "you";
 }
 
 const hook = defineCommand({
@@ -201,7 +200,7 @@ const hook = defineCommand({
       });
       return;
     }
-    handleHook(String(args.event), payload, { taskId, sessionId });
+    handleHook(store, String(args.event), payload, { taskId, sessionId });
   },
 });
 
@@ -218,7 +217,7 @@ const adopt = defineCommand({
       return;
     }
     try {
-      await adoptHook(seams(), String(args.event), payload, pane);
+      await adoptHook(store, seams(), String(args.event), payload, pane);
     } catch (err) {
       // A hook must never break the session it rides on.
       logger("hook").warn("adopt failed", { event: String(args.event), err });
@@ -283,6 +282,7 @@ const done = defineCommand({
     // Worked out before done's write, which cannot wait on the model.
     const filed = task
       ? await filedThisSession(
+          store,
           seams(),
           task,
           store.getSession(hookEnv.sessionId),
@@ -291,6 +291,7 @@ const done = defineCommand({
       : {};
     console.log(
       handleDone(
+        store,
         hookEnv,
         {
           summary: args.summary,
@@ -324,7 +325,7 @@ const pr = defineCommand({
   args: { url: { type: "positional", required: true } },
   async run({ args }) {
     const { taskId } = await env();
-    const linked = linkPr(taskId, String(args.url));
+    const linked = linkPr(store, taskId, String(args.url));
     if (!linked) {
       console.error(`not a GitHub pull request URL: ${args.url}`);
       process.exit(2);
@@ -332,20 +333,20 @@ const pr = defineCommand({
     if ("heldBy" in linked) {
       const holder = linked.heldBy;
       console.error(
-        `${args.url} is held by ${store.taskRef(holder.id)} (${holder.title}); a PR belongs to one open task. Ask the owner to move it, or close ${store.taskRef(holder.id)} first.`,
+        `${args.url} is held by ${taskRef(holder.id)} (${holder.title}); a PR belongs to one open task. Ask the owner to move it, or close ${taskRef(holder.id)} first.`,
       );
       process.exit(3);
     }
-    console.log(`linked ${linked.key} to ${store.taskRef(taskId)}`);
+    console.log(`linked ${linked.key} to ${taskRef(taskId)}`);
   },
 });
 
 // Notes other agents left on this task since its agent last looked.
 function printNotesLeft(taskId: number): void {
-  const notes = unreadNotes(taskId);
+  const notes = unreadNotes(store, taskId);
   if (notes.length) {
     console.log(`\n${formatNotes(notes)}`);
-    markNotesSeen(taskId, notes);
+    markNotesSeen(store, taskId, notes);
   }
 }
 
@@ -357,8 +358,8 @@ const feedback = defineCommand({
   },
   async run() {
     const { taskId } = await env();
-    const messages = unreadFeedback(taskId);
-    const reviews = unreadReviews(taskId);
+    const messages = unreadFeedback(store, taskId);
+    const reviews = unreadReviews(store, taskId);
     console.log(
       reviews.length > 0 && messages.length === 0
         ? formatReviews(reviews)
@@ -369,8 +370,8 @@ const feedback = defineCommand({
             .filter(Boolean)
             .join("\n\n"),
     );
-    markFeedbackRead(taskId, messages);
-    markReviewsRead(taskId, reviews);
+    markFeedbackRead(store, taskId, messages);
+    markReviewsRead(store, taskId, reviews);
     printNotesLeft(taskId);
   },
 });
@@ -475,6 +476,7 @@ const knowledgeAdd = defineCommand({
       process.exit(2);
     }
     const close = await similarKnowledge(
+      store,
       seams(),
       entryText({ topic: args.topic, title: args.title, body }),
       { exclude: replaces === null ? [] : [replaces] },
@@ -517,6 +519,7 @@ const knowledgeSearch = defineCommand({
   args: { query: { type: "positional", required: true } },
   async run({ args }) {
     const { hits, semantic } = await searchKnowledge(
+      store,
       seams(),
       String(args.query),
       {
@@ -552,7 +555,7 @@ const knowledgeRelated = defineCommand({
       console.error(`no Knowledge #${args.id}`);
       process.exit(2);
     }
-    const related = await relatedKnowledge(seams(), id);
+    const related = await relatedKnowledge(store, seams(), id);
     console.log(knowledgeLine(entry));
     for (const m of related) {
       console.log(`  ${knowledgeLine(m.entry, m.similarity)}`);
@@ -576,7 +579,7 @@ const knowledgeIndex = defineCommand({
       return;
     }
     const at = performance.now();
-    const vectors = await liveVectors(e);
+    const vectors = await liveVectors(store, e);
     console.log(
       `${vectors.size} entries indexed with ${e.name} in ${((performance.now() - at) / 1000).toFixed(1)}s`,
     );
@@ -617,13 +620,13 @@ const tasks = defineCommand({
     project: { type: "string", description: "only this project's tasks" },
   },
   run({ args }) {
-    const found = findTasks({
+    const found = findTasks(store, {
       all: args.all,
       project: args.project,
       query: args.query ? String(args.query) : undefined,
     });
     for (const t of found) {
-      console.log(taskLine(t));
+      console.log(taskLine(store, t));
     }
     if (found.length === 0) {
       console.log("no tasks match");
@@ -637,13 +640,13 @@ const task = defineCommand({
     ref: { type: "positional", required: true, description: "RIKER-0012" },
   },
   run({ args }) {
-    const id = store.parseTaskRef(String(args.ref));
+    const id = parseTaskRef(String(args.ref));
     const row = id ? store.getTask(id) : null;
     if (!row) {
       console.error(`no task ${args.ref}`);
       process.exit(1);
     }
-    console.log(taskDetail(row, 12, loadConfig()));
+    console.log(taskDetail(store, row, 12, loadConfig()));
   },
 });
 
@@ -661,16 +664,14 @@ const subjects = defineCommand({
     },
   },
   async run({ args }) {
-    const id = args.ref
-      ? store.parseTaskRef(String(args.ref))
-      : (await env()).taskId;
+    const id = args.ref ? parseTaskRef(String(args.ref)) : (await env()).taskId;
     const row = id ? store.getTask(id) : null;
     if (!row) {
       console.error(`no task ${args.ref}`);
       process.exit(1);
     }
-    console.log(taskLine(row));
-    console.log(subjectsBlock(row.id) || "no Subjects");
+    console.log(taskLine(store, row));
+    console.log(subjectsBlock(store, row.id) || "no Subjects");
   },
 });
 
@@ -680,7 +681,7 @@ const peopleList = defineCommand({
     description: "The people Riker knows and their accounts (read only)",
   },
   run() {
-    console.log(peopleText());
+    console.log(peopleText(store));
   },
 });
 
@@ -698,7 +699,7 @@ const person = defineCommand({
     },
   },
   run({ args }) {
-    console.log(personText(String(args.who)));
+    console.log(personText(store, String(args.who)));
   },
 });
 
@@ -715,7 +716,7 @@ const related = defineCommand({
     },
   },
   run({ args }) {
-    console.log(relatedText(String(args.target)));
+    console.log(relatedText(store, String(args.target)));
   },
 });
 
@@ -727,7 +728,7 @@ const projectsList = defineCommand({
       .listProjects()
       .filter((p) => args.all || p.status === "active");
     for (const p of rows) {
-      console.log(projectLine(p));
+      console.log(projectLine(store, p));
     }
     if (rows.length === 0) {
       console.log("no projects");
@@ -744,7 +745,9 @@ const reposList = defineCommand({
   args: { scan: { type: "boolean", description: "look on disk again now" } },
   async run({ args }) {
     console.log(
-      reportText(await repoReport(seams(), loadConfig(), Boolean(args.scan))),
+      reportText(
+        await repoReport(store, seams(), loadConfig(), Boolean(args.scan)),
+      ),
     );
   },
 });
@@ -790,12 +793,12 @@ const projectShow = defineCommand({
     },
   },
   run({ args }) {
-    const row = findProject(String(args.name));
+    const row = findProject(store, String(args.name));
     if (!row) {
       console.error(`no project ${args.name}`);
       process.exit(1);
     }
-    console.log(projectDetail(row, loadConfig()));
+    console.log(projectDetail(store, row, loadConfig()));
   },
 });
 
@@ -900,7 +903,7 @@ function moveCommand(verb: string) {
         }
       }
       const move = store.enqueueMove(verb, values, author());
-      const row = await waitForMove(move.id);
+      const row = await waitForMove(store, move.id);
       if (row.status === MoveStatus.done) {
         console.log(row.result);
       } else {
@@ -966,7 +969,9 @@ const spend = defineCommand({
       "What Riker's model calls cost: today by role and task, the last week, the daily cap",
   },
   run() {
-    console.log(reportLines(spendReport(loadConfig())).join("\n"));
+    console.log(
+      reportLines(store, spendReport(store, loadConfig())).join("\n"),
+    );
   },
 });
 
@@ -990,7 +995,7 @@ const ghGet = defineCommand({
       process.exit(2);
     }
     try {
-      const body = await new GithubClient().get(
+      const body = await new GithubClient({ store }).get(
         path,
         args.jq ? String(args.jq) : undefined,
       );

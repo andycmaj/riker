@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { EdgeKind } from "../src/edges";
 import { prsByTask } from "../src/pr";
 import { buildRail, isPrRow, reviewTitle } from "../src/rail";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import {
   Kind,
   PrChecks,
@@ -16,10 +16,12 @@ import { freshHome } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 import { useMux } from "./support/seams";
 
+let store: Store;
+
 const NOW = frozenClock();
 
 beforeEach(() => {
-  freshHome();
+  store = freshHome();
   useMux(new FakeMux());
 });
 
@@ -110,7 +112,7 @@ describe("a Code Review task on the rail", () => {
   }
 
   function rail(reviews: Set<number>) {
-    const { prs, states } = prsByTask();
+    const { prs, states } = prsByTask(store);
     return buildRail({
       tasks: store.listTasks(),
       pendingActions: new Set(),

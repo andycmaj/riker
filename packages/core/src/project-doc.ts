@@ -13,7 +13,7 @@ import {
   tildePath,
 } from "./repos";
 import type { RikerConfig, ConfigSource } from "./config";
-import * as store from "./store";
+import { type Store, projectRepos } from "./store";
 import { subjectKey } from "./subjects";
 import type { ProjectRow } from "./types";
 import type { Seams } from "./seams";
@@ -24,6 +24,7 @@ const AUTO_START = "Auto-start:";
 const AUTO_LINE = /^auto-start:\s*(on|off)\s*$/i;
 
 export function renderProjectDoc(
+  store: Store,
   seams: Pick<Seams, "mux">,
   p: ProjectRow,
   config: RikerConfig,
@@ -31,7 +32,7 @@ export function renderProjectDoc(
   const links = store.linksForProject(p.id);
   const repoLine = (repo: string) => {
     const path = repoPath(config, repo);
-    const problem = checkMapped(seams, config, repo);
+    const problem = checkMapped(store, seams, config, repo);
     const why =
       problem && problem.kind !== "unmapped"
         ? `  <!-- ${describeProblem(repo, problem)} -->`
@@ -58,7 +59,7 @@ export function renderProjectDoc(
     `${AUTO_START} ${p.auto_start ? "on" : "off"}`,
     "",
     REPOS,
-    ...store.projectRepos(p).map(repoLine),
+    ...projectRepos(p).map(repoLine),
     "",
     DOCS,
     ...links.map((l) => `- ${l.title ? `${l.title} ` : ""}${l.url}`),
@@ -140,6 +141,7 @@ export function parseProjectDoc(text: string): ParsedProject {
 
 // Writes what changed and says it in words for a toast.
 export function applyProjectDoc(
+  store: Store,
   seams: Pick<Seams, "mux">,
   config: ConfigSource,
   projectId: number,
@@ -191,7 +193,7 @@ export function applyProjectDoc(
       said.push("docs updated");
     }
     if (next.repos) {
-      said.push(...applyRepos(seams, config, projectId, next.repos));
+      said.push(...applyRepos(store, seams, config, projectId, next.repos));
     }
     if (
       next.autoStart !== null &&
@@ -208,6 +210,7 @@ export function applyProjectDoc(
 // repo is checked out for every project; one that is not a checkout is not
 // saved, and the toast says why. A line without a path leaves the mapping.
 function applyRepos(
+  store: Store,
   seams: Pick<Seams, "mux">,
   config: ConfigSource,
   projectId: number,
@@ -218,7 +221,7 @@ function applyRepos(
   if (!project) {
     return said;
   }
-  const had = store.projectRepos(project);
+  const had = projectRepos(project);
   const repos = [...new Set(lines.map((l) => checkRepo(l.repo)))];
   if (repos.join("\n") !== had.join("\n")) {
     store.updateProject(projectId, { repos: JSON.stringify(repos) });
@@ -229,7 +232,7 @@ function applyRepos(
       continue;
     }
     try {
-      mapRepo(seams, config, repo, path);
+      mapRepo(store, seams, config, repo, path);
       said.push(`${repo} at ${tildePath(expandHome(path))}`);
     } catch (err) {
       said.push(

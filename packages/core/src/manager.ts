@@ -51,7 +51,7 @@ import { docsBlock } from "./prompts";
 import { expandHome, repoPath } from "./repos";
 import { projectRepos } from "./rows";
 import { TOOLS_NAME, toolsEnv } from "./self";
-import * as store from "./store";
+import { type Store, taskRef } from "./store";
 import { transcript } from "./transcript";
 import {
   DigestBy,
@@ -67,6 +67,7 @@ import {
 } from "./types";
 
 export function managerSystem(
+  store: Store,
   config: RikerConfig,
   project: ProjectRow,
   lines: readonly string[] = [],
@@ -92,7 +93,7 @@ export function managerSystem(
     "## How you work",
     `- Every turn opens with ${name} as it is now: its plan, docs, open tasks and where each stands. Look a task up in full (task RIKER-0000) before you change it.`,
     `- The plan is ${name}'s course and the source of truth for its work: one Markdown file of whatever text you and the owner want (its opening saying what the project is for, notes, links to the design), and one Steps section between ${STEPS_OPEN} and ${STEPS_CLOSE}, the only place steps are read. Headings inside it are the steps' sections, and each checklist line a step.`,
-    `- A made step's title links its brief: - [ ] [Poll issues](steps/412.md), task 412's brief and the step's source of truth, a file in ${stepsDir(project)} with no history. Its other links are work outside Riker (a PR's or page's URL). A step not made yet, or whose work is only a URL, has its description as an indented body under its line. Never write a RIKER- ref in the plan: other places it is copied to translate those links.`,
+    `- A made step's title links its brief: - [ ] [Poll issues](steps/412.md), task 412's brief and the step's source of truth, a file in ${stepsDir(store, project)} with no history. Its other links are work outside Riker (a PR's or page's URL). A step not made yet, or whose work is only a URL, has its description as an indented body under its line. Never write a RIKER- ref in the plan: other places it is copied to translate those links.`,
     "- Make a step's task with move new --step \"<the step's text>\" --project <name>: its body becomes the task's brief, its file, and leaves the plan. Link a task made already with move step RIKER-0000 --step \"<the step's text>\" (its file is written from the step's body, else its summary). Rewrite a made step's brief with move brief RIKER-0000 --file <path>: its running agent hears. A step that links [work](task:N) is from before step files: link it with step.",
     "- Before you make a task, find its step in the plan, or write one. Open tasks no step links, and steps whose tick disagrees with their work, are listed under the plan: settle them.",
     `- Keep the plan current: rewrite the Steps section when work finishes or changes, or the owner decides something. Write it to ${docDraftsDir()}, then move plan --file <path> --base <the version you read> (version 0 when there is none): it replaces only the Steps section, so the owner's edits to the rest never cross it. --whole writes the whole file. Leave out the briefs shown under steps between riker:brief comments: they are each task's file, not the plan's text. A rewrite crossing an edit since goes to the owner to reconcile; read the plan again. Every version is kept: move plan_revert --to <n> puts one back as a new version.`,
@@ -144,19 +145,20 @@ export function checkoutLines(
 // The project as the manager reads it each turn: whole on a new session,
 // what moved since on a resumed one. No clock in it.
 export function projectPicture(
+  store: Store,
   project: ProjectRow,
   config?: RikerConfig,
 ): string {
   const fresh = store.getProject(project.id) ?? project;
-  const status = statusLines(fresh);
+  const status = statusLines(store, fresh);
   // The detail names the manager for Home to tell; not for the manager.
-  const detail = projectDetail(fresh, config)
+  const detail = projectDetail(store, fresh, config)
     .split("\n")
     .filter((line) => !line.startsWith("Manager: "))
     .join("\n");
   return [
     detail,
-    planBlock(fresh),
+    planBlock(store, fresh),
     fresh.standing ? "" : "\nNo standing written yet.",
     status.length ? `\nWhere each open task stands:\n${status.join("\n")}` : "",
   ]
@@ -166,10 +168,14 @@ export function projectPicture(
 
 export const pictureKey = (managerId: number) => `manager.where.${managerId}`;
 
-export const heardPicture = (sessionId: string, managerId: number) =>
-  heardWhere(sessionId, pictureKey(managerId));
+export const heardPicture = (
+  store: Store,
+  sessionId: string,
+  managerId: number,
+) => heardWhere(store, sessionId, pictureKey(managerId));
 
 export function managerPrompt(
+  store: Store,
   turns: TurnRow[],
   reason: string,
   picture: string,
@@ -178,14 +184,14 @@ export function managerPrompt(
 ): string {
   const fresh = unanswered(turns);
   const said = fresh.map((t) => t.body).join("\n");
-  const mentioned = mentionedTasks(said);
+  const mentioned = mentionedTasks(store, said);
   return [
     whereSection(picture, resumed ? heard : null, "The project now"),
     !resumed && turns.length > fresh.length
       ? `\n## Earlier with the owner\n${transcript(turns.slice(0, turns.length - fresh.length).slice(-20))}`
       : "",
     mentioned.length
-      ? `\n## Tasks the owner named\n${mentioned.map((t) => taskDetail(t, 8)).join("\n\n---\n\n")}`
+      ? `\n## Tasks the owner named\n${mentioned.map((t) => taskDetail(store, t, 8)).join("\n\n---\n\n")}`
       : "",
     "",
     deniedNote(turns),
@@ -207,6 +213,7 @@ export function managerModel(config: RikerConfig): string {
 }
 
 export function managerCall(
+  store: Store,
   config: RikerConfig,
   manager: TaskRow,
   project: ProjectRow,
@@ -222,13 +229,14 @@ export function managerCall(
   const grant = capabilityGrant("manager", config);
   return {
     prompt: managerPrompt(
+      store,
       turns,
       reason,
       picture,
-      resume ? heardPicture(resume, manager.id) : null,
+      resume ? heardPicture(store, resume, manager.id) : null,
       Boolean(resume),
     ),
-    system: managerSystem(config, project, lines),
+    system: managerSystem(store, config, project, lines),
     model: managerModel(config),
     tools: [...ASSISTANT_TOOLS, ...grant.tools],
     allow: assistantAllow(config, "manager"),
@@ -299,7 +307,7 @@ export interface WakeNews {
   waits?: Record<string, WriteUpWait>;
 }
 
-function pendingWakes(): Record<string, Wake> {
+function pendingWakes(store: Store): Record<string, Wake> {
   try {
     return JSON.parse(store.kvGet(WAKES) ?? "{}") as Record<string, Wake>;
   } catch {
@@ -307,7 +315,7 @@ function pendingWakes(): Record<string, Wake> {
   }
 }
 
-function keepWakes(wakes: Record<string, Wake>): void {
+function keepWakes(store: Store, wakes: Record<string, Wake>): void {
   if (Object.keys(wakes).length) {
     store.kvSet(WAKES, JSON.stringify(wakes));
   } else {
@@ -317,7 +325,11 @@ function keepWakes(wakes: Record<string, Wake>): void {
 
 // The agent wrote this run of the session up with done: a digest of its
 // since the run before ended (a resumed session keeps its id).
-function doneThisRun(session: SessionRow, endedId: number): boolean {
+function doneThisRun(
+  store: Store,
+  session: SessionRow,
+  endedId: number,
+): boolean {
   const before = store.sessionEndedBefore(session.id, endedId)?.at ?? "";
   return store
     .digestsForSession(session.id)
@@ -328,32 +340,35 @@ function doneThisRun(session: SessionRow, endedId: number): boolean {
 // session end whose write-up it waits for. Only a session the watcher
 // reads (tmux) is waited on.
 function doneWriteUp(
+  store: Store,
   task: TaskRow,
 ):
   | { text: string | null; ended?: undefined }
   | { text?: undefined; ended: number } {
   const session = store.latestSession(task.id);
   if (!session || session.kind !== SessionKind.tmux) {
-    return { text: writeUp(task.id) };
+    return { text: writeUp(store, task.id) };
   }
   if (!session.ended_at) {
     return {
-      text: doneThisRun(session, Number.MAX_SAFE_INTEGER)
-        ? writeUp(task.id)
+      text: doneThisRun(store, session, Number.MAX_SAFE_INTEGER)
+        ? writeUp(store, task.id)
         : `${NO_WRITE_UP}its session is still running`,
     };
   }
   const ended = store.sessionEndedBefore(session.id, Number.MAX_SAFE_INTEGER);
-  if (!ended || doneThisRun(session, ended.id)) {
-    return { text: writeUp(task.id) };
+  if (!ended || doneThisRun(store, session, ended.id)) {
+    return { text: writeUp(store, task.id) };
   }
-  const seen = watchedOf(ended.id);
-  return seen ? { text: watchedText(task.id, seen.why) } : { ended: ended.id };
+  const seen = watchedOf(store, ended.id);
+  return seen
+    ? { text: watchedText(store, task.id, seen.why) }
+    : { ended: ended.id };
 }
 
-function watchedText(taskId: number, why: string | null): string {
+function watchedText(store: Store, taskId: number, why: string | null): string {
   if (why === null) {
-    return writeUp(taskId) ?? `${NO_WRITE_UP}it says nothing`;
+    return writeUp(store, taskId) ?? `${NO_WRITE_UP}it says nothing`;
   }
   return `${NO_WRITE_UP}${why.replace(/^not written up: /, "")}`;
 }
@@ -361,6 +376,7 @@ function watchedText(taskId: number, why: string | null): string {
 // Each open manager whose project's plan links one of these events' tasks,
 // with a line per event. Plans are read once per call.
 export function wakeLines(
+  store: Store,
   events: TaskEventRow[],
   at = Date.now(),
 ): Map<number, WakeNews> {
@@ -376,7 +392,7 @@ export function wakeLines(
       (p): p is { manager: TaskRow; project: ProjectRow } =>
         p.manager !== null && p.manager.status === TaskStatus.open,
     )
-    .map((p) => ({ ...p, plan: parsePlan(readPlan(p.project)) }))
+    .map((p) => ({ ...p, plan: parsePlan(readPlan(store, p.project)) }))
     .filter((p) => p.plan.steps.length > 0);
   for (const e of wanted) {
     const task = store.getTask(e.task_id);
@@ -385,13 +401,14 @@ export function wakeLines(
     }
     for (const { manager, plan } of plans) {
       const mine = e.detail
-        ? askingManager(e.detail)?.id === manager.id
+        ? askingManager(store, e.detail)?.id === manager.id
         : false;
-      if (mine || !stepFor(plan, task)) {
+      if (mine || !stepFor(store, plan, task)) {
         continue;
       }
-      const head = `${store.taskRef(task.id)} ${e.kind}`;
-      const up = e.kind === TaskEventKind.done ? doneWriteUp(task) : null;
+      const head = `${taskRef(task.id)} ${e.kind}`;
+      const up =
+        e.kind === TaskEventKind.done ? doneWriteUp(store, task) : null;
       const news = out.get(manager.id) ?? { lines: [] };
       if (up?.ended !== undefined) {
         news.waits = {
@@ -411,13 +428,14 @@ export function wakeLines(
 
 // Adds lines to each manager's next wake; `heard` is when the first was.
 export function queueWakes(
+  store: Store,
   news: Map<number, string[] | WakeNews>,
   at: number,
 ): void {
   if (!news.size) {
     return;
   }
-  const wakes = pendingWakes();
+  const wakes = pendingWakes(store);
   for (const [id, n] of news) {
     const { lines, waits } = Array.isArray(n) ? { lines: n, waits: {} } : n;
     const had = wakes[id] ?? { heard: at, lines: [] };
@@ -429,7 +447,7 @@ export function queueWakes(
         : {}),
     };
   }
-  keepWakes(wakes);
+  keepWakes(store, wakes);
 }
 
 export interface DueWake {
@@ -440,16 +458,16 @@ export interface DueWake {
 
 // A wake's lines with each write-up it waited for filled in, or null while
 // one is still to come.
-function filledLines(wake: Wake, at: number): string[] | null {
+function filledLines(store: Store, wake: Wake, at: number): string[] | null {
   let waiting = false;
   const lines = wake.lines.map((line) => {
     const w = wake.waits?.[line];
     if (!w) {
       return line;
     }
-    const seen = watchedOf(w.ended);
+    const seen = watchedOf(store, w.ended);
     if (seen) {
-      return `${line}\n${watchedText(w.taskId, seen.why)}`;
+      return `${line}\n${watchedText(store, w.taskId, seen.why)}`;
     }
     if (at - w.since < WRITE_UP_WAIT_MS) {
       waiting = true;
@@ -463,10 +481,11 @@ function filledLines(wake: Wake, at: number): string[] | null {
 // Every queued wake whose manager is not `busy` and whose write-ups are
 // in, taken off the queue, as its reason; `held` counts the ones left.
 export function dueWakes(
+  store: Store,
   at: number,
   busy: (managerId: number) => boolean,
 ): { due: DueWake[]; held: number } {
-  const wakes = pendingWakes();
+  const wakes = pendingWakes(store);
   const due: DueWake[] = [];
   let held = 0;
   let changed = false;
@@ -480,7 +499,7 @@ export function dueWakes(
       }
       continue;
     }
-    const lines = filledLines(wake, at);
+    const lines = filledLines(store, wake, at);
     if (!lines) {
       held++;
       continue;
@@ -495,7 +514,7 @@ export function dueWakes(
     });
   }
   if (changed) {
-    keepWakes(wakes);
+    keepWakes(store, wakes);
   }
   return { due, held };
 }
@@ -542,12 +561,12 @@ export function wakeReason(lines: readonly string[], heldMs = 0): string {
 }
 
 // Some wake waits in kv: the engine looks again though no event moved.
-export function wakesPending(): boolean {
+export function wakesPending(store: Store): boolean {
   return store.kvGet(WAKES) !== null;
 }
 
-export function wakePendingFor(managerId: number): boolean {
-  return String(managerId) in pendingWakes();
+export function wakePendingFor(store: Store, managerId: number): boolean {
+  return String(managerId) in pendingWakes(store);
 }
 
 function heldFor(ms: number): string {

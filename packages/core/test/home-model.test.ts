@@ -2,19 +2,21 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { AgentPool } from "../src/agents";
 import { type BrainCall } from "../src/brain";
 import { homeModel, simpleAsk } from "../src/home-model";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import { DENIED_STEP } from "../src/capabilities";
 import { Kind, TurnRole, type TurnRow } from "../src/types";
 import { config, freshHome, withLimit } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 import { testSeams, useBrain } from "./support/seams";
 
+let store: Store;
+
 const NOW = frozenClock();
 
 let calls: BrainCall[];
 
 beforeEach(() => {
-  freshHome();
+  store = freshHome();
   calls = [];
   useBrain(async (call) => {
     calls.push(call);
@@ -68,7 +70,7 @@ describe("a simple Home ask", () => {
     "make a task called Fix the flaky rail test",
     "new task: bump bun to 1.4",
   ])("%p is simple", (line) => {
-    expect(simpleAsk(said(line))).toBe(true);
+    expect(simpleAsk(store, said(line))).toBe(true);
   });
 
   test.each([
@@ -85,7 +87,7 @@ describe("a simple Home ask", () => {
     "start RIKER-0012\nand stop RIKER-0013",
     "",
   ])("%p is not", (line) => {
-    expect(simpleAsk(said(line))).toBe(false);
+    expect(simpleAsk(store, said(line))).toBe(false);
   });
 
   test("naming a project is not simple", () => {
@@ -93,17 +95,19 @@ describe("a simple Home ask", () => {
       name: "aug-bootstrap",
       tmuxSession: "aug-bootstrap",
     });
-    expect(simpleAsk(said("make a task called fix login @aug-bootstrap"))).toBe(
+    expect(
+      simpleAsk(store, said("make a task called fix login @aug-bootstrap")),
+    ).toBe(false);
+  });
+
+  test("two lines since the last answer are not one move", () => {
+    expect(simpleAsk(store, said("start RIKER-0012", "stop RIKER-0013"))).toBe(
       false,
     );
   });
 
-  test("two lines since the last answer are not one move", () => {
-    expect(simpleAsk(said("start RIKER-0012", "stop RIKER-0013"))).toBe(false);
-  });
-
   test("a turn Riker started itself, with no owner line, is not", () => {
-    expect(simpleAsk([])).toBe(false);
+    expect(simpleAsk(store, [])).toBe(false);
   });
 
   test("a turn after denied calls is not", () => {
@@ -123,7 +127,7 @@ describe("a simple Home ask", () => {
     store.updateTurn(answer.id, {
       steps: JSON.stringify([`${DENIED_STEP}Bash(rm -rf /)`]),
     });
-    expect(simpleAsk(said("status"))).toBe(false);
+    expect(simpleAsk(store, said("status"))).toBe(false);
   });
 });
 
@@ -138,11 +142,13 @@ function simpleOff() {
 
 describe("homeModel", () => {
   test("on by default", () => {
-    expect(homeModel(config(), said("status"), null).model).toBe("haiku");
+    expect(homeModel(store, config(), said("status"), null).model).toBe(
+      "haiku",
+    );
   });
 
   test("off with assistantSimpleModel empty", () => {
-    expect(homeModel(simpleOff().get(), said("status"), null)).toEqual({
+    expect(homeModel(store, simpleOff().get(), said("status"), null)).toEqual({
       model: config().brain.assistantModel,
       leave: null,
       simple: false,
@@ -153,7 +159,11 @@ describe("homeModel", () => {
 describe("Home's model per turn", () => {
   test("a simple turn on a new session runs on the simple model, and that session keeps it", async () => {
     const home = store.homeTask();
-    const pool = new AgentPool({ seams: testSeams(), config: simpleOn() });
+    const pool = new AgentPool({
+      store,
+      seams: testSeams(),
+      config: simpleOn(),
+    });
     said("what is waiting?");
     await pool.request(home.id, "typed", "owner");
     expect(calls[0].model).toBe("haiku");
@@ -168,7 +178,11 @@ describe("Home's model per turn", () => {
 
   test("a turn that needs the full model leaves a simple-model session for a new one that reads the talk back", async () => {
     const home = store.homeTask();
-    const pool = new AgentPool({ seams: testSeams(), config: simpleOn() });
+    const pool = new AgentPool({
+      store,
+      seams: testSeams(),
+      config: simpleOn(),
+    });
     said("what is waiting?");
     await pool.request(home.id, "typed", "owner");
     said("plan the auth rewrite with me");
@@ -182,7 +196,11 @@ describe("Home's model per turn", () => {
 
   test("a simple turn on a warm full-model session stays on it rather than re-write the cache", async () => {
     const home = store.homeTask();
-    const pool = new AgentPool({ seams: testSeams(), config: simpleOn() });
+    const pool = new AgentPool({
+      store,
+      seams: testSeams(),
+      config: simpleOn(),
+    });
     said("plan the auth rewrite with me");
     await pool.request(home.id, "typed", "owner");
     said("status");
@@ -193,7 +211,11 @@ describe("Home's model per turn", () => {
 
   test("a simple turn that starts a new session anyway (idle) switches to the simple model", async () => {
     const home = store.homeTask();
-    const pool = new AgentPool({ seams: testSeams(), config: simpleOn() });
+    const pool = new AgentPool({
+      store,
+      seams: testSeams(),
+      config: simpleOn(),
+    });
     said("plan the auth rewrite with me");
     await pool.request(home.id, "typed", "owner");
     const answer = store
@@ -210,7 +232,11 @@ describe("Home's model per turn", () => {
 
   test("with it off every Home turn is the full model", async () => {
     const home = store.homeTask();
-    const pool = new AgentPool({ seams: testSeams(), config: simpleOff() });
+    const pool = new AgentPool({
+      store,
+      seams: testSeams(),
+      config: simpleOff(),
+    });
     said("status");
     await pool.request(home.id, "typed", "owner");
     expect(calls[0].model).toBe(config().brain.assistantModel);
@@ -231,11 +257,11 @@ describe("Home's model per turn", () => {
       author: "you",
       body: "status",
     });
-    await new AgentPool({ seams: testSeams(), config: simpleOn() }).request(
-      task.id,
-      "go",
-      "owner",
-    );
+    await new AgentPool({
+      store,
+      seams: testSeams(),
+      config: simpleOn(),
+    }).request(task.id, "go", "owner");
     expect(calls[0].model).toBe(config().brain.agentModel);
   });
 
@@ -251,11 +277,11 @@ describe("Home's model per turn", () => {
       author: "you",
       body: "done RIKER-0001",
     });
-    await new AgentPool({ seams: testSeams(), config: simpleOn() }).request(
-      manager.id,
-      "typed",
-      "owner",
-    );
+    await new AgentPool({
+      store,
+      seams: testSeams(),
+      config: simpleOn(),
+    }).request(manager.id, "typed", "owner");
     expect(calls[0].model).toBe("sonnet");
     expect(store.getSession(calls[0].sessionId!)!.model).toBe("sonnet");
   });
@@ -268,7 +294,7 @@ describe("Home's model per turn", () => {
     }));
     const p = store.createProject({ name: "billing", tmuxSession: "billing" });
     const manager = store.ensureManager(p.id);
-    const pool = new AgentPool({ seams: testSeams(), config: source });
+    const pool = new AgentPool({ store, seams: testSeams(), config: source });
     store.addTurn({
       taskId: manager.id,
       role: TurnRole.you,
@@ -303,7 +329,11 @@ describe("Home's model per turn", () => {
 
   test("a session from before models were kept counts as the full model", async () => {
     const home = store.homeTask();
-    const pool = new AgentPool({ seams: testSeams(), config: simpleOn() });
+    const pool = new AgentPool({
+      store,
+      seams: testSeams(),
+      config: simpleOn(),
+    });
     said("plan the auth rewrite with me");
     await pool.request(home.id, "typed", "owner");
     store.updateSession(calls[0].sessionId!, { model: null });

@@ -11,7 +11,7 @@ import {
   type MyPr,
 } from "../src/my-prs";
 import { baseKey, Section, type RailMinePr } from "../src/rail";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import {
   Kind,
   PrChecks,
@@ -26,8 +26,10 @@ import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { testSeams, useMux } from "./support/seams";
 
+let store: Store;
+
 beforeEach(() => {
-  freshHome({ repos: {} });
+  store = freshHome({ repos: {} });
   fakeBrain(() => null);
   useMux(new FakeMux());
 });
@@ -143,15 +145,15 @@ describe("the PR lens", () => {
       url: closed.url,
     });
     store.updateTask(c.id, { status: TaskStatus.done });
-    setMyOpenPrs([held, linked, loose, closed], at(0));
-    const got = lensPrs().map((p) => [p.number, p.task?.id ?? null]);
+    setMyOpenPrs(store, [held, linked, loose, closed], at(0));
+    const got = lensPrs(store).map((p) => [p.number, p.task?.id ?? null]);
     expect(got).toEqual([
       [1, a.id],
       [2, b.id],
       [3, null],
       [4, null],
     ]);
-    expect(lensPrs().map(lensKey)).toEqual([
+    expect(lensPrs(store).map(lensKey)).toEqual([
       `t${a.id}@mine/${held.key}`,
       `t${b.id}@mine/${linked.key}`,
       `m/${loose.key}`,
@@ -160,9 +162,9 @@ describe("the PR lens", () => {
   });
 
   test("the search's list replaces the last one whole", () => {
-    setMyOpenPrs([mine("acme/web", 1), mine("acme/web", 2)], at(0));
-    setMyOpenPrs([mine("acme/web", 2)], at(1));
-    expect(myOpenPrs()).toEqual({ at: at(1), prs: [mine("acme/web", 2)] });
+    setMyOpenPrs(store, [mine("acme/web", 1), mine("acme/web", 2)], at(0));
+    setMyOpenPrs(store, [mine("acme/web", 2)], at(1));
+    expect(myOpenPrs(store)).toEqual({ at: at(1), prs: [mine("acme/web", 2)] });
   });
 
   test("says CI, then review, then what else stands in the way", () => {
@@ -200,7 +202,8 @@ describe("the PR lens", () => {
 
 describe("a task made from a PR in the lens", () => {
   test("works on the PR, on its repo and branch, under the repo's one project", () => {
-    const desk = new Engine({ seams: testSeams(), config: testConfig() }).desk;
+    const desk = new Engine({ store, seams: testSeams(), config: testConfig() })
+      .desk;
     const project = store.createProject({ name: "web", tmuxSession: "web" });
     store.addProjectRepo(project.id, "acme/web");
     const pr = mine("acme/web", 12);
@@ -216,14 +219,15 @@ describe("a task made from a PR in the lens", () => {
     expect(
       store.edgesOfTask(task.id, [EdgeKind.worksOn]).map((e) => e.subject.key),
     ).toEqual([pr.key]);
-    setMyOpenPrs([pr], at(0));
-    expect(lensPrs()[0]!.task?.id).toBe(task.id);
+    setMyOpenPrs(store, [pr], at(0));
+    expect(lensPrs(store)[0]!.task?.id).toBe(task.id);
     // Asked again, it is the same task.
     expect(desk.taskForPr(pr).id).toBe(task.id);
   });
 
   test("files no project when the repo is in none, or in several", () => {
-    const desk = new Engine({ seams: testSeams(), config: testConfig() }).desk;
+    const desk = new Engine({ store, seams: testSeams(), config: testConfig() })
+      .desk;
     for (const name of ["one", "two"]) {
       const p = store.createProject({ name, tmuxSession: name });
       store.addProjectRepo(p.id, "acme/shared");

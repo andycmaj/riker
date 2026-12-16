@@ -12,7 +12,7 @@ import { think } from "./brain";
 import type { RikerConfig } from "./config";
 import { DocName, LEARNED_SECTIONS, readDoc, writeDoc } from "./docs";
 import type { Seams } from "./seams";
-import * as store from "./store";
+import type { Store } from "./store";
 import { SpendRole, type CorrectionRow } from "./types";
 
 export { LEARNED_SECTIONS };
@@ -109,7 +109,7 @@ export function applyLesson(
   return { text: lines.join("\n"), line };
 }
 
-export function describeCorrection(c: CorrectionRow): string {
+export function describeCorrection(store: Store, c: CorrectionRow): string {
   const task = c.task_id ? store.getTask(c.task_id) : null;
   const message = c.message_id ? store.getMessage(c.message_id) : null;
   const about = task
@@ -129,6 +129,7 @@ export function describeCorrection(c: CorrectionRow): string {
 }
 
 export async function learnFrom(
+  store: Store,
   seams: Pick<Seams, "brain">,
   config: RikerConfig,
   c: CorrectionRow,
@@ -137,8 +138,8 @@ export async function learnFrom(
     return null;
   }
   const learned = readDoc(DocName.learned);
-  const result = await think(seams, {
-    prompt: `${describeCorrection(c)}\n\nCurrent LEARNED.md:\n${learned}`,
+  const result = await think(store, seams, {
+    prompt: `${describeCorrection(store, c)}\n\nCurrent LEARNED.md:\n${learned}`,
     system:
       "You maintain LEARNED.md, what Riker has learned about how its owner works. Turn one correction into at most one lesson in plain words. Never record a secret. If an existing line already says it, either skip or return a stronger version that replaces it (strength + 1). Lines without an [s:...] tag were written by the owner: never replace them.",
     schema: LESSON_SCHEMA,
@@ -162,13 +163,14 @@ export async function learnFrom(
 
 // Record and learn in the background: a correction never waits on a model.
 export function correct(
+  store: Store,
   seams: Pick<Seams, "brain">,
   config: RikerConfig,
   c: Parameters<typeof store.addCorrection>[0],
   onLearned?: (line: string) => void,
 ): void {
   const row = store.addCorrection(c);
-  void learnFrom(seams, config, row)
+  void learnFrom(store, seams, config, row)
     .then((line) => {
       if (line) {
         onLearned?.(line);

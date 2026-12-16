@@ -8,7 +8,7 @@ import type { RailPr, RailPrs, RailReview } from "./rail";
 import { feedbackWord, READY_TO_MERGE, type ReviewState } from "./reviews";
 import { messageMeta } from "./meta";
 import { EdgeKind, HOLDING } from "./edges";
-import * as store from "./store";
+import type { Store, ReviewRow, SubjectRow } from "./store";
 import { githubItem, subjectKey, SubjectType } from "./subjects";
 import {
   PrChecks,
@@ -32,7 +32,7 @@ export function prUrl(repo: string, number: number): string {
 }
 
 // A Subject that is, or may be, a PR: its repo as GitHub spells it.
-function prOf(s: store.SubjectRow): PrRef | null {
+function prOf(s: SubjectRow): PrRef | null {
   if (s.type !== SubjectType.pr && s.type !== SubjectType.issueOrPr) {
     return null;
   }
@@ -41,7 +41,7 @@ function prOf(s: store.SubjectRow): PrRef | null {
 }
 
 // The PRs a task works on, oldest first.
-export function taskPrs(task: TaskRow): PrRef[] {
+export function taskPrs(store: Store, task: TaskRow): PrRef[] {
   return store
     .edgesOfTask(task.id, [EdgeKind.worksOn])
     .map((e) => prOf(e.subject))
@@ -54,7 +54,7 @@ const HAS: readonly EdgeKind[] = [...HOLDING, EdgeKind.selfReviews];
 // The PR the work is about, most specific first: the latest one it holds
 // (works on or reviews), the thread it came from when that thread is a PR
 // (a review request), then the latest PR link attached by hand.
-export function taskPr(task: TaskRow): PrRef | null {
+export function taskPr(store: Store, task: TaskRow): PrRef | null {
   const edges = store.edgesOfTask(task.id).reverse();
   for (const e of edges) {
     const pr = HAS.includes(e.kind) ? prOf(e.subject) : null;
@@ -96,7 +96,7 @@ export function taskPr(task: TaskRow): PrRef | null {
 // The task a review of this PR belongs to: the open one on it (holding it,
 // or hearing from it), else the last one when it was done, so a review asked
 // again brings it back. A manual review asks the same.
-export function reviewTaskFor(prKey: string): TaskRow | null {
+export function reviewTaskFor(store: Store, prKey: string): TaskRow | null {
   const open = store.holderOf(prKey) ?? store.openTaskForThread(prKey);
   if (open) {
     return open;
@@ -106,13 +106,13 @@ export function reviewTaskFor(prKey: string): TaskRow | null {
 }
 
 // Someone else's PR the owner was asked to review.
-export function reviewedPr(task: TaskRow): PrRef | null {
+export function reviewedPr(store: Store, task: TaskRow): PrRef | null {
   const edge = store.edgesOfTask(task.id, [EdgeKind.reviews]).pop();
   return edge ? prOf(edge.subject) : null;
 }
 
 // The owner's own PR, reviewed by a Code Review task of its own.
-export function selfReviewedPr(task: TaskRow): PrRef | null {
+export function selfReviewedPr(store: Store, task: TaskRow): PrRef | null {
   const edge = store.edgesOfTask(task.id, [EdgeKind.selfReviews]).pop();
   return edge ? prOf(edge.subject) : null;
 }
@@ -249,16 +249,16 @@ export interface PrRead {
 }
 
 // The task's PR and its last read.
-export function taskPrStatus(task: TaskRow): PrRead | null {
-  const pr = taskPr(task);
+export function taskPrStatus(store: Store, task: TaskRow): PrRead | null {
+  const pr = taskPr(store, task);
   return pr ? { pr, status: store.prStatus(prKey(pr)) } : null;
 }
 
 // The PRs a task's work is, each with its last read: the ones it works on,
 // else the one PR it has (a review, a PR link).
-export function workPrs(task: TaskRow): PrRead[] {
-  const prs = taskPrs(task);
-  const one = prs.length > 0 ? null : taskPr(task);
+export function workPrs(store: Store, task: TaskRow): PrRead[] {
+  const prs = taskPrs(store, task);
+  const one = prs.length > 0 ? null : taskPr(store, task);
   return (one ? [one] : prs).map((pr) => ({
     pr,
     status: store.prStatus(prKey(pr)),
@@ -289,7 +289,7 @@ export function rollupState(states: (PrState | null)[]): PrState | null {
 // the PR it reviews, else the last PR linked to it; and the last read of
 // its one PR (the one it works on, when it has one). The lane reads the
 // state of the PRs it works on together, else of its one PR.
-export function prsByTask(): {
+export function prsByTask(store: Store): {
   prs: Map<number, RailPrs>;
   states: Map<number, string>;
   feedback: Map<number, string>;
@@ -360,7 +360,7 @@ export function prsByTask(): {
 
 // A work PR's reviews still waiting on the owner: unhandled, on a PR that
 // is open and that GitHub does not call ready to merge.
-function waiting(pr: RailPr, rows: store.ReviewRow[]): RailReview[] {
+function waiting(pr: RailPr, rows: ReviewRow[]): RailReview[] {
   const status = pr.status;
   if (
     !status ||
@@ -383,8 +383,8 @@ function waiting(pr: RailPr, rows: store.ReviewRow[]): RailReview[] {
     }));
 }
 
-export function prStatesByTask(): Map<number, string> {
-  return prsByTask().states;
+export function prStatesByTask(store: Store): Map<number, string> {
+  return prsByTask(store).states;
 }
 
 const isOpen = (s: PrStatusRow) =>
@@ -392,11 +392,11 @@ const isOpen = (s: PrStatusRow) =>
 
 // What open or draft PRs say of a task's unmerged work (merge.ts
 // unmergedWork asks it); null when none is open or none was read.
-export function unmergedPr(task: TaskRow): string | null {
+export function unmergedPr(store: Store, task: TaskRow): string | null {
   if (task.merged_at) {
     return null;
   }
-  const open = workPrs(task)
+  const open = workPrs(store, task)
     .map((w) => w.status)
     .filter((s): s is PrStatusRow => s !== null && isOpen(s));
   if (open.length === 0) {

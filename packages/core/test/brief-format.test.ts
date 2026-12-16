@@ -12,11 +12,13 @@ import { taskDetail } from "../src/lookup";
 import { BRIEF_STYLE } from "../src/moves";
 import { docDraftsDir } from "../src/paths";
 import { labeled } from "../src/rows";
-import * as store from "../src/store";
+import { type Store, taskRef, parseTaskRef } from "../src/store";
 import { MoveStatus } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { testSeams, useMux } from "./support/seams";
+
+let store: Store;
 
 const BRIEF = [
   "What to change",
@@ -33,10 +35,10 @@ const BRIEF = [
 let engine: Engine;
 
 beforeEach(() => {
-  freshHome({ repos: { "acme/api": "/src/api" } });
+  store = freshHome({ repos: { "acme/api": "/src/api" } });
   fakeBrain(() => null);
   useMux(new FakeMux());
-  engine = new Engine({ seams: testSeams(), config: testConfig() });
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
 });
 
 function draft(name: string, text: string): string {
@@ -54,7 +56,7 @@ async function made(args: Record<string, string>) {
   });
   expect(out.ok).toBe(true);
   const ref = out.result.match(/RIKER-\d+/)![0];
-  return store.getTask(store.parseTaskRef(ref)!)!;
+  return store.getTask(parseTaskRef(ref)!)!;
 }
 
 describe("a brief with blank lines", () => {
@@ -74,7 +76,7 @@ describe("a brief with blank lines", () => {
     const row = store.getMove(move.id)!;
     expect(row.status).toBe(MoveStatus.done);
     const task = store.getTask(
-      store.parseTaskRef(row.result!.match(/RIKER-\d+/)![0])!,
+      parseTaskRef(row.result!.match(/RIKER-\d+/)![0])!,
     )!;
     expect(task.summary).toBe(BRIEF);
   });
@@ -116,7 +118,7 @@ describe("a brief with blank lines", () => {
 
   test("move brief rewrites it from a file or inline, breaks kept", async () => {
     const task = await made({ brief: "one line" });
-    const ref = store.taskRef(task.id);
+    const ref = taskRef(task.id);
     const file = draft("again.txt", BRIEF);
     expect((await engine.runMove("brief", { task: ref, file })).ok).toBe(true);
     expect(store.getTask(task.id)!.summary).toBe(BRIEF);
@@ -137,10 +139,10 @@ describe("a brief with blank lines", () => {
 
   test("reaches the coding agent's prompt file unchanged", async () => {
     const task = await made({ brief: BRIEF });
-    expect(codingBrief(config(), task)).toContain(
-      `## The task\n${store.taskRef(task.id)}: Readable briefs\n${BRIEF}\n`,
+    expect(codingBrief(store, config(), task)).toContain(
+      `## The task\n${taskRef(task.id)}: Readable briefs\n${BRIEF}\n`,
     );
-    const launch = codingLaunch(config(), task);
+    const launch = codingLaunch(store, config(), task);
     const file =
       launch.argv[launch.argv.indexOf("--append-system-prompt-file") + 1];
     expect(readFileSync(file, "utf8")).toContain(`\n${BRIEF}\n`);
@@ -148,8 +150,10 @@ describe("a brief with blank lines", () => {
 
   test("sits under its label where a task is read back, never run into it", async () => {
     const task = await made({ brief: BRIEF });
-    expect(taskDetail(task)).toContain(`\nSummary:\n${BRIEF}\n`);
-    expect(turnPrompt(task, [], "test")).toContain(`\nSummary:\n${BRIEF}\n`);
+    expect(taskDetail(store, task)).toContain(`\nSummary:\n${BRIEF}\n`);
+    expect(turnPrompt(store, task, [], "test")).toContain(
+      `\nSummary:\n${BRIEF}\n`,
+    );
   });
 });
 
@@ -157,7 +161,7 @@ describe("how briefs are asked for", () => {
   test("the Assistant is told the style; a coding agent does not pay for it", async () => {
     expect(assistantSystem(config())).toContain(BRIEF_STYLE);
     const task = await made({ brief: "x" });
-    expect(codingBrief(config(), task)).not.toContain(BRIEF_STYLE);
+    expect(codingBrief(store, config(), task)).not.toContain(BRIEF_STYLE);
   });
 
   test("a one-line field stays on its label's line", () => {

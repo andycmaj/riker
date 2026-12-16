@@ -1,22 +1,25 @@
+import type { Store } from "@riker/core/store";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { assistantCall } from "../src/assistant";
 import { claudeArgs, parseStreamLine, type StreamAcc } from "../src/brain";
 import { knownMcpTools, learnMcpTools, unusedMcpTools } from "../src/mcp-tools";
 import { freshHome, testConfig } from "./support/helpers";
 
+let store: Store;
+
 beforeEach(() => {
-  freshHome();
+  store = freshHome();
 });
 
 describe("connector tools a call is shown", () => {
   test("nothing known: nothing hidden", () => {
-    expect(unusedMcpTools(["mcp__claude_ai_Slack__slack_read_thread"])).toEqual(
-      [],
-    );
+    expect(
+      unusedMcpTools(store, ["mcp__claude_ai_Slack__slack_read_thread"]),
+    ).toEqual([]);
   });
 
   test("hides every known connector tool the allow list does not name", () => {
-    learnMcpTools([
+    learnMcpTools(store, [
       "Bash",
       "mcp__claude_ai_Slack__slack_read_thread",
       "mcp__claude_ai_Slack__slack_send_message",
@@ -24,9 +27,9 @@ describe("connector tools a call is shown", () => {
       "mcp__claude_ai_Notion__notion-update-page",
       "mcp__claude_ai_Meetings__get_meeting",
     ]);
-    expect(knownMcpTools()).not.toContain("Bash");
+    expect(knownMcpTools(store)).not.toContain("Bash");
     expect(
-      unusedMcpTools([
+      unusedMcpTools(store, [
         "Bash(riker-tools:*)",
         "mcp__claude_ai_Slack__slack_read_thread",
         "mcp__claude_ai_Notion__notion-fetch",
@@ -39,9 +42,9 @@ describe("connector tools a call is shown", () => {
   });
 
   test("a later init that lists fewer tools forgets none", () => {
-    learnMcpTools(["mcp__a__one", "mcp__a__two"]);
-    learnMcpTools(["mcp__a__one", "mcp__b__three"]);
-    expect(knownMcpTools()).toEqual([
+    learnMcpTools(store, ["mcp__a__one", "mcp__a__two"]);
+    learnMcpTools(store, ["mcp__a__one", "mcp__b__three"]);
+    expect(knownMcpTools(store)).toEqual([
       "mcp__a__one",
       "mcp__a__two",
       "mcp__b__three",
@@ -94,17 +97,20 @@ describe("a Home turn's effort", () => {
       },
     };
     expect(
-      assistantCall(config, [], "asked", undefined, "", [], "sonnet").effort,
+      assistantCall(store, config, [], "asked", undefined, "", [], "sonnet")
+        .effort,
     ).toBe("low");
     expect(
-      assistantCall(config, [], "asked", undefined, "", [], "haiku").effort,
+      assistantCall(store, config, [], "asked", undefined, "", [], "haiku")
+        .effort,
     ).toBeUndefined();
     const unset = {
       ...config,
       brain: { ...config.brain, assistantEffort: "" },
     };
     expect(
-      assistantCall(unset, [], "asked", undefined, "", [], "sonnet").effort,
+      assistantCall(store, unset, [], "asked", undefined, "", [], "sonnet")
+        .effort,
     ).toBeUndefined();
   });
 });

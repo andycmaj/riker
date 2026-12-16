@@ -751,7 +751,7 @@ export function useActions(dialogs: Dialogs) {
 
   function answerHidden(taskId: number): boolean {
     const now = riker.task(taskId);
-    return !!now && chatHidden(terminals, now, riker.isLive(now));
+    return !!now && chatHidden(riker.store, terminals, now, riker.isLive(now));
   }
 
   // A task action's answer, over the Canvas: no run.
@@ -891,7 +891,7 @@ export function useActions(dialogs: Dialogs) {
   }
 
   function pickAction(task: TaskRow): false | void {
-    const offered = actionsFor(desk.config(), task);
+    const offered = actionsFor(desk.store, desk.config(), task);
     const review = desk.hasGuideReview(task.id);
     // Each action's last answer, read again with no run: the guide's is
     // its review, and a pane action's turn says only where it opened.
@@ -1609,7 +1609,7 @@ export function useActions(dialogs: Dialogs) {
     dialogs.show(() => (
       <InfoModal
         title={infoTitle(item)}
-        sections={itemInfo(item, new Date(), desk.config())}
+        sections={itemInfo(desk.store, item, new Date(), desk.config())}
         onCopied={(label, ok) =>
           ok
             ? showToast(`Copied the ${label}`)

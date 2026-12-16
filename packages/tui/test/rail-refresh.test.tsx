@@ -6,9 +6,11 @@ import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import { sessionStarted } from "@riker/core/lifecycle";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { SessionKind } from "@riker/core/types";
 import { frozenClock } from "@riker/core/test/support/clock";
+
+let store: Store;
 
 const NOW = frozenClock();
 
@@ -30,6 +32,7 @@ async function boot() {
   home = mkdtempSync(join(tmpdir(), "riker-rail-refresh-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   const setup = await testRender(() => <App engine={engine} />, {
     width: 140,
     height: 45,
@@ -111,7 +114,7 @@ test("a merged task whose agent still works says merged", async () => {
 // closes it: closing writes no write-up of its own.
 test("an idle agent with commits since its last write-up asks whether it finished", async () => {
   const { settle, row } = await boot();
-  sessionStarted({
+  sessionStarted(store, {
     id: "sess-unwritten",
     taskId: ID,
     kind: SessionKind.tmux,

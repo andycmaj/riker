@@ -16,14 +16,14 @@ import { projectPlan } from "./plan";
 import { prsByTask, taskPr, taskPrStatus, workPrs } from "./pr";
 import { buildRail, localDay, type RailSection } from "./rail";
 import { spendReport } from "./spend";
-import * as store from "./store";
+import type { Store } from "./store";
 import { winDetail, winsDay } from "./wins-board";
 import { Kind, type TaskRow } from "./types";
 
 export type Track = (tables: readonly Table[]) => void;
 
 // A task's brief can be edited until an agent has started from it.
-export function briefEditable(taskId: number): boolean {
+export function briefEditable(store: Store, taskId: number): boolean {
   const task = store.getTask(taskId);
   return (
     Boolean(task) &&
@@ -33,7 +33,7 @@ export function briefEditable(taskId: number): boolean {
   );
 }
 
-function rail(now: Date, pending: Set<number>): RailSection[] {
+function rail(store: Store, now: Date, pending: Set<number>): RailSection[] {
   const tasks = store.listTasks();
   const lastHeard = new Map<number, string>();
   for (const t of tasks) {
@@ -58,10 +58,10 @@ function rail(now: Date, pending: Set<number>): RailSection[] {
       asked.set(id, last.received_at);
     }
   }
-  const held = prsByTask();
+  const held = prsByTask(store);
   return buildRail({
     home: store.homeTask(),
-    projects: railProjects(),
+    projects: railProjects(store),
     tasks,
     pendingActions: pending,
     reviews,
@@ -71,14 +71,17 @@ function rail(now: Date, pending: Set<number>): RailSection[] {
     prStates: held.states,
     prs: held.prs,
     feedback: held.feedback,
-    threads: threadsByTask(),
+    threads: threadsByTask(store),
     blockers: store.allBlockers(),
     wins: store.winsOn(localDay(now)),
     due: store.ringingTimers(),
   });
 }
 
-function board(pending: Set<number>): Record<BoardColumn, TaskRow[]> {
+function board(
+  store: Store,
+  pending: Set<number>,
+): Record<BoardColumn, TaskRow[]> {
   const today = new Date().toISOString().slice(0, 10);
   const out: Record<BoardColumn, TaskRow[]> = {
     working: [],
@@ -100,11 +103,11 @@ function board(pending: Set<number>): Record<BoardColumn, TaskRow[]> {
   return out;
 }
 
-function searchSources(taskIds: number[]) {
+function searchSources(store: Store, taskIds: number[]) {
   return {
     messages: store.messagesForTasks(taskIds),
     turns: store.turnsForTasks(taskIds),
-    people: namesByIdentity(),
+    people: namesByIdentity(store),
   };
 }
 
@@ -120,7 +123,12 @@ type Read = readonly [readonly Table[], (...args: never[]) => unknown];
 
 // Each read and the tables behind it. A read that calls another module
 // (lookup, pr, the desk) lists every table that module's queries touch.
-function reads(desk: LiveCheck) {
+function reads(store: Store, desk: LiveCheck) {
+  // A read that takes the store first, with this one given.
+  const on =
+    <A extends unknown[], R>(fn: (store: Store, ...args: A) => R) =>
+    (...args: A): R =>
+      fn(store, ...args);
   return {
     home: [[T.tasks], store.homeTask],
     manager: [[T.tasks], store.managerOf],
@@ -136,7 +144,7 @@ function reads(desk: LiveCheck) {
     taskSubjects: [[T.edges, T.subjects], store.subjectsOfTask],
     followedThreads: [
       [T.edges, T.subjects, T.messages],
-      (taskId: number) => threadsByTask().get(taskId) ?? [],
+      (taskId: number) => threadsByTask(store).get(taskId) ?? [],
     ],
     related: [[T.edges, T.subjects, T.tasks], store.related],
     timers: [[T.timers], store.timersForTask],
@@ -145,25 +153,28 @@ function reads(desk: LiveCheck) {
     latestSession: [[T.sessions], store.latestSession],
     isLive: [[T.sessions, T.tasks], (task: TaskRow) => desk.isLive(task)],
     prStatus: [[T.prStatus], store.prStatus],
-    taskPr: [[T.tasks, T.edges, T.subjects, T.messages], taskPr],
+    taskPr: [[T.tasks, T.edges, T.subjects, T.messages], on(taskPr)],
     reviewNode: [[T.subjects, T.edges], store.reviewNode],
     taskPrStatus: [
       [T.tasks, T.edges, T.subjects, T.messages, T.prStatus],
-      taskPrStatus,
+      on(taskPrStatus),
     ],
-    workPrs: [[T.tasks, T.edges, T.subjects, T.messages, T.prStatus], workPrs],
-    briefEditable: [[T.tasks, T.sessions], briefEditable],
+    workPrs: [
+      [T.tasks, T.edges, T.subjects, T.messages, T.prStatus],
+      on(workPrs),
+    ],
+    briefEditable: [[T.tasks, T.sessions], on(briefEditable)],
     startedTasks: [[T.tasks, T.sessions], store.startedTaskIds],
     proposals: [[T.proposals], store.proposalsForTask],
     project: [[T.projects], store.getProject],
     projects: [[T.projects], store.listProjects],
     projectsById: [[T.projects], store.projectsById],
     projectLinks: [[T.edges, T.subjects], store.linksForProject],
-    projectSummary: [[T.tasks], projectSummary],
+    projectSummary: [[T.tasks], on(projectSummary)],
     // The file is not a table: a write through Riker adds a plan version.
     plan: [
       [T.projects, T.planVersions, T.tasks, T.edges, T.subjects, T.kv],
-      projectPlan,
+      on(projectPlan),
     ],
     knowledge: [[T.knowledge], store.listKnowledge],
     notes: [[T.notes, T.tasks], store.listNotes],
@@ -171,7 +182,7 @@ function reads(desk: LiveCheck) {
     taskNotes: [[T.notes], store.notesForTask],
     searchSources: [
       [T.messages, T.turns, T.edges, T.subjects, T.people],
-      searchSources,
+      on(searchSources),
     ],
     closedTasks: [[T.tasks], store.closedTasks],
     rail: [
@@ -186,25 +197,25 @@ function reads(desk: LiveCheck) {
         T.subjects,
         T.people,
       ],
-      rail,
+      on(rail),
     ],
     prLens: [
       [T.kv, T.prStatus, T.tasks, T.edges, T.subjects],
-      () => buildPrLens(lensPrs()),
+      () => buildPrLens(lensPrs(store)),
     ],
     blockers: [[T.taskBlockers], store.blockersOf],
     wins: [[T.wins], store.winsOn],
-    board: [[T.tasks], board],
-    inbox: [[T.messages, T.ideas], inboxRows],
+    board: [[T.tasks], on(board)],
+    inbox: [[T.messages, T.ideas], on(inboxRows)],
     documents: [
       [T.edges, T.subjects, T.projects, T.tasks, T.turns, T.notes, T.messages],
       () => documents(store.documentSources()),
     ],
-    inboxCount: [[T.messages, T.ideas], inboxCount],
-    inboxRuns: [[T.triageRuns, T.triageSteps], inboxRuns],
+    inboxCount: [[T.messages, T.ideas], on(inboxCount)],
+    inboxRuns: [[T.triageRuns, T.triageSteps], on(inboxRuns)],
     spendOn: [[T.spend], store.spendOn],
     taskSpend: [[T.spend], store.taskSpend],
-    spendReport: [[T.spend, T.tasks], spendReport],
+    spendReport: [[T.spend, T.tasks], on(spendReport)],
     winsDay: [
       [
         T.wins,
@@ -217,7 +228,7 @@ function reads(desk: LiveCheck) {
         T.edges,
         T.subjects,
       ],
-      winsDay,
+      on(winsDay),
     ],
     winDetail: [
       [
@@ -232,7 +243,7 @@ function reads(desk: LiveCheck) {
         T.subjects,
         T.messages,
       ],
-      winDetail,
+      on(winDetail),
     ],
   } as const satisfies Record<string, Read>;
 }
@@ -274,9 +285,13 @@ export function readTally(top = 3): () => { reads: number; top: string } {
   };
 }
 
-export function readModel(track: Track, desk: LiveCheck): ReadModel {
+export function readModel(
+  store: Store,
+  track: Track,
+  desk: LiveCheck,
+): ReadModel {
   const out: Record<string, unknown> = {};
-  for (const [name, [tables, fn]] of Object.entries(reads(desk))) {
+  for (const [name, [tables, fn]] of Object.entries(reads(store, desk))) {
     const read = fn as (...args: unknown[]) => unknown;
     const op = `read.${name}`;
     out[name] = (...args: unknown[]) => {
@@ -298,6 +313,6 @@ export function readModel(track: Track, desk: LiveCheck): ReadModel {
 }
 
 // The tables a read depends on, for tests that pin them.
-export function readTables(name: ReadName): readonly Table[] {
-  return reads({ isLive: () => false })[name][0];
+export function readTables(store: Store, name: ReadName): readonly Table[] {
+  return reads(store, { isLive: () => false })[name][0];
 }

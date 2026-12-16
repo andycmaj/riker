@@ -1,6 +1,6 @@
+import type { Store } from "@riker/core/store";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { localDay } from "@riker/core/rail";
-import * as store from "@riker/core/store";
 import { SpendRole } from "@riker/core/types";
 import { freshHome } from "@riker/core/test/support/helpers";
 import {
@@ -12,9 +12,13 @@ import {
 import { plainText, rawToNewMessage, threadKeyFor } from "../src/shared";
 import { frozenClock } from "@riker/core/test/support/clock";
 
+let store: Store;
+
 const NOW = frozenClock();
 
-beforeEach(() => freshHome());
+beforeEach(() => {
+  store = freshHome();
+});
 
 describe("Slack messages", () => {
   test("Slack text and thread keys", () => {
@@ -84,6 +88,7 @@ describe("the Slack session's spend", () => {
     };
     // A fresh process every two turns: its total starts over.
     const session = new PersistentClaude(() => ["claude"], {
+      store,
       maxTurns: 2,
       spawn,
       model: "haiku",

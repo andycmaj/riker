@@ -1,18 +1,20 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { Engine } from "../src/engine";
 import { readFolds, writeFolds } from "../src/rail";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { testSeams, useMux } from "./support/seams";
 
+let store: Store;
+
 let engine: Engine;
 
 beforeEach(() => {
-  freshHome({ repos: {} });
+  store = freshHome({ repos: {} });
   fakeBrain(() => null);
   useMux(new FakeMux());
-  engine = new Engine({ seams: testSeams(), config: testConfig() });
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
 });
 
 const project = (name: string) =>
@@ -20,7 +22,7 @@ const project = (name: string) =>
 
 // A restart is a new desk over the same database.
 const restart = () =>
-  new Engine({ seams: testSeams(), config: testConfig() }).desk;
+  new Engine({ store, seams: testSeams(), config: testConfig() }).desk;
 
 describe("the rail's folded projects outlive a restart", () => {
   test("a folded project comes back folded, the others open", () => {

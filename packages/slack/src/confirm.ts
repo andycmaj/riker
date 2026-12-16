@@ -3,7 +3,7 @@
 // model cannot say yes for them: only a line the remote hears from the owner
 // runs it (remote.ts), within CONFIRM_MINUTES.
 
-import * as store from "@riker/core/store";
+import { type Store, taskRef, parseTaskRef } from "@riker/core/store";
 import { askedVia, heardVia } from "@riker/core/types";
 
 // The owner's lines from Slack (remote.ts), and who the Assistant asks as
@@ -37,14 +37,15 @@ const VERB_WORDS: Record<string, string> = {
 // The move in the owner's words: "stop the agent on RIKER-0012 (fix the
 // flaky test)".
 export function describeMove(
+  store: Store,
   verb: string,
   args: Record<string, string>,
 ): string {
   const words = VERB_WORDS[verb] ?? verb;
   if (args.task) {
-    const id = store.parseTaskRef(args.task);
+    const id = parseTaskRef(args.task);
     const task = id ? store.getTask(id) : null;
-    const ref = task ? store.taskRef(task.id) : args.task;
+    const ref = task ? taskRef(task.id) : args.task;
     return `${words} ${ref}${task ? ` (${task.title})` : ""}`;
   }
   if (args.project) {
@@ -71,7 +72,7 @@ function live(list: Pending[], at = Date.now()): Pending[] {
 }
 
 // Every read drops what has expired, so a stale yes finds nothing.
-export function pendingConfirms(at = Date.now()): Pending[] {
+export function pendingConfirms(store: Store, at = Date.now()): Pending[] {
   try {
     const raw = store.kvGet(KEY);
     return raw ? live(JSON.parse(raw) as Pending[], at) : [];
@@ -80,19 +81,23 @@ export function pendingConfirms(at = Date.now()): Pending[] {
   }
 }
 
-function save(list: Pending[]): void {
+function save(store: Store, list: Pending[]): void {
   store.kvSet(KEY, JSON.stringify(list));
 }
 
 // Held instead of run: the line the Assistant reads back as the move's
 // result. Asking again for the same move replaces the hold.
-export function holdForYes(verb: string, args: Record<string, string>): string {
+export function holdForYes(
+  store: Store,
+  verb: string,
+  args: Record<string, string>,
+): string {
   const home = store.homeTask();
   const running = store
     .turnsForTask(home.id)
     .findLast((t) => t.role === "agent" && t.status === "running");
-  const says = describeMove(verb, args);
-  const list = pendingConfirms().filter((p) => p.says !== says);
+  const says = describeMove(store, verb, args);
+  const list = pendingConfirms(store).filter((p) => p.says !== says);
   const id = Math.max(0, ...list.map((p) => p.id)) + 1;
   list.push({
     id,
@@ -103,14 +108,18 @@ export function holdForYes(verb: string, args: Record<string, string>): string {
     threadTs: null,
     at: new Date().toISOString(),
   });
-  save(list);
+  save(store, list);
   return `held for the owner's yes in Slack: ${says}. Your answer goes to them with "Reply yes" under it; say what it will do and do not call it again.`;
 }
 
 // The holds the answer to `turnId` asked for, now tied to the thread it is
 // posted in. A hold whose turn is unknown goes with the first answer.
-export function bindToThread(turnId: number, threadTs: string): Pending[] {
-  const list = pendingConfirms();
+export function bindToThread(
+  store: Store,
+  turnId: number,
+  threadTs: string,
+): Pending[] {
+  const list = pendingConfirms(store);
   const bound: Pending[] = [];
   for (const p of list) {
     if (p.threadTs) {
@@ -123,17 +132,20 @@ export function bindToThread(turnId: number, threadTs: string): Pending[] {
     bound.push(p);
   }
   if (bound.length) {
-    save(list);
+    save(store, list);
   }
   return bound;
 }
 
 // The holds an owner line in this thread answers, taken off the list.
-export function takeForThread(threadTs: string): Pending[] {
-  const list = pendingConfirms();
+export function takeForThread(store: Store, threadTs: string): Pending[] {
+  const list = pendingConfirms(store);
   const taken = list.filter((p) => p.threadTs === threadTs);
   if (taken.length) {
-    save(list.filter((p) => p.threadTs !== threadTs));
+    save(
+      store,
+      list.filter((p) => p.threadTs !== threadTs),
+    );
   }
   return taken;
 }

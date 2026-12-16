@@ -4,6 +4,7 @@
 // engine, the moves and the TUI ask the task's driver to start, stop, close
 // or tell it, and never branch on the kind themselves.
 
+import type { Store } from "./store";
 import { SELF } from "./brand";
 import type { AgentPool, CodingLaunch } from "./agents";
 import type { RikerConfig, ConfigSource } from "./config";
@@ -14,7 +15,6 @@ import * as projects from "./projects";
 import type { Seams } from "./seams";
 import { onboardingTask } from "./proposals";
 import { checkMapped, pathNeed, repoChoices, type PathNeed } from "./repos";
-import * as store from "./store";
 import {
   Kind,
   SessionKind,
@@ -79,6 +79,7 @@ export interface AgentDriver {
 export interface DriverOptions {
   pool: AgentPool;
   seams: Seams;
+  store: Store;
   // Read at each start, so a repo mapped mid-start is seen on the retry.
   config: ConfigSource;
   // Fixture mode has no checkouts: coding windows open in scratch.
@@ -93,7 +94,7 @@ export interface DriverOptions {
 // the onboarding interview's on its System task (the owner answers it
 // there, with their own settings, connectors and permission prompts).
 // Asked of the session too, so a closed interview's window still closes.
-export function inTmux(task: TaskRow): boolean {
+export function inTmux(store: Store, task: TaskRow): boolean {
   if (task.kind === Kind.coding) {
     return true;
   }
@@ -101,7 +102,7 @@ export function inTmux(task: TaskRow): boolean {
     return false;
   }
   return (
-    onboardingTask()?.id === task.id ||
+    onboardingTask(store)?.id === task.id ||
     store.latestSession(task.id)?.kind === SessionKind.tmux
   );
 }
@@ -116,6 +117,10 @@ export class ChatDriver implements AgentDriver {
     private runner: Runner = plainRunner(),
   ) {}
 
+  private get store(): Store {
+    return this.pool.store;
+  }
+
   async start(task: TaskRow, opts: StartOptions = {}): Promise<StartResult> {
     // Home's agent answers what the owner says; Start would run it with
     // nothing new to answer.
@@ -124,7 +129,7 @@ export class ChatDriver implements AgentDriver {
     }
     const note = opts.note?.trim();
     if (note) {
-      store.addTurn({
+      this.store.addTurn({
         taskId: task.id,
         role: TurnRole.you,
         author: "you",
@@ -143,7 +148,7 @@ export class ChatDriver implements AgentDriver {
 
   async stop(task: TaskRow): Promise<void> {
     this.pool.stop(task.id);
-    startCancelled(task.id);
+    startCancelled(this.store, task.id);
   }
 
   async close(task: TaskRow): Promise<CloseResult> {
@@ -176,8 +181,8 @@ export class ChatDriver implements AgentDriver {
   }
 
   private heard(task: TaskRow): void {
-    store.setPending(
-      store.pendingTurns(task.id).map((t) => t.id),
+    this.store.setPending(
+      this.store.pendingTurns(task.id).map((t) => t.id),
       false,
     );
   }
@@ -186,6 +191,10 @@ export class ChatDriver implements AgentDriver {
 // Interactive claude in a window of the task's project session.
 export class TmuxDriver implements AgentDriver {
   constructor(private options: DriverOptions) {}
+
+  private get store(): Store {
+    return this.options.store;
+  }
 
   private get pool(): AgentPool {
     return this.options.pool;
@@ -204,10 +213,18 @@ export class TmuxDriver implements AgentDriver {
       if (!task.repo) {
         return {
           type: "needs",
-          need: { what: "repo", choices: repoChoices(config, task) },
+          need: {
+            what: "repo",
+            choices: repoChoices(this.store, config, task),
+          },
         };
       }
-      const problem = checkMapped(this.options.seams, config, task.repo);
+      const problem = checkMapped(
+        this.store,
+        this.options.seams,
+        config,
+        task.repo,
+      );
       if (problem) {
         return {
           type: "needs",
@@ -244,7 +261,11 @@ export class TmuxDriver implements AgentDriver {
       if (result.type !== "started") {
         this.startFailed(task, result);
       } else {
-        store.addTaskEvent(task.id, TaskEventKind.started, opts.by ?? "owner");
+        this.store.addTaskEvent(
+          task.id,
+          TaskEventKind.started,
+          opts.by ?? "owner",
+        );
       }
       return result;
     });
@@ -254,7 +275,7 @@ export class TmuxDriver implements AgentDriver {
     waited = true;
     const note = opts.note?.trim();
     if (note) {
-      store.addTurn({
+      this.store.addTurn({
         taskId: task.id,
         role: TurnRole.you,
         author: "you",
@@ -275,8 +296,8 @@ export class TmuxDriver implements AgentDriver {
           ? `it needs a ${result.need.what}`
           : "";
     log.error("queued start failed", { task: task.id, why });
-    startCancelled(task.id);
-    store.addTurn({
+    startCancelled(this.store, task.id);
+    this.store.addTurn({
       taskId: task.id,
       role: TurnRole.trigger,
       body: `Could not start after waiting its turn: ${why}. Press Start to try again.`,
@@ -290,11 +311,12 @@ export class TmuxDriver implements AgentDriver {
     resume: string | undefined,
   ): Promise<StartResult> {
     // What the owner typed while claude was not running goes in with the note.
-    const pending = store.pendingTurns(task.id);
+    const pending = this.store.pendingTurns(task.id);
     const note = [...pending.map((t) => t.body), opts.note?.trim()]
       .filter(Boolean)
       .join("\n\n");
     const result = await projects.startTask(
+      this.store,
       this.options.seams,
       this.config(),
       task.id,
@@ -309,7 +331,7 @@ export class TmuxDriver implements AgentDriver {
     );
     switch (result.type) {
       case "started":
-        store.setPending(
+        this.store.setPending(
           pending.map((t) => t.id),
           false,
         );
@@ -329,30 +351,38 @@ export class TmuxDriver implements AgentDriver {
   async stop(task: TaskRow): Promise<void> {
     if (this.pool.isWaiting(task.id)) {
       this.pool.stop(task.id);
-      startCancelled(task.id);
+      startCancelled(this.store, task.id);
     }
-    await projects.stopTask(this.options.seams, task.id);
+    await projects.stopTask(this.store, this.options.seams, task.id);
   }
 
   close(task: TaskRow): Promise<CloseResult> {
     this.pool.stop(task.id);
-    return projects.closeTask(this.options.seams, this.config(), task.id);
+    return projects.closeTask(
+      this.store,
+      this.options.seams,
+      this.config(),
+      task.id,
+    );
   }
 
   // Claimed before sending, so two lines typed at once are sent once.
   async deliver(task: TaskRow): Promise<boolean> {
-    if (!(await projects.claudeWindow(this.options.seams, task.id))) {
+    if (
+      !(await projects.claudeWindow(this.store, this.options.seams, task.id))
+    ) {
       return false;
     }
-    const turns = store.pendingTurns(task.id);
+    const turns = this.store.pendingTurns(task.id);
     if (turns.length === 0) {
       return true;
     }
     const ids = turns.map((t) => t.id);
-    store.setPending(ids, false);
+    this.store.setPending(ids, false);
     try {
       if (
         await projects.tell(
+          this.store,
           this.options.seams,
           task.id,
           turns.map((t) => t.body).join("\n\n"),
@@ -363,7 +393,7 @@ export class TmuxDriver implements AgentDriver {
     } catch {
       // The window went between the check and the send: the lines wait.
     }
-    store.setPending(ids, true);
+    this.store.setPending(ids, true);
     return false;
   }
 
@@ -371,12 +401,12 @@ export class TmuxDriver implements AgentDriver {
   wake(): void {}
 
   isLive(task: TaskRow): boolean {
-    const latest = store.latestSession(task.id);
+    const latest = this.store.latestSession(task.id);
     return latest?.kind === SessionKind.tmux && !latest.ended_at;
   }
 
   resumes(task: TaskRow): string | undefined {
-    const prior = store.latestSession(task.id);
+    const prior = this.store.latestSession(task.id);
     return prior?.kind === SessionKind.tmux ? prior.id : undefined;
   }
 }
@@ -384,13 +414,15 @@ export class TmuxDriver implements AgentDriver {
 export class Drivers {
   private chat: ChatDriver;
   private tmux: TmuxDriver;
+  private store: Store;
 
   constructor(options: DriverOptions) {
+    this.store = options.store;
     this.chat = new ChatDriver(options.pool, options.runner);
     this.tmux = new TmuxDriver(options);
   }
 
   for(task: TaskRow): AgentDriver {
-    return inTmux(task) ? this.tmux : this.chat;
+    return inTmux(this.store, task) ? this.tmux : this.chat;
   }
 }

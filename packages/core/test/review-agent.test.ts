@@ -16,11 +16,13 @@ import { guideOffer } from "../src/guide-turn";
 import { runMove } from "../src/moves";
 import { type MadeWorktree, type Worktree } from "../src/mux";
 import { toolsCommand } from "../src/self";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import { Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome, testConfig } from "./support/helpers";
 import { testSeams, useBrain, useMux } from "./support/seams";
+
+let store: Store;
 
 const PR = "https://github.com/acme/api/pull/40";
 
@@ -52,7 +54,7 @@ let calls: number;
 let saved: number;
 
 beforeEach(() => {
-  freshHome({ autostart: false, repos: { "acme/api": "/src/api" } });
+  store = freshHome({ autostart: false, repos: { "acme/api": "/src/api" } });
   mux = new PrMux(repo());
   useMux(mux);
   calls = 0;
@@ -78,20 +80,25 @@ afterEach(() => setGuideTool(null));
 
 // A PR someone asked the owner to review, as triage files it.
 function reviewTask() {
-  const engine = new Engine({ seams: testSeams(), config: testConfig() });
+  const engine = new Engine({
+    store,
+    seams: testSeams(),
+    config: testConfig(),
+  });
   const t = engine.desk.newTask("Review acme/api#40", Kind.coding);
   store.updateTask(t.id, { repo: "acme/api", branch: "pr:40", url: PR });
   store.addEdge(t.id, EdgeKind.reviews, PR, "triage");
   return { engine, task: store.getTask(t.id)! };
 }
 
-const agentOf = (taskId: number) => `agent ${store.taskRef(taskId)}`;
+const agentOf = (taskId: number) => `agent ${taskRef(taskId)}`;
 
 function closed(engine: Engine, taskId: number, output: string, by?: string) {
   return runMove(
+    store,
     engine.desk,
     "review_closed",
-    { task: store.taskRef(taskId), output },
+    { task: taskRef(taskId), output },
     by ?? agentOf(taskId),
   );
 }
@@ -120,7 +127,7 @@ describe("Start on a review task", () => {
 
   test("its plugin carries the code-review skill and nothing else", () => {
     const { task } = reviewTask();
-    const launch = codingLaunch(config(), task);
+    const launch = codingLaunch(store, config(), task);
     const dir = launch.argv[launch.argv.indexOf("--plugin-dir") + 1]!;
     expect(readdirSync(join(dir, "skills"))).toEqual(["code-review"]);
     const manifest = JSON.parse(
@@ -131,7 +138,7 @@ describe("Start on a review task", () => {
 
   test("its brief says to review in Plannotator with the skill, and how to hand back the close", () => {
     const { task } = reviewTask();
-    const brief = briefOf(codingLaunch(config(), task).argv);
+    const brief = briefOf(codingLaunch(store, config(), task).argv);
     expect(brief).toContain("## The review");
     expect(brief).toContain(`This task reviews ${PR} for the owner`);
     expect(brief).toContain("riker:code-review");
@@ -140,7 +147,7 @@ describe("Start on a review task", () => {
       toolsCommand(
         "move",
         "review_closed",
-        store.taskRef(task.id),
+        taskRef(task.id),
         "--file",
         "<file>",
       ),
@@ -153,7 +160,9 @@ describe("Start on a review task", () => {
     store.updateTask(task.id, {
       summary: `Do a guided Plannotator review of ${PR} (/plannotator-review ${PR}).`,
     });
-    const brief = briefOf(codingLaunch(config(), store.getTask(task.id)!).argv);
+    const brief = briefOf(
+      codingLaunch(store, config(), store.getTask(task.id)!).argv,
+    );
     const review = brief.indexOf("## The review");
     const said = brief.indexOf(
       "where the task below says to review another way",
@@ -164,16 +173,20 @@ describe("Start on a review task", () => {
   });
 
   test("a coding task that reviews no PR gets neither", () => {
-    const engine = new Engine({ seams: testSeams(), config: testConfig() });
+    const engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+    });
     const t = engine.desk.newTask("Fix export", Kind.coding);
-    const launch = codingLaunch(config(), store.getTask(t.id)!);
+    const launch = codingLaunch(store, config(), store.getTask(t.id)!);
     expect(launch.argv).not.toContain("--plugin-dir");
     expect(briefOf(launch.argv)).not.toContain("## The review");
   });
 
   test("the guide's offer says what Start does instead", () => {
     const { task } = reviewTask();
-    expect(guideOffer(config(), task)).toContain(
+    expect(guideOffer(store, config(), task)).toContain(
       "Start runs the review agent instead: it reviews the PR itself",
     );
   });
@@ -182,7 +195,7 @@ describe("Start on a review task", () => {
 describe("the skill", () => {
   const skill = () => {
     const { task } = reviewTask();
-    const launch = codingLaunch(config(), task);
+    const launch = codingLaunch(store, config(), task);
     const dir = launch.argv[launch.argv.indexOf("--plugin-dir") + 1]!;
     return readFileSync(join(dir, "skills", "code-review", "SKILL.md"), "utf8");
   };
@@ -218,7 +231,7 @@ describe("review_closed", () => {
     const r = await closed(engine, task.id, POSTED);
     expect(r).toEqual({
       ok: true,
-      result: `${store.taskRef(task.id)}: Pull request reviewed on GitHub: ${PR}; closed`,
+      result: `${taskRef(task.id)}: Pull request reviewed on GitHub: ${PR}; closed`,
     });
     expect(store.getTask(task.id)!.status).toBe("done");
   });
@@ -228,7 +241,7 @@ describe("review_closed", () => {
     const r = await closed(engine, task.id, DISMISSED);
     expect(r).toEqual({
       ok: true,
-      result: `${store.taskRef(task.id)}: nothing was posted to GitHub; the task stays open`,
+      result: `${taskRef(task.id)}: nothing was posted to GitHub; the task stays open`,
     });
     expect(store.getTask(task.id)!.status).toBe("open");
   });
@@ -253,12 +266,16 @@ describe("review_closed", () => {
   });
 
   test("a task that reviews no PR asked of the owner is refused", async () => {
-    const engine = new Engine({ seams: testSeams(), config: testConfig() });
+    const engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+    });
     const t = engine.desk.newTask("Fix export", Kind.coding);
     const r = await closed(engine, t.id, POSTED);
     expect(r).toEqual({
       ok: false,
-      result: `${store.taskRef(t.id)} reviews no pull request asked of you`,
+      result: `${taskRef(t.id)} reviews no pull request asked of you`,
     });
     expect(store.getTask(t.id)!.status).toBe("open");
   });

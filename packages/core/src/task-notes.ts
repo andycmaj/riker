@@ -5,7 +5,7 @@
 // already running; the owner sees it on the task's Canvas. It is information,
 // never the owner's instructions, and the briefs say so.
 
-import * as store from "./store";
+import { type Store, taskRef } from "./store";
 import { noteReadBy } from "./rows";
 import type { NoteRow, TaskRow } from "./types";
 
@@ -20,14 +20,14 @@ export function parseNoteRef(text: string): number | null {
 
 // Who reads a note left on the task: the task's own agent.
 export const noteReader = (taskId: number): string =>
-  `agent ${store.taskRef(taskId)}`;
+  `agent ${taskRef(taskId)}`;
 
 export function noteLine(n: NoteRow): string {
   return `${noteRef(n.id)} ${n.created_at.slice(0, 16).replace("T", " ")} ${n.author}: ${n.body}`;
 }
 
 // The brief's section, or "" when nothing was left.
-export function notesBlock(task: TaskRow): string {
+export function notesBlock(store: Store, task: TaskRow): string {
   const notes = store.notesLeftFor(task.id);
   if (notes.length === 0) {
     return "";
@@ -41,7 +41,7 @@ export function notesBlock(task: TaskRow): string {
 
 // What the running agent has not seen: a note from before its session
 // started was in its brief.
-export function unreadNotes(taskId: number): NoteRow[] {
+export function unreadNotes(store: Store, taskId: number): NoteRow[] {
   const reader = noteReader(taskId);
   const started = store.sessionsForTask(taskId).at(-1)?.started_at ?? "";
   return store
@@ -49,7 +49,11 @@ export function unreadNotes(taskId: number): NoteRow[] {
     .filter((n) => n.created_at >= started && !noteReadBy(n).includes(reader));
 }
 
-export function markNotesSeen(taskId: number, notes: NoteRow[]): void {
+export function markNotesSeen(
+  store: Store,
+  taskId: number,
+  notes: NoteRow[],
+): void {
   const reader = noteReader(taskId);
   store.batch(() => {
     for (const n of notes) {

@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { AgentPool } from "../src/agents";
-import { db, openDb, bindDb } from "../src/db";
+import { openDb } from "../src/db";
 import { paths } from "../src/paths";
-import * as store from "../src/store";
+import { makeStore, type Store } from "../src/store";
 import { TurnRole, TurnStatus } from "../src/types";
 import { freshHome, withLimit } from "./support/helpers";
 import { testSeams, useBrain } from "./support/seams";
@@ -41,12 +41,13 @@ async function holdWriteLock(file: string, holdMs = 0): Promise<Holder> {
   };
 }
 
+let store: Store;
 let file: string;
 
 beforeEach(() => {
   freshHome({ log: { enabled: true, level: "debug" } });
   file = join(process.env.RIKER_HOME!, "riker.db");
-  bindDb(openDb(file));
+  store = makeStore(openDb(file));
   useBrain(async (call) => ({
     text: "On it.",
     structured: null,
@@ -57,7 +58,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  db().close();
+  store.db.close();
 });
 
 function reply(taskId: number, body: string) {
@@ -69,11 +70,11 @@ describe("replying in the Assistant's thread while another process writes", () =
     const home = store.homeTask();
     reply(home.id, "make a task");
     const holder = await holdWriteLock(file, 200);
-    await new AgentPool({ seams: testSeams(), config: withLimit(4) }).request(
-      home.id,
-      "the owner typed in the chat",
-      "owner",
-    );
+    await new AgentPool({
+      store,
+      seams: testSeams(),
+      config: withLimit(4),
+    }).request(home.id, "the owner typed in the chat", "owner");
     await holder.release();
     const answer = store.turnsForTask(home.id).at(-1)!;
     expect(answer).toMatchObject({
@@ -84,11 +85,12 @@ describe("replying in the Assistant's thread while another process writes", () =
   });
 
   test("a lock held past the busy timeout is a failed turn in the thread, not an unhandled rejection", async () => {
-    db().exec("PRAGMA busy_timeout = 50");
+    store.db.exec("PRAGMA busy_timeout = 50");
     const home = store.homeTask();
     reply(home.id, "make a task");
     const holder = await holdWriteLock(file);
     const turn = new AgentPool({
+      store,
       seams: testSeams(),
       config: withLimit(4),
     }).request(home.id, "the owner typed in the chat", "owner");

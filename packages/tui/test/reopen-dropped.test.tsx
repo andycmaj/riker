@@ -8,10 +8,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
-import * as store from "@riker/core/store";
+import { type Store, taskRef } from "@riker/core/store";
 import { TaskStatus } from "@riker/core/types";
 import { installFixture } from "@riker/fixtures/demo";
 import { frozenClock } from "@riker/core/test/support/clock";
+
+let store: Store;
 
 const NOW = frozenClock();
 
@@ -28,6 +30,7 @@ async function boot() {
   home = mkdtempSync(join(tmpdir(), "riker-reopen-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   const setup = await testRender(() => <App engine={engine} />, {
     width: 160,
     height: 45,
@@ -84,7 +87,7 @@ test("x drops a task; go to finds it; d reopens it", async () => {
   await goTo("badge printer");
   await press("x,i");
   expect(store.getTask(badge.id)!.status).toBe(TaskStatus.dropped);
-  expect(frame()).toContain(`Ignored ${store.taskRef(badge.id)}`);
+  expect(frame()).toContain(`Ignored ${taskRef(badge.id)}`);
 
   await goTo("badge printer", 1);
   expect(frame()).toContain("dropped by you");

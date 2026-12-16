@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { freshHome } from "@riker/core/test/support/helpers";
 import { pollGithub, toMessage, type GhNotification } from "../src/ingest";
 
-beforeEach(() => freshHome());
+beforeEach(() => {
+  freshHome();
+});
 
 describe("notifications into messages", () => {
   test("a GitHub notification is one message on its issue's thread", () => {

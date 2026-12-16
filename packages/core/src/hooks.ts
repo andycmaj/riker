@@ -32,7 +32,7 @@ import { readSlice } from "./digest-watcher";
 import { storyFromDigest } from "./story";
 import { EdgeKind } from "./edges";
 import { MADE_TOOLS, madeLink, type MadeLink, type MadeOptions } from "./made";
-import * as store from "./store";
+import { type Store, taskRef } from "./store";
 import { AgentState, TurnRole } from "./types";
 
 export interface HookPayload {
@@ -57,6 +57,7 @@ export interface HookPayload {
 export type HookEnv = AgentRef;
 
 export function handleHook(
+  store: Store,
   event: string,
   payload: HookPayload,
   env: HookEnv,
@@ -64,7 +65,7 @@ export function handleHook(
 ): void {
   switch (event) {
     case "prompt":
-      sessionActivity(env, AgentState.working, null);
+      sessionActivity(store, env, AgentState.working, null);
       return;
     case "tool": {
       const step = describeStep(
@@ -72,9 +73,15 @@ export function handleHook(
         payload.tool_input,
       );
       if (payload.tool_name === "AskUserQuestion") {
-        sessionActivity(env, AgentState.waiting, "asked you something", step);
+        sessionActivity(
+          store,
+          env,
+          AgentState.waiting,
+          "asked you something",
+          step,
+        );
       } else {
-        sessionActivity(env, AgentState.working, null, step);
+        sessionActivity(store, env, AgentState.working, null, step);
       }
       return;
     }
@@ -87,6 +94,7 @@ export function handleHook(
       const text = payload.message ?? "needs you";
       const approval = /permission|approve|allow/i.test(text);
       sessionActivity(
+        store,
         env,
         AgentState.waiting,
         approval ? `needs your approval: ${text}` : text,
@@ -94,30 +102,34 @@ export function handleHook(
       return;
     }
     case "stop":
-      keepTranscript(env, payload);
-      countCommits(env);
-      turnEnded(env, endedAsking(lastMessage(payload)));
+      keepTranscript(store, env, payload);
+      countCommits(store, env);
+      turnEnded(store, env, endedAsking(lastMessage(payload)));
       // A turn that left a build or a watcher running will wake on its own:
       // say so now, not at the next reconcile.
       try {
-        checkBackground(background(), [env.sessionId]);
+        checkBackground(store, background(), [env.sessionId]);
       } catch {
         // the reconcile clock checks again
       }
       return;
     case "end":
-      keepTranscript(env, payload);
-      sessionEnded(env, endReason(payload.reason));
+      keepTranscript(store, env, payload);
+      sessionEnded(store, env, endReason(payload.reason));
       return;
     case "made":
-      linkArtifact(payload, env);
+      linkArtifact(store, payload, env);
       return;
   }
 }
 
 // Where claude keeps the session's transcript, for the watcher that writes
 // up a session which ended without `done` (core/digest-watcher.ts).
-function keepTranscript(env: HookEnv, payload: HookPayload): void {
+function keepTranscript(
+  store: Store,
+  env: HookEnv,
+  payload: HookPayload,
+): void {
   const path = payload.transcript_path;
   if (!path) {
     return;
@@ -135,7 +147,7 @@ const READ_FROM_END = -1;
 // The commits its transcript shows since the last write-up, counted from
 // where the last Stop read to. A write-up past that point (the watcher's,
 // on a session resumed after it) starts the count again.
-function countCommits(env: HookEnv): void {
+function countCommits(store: Store, env: HookEnv): void {
   const session = store.getSession(env.sessionId);
   const path = session?.transcript_path;
   if (!session || !path) {
@@ -265,8 +277,8 @@ export function artifactLink(
   return madeLink(payload, opts);
 }
 
-function linkArtifact(payload: HookPayload, env: HookEnv): void {
-  linkMadeArtifact(env.taskId, payload);
+function linkArtifact(store: Store, payload: HookPayload, env: HookEnv): void {
+  linkMadeArtifact(store, env.taskId, payload);
 }
 
 // Also called by a headless turn for each tool result (agents.ts), which has
@@ -275,6 +287,7 @@ function linkArtifact(payload: HookPayload, env: HookEnv): void {
 // same file or a republish links nothing new and keeps whatever title the
 // link already has: the agent or the owner may have named it better.
 export function linkMadeArtifact(
+  store: Store,
   taskId: number,
   payload: HookPayload,
   opts?: MadeOptions,
@@ -290,7 +303,7 @@ export function linkMadeArtifact(
     taskId,
     EdgeKind.refs,
     made.url,
-    `agent ${store.taskRef(taskId)}`,
+    `agent ${taskRef(taskId)}`,
     made.title,
   );
   return true;
@@ -310,6 +323,7 @@ export interface DoneArgs {
 // for you with its close-out when a reply is owed, otherwise it is done (and
 // stays on the rail until you have read it).
 export function handleDone(
+  store: Store,
   env: HookEnv,
   args: DoneArgs,
   drafts: Drafts = new Drafts(),
@@ -329,10 +343,11 @@ export function handleDone(
           ? "approve_pr"
           : "reply";
   const action = args.reply
-    ? drafts.for(task, { kind, text: args.reply })
+    ? drafts.for(store, task, { kind, text: args.reply })
     : null;
   const ownerSession = session?.started_by === "owner";
-  const closes = !action && !ownerSession && !lastIncomingNeedsReply(task.id);
+  const closes =
+    !action && !ownerSession && !lastIncomingNeedsReply(store, task.id);
 
   store.batch(() => {
     const turn = store.addTurn({
@@ -358,13 +373,13 @@ export function handleDone(
     }
     // Before workFinished: its `finished` event finds the digest there.
     const digest = config
-      ? digestFromDone(config, task, session, {
+      ? digestFromDone(store, config, task, session, {
           ...args.digest,
           summary: args.summary,
         })
       : null;
-    if (digest && config && storySwitch(config, task).on) {
-      storyFromDigest(digest);
+    if (digest && config && storySwitch(store, config, task).on) {
+      storyFromDigest(store, digest);
     }
     if (session) {
       store.updateSession(session.id, {
@@ -372,17 +387,17 @@ export function handleDone(
         commits_read_to: transcriptSize(session) ?? READ_FROM_END,
       });
     }
-    workFinished(env, {
+    workFinished(store, env, {
       summary: args.summary,
       closes,
     });
   });
   return action
-    ? `${store.taskRef(task.id)}: finished; reply waits for the owner's Send`
-    : `${store.taskRef(task.id)}: finished`;
+    ? `${taskRef(task.id)}: finished; reply waits for the owner's Send`
+    : `${taskRef(task.id)}: finished`;
 }
 
-function lastIncomingNeedsReply(taskId: number): boolean {
+function lastIncomingNeedsReply(store: Store, taskId: number): boolean {
   return store
     .messagesForTask(taskId)
     .some((m) => !m.from_me && m.channel !== "owner");

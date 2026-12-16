@@ -16,9 +16,11 @@ import {
   STEPS_OPEN,
   writeStepFile,
 } from "@riker/core/plan";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { Kind } from "@riker/core/types";
 import { pressKeys } from "./support/keys";
+
+let store: Store;
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -36,6 +38,7 @@ test("the Plan tab and the rail show auto-start; p,a toggles it", async () => {
   home = mkdtempSync(join(tmpdir(), "riker-plan-auto-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   const p = store.createProject({
     name: "autoplan",
     tmuxSession: "autoplan",
@@ -43,12 +46,12 @@ test("the Plan tab and the rail show auto-start; p,a toggles it", async () => {
   });
   const make = (title: string) => {
     const t = engine.desk.newTask(title, Kind.coding, "", { projectId: p.id });
-    writeStepFile(p, t.id, BRIEF);
+    writeStepFile(store, p, t.id, BRIEF);
     return t;
   };
   const a = make("Poll issues");
   const b = make("Decide on Linear");
-  const file = planFile(p);
+  const file = planFile(store, p);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(
     file,

@@ -10,11 +10,13 @@ import { Engine } from "../src/engine";
 import { isRunning } from "../src/action-runs";
 import { runMove } from "../src/moves";
 import { type MadeWorktree, type Worktree } from "../src/mux";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import { Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
 import { testSeams, useBrain, useMux } from "./support/seams";
+
+let store: Store;
 
 // wt on pr:N checks out a real repo's feature branch, as a linked worktree
 // Riker may remove. `hold` keeps wt at work until it is released.
@@ -56,7 +58,7 @@ function waitingBrain() {
 }
 
 beforeEach(() => {
-  freshHome({ autostart: false, repos: { "acme/api": "/src/api" } });
+  store = freshHome({ autostart: false, repos: { "acme/api": "/src/api" } });
   checkout = repo();
   mux = new PrMux(checkout);
   useMux(mux);
@@ -71,7 +73,11 @@ beforeEach(() => {
 afterEach(() => setGuideTool(null));
 
 function review() {
-  const engine = new Engine({ seams: testSeams(), config: testConfig() });
+  const engine = new Engine({
+    store,
+    seams: testSeams(),
+    config: testConfig(),
+  });
   const t = engine.desk.newTask("Review acme/api#40", Kind.coding);
   store.updateTask(t.id, {
     repo: "acme/api",
@@ -216,14 +222,14 @@ describe("cancelling a guided review", () => {
     const { engine, task } = review();
     expect(engine.desk.cancelAction(task.id)).toEqual({
       ok: false,
-      text: `${store.taskRef(task.id)}: no action is setting up`,
+      text: `${taskRef(task.id)}: no action is setting up`,
     });
   });
 
   test("an action started by a move is cancelled the same way", async () => {
     const { engine, task } = review();
-    const said = await runMove(engine.desk, "action", {
-      task: store.taskRef(task.id),
+    const said = await runMove(store, engine.desk, "action", {
+      task: taskRef(task.id),
       name: "guide",
     });
     expect(said.result).toContain("started guide");

@@ -3,7 +3,6 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { autoFailed } from "../src/auto-start";
 import type { BrainCall } from "../src/brain";
-import { db } from "../src/db";
 import { Engine } from "../src/engine";
 import { HELD_FOR_START } from "../src/lifecycle";
 import { managerAsker } from "../src/moves";
@@ -15,7 +14,7 @@ import {
   writeStepFile,
 } from "../src/plan";
 import { localDay } from "../src/rail";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import {
   AgentState,
   Kind,
@@ -30,6 +29,8 @@ import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock, TEST_NOW } from "./support/clock";
 import { testSeams, useMux } from "./support/seams";
 
+let store: Store;
+
 frozenClock();
 
 let engine: Engine;
@@ -37,11 +38,11 @@ let fake: FakeMux;
 let calls: BrainCall[];
 
 function setup(maxActiveAgents = 4) {
-  freshHome({ repos: { "acme/api": "/src/api" }, maxActiveAgents });
+  store = freshHome({ repos: { "acme/api": "/src/api" }, maxActiveAgents });
   calls = fakeBrain(() => null);
   fake = new FakeMux();
   useMux(fake);
-  engine = new Engine({ seams: testSeams(), config: testConfig() });
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
 }
 
 beforeEach(() => setup());
@@ -66,7 +67,7 @@ function step(p: ProjectRow, title: string, repo = "acme/api"): TaskRow {
     projectId: p.id,
     repo,
   });
-  writeStepFile(p, t.id, BRIEF);
+  writeStepFile(store, p, t.id, BRIEF);
   return t;
 }
 
@@ -74,7 +75,7 @@ const line = (t: TaskRow, extra = "") =>
   `- [ ] [${t.title}](steps/${t.id}.md)${extra}`;
 
 function plan(p: ProjectRow, ...lines: string[]) {
-  const file = planFile(p);
+  const file = planFile(store, p);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(
     file,
@@ -84,7 +85,7 @@ function plan(p: ProjectRow, ...lines: string[]) {
 
 const startedBy = (t: TaskRow) =>
   (
-    db()
+    store.db
       .query(
         "SELECT detail FROM task_events WHERE task_id = ? AND kind = 'started'",
       )
@@ -137,7 +138,7 @@ describe("the engine starts the next ready step", () => {
     expect(fake.windows).toHaveLength(1);
     expect(startedBy(b)).toEqual(["auto"]);
     expect(triggers(manager.id).at(-1)).toBe(
-      `Started ${store.taskRef(b.id)} (File issues) by itself: ${store.taskRef(a.id)} done, nothing blocks it, its brief has what, where and why. Next hold: Decide on Linear. p,a turns auto-start off.`,
+      `Started ${taskRef(b.id)} (File issues) by itself: ${taskRef(a.id)} done, nothing blocks it, its brief has what, where and why. Next hold: Decide on Linear. p,a turns auto-start off.`,
     );
 
     // Nothing moved since: no second check, no second start.
@@ -169,9 +170,9 @@ describe("the engine starts the next ready step", () => {
     engine.desk.setAutoStart(p.id, true);
 
     expect(await tick()).toEqual([]);
-    expect(autoFailed(a.id)).toBe("it needs a path");
+    expect(autoFailed(store, a.id)).toBe("it needs a path");
     expect(triggers(manager.id).at(-1)).toBe(
-      `Could not start ${store.taskRef(a.id)} (Poll issues) by itself: it needs a path. It is skipped until the owner starts it.`,
+      `Could not start ${taskRef(a.id)} (Poll issues) by itself: it needs a path. It is skipped until the owner starts it.`,
     );
     expect(await tick()).toEqual([b.id]);
 
@@ -180,7 +181,7 @@ describe("the engine starts the next ready step", () => {
     expect((await engine.desk.startAgent(a.id, { branch: "poll" })).type).toBe(
       "started",
     );
-    expect(autoFailed(a.id)).toBeNull();
+    expect(autoFailed(store, a.id)).toBeNull();
     expect(startedBy(a)).toEqual(["owner"]);
   });
 

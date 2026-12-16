@@ -11,8 +11,10 @@ import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { RAIL_WIDTH } from "../src/components/rail-row-shell";
 import { installFixture } from "@riker/fixtures/demo";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { Kind } from "@riker/core/types";
+
+let store: Store;
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -27,6 +29,7 @@ async function boot() {
   home = mkdtempSync(join(tmpdir(), "riker-rail-scroll-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   const setup = await testRender(() => <App engine={engine} />, {
     width: 140,
     height: 24,

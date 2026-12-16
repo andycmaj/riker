@@ -5,7 +5,7 @@
 // and the row is kept for the tasks, turns and edges that read it.
 
 import type { RikerConfig } from "./config";
-import * as store from "./store";
+import type { Store } from "./store";
 import {
   Channel,
   HELD,
@@ -326,7 +326,7 @@ export function shownBody(body: string, revealed: boolean): string {
 
 // The shown rows and the archived ones, each folded on its own: an
 // archived message never folds under a shown one, or into its read state.
-export function inboxRows(): InboxRow[] {
+export function inboxRows(store: Store): InboxRow[] {
   const ideas = store.allIdeas();
   return [
     ...buildInbox(
@@ -340,7 +340,7 @@ export function inboxRows(): InboxRow[] {
   ];
 }
 
-export function inboxCount(): number {
+export function inboxCount(store: Store): number {
   return (
     store.openIdeas().filter((i) => i.archived_at === null).length +
     store.unplacedMessages()
@@ -352,6 +352,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // Archives every row older than config inbox.expireDays, linked to a task
 // or not: the engine's sweep, at start and on a timer.
 export function expireInbox(
+  store: Store,
   config: RikerConfig,
   now = new Date(),
 ): { messages: number; ideas: number } {
@@ -369,7 +370,7 @@ export interface InboxRun {
 }
 
 // Newest run first.
-export function inboxRuns(messageId: number): InboxRun[] {
+export function inboxRuns(store: Store, messageId: number): InboxRun[] {
   return store
     .triageRunsFor(messageId)
     .map((run) => ({ run, steps: store.triageSteps(run.id) }));

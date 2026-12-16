@@ -17,11 +17,13 @@ import { paths } from "../src/paths";
 import type { PrHead, ReviewSource } from "../src/plugins";
 import { syncPrHead, type HeadInput } from "../src/pr-head";
 import { EdgeKind } from "../src/edges";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import { Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
 import { testSeams, useBrain, useMux } from "./support/seams";
+
+let store: Store;
 
 const pr = {
   repo: "acme/api",
@@ -285,7 +287,7 @@ describe("the guide on a PR pushed to since its worktree was made", () => {
   let w: ReturnType<typeof world>;
 
   beforeEach(() => {
-    freshHome({ autostart: false });
+    store = freshHome({ autostart: false });
     useMux(new FakeMux());
     w = world();
     prompts = [];
@@ -309,6 +311,7 @@ describe("the guide on a PR pushed to since its worktree was made", () => {
       ...(head ? { head } : {}),
     };
     const engine = new Engine({
+      store,
       seams: testSeams(),
       config: testConfig(),
       plugins: [{ name: "gh", reviews: source }],

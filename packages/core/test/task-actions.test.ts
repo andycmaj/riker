@@ -15,7 +15,7 @@ import { DEFAULT_CONFIG, mergeConfig } from "../src/config";
 import { Engine } from "../src/engine";
 import { sessionStarted, workFinished } from "../src/lifecycle";
 import { runMove } from "../src/moves";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import {
   actionBase,
   actionsFor,
@@ -47,13 +47,15 @@ import { FakeMux } from "./support/fake-mux";
 import { config, freshHome, prStatusOf, testConfig } from "./support/helpers";
 import { testSeams, useBrain, useMux } from "./support/seams";
 
+let store: Store;
+
 let engine: Engine;
 let mux: FakeMux;
 let calls: BrainCall[];
 let answer: (call: BrainCall) => Partial<BrainResult>;
 
 beforeEach(() => {
-  freshHome({ autostart: false });
+  store = freshHome({ autostart: false });
   calls = [];
   answer = () => ({ text: "**Goal**: fix it.\n**Done**: fixed." });
   useBrain(async (call): Promise<BrainResult> => {
@@ -69,7 +71,7 @@ beforeEach(() => {
   });
   mux = new FakeMux();
   useMux(mux);
-  engine = new Engine({ seams: testSeams(), config: testConfig() });
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
 });
 
 function task(kind: Kind = Kind.coding, patch: Partial<TaskRow> = {}): TaskRow {
@@ -123,10 +125,10 @@ describe("the registry", () => {
 describe("which rows an action applies to", () => {
   test("work, not Home", () => {
     const home = store.homeTask();
-    expect(actionsFor(config(), task()).map((a) => a.name)).toContain(
+    expect(actionsFor(store, config(), task()).map((a) => a.name)).toContain(
       "summarize",
     );
-    expect(actionsFor(config(), home)).toEqual([]);
+    expect(actionsFor(store, config(), home)).toEqual([]);
   });
 
   test("kinds and needs say why not", () => {
@@ -139,15 +141,16 @@ describe("which rows an action applies to", () => {
       },
     });
     const review = registeredActions(c).find((a) => a.name === "review")!;
-    expect(whyNot(review, task(Kind.general))).toContain("coding");
-    expect(whyNot(review, task())).toContain("worktree");
+    expect(whyNot(store, review, task(Kind.general))).toContain("coding");
+    expect(whyNot(store, review, task())).toContain("worktree");
     expect(
-      whyNot(review, task(Kind.coding, { worktree: tmpdir() })),
+      whyNot(store, review, task(Kind.coding, { worktree: tmpdir() })),
     ).toBeNull();
   });
 
   test("quiz: coding work with a checkout", () => {
-    const names = (t: TaskRow) => actionsFor(config(), t).map((a) => a.name);
+    const names = (t: TaskRow) =>
+      actionsFor(store, config(), t).map((a) => a.name);
     expect(names(task(Kind.general))).not.toContain("quiz");
     expect(names(task())).not.toContain("quiz");
     expect(names(task(Kind.coding, { worktree: tmpdir() }))).toContain("quiz");
@@ -157,14 +160,18 @@ describe("which rows an action applies to", () => {
 describe("args", () => {
   test("the task fills the template", () => {
     const t = task(Kind.coding, { worktree: "/w/riker", branch: "fix-build" });
-    const ref = store.taskRef(t.id);
+    const ref = taskRef(t.id);
     expect(
-      fillArgs("{ref} {title} {worktree} {branch} {base} {pr} {other}", t),
+      fillArgs(
+        store,
+        "{ref} {title} {worktree} {branch} {base} {pr} {other}",
+        t,
+      ),
     ).toBe(`${ref} Fix the build /w/riker fix-build main none {other}`);
     const summarize = registeredActions(config()).find(
       (a) => a.name === "summarize",
     )!;
-    expect(invocation(summarize, t)).toStartWith(
+    expect(invocation(store, summarize, t)).toStartWith(
       `/riker:summarize task ${ref}`,
     );
   });
@@ -195,30 +202,30 @@ describe("the base an action is taken against", () => {
   test("a PR stacked on another's branch is taken against that branch", () => {
     const t = task(Kind.coding, { url: PR });
     prStatus(t.id, { base: "stack-2-parser" });
-    expect(actionBase(t)).toBe("stack-2-parser");
-    expect(fillArgs("{base}", t)).toBe("stack-2-parser");
+    expect(actionBase(store, t)).toBe("stack-2-parser");
+    expect(fillArgs(store, "{base}", t)).toBe("stack-2-parser");
   });
 
   test("a PR into main is main, and a task with no PR is main", () => {
     const t = task(Kind.coding, { url: PR });
     prStatus(t.id, { base: "main" });
-    expect(actionBase(t)).toBe("main");
-    expect(actionBase(task())).toBe("main");
+    expect(actionBase(store, t)).toBe("main");
+    expect(actionBase(store, task())).toBe("main");
   });
 
   test("a PR not read yet, or whose read failed before it said a base, is main", () => {
     const t = task(Kind.coding, { url: PR });
-    expect(actionBase(t)).toBe("main");
+    expect(actionBase(store, t)).toBe("main");
     prStatus(t.id, { base: null, error: "HTTP 502" });
-    expect(actionBase(t)).toBe("main");
+    expect(actionBase(store, t)).toBe("main");
   });
 
   test("a read that failed keeps the base the one before it said", () => {
     const t = task(Kind.coding, { url: PR });
     prStatus(t.id, { base: "stack-2-parser" });
     store.markPrStale("github:acme/ledger#230", "HTTP 502");
-    expect(prStatusOf(t.id)!.error).toBe("HTTP 502");
-    expect(actionBase(t)).toBe("stack-2-parser");
+    expect(prStatusOf(store, t.id)!.error).toBe("HTTP 502");
+    expect(actionBase(store, t)).toBe("stack-2-parser");
   });
 
   test("a read about another PR than the task's now says nothing", () => {
@@ -228,7 +235,7 @@ describe("the base an action is taken against", () => {
       number: 199,
       base: "old-parent",
     });
-    expect(actionBase(t)).toBe("main");
+    expect(actionBase(store, t)).toBe("main");
   });
 });
 
@@ -297,7 +304,7 @@ describe("running one", () => {
   test("fork: resumes a copy of the agent's session in its folder", async () => {
     const t = task();
     const cwd = mkdtempSync(join(tmpdir(), "riker-wt-"));
-    sessionStarted({
+    sessionStarted(store, {
       id: "sess-1",
       taskId: t.id,
       kind: SessionKind.tmux,
@@ -349,7 +356,7 @@ describe("running one", () => {
   test("output file: the answer is also under What it made", async () => {
     const c = withActions({ summarize: { output: "file" } });
     const source = { ...testConfig(), get: () => c };
-    const e = new Engine({ seams: testSeams(), config: source });
+    const e = new Engine({ store, seams: testSeams(), config: source });
     const t = task(Kind.general);
     const started = e.desk.runAction(t.id, "summarize");
     if ("error" in started) {
@@ -440,6 +447,7 @@ describe("a pane action (quiz)", () => {
     try {
       const c = withActions({ quiz: { skill: "quiz-me" } });
       const e = new Engine({
+        store,
         seams: testSeams(),
         config: { ...testConfig(), get: () => c },
       });
@@ -469,6 +477,7 @@ describe("a bare user skill, headless", () => {
     try {
       const c = withActions({ recap: { skill: "recap", via: "headless" } });
       const e = new Engine({
+        store,
         seams: testSeams(),
         config: { ...testConfig(), get: () => c },
       });
@@ -493,6 +502,7 @@ describe("a bare user skill, headless", () => {
     try {
       const c = withActions({ pusher: { skill: "pusher", via: "headless" } });
       const e = new Engine({
+        store,
         seams: testSeams(),
         config: { ...testConfig(), get: () => c },
       });
@@ -507,10 +517,10 @@ describe("a bare user skill, headless", () => {
 describe("as a move", () => {
   test("starts it and answers at once; without a name, lists them", async () => {
     const t = task(Kind.general);
-    const ref = store.taskRef(t.id);
-    const list = await runMove(engine.desk, "action", { task: ref });
+    const ref = taskRef(t.id);
+    const list = await runMove(store, engine.desk, "action", { task: ref });
     expect(list.result).toContain("summarize (Summarize the work so far)");
-    const run = await runMove(engine.desk, "action", {
+    const run = await runMove(store, engine.desk, "action", {
       task: ref,
       name: "summarize",
     });
@@ -525,14 +535,15 @@ describe("as a move", () => {
     const t = task(Kind.coding, {
       worktree: mkdtempSync(join(tmpdir(), "riker-wt-")),
     });
-    const ref = store.taskRef(t.id);
-    const quiz = await runMove(engine.desk, "action", {
+    const ref = taskRef(t.id);
+    const quiz = await runMove(store, engine.desk, "action", {
       task: ref,
       name: "quiz",
     });
     expect(quiz.ok).toBe(false);
     expect(quiz.result).toContain("needs the TUI");
     const agent = await runMove(
+      store,
       engine.desk,
       "action",
       { task: ref, name: "summarize" },
@@ -589,8 +600,8 @@ describe("reading an answer again", () => {
     const t = task(Kind.coding, {
       worktree: mkdtempSync(join(tmpdir(), "riker-wt-")),
     });
-    const run = await runMove(engine.desk, "action", {
-      task: store.taskRef(t.id),
+    const run = await runMove(store, engine.desk, "action", {
+      task: taskRef(t.id),
       name: "summarize",
     });
     expect(run.result).toContain("Read");
@@ -601,6 +612,7 @@ describe("triggers", () => {
   function engineWith(actions: Record<string, unknown>) {
     const c = withActions(actions);
     return new Engine({
+      store,
       seams: testSeams(),
       config: { ...testConfig(), get: () => c },
     });
@@ -731,7 +743,7 @@ describe("triggers", () => {
     });
     e.fireEventActions();
     const t = task(Kind.general);
-    sessionStarted({
+    sessionStarted(store, {
       id: "s-ready",
       taskId: t.id,
       kind: SessionKind.tmux,
@@ -739,6 +751,7 @@ describe("triggers", () => {
       startedBy: "owner",
     });
     workFinished(
+      store,
       { taskId: t.id, sessionId: "s-ready" },
       { summary: "did it", closes: false },
     );
@@ -770,6 +783,7 @@ describe("triggers", () => {
     const quiz = registeredActions(c).find((a) => a.name === "quiz")!;
     expect(quiz.on!.map((t) => t.event)).toEqual(["triaged"]);
     const e = new Engine({
+      store,
       seams: testSeams(),
       config: { ...testConfig(), get: () => c },
     });

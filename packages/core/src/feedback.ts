@@ -3,7 +3,7 @@
 // ever nudges it, one press at a time, never pastes it in.
 
 import { toolsCommand } from "./self";
-import * as store from "./store";
+import { type Store, type ReviewRow, taskRef } from "./store";
 import { EdgeKind, ROUTING } from "./edges";
 import { reviewWord } from "./reviews";
 import { parseSubject, SubjectType } from "./subjects";
@@ -19,6 +19,7 @@ export function parsePrUrl(
 // A PR the task works on, beside any it had: refused, with its holder, when
 // another open task holds it.
 export function linkPr(
+  store: Store,
   taskId: number,
   url: string,
 ): { key: string } | { heldBy: TaskRow } | null {
@@ -45,7 +46,7 @@ const cursorKey = (taskId: number) => `feedback.${taskId}`;
 // holds or follows counts from its start; where it came from only from
 // when its first agent started, since the agent's brief already holds the
 // ask. Messages match by their thread's Subject, however GitHub cased it.
-export function unreadFeedback(taskId: number): MessageRow[] {
+export function unreadFeedback(store: Store, taskId: number): MessageRow[] {
   const task = store.getTask(taskId);
   if (!task) {
     return [];
@@ -75,7 +76,11 @@ export function unreadFeedback(taskId: number): MessageRow[] {
   return out.sort((a, b) => a.received_at.localeCompare(b.received_at));
 }
 
-export function markFeedbackRead(taskId: number, messages: MessageRow[]): void {
+export function markFeedbackRead(
+  store: Store,
+  taskId: number,
+  messages: MessageRow[],
+): void {
   const last = Math.max(0, ...messages.map((m) => m.id));
   if (last) {
     store.kvSet(cursorKey(taskId), String(last));
@@ -99,7 +104,7 @@ export function formatFeedback(messages: MessageRow[]): string {
 // still open, so the agent need not open GitHub to read them.
 const reviewsCursorKey = (taskId: number) => `feedback.reviews.${taskId}`;
 
-export function unreadReviews(taskId: number): store.ReviewRow[] {
+export function unreadReviews(store: Store, taskId: number): ReviewRow[] {
   const after = store.kvGet(reviewsCursorKey(taskId)) ?? "";
   return store
     .edgesOfTask(taskId, [EdgeKind.worksOn])
@@ -108,14 +113,18 @@ export function unreadReviews(taskId: number): store.ReviewRow[] {
     .sort((a, b) => a.meta.submittedAt.localeCompare(b.meta.submittedAt));
 }
 
-export function markReviewsRead(taskId: number, reviews: store.ReviewRow[]) {
+export function markReviewsRead(
+  store: Store,
+  taskId: number,
+  reviews: ReviewRow[],
+) {
   const last = reviews.at(-1)?.meta.submittedAt;
   if (last) {
     store.kvSet(reviewsCursorKey(taskId), last);
   }
 }
 
-export function formatReviews(reviews: store.ReviewRow[]): string {
+export function formatReviews(reviews: ReviewRow[]): string {
   return reviews
     .map((r) => {
       const open = r.meta.threads.filter((t) => !t.resolved);
@@ -134,9 +143,9 @@ export function formatReviews(reviews: store.ReviewRow[]): string {
     .join("\n\n");
 }
 
-export function nudgeText(taskId: number): string {
-  const n = unreadFeedback(taskId).length;
+export function nudgeText(store: Store, taskId: number): string {
+  const n = unreadFeedback(store, taskId).length;
   const what =
     n === 1 ? "1 new comment" : n > 1 ? `${n} new comments` : "New feedback";
-  return `${what} on ${store.taskRef(taskId)} (reviews/CI). Read it with: ${toolsCommand("feedback")}`;
+  return `${what} on ${taskRef(taskId)} (reviews/CI). Read it with: ${toolsCommand("feedback")}`;
 }

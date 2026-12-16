@@ -9,6 +9,7 @@
 
 import { claudeBrain } from "@riker/core/brain";
 import { loadConfig } from "@riker/core/config";
+import { openHomeDb } from "@riker/core/db";
 import * as store from "@riker/core/store";
 import { TaskStatus } from "@riker/core/types";
 import { ClaudeMcpTransport } from "../src/claude-mcp";
@@ -24,6 +25,7 @@ if (!(hours > 0)) {
   process.exit(2);
 }
 
+openHomeDb();
 const config = loadConfig();
 const slack = slackConfig.of(config);
 const token = slackToken(config);

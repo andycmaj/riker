@@ -15,6 +15,7 @@ import {
   Sender,
   StraySource,
 } from "../../src/engine-layer";
+import { db } from "../../src/db";
 import type { EngineOptions } from "../../src/engine";
 import type { Mux as MuxImpl } from "../../src/mux";
 import { TEST_NOW } from "./clock";
@@ -40,7 +41,7 @@ export function engineTest(
     Layer.provide(
       Layer.mergeAll(
         Config.layer(testConfig()),
-        Db.live,
+        Db.layer(db()),
         Brain.live,
         Mux.layer(mux),
         Sender.live,

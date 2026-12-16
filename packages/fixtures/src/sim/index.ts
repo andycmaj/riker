@@ -17,7 +17,7 @@ import {
 } from "@riker/core/brain";
 import { DEFAULT_CONFIG, fixedConfig } from "@riker/core/config";
 import { markNoticesSeen } from "@riker/core/notices";
-import { openDb, useDb } from "@riker/core/db";
+import { openDb, bindDb } from "@riker/core/db";
 import { ensureDocs } from "@riker/core/docs";
 import { Engine } from "@riker/core/engine";
 import { configureLog, logger } from "@riker/core/log";
@@ -163,7 +163,7 @@ export function installSim(opts: SimOptions): {
     );
   }
   useDemoHome(demoHome(process.env, "riker-sim-"));
-  useDb(openDb());
+  bindDb(openDb());
   ensureDocs();
   markNoticesSeen();
   const file = statePath(paths.home());

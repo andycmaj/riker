@@ -627,7 +627,11 @@ Tests live beside their package (`packages/<name>/test/`).
   with `--plugin-dir` and its hooks off. A skill's `allowed-tools` join the
   allow list once it runs, so a plugin whose skills ask for more than its
   capability grants is not loaded. Coding agents load the user's settings and
-  have every enabled plugin already. No role gets `gh api` (a prefix rule
+  have every enabled plugin already. A role can also take a writing style
+  (`capabilities.styles`, `core/styles.ts`): a Claude Code output style
+  (`plugin:style` or a .md path), its file's text laid at the end of the
+  role's system prompt, since headless calls skip the user's `outputStyle`
+  and run no plugin hooks. No role gets `gh api` (a prefix rule
   cannot keep `-X POST` off it): agents read GitHub with `riker-tools
   gh-get <path>`, always a GET. Writes are dropped (`WRITE_VERB`) except
   `docs.write`'s own Claude Docs writes and `notion.write`'s Notion page and

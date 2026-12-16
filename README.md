@@ -402,6 +402,27 @@ comment writes, only on the Notion connector (an override can narrow them or
 add `notion-update-comment`); neither can add another write. The mapping
 lives in `packages/core/src/capabilities.ts`.
 
+`capabilities.styles` gives a role a writing style. Coding agents load your
+own Claude Code settings, so they already use your `outputStyle`. Headless
+agents skip those settings, and a plugin loaded there runs no hooks. A style
+names a Claude Code output style: `plugin:style`, a bare plugin name when the
+plugin brings one style, or an absolute path to a `.md` file. Riker reads that
+file and puts its text at the end of the role's system prompt. Each role takes
+its own style, and a role with none keeps its prompt as it is. So to give the
+Assistant and the project managers the simple-english plugin's style:
+
+```json
+"capabilities": {
+  "styles": {
+    "assistant": "simple-english:simple-english",
+    "manager": "simple-english:simple-english"
+  }
+}
+```
+
+A style that is not installed is logged in `riker.log` and changes nothing.
+The skills a role may run stay in `capabilities.grants`, as above.
+
 ### Task actions
 
 An action is a skill Riker runs on one task, at your word: `a a` on a row picks

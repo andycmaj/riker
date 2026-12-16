@@ -80,7 +80,12 @@ other way (a new package gets a line in its `ALLOWED`).
   keymap, palette) and `cli.ts`, the `riker` argv parser.
 - **`@riker/cli`**: what a shell runs. `src/riker.ts` is the one entry (`bun
   run demo|sim`, the dev launcher, the compiled binary; `riker tools ...` is
-  riker-tools) and `src/riker-tools.ts`; `script/riker.ts` is the dev launcher
+  riker-tools) and `src/riker-tools.ts`, riker-tools' entry, whose commands
+  are `src/tools.ts`: each leaf made with `tool()`, which asks for an
+  example, each arg with its description, and `src/help.ts` renders every
+  page (a move's from its registry entry) from them;
+  `packages/cli/test/help.test.ts` fails on a command, move or arg without
+  help. `script/riker.ts` is the dev launcher
   (`bun dev`: runs from anywhere, restarts on `RESTART_CODE`) and
   `script/compile.ts` builds `dist/riker` (`--all`: `dist/riker-<os>-<arch>`
   for macOS and Linux on arm64 and x64). A compiled binary cannot hand
@@ -444,8 +449,11 @@ Tests live beside their package (`packages/<name>/test/`).
   `review_closed` move, where only a Post to GitHub closes the task. Riker's
   guide never runs for it.
 - **Other processes ask for moves through `core/moves.ts`.** One registry
-  (verb, args, help, run) feeds `riker-tools move <verb>`, the Assistant's
-  prompt and the engine's dispatch, which runs each on the desk. riker-tools
+  (verb, args, help, example, run) feeds `riker-tools move <verb>` and its
+  `--help`, the Assistant's prompt and the engine's dispatch, which runs each
+  on the desk. An arg's `values` are all it takes (`runMove` refuses others)
+  and its `default` what the move uses without it; help and the prompt read
+  both through `argText`. riker-tools
   inserts a `moves` row and waits; the engine claims it on `data_version`,
   runs it, and writes one line back. A new verb goes in the registry, nowhere
   else. A move that would open a dialog answers `needs ...` in words instead.

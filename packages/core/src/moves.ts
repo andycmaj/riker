@@ -64,6 +64,11 @@ export class MoveError extends Error {}
 export interface MoveArg {
   help: string;
   required?: boolean;
+  // The only values it takes, compared without case; runMove refuses any
+  // other, so help never names a value the move would not take.
+  values?: readonly string[];
+  // What the move uses when it is not given.
+  default?: string;
   // riker-tools reads this arg as a path (- for stdin) into the arg named
   // here, so long text, quotes and $ never ride the shell.
   fileInto?: string;
@@ -73,6 +78,8 @@ export interface MoveArg {
 
 export interface MoveSpec {
   help: string;
+  // One call's words after `move <verb>`, as help shows it.
+  example: string;
   // Acts on one task, named by the `task` arg (RIKER-0012).
   task: boolean;
   // The arg riker-tools takes without a flag (after the task, when the move
@@ -89,6 +96,41 @@ export interface MoveSpec {
 }
 
 const PRIORITIES = ["urgent", "important", "regular"] as const;
+const YES_NO = ["yes", "no"] as const;
+const SWITCHES = Object.values(SwitchValue);
+
+// An arg's help with the values it takes and its default, as every reader
+// (riker-tools help, the Assistant's prompt) says it.
+export function argText(arg: MoveArg): string {
+  const notes = [
+    ...(arg.values ? [`one of: ${arg.values.join(" | ")}`] : []),
+    ...(arg.default === undefined ? [] : [`default: ${arg.default}`]),
+  ];
+  return notes.length ? `${arg.help} (${notes.join("; ")})` : arg.help;
+}
+
+// The first sentence of a move's help: its line in a list of moves.
+export function moveSummary(spec: MoveSpec): string {
+  const end = spec.help.indexOf(". ");
+  return end < 0 ? spec.help : spec.help.slice(0, end);
+}
+
+// What is wrong when an arg is given a value it does not take, or null.
+export function badValue(
+  spec: MoveSpec,
+  args: Record<string, string>,
+): string | null {
+  for (const [name, arg] of Object.entries(spec.args)) {
+    const given = args[name]?.trim();
+    if (!arg.values || !given) {
+      continue;
+    }
+    if (!arg.values.some((v) => v.toLowerCase() === given.toLowerCase())) {
+      return `--${name} takes ${arg.values.join(" | ")}: got ${args[name]}`;
+    }
+  }
+  return null;
+}
 
 function ref(task: TaskRow | null): string {
   return task ? store.taskRef(task.id) : "";
@@ -447,7 +489,8 @@ export function extraPositionals(
 
 export const MOVES: Record<string, MoveSpec> = {
   done: {
-    help: "Mark the task done",
+    help: "Mark the task done. Its answer names what is not merged yet, if its PR or branch says so; reopen undoes it",
+    example: "RIKER-0012",
     task: true,
     args: {},
     // The owner's d asks first when the work is not merged; the Assistant
@@ -467,6 +510,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   remind: {
     help: "Put the task away until a day: days from now (1 = tomorrow)",
+    example: "RIKER-0012 --days 3",
     task: true,
     args: { days: { help: "days from now", required: true } },
     run(desk, task, args) {
@@ -476,6 +520,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   followup: {
     help: "Wake the task's agent at a time, once, with what to do then (check a PR again tomorrow and report)",
+    example: 'RIKER-0012 --in 1d --note "check the PR\'s checks and report"',
     task: true,
     args: {
       in: { help: "how long from now: 30m, 3h, 1d, 2w" },
@@ -497,6 +542,8 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   schedule: {
     help: 'Wake a task on a rule, every time it comes round: daily, weekdays or day names, and a time ("weekdays 09:00", "mon,thu 14:30"). --task puts it on a task; --brief makes a task for it',
+    example:
+      '"weekdays 09:00" --task RIKER-0012 --note "read the overnight alerts"',
     task: false,
     positional: "rule",
     args: {
@@ -551,6 +598,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   unschedule: {
     help: "Cancel the task's follow-ups and schedules, or one (--timer T3)",
+    example: "RIKER-0012 --timer T3",
     task: true,
     args: { timer: { help: "the one to cancel (T3); default all of them" } },
     run(desk, task, args) {
@@ -569,6 +617,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   start: {
     help: "Start (or continue) the task's agent",
+    example: "RIKER-0012 --repo acme/app --branch pr:42",
     task: true,
     args: {
       note: { help: "a note for the agent" },
@@ -576,15 +625,20 @@ export const MOVES: Record<string, MoveSpec> = {
       path: { help: "coding: where that repo is checked out" },
       clone: {
         help: "coding: yes = gh repo clone it into the first repo root",
+        values: YES_NO,
       },
       rename: {
         help: "coding: the repo's real owner/repo, when its checkout's remote names another",
       },
       anyway: {
         help: "coding: yes = use the checkout though its remote names another repo",
+        values: YES_NO,
       },
       branch: { help: "coding: the branch (new, existing, or pr:N)" },
-      scratch: { help: "coding: yes = a scratch folder, no worktree" },
+      scratch: {
+        help: "coding: yes = a scratch folder, no worktree",
+        values: YES_NO,
+      },
     },
     run(desk, task, args) {
       return start(desk, task!, args);
@@ -592,6 +646,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   stop: {
     help: "Stop the task's agent and save",
+    example: "RIKER-0012",
     task: true,
     args: {},
     async run(desk, task) {
@@ -601,6 +656,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   redraft: {
     help: "Ask the task's agent for a different draft",
+    example: 'RIKER-0012 --instruction "shorter, and no apology"',
     task: true,
     args: { instruction: { help: "what to change", required: true } },
     run(desk, task, args) {
@@ -610,6 +666,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   ignore: {
     help: "Ignore: not work. Dropped (done if its agent worked on it); its messages filed as FYI. reopen undoes it",
+    example: 'RIKER-0012 --why "a bot\'s weekly digest"',
     task: true,
     args: { why: { help: "why to ignore it, said on the task" } },
     async run(desk, task, args) {
@@ -619,6 +676,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   reopen: {
     help: "Open a done or dropped task again; its agent does not start",
+    example: "RIKER-0012",
     task: true,
     args: {},
     run(desk, task) {
@@ -627,6 +685,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   noise: {
     help: "Teach triage a noise pattern: matching messages are filed as FYI with no model call",
+    example: '"dependency bumps" --author dependabot --channel github',
     task: false,
     positional: "reason",
     args: {
@@ -637,7 +696,7 @@ export const MOVES: Record<string, MoveSpec> = {
       author: { help: "regex on the sender" },
       title: { help: "regex on the thread title" },
       body: { help: "regex on the message" },
-      channel: { help: "github | slack" },
+      channel: { help: "only messages from here", values: ["github", "slack"] },
       github_reason: { help: "GitHub notification reasons, comma separated" },
     },
     run(desk, _task, args) {
@@ -657,8 +716,15 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   priority: {
     help: "Set the task's priority",
+    example: "RIKER-0012 --level urgent",
     task: true,
-    args: { level: { help: PRIORITIES.join(" | "), required: true } },
+    args: {
+      level: {
+        help: "how much it matters",
+        values: PRIORITIES,
+        required: true,
+      },
+    },
     run(desk, task, args) {
       const level = PRIORITIES.find((p) => p === args.level);
       if (!level) {
@@ -672,6 +738,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   tell: {
     help: "Type a line into the task's chat for its agent",
+    example: 'RIKER-0012 --text "rebase on main first"',
     task: true,
     args: { text: { help: "the line", required: true } },
     async run(desk, task, args) {
@@ -682,11 +749,17 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   new: {
     help: "Make a task. Say what is to be done in brief; it is the new task's agent's starting point",
+    example:
+      '"Fix the flaky login test" --kind coding --repo acme/app --brief "login.test.ts fails one run in ten; find why and fix it"',
     task: false,
     positional: "title",
     args: {
       title: { help: "a short title", required: true },
-      kind: { help: `${KINDS.join(" | ")} (default general)` },
+      kind: {
+        help: "what kind of work it is",
+        values: KINDS,
+        default: Kind.general,
+      },
       brief: { help: "what is to be done, with what the agent needs to know" },
       file: {
         help: "or the brief in a file you wrote in Riker's drafts/docs folder",
@@ -773,6 +846,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   retitle: {
     help: "Give the task a new title",
+    example: 'RIKER-0012 --title "Poll issues every minute"',
     task: true,
     args: { title: { help: "the new title", required: true } },
     run(desk, task, args) {
@@ -782,6 +856,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   action: {
     help: "Run a task action (a skill on the task: summarize, guide, ...); its answer lands on the task. Without --name, lists the ones that apply",
+    example: "RIKER-0012 summarize",
     task: true,
     positional: "name",
     args: { name: { help: "the action's name" } },
@@ -820,6 +895,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   review: {
     help: "Make a Code Review task for a pull request, from the task it came up on (the owner's own PR too: its notes go to the task that works on it)",
+    example: "https://github.com/acme/app/pull/42 --from RIKER-0012",
     task: false,
     positional: "url",
     args: {
@@ -842,6 +918,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   review_closed: {
     help: "A review task's agent hands Riker what `plannotator review --json` printed when the owner closed it: a Post to GitHub closes the task, anything else leaves it open",
+    example: "RIKER-0012 --file review.json",
     task: true,
     args: {
       output: { help: "the --json record plannotator printed", required: true },
@@ -857,6 +934,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   brief: {
     help: "Rewrite the task's brief, before its agent starts (after, tell it). A plan step's brief is its file, rewritten at any time: its running agent hears",
+    example: "RIKER-0012 --file brief.md",
     task: true,
     args: {
       text: { help: "the whole new brief" },
@@ -894,8 +972,15 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   kind: {
     help: "Change what kind of work the task is",
+    example: "RIKER-0012 --kind coding",
     task: true,
-    args: { kind: { help: KINDS.join(" | "), required: true } },
+    args: {
+      kind: {
+        help: "what kind of work it is now",
+        values: KINDS,
+        required: true,
+      },
+    },
     run(desk, task, args) {
       const kind = kindNamed(args.kind);
       desk.setKind(task!.id, kind);
@@ -904,6 +989,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   project: {
     help: "Move the task into a project (a running agent's window moves too)",
+    example: "RIKER-0012 --project web",
     task: true,
     args: { project: { help: "the project's name", required: true } },
     async run(desk, task, args) {
@@ -914,6 +1000,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   wait_on: {
     help: "Mark the task waiting on someone (empty: no longer waiting)",
+    example: 'RIKER-0012 --who "Sam, for the API key"',
     task: true,
     args: { who: { help: "who it waits on" } },
     run(desk, task, args) {
@@ -932,6 +1019,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   block_on: {
     help: "Mark the task blocked by another task; it hears when that one is done",
+    example: "RIKER-0012 --on RIKER-0011",
     task: true,
     args: {
       on: { help: "the task it waits for (RIKER-0000)", required: true },
@@ -949,6 +1037,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   unblock: {
     help: "No longer blocked by a task (no --on: by any)",
+    example: "RIKER-0012 --on RIKER-0011",
     task: true,
     args: { on: { help: "the task it waited for (RIKER-0000)" } },
     run(desk, task, args) {
@@ -960,8 +1049,9 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   win: {
     help: "Pin the task as one of today's Wins (at most 5); --off yes unpins it",
+    example: "RIKER-0012",
     task: true,
-    args: { off: { help: "yes: unpin it" } },
+    args: { off: { help: "yes: unpin it instead", values: YES_NO } },
     run(desk, task, args) {
       const said = desk.setWin(task!.id, args.off?.trim() !== "yes");
       if (!said.ok) {
@@ -972,20 +1062,28 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   story: {
     help: "Turn the task's story (its state of play, kept from each finished session) on, off, or back to its project's default",
+    example: "RIKER-0012 on",
     task: true,
     positional: "to",
-    args: { to: { help: "on | off | default", required: true } },
+    args: {
+      to: {
+        help: "on, off, or back to the default",
+        values: SWITCHES,
+        required: true,
+      },
+    },
     run(desk, task, args) {
       return desk.setStory(task!.id, switchValue(args.to));
     },
   },
   pin: {
     help: "Pin a line (a goal, a next step) to the task's story: every later version keeps it; --off yes takes it off",
+    example: 'RIKER-0012 "Goal: the poller ships this week"',
     task: true,
     positional: "line",
     args: {
       line: { help: "the line, as it should read", required: true },
-      off: { help: "yes: take that line off" },
+      off: { help: "yes: take that line off", values: YES_NO },
     },
     run(desk, task, args) {
       return desk.pinStory(task!.id, args.line, args.off?.trim() === "yes");
@@ -993,6 +1091,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   story_undo: {
     help: "Make the story's version before the current one current again (a bad write-up); pins stay",
+    example: "RIKER-0012",
     task: true,
     args: {},
     run(desk, task) {
@@ -1001,6 +1100,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   link: {
     help: "Attach a URL to the task: a doc or ticket it refs, a thread it follows (its replies come here), a PR it works on or reviews",
+    example: "RIKER-0012 https://github.com/acme/app/pull/42 --as works_on",
     task: true,
     positional: "url",
     args: {
@@ -1010,7 +1110,9 @@ export const MOVES: Record<string, MoveSpec> = {
       },
       title: { help: "what it is, in a few words" },
       as: {
-        help: "refs (default), follows, works_on or reviews",
+        help: "how the task has it: refs a doc or ticket, follows a thread, works_on or reviews a PR",
+        values: LINK_KINDS,
+        default: EdgeKind.refs,
       },
     },
     run(desk, task, args, by) {
@@ -1036,6 +1138,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   unlink: {
     help: "Take a URL off the task: a link, a thread it follows, a PR it works on or reviews",
+    example: "RIKER-0012 https://github.com/acme/app/pull/42",
     task: true,
     positional: "url",
     args: { url: { help: "the URL, as it was attached", required: true } },
@@ -1055,6 +1158,8 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   note: {
     help: "Leave a note on another task for its agent: what you learned that it needs. It never wakes or types into that agent; it reads the note when it starts, or in riker-tools feedback",
+    example:
+      'RIKER-0013 "the config loader caches now: call reload() after a write"',
     task: true,
     positional: "text",
     args: {
@@ -1085,6 +1190,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   unnote: {
     help: "Take a note off a task (an agent, only one it left)",
+    example: "RIKER-0013 N12",
     task: true,
     positional: "note",
     args: { note: { help: "the note (N12)", required: true } },
@@ -1108,6 +1214,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   project_new: {
     help: "Make a project: a tmux session its coding tasks run in",
+    example: "web --repo acme/app",
     task: false,
     positional: "name",
     args: {
@@ -1126,6 +1233,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   adopt: {
     help: "Make a claude started outside Riker (another tmux session, a terminal) a coding task in a project. Without --claude, lists them",
+    example: "%12 --project web",
     task: false,
     positional: "claude",
     args: {
@@ -1156,12 +1264,13 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   project_repo: {
     help: "Add a repo to a project (its coding tasks default to the first), or take one out",
+    example: "web --repo acme/api",
     task: false,
     positional: "project",
     args: {
       project: { help: "the project's name", required: true },
       repo: { help: "owner/repo", required: true },
-      remove: { help: "yes = take it out of the project" },
+      remove: { help: "yes = take it out of the project", values: YES_NO },
     },
     async run(desk, _task, args) {
       const project = projectNamed(args.project);
@@ -1181,6 +1290,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   repo: {
     help: "Where a repo is checked out: map a path, clone it, rename it, or forget it",
+    example: "acme/app --path ~/src/app",
     task: false,
     positional: "repo",
     args: {
@@ -1188,14 +1298,19 @@ export const MOVES: Record<string, MoveSpec> = {
       path: { help: "its checkout" },
       clone: {
         help: "yes = gh repo clone it (to --path, or the first repo root)",
+        values: YES_NO,
       },
       rename: {
         help: "its new owner/repo, in config, projects and open tasks",
       },
       anyway: {
         help: "yes = use its checkout though the remote names another repo",
+        values: YES_NO,
       },
-      remove: { help: "yes = forget its path (the checkout stays on disk)" },
+      remove: {
+        help: "yes = forget its path (the checkout stays on disk)",
+        values: YES_NO,
+      },
     },
     async run(desk, _task, args) {
       let repo = checkRepo(args.repo);
@@ -1227,6 +1342,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   project_rename: {
     help: "Rename a project: its tmux session and journal folder follow; its agents keep running",
+    example: "web --name website",
     task: false,
     positional: "project",
     args: {
@@ -1255,11 +1371,15 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   project_archive: {
     help: "Archive a project: its tmux session and every agent in it end",
+    example: "web",
     task: false,
     positional: "project",
     args: {
       project: { help: "the project's name", required: true },
-      force: { help: "yes = even with open tasks (ask the owner first)" },
+      force: {
+        help: "yes = even with open tasks (ask the owner first)",
+        values: YES_NO,
+      },
     },
     async run(desk, _task, args) {
       const project = projectNamed(args.project);
@@ -1279,6 +1399,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   project_standing: {
     help: "Write where a project stands: a few lines on where it is, what is next, what blocks it. Its journal, its row and every look at the project show it",
+    example: 'web --text "The poller ships Friday; the API key is the blocker"',
     task: false,
     positional: "project",
     args: {
@@ -1293,6 +1414,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   plan: {
     help: `Write a project's plan's Steps section: the checklist between ${STEPS_OPEN} and ${STEPS_CLOSE}, laid into the plan as it is now (the rest is prose an edit since never crosses). A made step's title links its brief ([Poll issues](steps/412.md)), other links are work outside Riker; a step not made yet has its description as an indented body. --whole writes the whole file instead. --base is the version you drafted from; a rewrite crossing an edit since goes to the owner to reconcile`,
+    example: "web --file plan.md --base 3",
     task: false,
     positional: "project",
     args: {
@@ -1340,6 +1462,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   step: {
     help: "Link a task into a step of its project's plan: the step's title links the task's brief file (steps/N.md), written once from the step's body, else from the task's summary. A step linking it as [work](task:N) is linked the same way",
+    example: 'RIKER-0012 --step "Poll issues every minute"',
     task: true,
     args: {
       step: { help: "the step's text", required: true },
@@ -1361,6 +1484,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   plan_revert: {
     help: "Put an earlier version of a project's plan back, as a new version (the journal lists each version). Undo it by putting back the one before",
+    example: "web --to 2",
     task: false,
     positional: "project",
     args: {
@@ -1385,6 +1509,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   manager: {
     help: "Make a task its project's manager: an overview or overseer task becomes the agent the owner talks to on the project's row, its chat kept. Not while its agent runs",
+    example: "RIKER-0012",
     task: true,
     args: {},
     run(desk, task, _args, by) {
@@ -1397,13 +1522,19 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   journal: {
     help: "Turn a project's journal (a file of its finished sessions and task events) on, off, or back to config's default; --stories sets its tasks' story default instead",
+    example: "web --to on",
     task: false,
     positional: "project",
     args: {
       project: { help: "the project's name", required: true },
-      to: { help: "on | off | default", required: true },
+      to: {
+        help: "on, off, or back to the default",
+        values: SWITCHES,
+        required: true,
+      },
       stories: {
         help: "yes: set the default for its tasks' stories, not its journal",
+        values: YES_NO,
       },
     },
     run(desk, _task, args) {
@@ -1414,11 +1545,12 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   auto: {
     help: "Turn a project's auto-start on or off: on, its plan starts its next ready step by itself once the one before it is done, stopping at steps marked hold. The owner's switch: only on their word",
+    example: "web --to on",
     task: false,
     positional: "project",
     args: {
       project: { help: "the project's name", required: true },
-      to: { help: "on | off", required: true },
+      to: { help: "on or off", values: ["on", "off"], required: true },
     },
     run(desk, _task, args) {
       const project = projectNamed(args.project);
@@ -1431,6 +1563,8 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   project_link: {
     help: "Attach a doc to a project (a Notion page, a spec); its tasks see it",
+    example:
+      'web --url https://www.notion.so/acme/Web-spec-123 --title "the spec"',
     task: false,
     positional: "project",
     args: {
@@ -1457,6 +1591,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   project_unlink: {
     help: "Take a doc off a project",
+    example: "web --url https://www.notion.so/acme/Web-spec-123",
     task: false,
     positional: "project",
     args: {
@@ -1477,6 +1612,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   onboard: {
     help: "Start the onboarding interview: a claude session on a System task asks about the owner and drafts PERSONA, JOB and STYLE there",
+    example: "",
     task: false,
     args: {},
     run(desk) {
@@ -1485,9 +1621,15 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   propose_doc: {
     help: "Propose a whole new text for one of the owner's docs (PERSONA, JOB, STYLE). It waits on a System task until the owner accepts",
+    example:
+      '--doc STYLE --file style.md --reason "the owner asked for shorter answers"',
     task: false,
     args: {
-      doc: { help: "PERSONA | JOB | STYLE", required: true },
+      doc: {
+        help: "which doc",
+        values: ["PERSONA", "JOB", "STYLE"],
+        required: true,
+      },
       file: {
         help: "the file you wrote the whole doc to, in Riker's drafts/docs folder",
       },
@@ -1527,6 +1669,7 @@ export const MOVES: Record<string, MoveSpec> = {
   },
   remember: {
     help: "Write a line the owner said into LEARNED.md",
+    example: '--line "Never push to main"',
     task: false,
     args: { line: { help: "the line", required: true } },
     run(desk, _task, args) {
@@ -1683,6 +1826,10 @@ export async function runMove(
       ok: false,
       result: `no move ${verb}: moves are ${Object.keys(MOVES).join(", ")}`,
     };
+  }
+  const bad = badValue(spec, args);
+  if (bad) {
+    return { ok: false, result: bad };
   }
   let task: TaskRow | null = null;
   if (spec.task) {

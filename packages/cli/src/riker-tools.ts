@@ -7,6 +7,7 @@
 import { fileURLToPath } from "node:url";
 import { runMain } from "citty";
 import { loadConfig } from "@riker/core/config";
+import { openHomeDb } from "@riker/core/db";
 import { configureLog } from "@riker/core/log";
 import { defaultHome, homeUnmoved, legacyHome } from "@riker/core/paths";
 import { flushPerf, startPerf, timing } from "@riker/core/perf";
@@ -32,6 +33,10 @@ if (homeUnmoved()) {
   );
   process.exit(1);
 }
+
+// riker.db opens on the first store call: most commands read it, some
+// (pane, --help) never do.
+openHomeDb();
 
 // A hook is one short process: config.json is read when a line is logged,
 // not on every start.

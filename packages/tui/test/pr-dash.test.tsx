@@ -87,13 +87,18 @@ async function demoAt(row: number, seed?: () => void) {
     return opens()[nth - 1] ?? null;
   };
   // The PR on the rail row under the cursor, as the row says it: the
-  // focused rail lights that row in the theme's primary.
+  // focused rail lights that row in the theme's primary. Only the lit
+  // text counts, since the Canvas's header names the task's PRs on a line
+  // the rail lights elsewhere.
   const lit = RGBA.fromHex(getTheme("default").primary ?? "");
   const cursorPr = () => {
     for (const line of setup.captureSpans().lines) {
-      const text = line.spans.map((sp) => sp.text).join("");
+      const text = line.spans
+        .filter((sp) => sp.bg.equals(lit))
+        .map((sp) => sp.text)
+        .join("");
       const pr = text.match(/(ledger|schemas)#\d+/)?.[0];
-      if (pr && line.spans.some((sp) => sp.bg.equals(lit))) {
+      if (pr) {
         return pr;
       }
     }

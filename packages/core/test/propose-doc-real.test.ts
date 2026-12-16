@@ -10,7 +10,7 @@ import {
   assistantSystem,
 } from "../src/assistant";
 import { claudeBrain, think } from "../src/brain";
-import { openDb, useDb } from "../src/db";
+import { openDb, bindDb } from "../src/db";
 import { Engine } from "../src/engine";
 import { paths } from "../src/paths";
 import { toolsEnv } from "../src/self";
@@ -33,7 +33,7 @@ describe.skipIf(!process.env.RIKER_REAL_CLAUDE)(
     test("a multi-line Markdown doc is handed in without a denial", async () => {
       freshHome();
       // riker-tools runs in its own process: it must see this database.
-      useDb(openDb(paths.db()));
+      bindDb(openDb(paths.db()));
       useMux(new FakeMux());
       useBrain(claudeBrain);
       const engine = new Engine({ seams: testSeams(), config: testConfig() });

@@ -3,7 +3,7 @@ import { EdgeKind } from "../src/edges";
 import { checkMerge, unmergedWork } from "../src/merge";
 import { prsByTask, rollupState, taskPr, taskPrs, unmergedPr } from "../src/pr";
 import { baseKey, buildRail, isPrRow, rowFor } from "../src/rail";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import {
   Kind,
   PrChecks,
@@ -18,10 +18,12 @@ import { config, freshHome } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 import { testSeams, useMux } from "./support/seams";
 
+let store: Store;
+
 const NOW = frozenClock();
 
 beforeEach(() => {
-  freshHome();
+  store = freshHome();
   useMux(new FakeMux());
 });
 
@@ -63,8 +65,8 @@ function twoPrTask() {
 describe("a task with several PRs", () => {
   test("holds each, across repos; its PR is the latest", () => {
     const t = twoPrTask();
-    expect(taskPrs(t).map((p) => p.url)).toEqual([API, WEB]);
-    expect(taskPr(t)?.url).toBe(WEB);
+    expect(taskPrs(store, t).map((p) => p.url)).toEqual([API, WEB]);
+    expect(taskPr(store, t)?.url).toBe(WEB);
     expect(store.holderOf("github:acme/api#12")?.id).toBe(t.id);
     expect(store.holderOf("github:acme/web#40")?.id).toBe(t.id);
   });
@@ -73,7 +75,7 @@ describe("a task with several PRs", () => {
     const t = twoPrTask();
     read(API, PrState.merged);
     read(WEB, PrState.open);
-    const { prs, states } = prsByTask();
+    const { prs, states } = prsByTask(store);
     expect(prs.get(t.id)!.rows.map((w) => [w.number, w.status?.state])).toEqual(
       [
         [12, PrState.merged],
@@ -89,18 +91,18 @@ describe("a task with several PRs", () => {
     const t = twoPrTask();
     read(API, PrState.merged);
     read(WEB, PrState.open);
-    expect(await checkMerge(config(), t)).toBe(false);
+    expect(await checkMerge(store, config(), t)).toBe(false);
     expect(store.getTask(t.id)!.merged_at).toBeNull();
-    expect(unmergedPr(t)).toBe("PR #40 is open, not merged");
-    expect(await unmergedWork(testSeams(), config(), t)).toEqual({
+    expect(unmergedPr(store, t)).toBe("PR #40 is open, not merged");
+    expect(await unmergedWork(store, testSeams(), config(), t)).toEqual({
       why: "PR #40 is open, not merged",
     });
 
     read(WEB, PrState.closed);
-    expect(await checkMerge(config(), t)).toBe(true);
+    expect(await checkMerge(store, config(), t)).toBe(true);
     expect(store.getTask(t.id)!.merged_at).not.toBeNull();
     expect(
-      await unmergedWork(testSeams(), config(), store.getTask(t.id)!),
+      await unmergedWork(store, testSeams(), config(), store.getTask(t.id)!),
     ).toBeNull();
   });
 
@@ -108,8 +110,8 @@ describe("a task with several PRs", () => {
     const t = twoPrTask();
     read(API, PrState.closed);
     read(WEB, PrState.closed);
-    expect(await checkMerge(config(), t)).toBe(false);
-    expect(await unmergedWork(testSeams(), config(), t)).toEqual({
+    expect(await checkMerge(store, config(), t)).toBe(false);
+    expect(await unmergedWork(store, testSeams(), config(), t)).toEqual({
       why: "PR #12, #40 were closed, not merged",
     });
   });
@@ -128,7 +130,7 @@ describe("rolling PR states up", () => {
 
 describe("the rail", () => {
   function rail() {
-    const { prs, states } = prsByTask();
+    const { prs, states } = prsByTask(store);
     return buildRail({
       tasks: store.listTasks(),
       pendingActions: new Set(),

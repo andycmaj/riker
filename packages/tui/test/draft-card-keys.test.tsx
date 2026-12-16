@@ -13,9 +13,11 @@ import { Commands } from "../src/commands";
 import { keymap } from "../src/keymap";
 import { pressKeys } from "./support/keys";
 import { installFixture } from "@riker/fixtures/demo";
-import * as store from "@riker/core/store";
+import { type Store, taskRef } from "@riker/core/store";
 import type { KeysConfig } from "@riker/core/config";
 import { Kind, TurnRole } from "@riker/core/types";
+
+let store: Store;
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -32,6 +34,7 @@ async function boot(keys?: KeysConfig) {
   home = mkdtempSync(join(tmpdir(), "riker-draft-card-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   if (keys) {
     const config = engine.desk.config.bind(engine.desk);
     engine.desk.config = () => ({ ...config(), keys });

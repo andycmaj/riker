@@ -70,7 +70,7 @@ import { digestWanted, storySwitch } from "./digests";
 import { labeled } from "./rows";
 import { storyBlock } from "./story";
 import type { Seams } from "./seams";
-import * as store from "./store";
+import { type Store, taskRef } from "./store";
 import {
   Kind,
   NoteLabel,
@@ -240,6 +240,7 @@ export function turnSystem(config: RikerConfig): string {
 }
 
 export function generalCall(
+  store: Store,
   config: RikerConfig,
   task: TaskRow,
   turns: TurnRow[],
@@ -258,7 +259,7 @@ export function generalCall(
 > {
   const grant = capabilityGrant("general", config);
   return {
-    prompt: turnPrompt(task, turns, reason, resumed),
+    prompt: turnPrompt(store, task, turns, reason, resumed),
     system: turnSystem(config),
     schema: TURN_SCHEMA,
     model: config.brain.agentModel,
@@ -281,8 +282,8 @@ export function unheard(turns: TurnRow[]): TurnRow[] {
 
 // What a task's agent works from: a plan step's brief (its file) and then
 // where the task came from, else the task's summary.
-function briefOf(task: TaskRow, label = "Summary"): string[] {
-  const step = stepBrief(task);
+function briefOf(store: Store, task: TaskRow, label = "Summary"): string[] {
+  const step = stepBrief(store, task);
   if (!step) {
     return [label ? labeled(label, task.summary) : task.summary].filter(
       () => task.summary,
@@ -295,12 +296,13 @@ function briefOf(task: TaskRow, label = "Summary"): string[] {
 }
 
 export function turnPrompt(
+  store: Store,
   task: TaskRow,
   turns: TurnRow[],
   reason: string,
   resumed = false,
 ): string {
-  const message = lastIncoming(task.id);
+  const message = lastIncoming(store, task.id);
   // A resumed session remembers the conversation: re-sending it would pay
   // for every earlier turn again on each new one.
   const fresh = resumed ? unheard(turns) : turns;
@@ -308,14 +310,14 @@ export function turnPrompt(
     ? `${message.channel} - ${message.title}${message.url ? ` (${message.url})` : ""}`
     : "typed by the owner";
   return [
-    `Task ${store.taskRef(task.id)}: ${task.title}`,
-    ...briefOf(task),
+    `Task ${taskRef(task.id)}: ${task.title}`,
+    ...briefOf(store, task),
     task.triage_reason ? `Triage said: ${task.triage_reason}` : "",
     `Came from: ${where}`,
-    subjectsBlock(task.id),
-    peopleBlock(task.id) ?? "",
-    projectContext(task),
-    notesBlock(task),
+    subjectsBlock(store, task.id),
+    peopleBlock(store, task.id) ?? "",
+    projectContext(store, task),
+    notesBlock(store, task),
     task.kind === Kind.reply
       ? "Triage expects a short reply to settle this."
       : "",
@@ -338,6 +340,7 @@ export interface PoolOptions {
   // Read at each turn, so maxActiveAgents and the models follow an edit.
   config: ConfigSource;
   seams: Seams;
+  store: Store;
   // The plugins' kinds of draft, which make a turn's answer a draft.
   drafts?: Drafts;
   // The plugins' lines for the Assistant's system prompt.
@@ -359,7 +362,11 @@ const log = logger("agents");
 // The chat session the next turn continues. A session that was denied calls
 // remembers them and replays them word for word, so it is left behind: a new
 // one reads the conversation back.
-function chatResume(taskId: number, history: TurnRow[]): string | undefined {
+function chatResume(
+  store: Store,
+  taskId: number,
+  history: TurnRow[],
+): string | undefined {
   const prior = store.latestSession(taskId);
   return prior?.kind === SessionKind.chat && !lastDenials(history).length
     ? prior.id
@@ -417,6 +424,10 @@ export class AgentPool {
     this.drafts = options.drafts ?? new Drafts();
   }
 
+  get store(): Store {
+    return this.options.store;
+  }
+
   private limit(): number {
     return this.options.config.get().maxActiveAgents;
   }
@@ -435,7 +446,7 @@ export class AgentPool {
 
   active(): number {
     const ids = new Set([...this.running.keys(), ...this.starting]);
-    for (const id of store.workingTaskIds()) {
+    for (const id of this.store.workingTaskIds()) {
       ids.add(id);
     }
     return ids.size;
@@ -451,7 +462,7 @@ export class AgentPool {
     }
     this.waiting.push(entry);
     log.debug("queued", { task: entry.taskId, reason: entry.reason, why });
-    queued(entry.taskId, why);
+    queued(this.store, entry.taskId, why);
   }
 
   waitReason(): string {
@@ -461,7 +472,7 @@ export class AgentPool {
   // The day's spend has reached config.spend's cap: turns Riker starts by
   // itself wait; the owner's never do.
   private capped(): boolean {
-    return capReached(this.options.config.get());
+    return capReached(this.store, this.options.config.get());
   }
 
   request(
@@ -473,7 +484,10 @@ export class AgentPool {
       return null;
     }
     if (by === SELF && this.capped()) {
-      this.enqueue({ taskId, reason }, capReason(this.options.config.get()));
+      this.enqueue(
+        { taskId, reason },
+        capReason(this.store, this.options.config.get()),
+      );
       return null;
     }
     if (by === SELF && this.full()) {
@@ -530,7 +544,7 @@ export class AgentPool {
       if (!next) {
         break;
       }
-      const task = store.getTask(next.taskId);
+      const task = this.store.getTask(next.taskId);
       if (!task || task.status !== TaskStatus.open) {
         continue;
       }
@@ -544,11 +558,11 @@ export class AgentPool {
   }
 
   resumes(taskId: number): string | undefined {
-    return chatResume(taskId, store.turnsForTask(taskId));
+    return chatResume(this.store, taskId, this.store.turnsForTask(taskId));
   }
 
   private async run(taskId: number, reason: string): Promise<void> {
-    const task = store.getTask(taskId);
+    const task = this.store.getTask(taskId);
     if (!task) {
       return;
     }
@@ -556,23 +570,28 @@ export class AgentPool {
     mkdirSync(cwd, { recursive: true });
 
     const config = this.options.config.get();
-    const history = store.turnsForTask(taskId);
+    const history = this.store.turnsForTask(taskId);
     // Home's agent is the Assistant: it talks, and runs Riker with riker-tools.
     // A project's manager is the same about one project.
     const home = task.kind === Kind.home;
     const project =
       task.kind === Kind.manager && task.project_id
-        ? store.getProject(task.project_id)
+        ? this.store.getProject(task.project_id)
         : null;
     const runsRiker = home || project !== null;
-    const prior = chatResume(taskId, history);
-    const priorRow = prior ? store.getSession(prior) : null;
+    const prior = chatResume(this.store, taskId, history);
+    const priorRow = prior ? this.store.getSession(prior) : null;
     const idle = priorRow
       ? leaveSession(priorRow, history, runsRiker, config)
       : null;
     // Home picks its model per turn; a session keeps the model it started on.
     const pick = home
-      ? homeModel(config, history, priorRow && !idle ? priorRow : null)
+      ? homeModel(
+          this.store,
+          config,
+          history,
+          priorRow && !idle ? priorRow : null,
+        )
       : null;
     // A manager's session too keeps its model: a changed projectManagerModel
     // starts a new one rather than re-write the cache on the new model.
@@ -591,15 +610,15 @@ export class AgentPool {
     const author = home ? SELF : project ? "manager" : "agent";
     let turn: TurnRow;
     try {
-      turn = store.batch(() => {
-        sessionStarted({
+      turn = this.store.batch(() => {
+        sessionStarted(this.store, {
           id: sessionId,
           taskId,
           kind: SessionKind.chat,
           cwd,
           startedBy: SELF,
         });
-        return store.addTurn({
+        return this.store.addTurn({
           taskId,
           role: TurnRole.agent,
           author,
@@ -625,7 +644,7 @@ export class AgentPool {
     const recordFiles = () => {
       const made = changedFiles(cwd, before, snapshotDir(cwd));
       if (made.length) {
-        store.updateTurn(turn.id, { files: JSON.stringify(made) });
+        this.store.updateTurn(turn.id, { files: JSON.stringify(made) });
       }
     };
 
@@ -634,13 +653,14 @@ export class AgentPool {
       ? (this.options.assistantLines?.(config) ?? [])
       : [];
     const where = home
-      ? whereThingsStand()
+      ? whereThingsStand(this.store)
       : project
-        ? projectPicture(project, config)
+        ? projectPicture(this.store, project, config)
         : "";
     try {
       const call = pick
         ? assistantCall(
+            this.store,
             config,
             history,
             reason,
@@ -651,6 +671,7 @@ export class AgentPool {
           )
         : project
           ? managerCall(
+              this.store,
               config,
               task,
               project,
@@ -660,9 +681,16 @@ export class AgentPool {
               where,
               lines,
             )
-          : generalCall(config, task, history, reason, Boolean(resume));
+          : generalCall(
+              this.store,
+              config,
+              task,
+              history,
+              reason,
+              Boolean(resume),
+            );
       if (!resume && call.model) {
-        store.updateSession(sessionId, { model: call.model });
+        this.store.updateSession(sessionId, { model: call.model });
       }
       if (pick) {
         log.info("home model", {
@@ -672,7 +700,7 @@ export class AgentPool {
           resume: !!resume,
         });
       }
-      const result = await think(this.options.seams, {
+      const result = await think(this.store, this.options.seams, {
         ...call,
         cwd,
         ...(resume ? { resume } : { sessionId }),
@@ -687,14 +715,15 @@ export class AgentPool {
         signal: abort.signal,
         onStep: (step) => {
           steps.push(step);
-          store.updateTurn(turn.id, { steps: JSON.stringify(steps) });
-          store.updateSession(sessionId, { last_tool: step });
+          this.store.updateTurn(turn.id, { steps: JSON.stringify(steps) });
+          this.store.updateSession(sessionId, { last_tool: step });
         },
         // Home and a manager are not tasks to link to: they link with a move.
         onTool: runsRiker
           ? undefined
           : (call) =>
               linkMadeArtifact(
+                this.store,
                 taskId,
                 {
                   tool_name: call.name,
@@ -715,37 +744,40 @@ export class AgentPool {
             config,
           ),
         );
-        store.updateTurn(turn.id, { steps: JSON.stringify(steps) });
+        this.store.updateTurn(turn.id, { steps: JSON.stringify(steps) });
       }
       if (home) {
-        rememberWhere(sessionId, where);
+        rememberWhere(this.store, sessionId, where);
       }
       if (project) {
-        rememberWhere(sessionId, where, pictureKey(taskId));
+        rememberWhere(this.store, sessionId, where, pictureKey(taskId));
       }
       const answer = result.structured as TurnAnswer | null;
       const finished = now();
       recordFiles();
-      store.batch(() => {
+      this.store.batch(() => {
         if (result.context !== undefined) {
-          store.updateSession(sessionId, { context_tokens: result.context });
+          this.store.updateSession(sessionId, {
+            context_tokens: result.context,
+          });
         }
         if (!answer) {
-          store.updateTurn(turn.id, {
+          this.store.updateTurn(turn.id, {
             status: "done",
             body: result.text,
             did: result.text,
             next: "",
             finished_at: finished,
           });
-          turnFinished(ref, { asking: null, at: finished });
+          turnFinished(this.store, ref, { asking: null, at: finished });
           return;
         }
         const action = this.drafts.for(
-          store.getTask(taskId) ?? task,
+          this.store,
+          this.store.getTask(taskId) ?? task,
           answer.action,
         );
-        store.updateTurn(turn.id, {
+        this.store.updateTurn(turn.id, {
           status: "done",
           about: answer.about,
           did: answer.did,
@@ -754,9 +786,9 @@ export class AgentPool {
           finished_at: finished,
         });
         if (action) {
-          store.setTurnAction(turn.id, action);
+          this.store.setTurnAction(turn.id, action);
         }
-        turnFinished(ref, {
+        turnFinished(this.store, ref, {
           asking: answer.state === "asking" ? answer.next : null,
           at: finished,
         });
@@ -777,15 +809,19 @@ export class AgentPool {
           : String(err);
       try {
         await writeWhenFree(() =>
-          store.batch(() => {
-            store.updateTurn(turn.id, {
+          this.store.batch(() => {
+            this.store.updateTurn(turn.id, {
               status: "failed",
               body: stopped
                 ? "Stopped; s resumes it."
                 : `The agent failed: ${message}`,
               finished_at: now(),
             });
-            sessionEnded(ref, stopped ? EndReason.stop : `failed: ${message}`);
+            sessionEnded(
+              this.store,
+              ref,
+              stopped ? EndReason.stop : `failed: ${message}`,
+            );
           }),
         );
       } catch (writeErr) {
@@ -818,7 +854,7 @@ export class AgentPool {
     });
     try {
       await writeWhenFree(() =>
-        store.addTurn({
+        this.store.addTurn({
           taskId,
           role: TurnRole.agent,
           author,
@@ -948,7 +984,11 @@ function convertedThread(before: TurnRow[]): {
   return { kept: before.slice(from), dropped: from };
 }
 
-export function codingBrief(config: RikerConfig, task: TaskRow): string {
+export function codingBrief(
+  store: Store,
+  config: RikerConfig,
+  task: TaskRow,
+): string {
   const all = store.turnsForTask(task.id);
   const cut = task.converted_at ?? null;
   const before = cut ? all.filter((t) => t.started_at <= cut) : [];
@@ -958,17 +998,19 @@ export function codingBrief(config: RikerConfig, task: TaskRow): string {
   );
   const turns = said.slice(-CODING_BRIEF_TURNS);
   const left = said.length - turns.length;
-  const ref = store.taskRef(task.id);
-  const project = projectContext(task);
-  const notes = notesBlock(task);
-  const story = storySwitch(config, task).on ? storyBlock(task.id) : null;
-  const people = peopleBlock(task.id);
+  const ref = taskRef(task.id);
+  const project = projectContext(store, task);
+  const notes = notesBlock(store, task);
+  const story = storySwitch(store, config, task).on
+    ? storyBlock(store, task.id)
+    : null;
+  const people = peopleBlock(store, task.id);
   return [
     forPrompt(config, DocName.coding),
     "",
     `You are working Riker task ${ref}. When the work is finished, run:`,
     `  ${toolsCommand("done", "--summary", "<one line: what you did>")} [--reply "<words to the person who asked>"]`,
-    ...(digestWanted(config, task) ? DIGEST_LINES : []),
+    ...(digestWanted(store, config, task) ? DIGEST_LINES : []),
     `Leave the live handoff board a note when you start (--label "${NoteLabel.workingOn}"), get blocked (--label ${NoteLabel.blocked}), or have something ready (--label ${NoteLabel.ready}):`,
     `  ${toolsCommand("note", "--label", "working on", "<what, which files>")} (long text, or quotes and $: --file <path>, - for stdin)`,
     `Read what other agents left before you start: ${toolsCommand("notes")}`,
@@ -984,14 +1026,14 @@ export function codingBrief(config: RikerConfig, task: TaskRow): string {
     `When the owner tells you in this task's chat to change the task itself, make the move on ${ref}: retitle, priority, remind, link, followup, or block_on (another task it waits for: ${toolsCommand("move", "block_on", ref, "--on", "<RIKER-ref>")}; wait_on names a person only). A move's flags: ${toolsCommand("move", "<verb>", "--help")}.`,
     `To show the owner a terminal program (a diff viewer), run it in a split of your own pane, not a new tmux window: ${toolsCommand("pane", "--zoom", "--wait", "--", "<command...>")}`,
     "Do not edit the owner's dotfiles or Claude settings. Setup riker needs there is `riker install <name>` (`riker install --check` lists it); anything else, say in your done reply.",
-    ...reviewLines(task),
+    ...reviewLines(store, task),
     "",
     docsBlock(config, { learned: true }),
     "",
     "## The task",
     `${ref}: ${task.title}`,
-    ...briefOf(task, ""),
-    subjectsBlock(task.id),
+    ...briefOf(store, task, ""),
+    subjectsBlock(store, task.id),
     "",
     ...(people ? [people, ""] : []),
     ...(story ? [story, ""] : []),
@@ -1022,16 +1064,16 @@ export function codingBrief(config: RikerConfig, task: TaskRow): string {
 // A PR someone asked the owner to review: its agent does the review itself
 // in Plannotator, by the riker:code-review skill from Riker's plugin, and
 // the owner posts it. Riker's own guide plays no part.
-function reviewLines(task: TaskRow): string[] {
-  const own = selfReviewedPr(task);
+function reviewLines(store: Store, task: TaskRow): string[] {
+  const own = selfReviewedPr(store, task);
   if (own) {
-    return selfReviewLines(task, own);
+    return selfReviewLines(store, task, own);
   }
-  const pr = reviewedPr(task);
+  const pr = reviewedPr(store, task);
   if (!pr) {
     return [];
   }
-  const ref = store.taskRef(task.id);
+  const ref = taskRef(task.id);
   return [
     "",
     "## The review",
@@ -1044,20 +1086,21 @@ function reviewLines(task: TaskRow): string[] {
 
 // The owner's own PR: the same skill, on the worktree instead of the PR,
 // and nothing goes to GitHub. The notes go to the task that works on it.
-function selfReviewLines(task: TaskRow, pr: PrRef): string[] {
-  const ref = store.taskRef(task.id);
-  const target = selfReviewTarget(task);
+function selfReviewLines(store: Store, task: TaskRow, pr: PrRef): string[] {
+  const ref = taskRef(task.id);
+  const target = selfReviewTarget(store, task);
   return [
     "",
     "## The review",
     `This task reviews the owner's own PR ${pr.url}, before others do. Do it with the ${RIKER_PLUGIN}:code-review skill, in its own-PR way: read the change, save your guide into Plannotator without --pr, open the review on this worktree against the PR's base (\`plannotator review --json --base origin/<base>\`), and post your findings into it as comments through Plannotator's live annotation API. The owner edits them there and sends their notes.`,
-    `When the review closes, hand Riker what it printed: ${toolsCommand("move", "review_closed", ref, "--file", "<file>")}. The owner's notes go to ${target ? store.taskRef(target.id) : "the task that works on the PR"}, whose agent makes the changes, and this task closes.`,
+    `When the review closes, hand Riker what it printed: ${toolsCommand("move", "review_closed", ref, "--file", "<file>")}. The owner's notes go to ${target ? taskRef(target.id) : "the task that works on the PR"}, whose agent makes the changes, and this task closes.`,
     "Never post to GitHub, and never change the PR's code: the task that works on it does.",
     "This section and the skill are how this review is done: where the task below says to review another way, do it this way instead.",
   ];
 }
 
 export function codingLaunch(
+  store: Store,
   config: RikerConfig,
   task: TaskRow,
   opts: { resume?: string; note?: string } = {},
@@ -1073,13 +1116,13 @@ export function codingLaunch(
   const interview = task.kind === Kind.system;
   const brief = interview
     ? onboardBrief(config, task)
-    : codingBrief(config, task);
+    : codingBrief(store, config, task);
   argv.push(
     "--append-system-prompt-file",
     launchFile(task.id, "brief.md", brief),
   );
-  argv.push("-n", store.taskRef(task.id));
-  if (!interview && (reviewedPr(task) || selfReviewedPr(task))) {
+  argv.push("-n", taskRef(task.id));
+  if (!interview && (reviewedPr(store, task) || selfReviewedPr(store, task))) {
     argv.push("--plugin-dir", ensureReviewPlugin());
   }
   const note = opts.note ? ownerNote(task.id, opts.note) : null;
@@ -1087,7 +1130,7 @@ export function codingLaunch(
     ? (note?.inFile ?? note?.text ?? "")
     : interview
       ? ONBOARD_START
-      : `Work ${store.taskRef(task.id)}: ${task.title}.${note ? ` ${note.inFile ?? `Note from the owner: ${note.text}`}` : ""} Start by reading the notes board, then the task brief in your system prompt.`;
+      : `Work ${taskRef(task.id)}: ${task.title}.${note ? ` ${note.inFile ?? `Note from the owner: ${note.text}`}` : ""} Start by reading the notes board, then the task brief in your system prompt.`;
   if (first) {
     argv.push(first);
   }

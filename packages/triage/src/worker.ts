@@ -10,7 +10,7 @@
 
 import { logger } from "@riker/core/log";
 import { perfStart } from "@riker/core/perf";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { triage, type TriageDeps, type TriageOutcome } from "./triage";
 import { MessageState, type MessageRow } from "@riker/core/types";
 
@@ -87,6 +87,7 @@ export interface Triaged {
 
 // Triage the next due batch, or null when nothing is due.
 export async function triageNext(
+  store: Store,
   deps: TriageDeps,
   at: Date = new Date(),
 ): Promise<Triaged | null> {
@@ -102,27 +103,30 @@ export async function triageNext(
   const done = perfStart("engine.triage", { channel: lead.channel });
   let outcome: TriageOutcome;
   try {
-    outcome = await triage(combined(claimed), { ...deps, batch: earlier });
+    outcome = await triage(store, combined(claimed), {
+      ...deps,
+      batch: earlier,
+    });
   } catch (err) {
     // The chain itself threw (not the model, whose failure is an outcome):
     // the same retry, with nothing filed.
     done({ ok: false });
     log.error("triage threw", { message: lead.id, err });
     for (const m of claimed) {
-      retryOrGiveUp(m, at);
+      retryOrGiveUp(store, m, at);
     }
     throw err;
   }
   done({ verdict: outcome.verdict, batch: claimed.length });
   if (outcome.verdict === "failed") {
     for (const m of claimed) {
-      retryOrGiveUp(m, at);
+      retryOrGiveUp(store, m, at);
     }
   }
   return { messages: claimed.map((m) => m.id), outcome };
 }
 
-function retryOrGiveUp(m: MessageRow, at: Date): void {
+function retryOrGiveUp(store: Store, m: MessageRow, at: Date): void {
   const attempts = store.getMessage(m.id)?.attempts ?? m.attempts;
   const next =
     attempts < TRIAGE_MAX_ATTEMPTS

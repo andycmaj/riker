@@ -2,10 +2,11 @@
 // GitHub from another terminal. It writes the sim's state file; the sim
 // hears the write and polls (ctrl+r does too). Plain TS, no Solid.
 
+import { makeStore } from "@riker/core/store";
 import { existsSync, readFileSync } from "node:fs";
 import { envVar } from "@riker/core/brand";
 import { defineCommand, runMain } from "citty";
-import { openDb, bindDb } from "@riker/core/db";
+import { openDb } from "@riker/core/db";
 import {
   applyToFile,
   playScenario,
@@ -57,8 +58,9 @@ function apply(args: { home?: string }, event: SimEvent): void {
 function report(home: string, file: string, done: Applied): void {
   if (done.opened) {
     process.env.RIKER_HOME = home;
-    bindDb(openDb());
-    linkOpened(loadState(file), done);
+    const db = openDb();
+    linkOpened(makeStore(db), loadState(file), done);
+    db.close();
   }
   console.log(done.said);
 }

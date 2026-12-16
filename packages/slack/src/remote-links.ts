@@ -1,6 +1,7 @@
 // The two ways the remote reads and posts its one conversation, picked by
 // slack.transport like the triage poller.
 
+import type { Store } from "@riker/core/store";
 import type { RikerConfig } from "@riker/core/config";
 import type { Seams } from "@riker/core/seams";
 import { slackConfig, slackToken } from "./config";
@@ -240,6 +241,7 @@ export class ClaudeMcpRemoteLink implements RemoteLink {
           system: REMOTE_SYSTEM,
         }),
       {
+        store: this.transport.store,
         maxTurns: this.opts.maxTurns ?? 30,
         spawn: this.opts.spawn,
         model: this.transport.model,
@@ -289,6 +291,7 @@ export class ClaudeMcpRemoteLink implements RemoteLink {
 }
 
 export function remoteLink(
+  store: Store,
   config: RikerConfig,
   seams: Pick<Seams, "brain">,
 ): RemoteLink | { error: string } {
@@ -296,6 +299,7 @@ export function remoteLink(
     return new ClaudeMcpRemoteLink(
       new ClaudeMcpTransport({
         seams,
+        store,
         model: slackConfig.of(config).model,
         server: slackConfig.of(config).mcpServer,
       }),

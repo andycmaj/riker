@@ -6,9 +6,11 @@ import { hookSettings } from "../src/agents";
 import { handleHook, linkMadeArtifact } from "../src/hooks";
 import { isDocument, isMadeTool, madeLink } from "../src/made";
 import { paths } from "../src/paths";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import { Kind } from "../src/types";
 import { freshHome } from "./support/helpers";
+
+let store: Store;
 
 // Every fixture sits in the OS temp folder, which counts as scratch: the
 // tests name no temp roots, so only what they set up decides.
@@ -37,7 +39,9 @@ const edit = (file_path: string) => ({
 });
 
 describe("documents an agent makes", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   const task = () =>
     store.createTask({ title: "Write up", kind: Kind.coding, channel: "owner" })
@@ -49,7 +53,7 @@ describe("documents an agent makes", () => {
     const id = task();
     const report = join(dir(), "overtime-september.md");
     writeFileSync(report, "# Overtime");
-    expect(linkMadeArtifact(id, write(report), NO_TEMP)).toBe(true);
+    expect(linkMadeArtifact(store, id, write(report), NO_TEMP)).toBe(true);
     expect(linked(id)).toEqual([["overtime-september.md", report]]);
   });
 
@@ -59,7 +63,7 @@ describe("documents an agent makes", () => {
     mkdirSync(join(root, "docs"));
     mkdirSync(join(root, "src"));
     const design = join(root, "docs", "connectors.md");
-    expect(linkMadeArtifact(id, write(design), NO_TEMP)).toBe(true);
+    expect(linkMadeArtifact(store, id, write(design), NO_TEMP)).toBe(true);
 
     for (const call of [
       write(join(root, "src", "app.ts")),
@@ -70,7 +74,7 @@ describe("documents an agent makes", () => {
       write(join(root, "src", "page.html")),
       write(join(root, "test", "fixture.md")),
     ]) {
-      expect(linkMadeArtifact(id, call, NO_TEMP)).toBe(false);
+      expect(linkMadeArtifact(store, id, call, NO_TEMP)).toBe(false);
     }
     expect(linked(id)).toEqual([["connectors.md", design]]);
   });
@@ -79,9 +83,9 @@ describe("documents an agent makes", () => {
     const id = task();
     const report = join(dir(), "brief.md");
     writeFileSync(report, "# Brief");
-    linkMadeArtifact(id, write(report), NO_TEMP);
-    linkMadeArtifact(id, write(report, false), NO_TEMP);
-    linkMadeArtifact(id, edit(report), NO_TEMP);
+    linkMadeArtifact(store, id, write(report), NO_TEMP);
+    linkMadeArtifact(store, id, write(report, false), NO_TEMP);
+    linkMadeArtifact(store, id, edit(report), NO_TEMP);
     expect(linked(id)).toEqual([["brief.md", report]]);
   });
 
@@ -115,8 +119,11 @@ describe("documents an agent makes", () => {
     mkdirSync(out, { recursive: true });
     const csv = join(out, "figures.csv");
     writeFileSync(csv, "a,b");
-    handleHook("made", write(csv), { taskId: id, sessionId: "s1" });
-    handleHook("made", write(csv, false), { taskId: id, sessionId: "s1" });
+    handleHook(store, "made", write(csv), { taskId: id, sessionId: "s1" });
+    handleHook(store, "made", write(csv, false), {
+      taskId: id,
+      sessionId: "s1",
+    });
     expect(linked(id)).toEqual([["figures.csv", realpathSync(csv)]]);
   });
 
@@ -124,7 +131,7 @@ describe("documents an agent makes", () => {
     const id = task();
     const report = join(dir(), "r.md");
     expect(
-      linkMadeArtifact(id, write(report), { files: false, ...NO_TEMP }),
+      linkMadeArtifact(store, id, write(report), { files: false, ...NO_TEMP }),
     ).toBe(false);
   });
 });

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { triagePlugin } from "../src/index";
 import { Engine } from "@riker/core/engine";
 import { inboxRows, InboxResult } from "@riker/core/inbox";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { addFollowup, addSchedule } from "@riker/core/timers";
 import { Kind, TaskStatus, TimerState, TurnRole } from "@riker/core/types";
 import { FakeMux } from "@riker/core/test/support/fake-mux";
@@ -16,19 +16,22 @@ import {
 } from "@riker/core/test/support/helpers";
 import { testSeams, useMux } from "@riker/core/test/support/seams";
 
+let store: Store;
+
 const local = (day: number, h: number, m = 0) => new Date(2026, 10, day, h, m);
 
 let engine: Engine;
 let woke: { taskId: number; reason: string }[];
 
 beforeEach(() => {
-  freshHome();
+  store = freshHome();
   useMux(new FakeMux());
   // No model call: the timer rule claims before any rule asks one.
   fakeBrain(() => {
     throw new Error("a timer never asks the model");
   });
   engine = new Engine({
+    store,
     seams: testSeams(),
     config: testConfig(),
     plugins: [triagePlugin()],
@@ -52,6 +55,7 @@ describe("a follow-up", () => {
   test("fires once and wakes the agent with its note", async () => {
     const task = engine.desk.newTask("Watch the deploy PR", Kind.general);
     const timer = addFollowup(
+      store,
       task.id,
       local(21, 9),
       "check the PR again and report",
@@ -77,7 +81,7 @@ describe("a follow-up", () => {
     expect(store.ringingTimers().size).toBe(0);
 
     // On the Inbox, under its task, with the chain that routed it.
-    const row = inboxRows().find(
+    const row = inboxRows(store).find(
       (r) => r.type === "message" && r.message.channel === "timer",
     )!;
     expect(row.result).toBe(InboxResult.timer);
@@ -92,9 +96,9 @@ describe("a follow-up", () => {
     const mine = engine.desk.newTask("Mine", Kind.general);
     const theirs = engine.desk.newTask("The Assistant's", Kind.general);
     const slack = engine.desk.newTask("From Slack", Kind.general);
-    addFollowup(mine.id, local(21, 9), "a", "you");
-    addFollowup(theirs.id, local(21, 9), "b", "assistant");
-    addFollowup(slack.id, local(21, 9), "c", "assistant via Slack");
+    addFollowup(store, mine.id, local(21, 9), "a", "you");
+    addFollowup(store, theirs.id, local(21, 9), "b", "assistant");
+    addFollowup(store, slack.id, local(21, 9), "c", "assistant via Slack");
     await tick(local(21, 9));
     expect([...store.ringingTimers().keys()].sort((a, b) => a - b)).toEqual(
       [mine.id, theirs.id, slack.id].sort((a, b) => a - b),
@@ -107,7 +111,7 @@ describe("a follow-up", () => {
   test("brings a task put away back to the rail", async () => {
     const task = engine.desk.newTask("Nudge Sam", Kind.general);
     engine.desk.remind(task.id, 5);
-    addFollowup(task.id, local(21, 9), "did Sam answer?", "you");
+    addFollowup(store, task.id, local(21, 9), "did Sam answer?", "you");
     await tick(local(21, 9));
     expect(store.getTask(task.id)!.status).toBe(TaskStatus.open);
     // The put-away is over: its reminder goes with it.
@@ -123,7 +127,7 @@ describe("a follow-up", () => {
       delivered++;
       return true;
     };
-    addFollowup(task.id, local(21, 9), "re-run CI", "agent RIKER-0001");
+    addFollowup(store, task.id, local(21, 9), "re-run CI", "agent RIKER-0001");
     await tick(local(21, 9));
     expect(delivered).toBe(1);
     expect(store.pendingTurns(task.id).map((t) => t.body)).toEqual([
@@ -142,8 +146,8 @@ describe("a follow-up", () => {
       starts.push(t.id);
       return { type: "started", project: null };
     };
-    addFollowup(stopped.id, local(21, 9), "check the review", "you");
-    addFollowup(never.id, local(21, 9), "check the review", "you");
+    addFollowup(store, stopped.id, local(21, 9), "check the review", "you");
+    addFollowup(store, never.id, local(21, 9), "check the review", "you");
     await tick(local(21, 9));
     expect(starts).toEqual([stopped.id]);
     expect(store.pendingTurns(never.id)).toHaveLength(1);
@@ -158,6 +162,7 @@ describe("a schedule", () => {
       "Summarize my open PRs",
     );
     const timer = addSchedule(
+      store,
       task.id,
       "weekdays 09:00",
       "Summarize my open PRs",
@@ -178,7 +183,7 @@ describe("a schedule", () => {
 
   test("missed while Riker was closed, it fires once at start", async () => {
     const task = engine.desk.newTask("Standup notes", Kind.general);
-    addSchedule(task.id, "daily 09:00", "", "you", local(16, 10));
+    addSchedule(store, task.id, "daily 09:00", "", "you", local(16, 10));
     await tick(local(20, 10));
     expect(woke).toHaveLength(1);
     expect(store.messagesForTask(task.id)).toHaveLength(1);
@@ -221,10 +226,11 @@ describe("a reminder", () => {
 describe("Riker died between firing and routing", () => {
   test("the timer's message is routed at the next start", async () => {
     const task = engine.desk.newTask("Watch the deploy", Kind.general);
-    addFollowup(task.id, local(21, 9), "look again", "you");
+    addFollowup(store, task.id, local(21, 9), "look again", "you");
     // Fired (the message is on the inbox), never triaged.
     expect(engine.fireTimers(local(21, 9))).toBe(1);
     const restarted = new Engine({
+      store,
       seams: testSeams(),
       config: testConfig(),
       plugins: [triagePlugin()],

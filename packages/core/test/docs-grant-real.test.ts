@@ -1,3 +1,4 @@
+import type { Store } from "@riker/core/store";
 // Claude Docs from a real headless `claude -p`, under a task agent's own
 // tools, allow rules and dontAsk mode. Costs tokens and needs the
 // claude.ai Claude Docs connector, so it runs only with RIKER_REAL_CLAUDE=1:
@@ -12,6 +13,8 @@ import { DEFAULT_CONFIG, type RikerConfig } from "../src/config";
 import { freshHome } from "./support/helpers";
 import { testSeams, useBrain } from "./support/seams";
 
+let store: Store;
+
 const DOCS = "mcp__claude_ai_Claude_Docs__";
 
 function granted(general: string[]): RikerConfig {
@@ -23,7 +26,7 @@ function granted(general: string[]): RikerConfig {
 
 async function run(config: RikerConfig, prompt: string) {
   const steps: string[] = [];
-  const result = await think(testSeams(), {
+  const result = await think(store, testSeams(), {
     prompt,
     system: turnSystem(config),
     model: "haiku",
@@ -63,7 +66,7 @@ describe.skipIf(!process.env.RIKER_REAL_CLAUDE)(
     );
 
     test("ungranted, a doc's create never runs and the turn says what to grant", async () => {
-      freshHome();
+      store = freshHome();
       useBrain(claudeBrain);
       // Some connector grant: with no mcp__ rule at all no
       // connector loads (--strict-mcp-config) and the tool is absent, not denied.
@@ -76,7 +79,7 @@ describe.skipIf(!process.env.RIKER_REAL_CLAUDE)(
     }, 240_000);
 
     test("docs.read granted, guide runs and a write still never does", async () => {
-      freshHome();
+      store = freshHome();
       useBrain(claudeBrain);
       const config = granted(["docs.read"]);
       const got = await run(

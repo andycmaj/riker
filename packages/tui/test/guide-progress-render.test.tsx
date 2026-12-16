@@ -11,7 +11,9 @@ import {
   bigRepo,
 } from "@riker/code-review-plannotator/test/support/repo";
 import type { Brain, BrainResult } from "@riker/core/brain";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
+
+let store: Store;
 
 const ID = 6; // CSV import fails on a BOM: a coding task in the demo
 
@@ -57,6 +59,7 @@ test("a guide in batches shows its stage on the rail and the Canvas", async () =
     };
   };
   const engine = installFixture("demo", { brain });
+  store = engine.store;
   store.updateTask(ID, { worktree: bigRepo(5) });
 
   setGuideTool({

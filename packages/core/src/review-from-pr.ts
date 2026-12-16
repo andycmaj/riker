@@ -12,7 +12,7 @@ import { myOpenPrs } from "./my-prs";
 import { myIdentities } from "./people";
 import { prUrl, type PrRef } from "./pr";
 import { projectRepos } from "./rows";
-import * as store from "./store";
+import { type Store, taskRef } from "./store";
 import { githubItem, parseSubject, subjectKey } from "./subjects";
 import { Kind, Priority, TaskStatus, type TaskRow } from "./types";
 
@@ -32,19 +32,19 @@ export function prRefOf(urlOrKey: string): (PrRef & { key: string }) | null {
 
 // The owner opened it: an account of theirs wrote it, or GitHub's search
 // for their open PRs lists it.
-export function isMyPr(key: string): boolean {
-  const mine = new Set(myIdentities());
+export function isMyPr(store: Store, key: string): boolean {
+  const mine = new Set(myIdentities(store));
   if (store.prAuthors(key).some((a) => mine.has(a))) {
     return true;
   }
-  return myOpenPrs().prs.some((p) => p.key === key);
+  return myOpenPrs(store).prs.some((p) => p.key === key);
 }
 
 const open = (t: TaskRow | null): t is TaskRow =>
   !!t && (t.status === TaskStatus.open || t.status === TaskStatus.later);
 
 // The open Code Review task on this PR already, when one is.
-function reviewing(key: string, own: boolean): TaskRow | null {
+function reviewing(store: Store, key: string, own: boolean): TaskRow | null {
   const kind = own ? EdgeKind.selfReviews : EdgeKind.reviews;
   const tasks = store
     .tasksWithEdge(kind, key)
@@ -55,7 +55,10 @@ function reviewing(key: string, own: boolean): TaskRow | null {
 
 // Where a review of the owner's own PR sends its notes: the open task that
 // works on the PR, else the task it was made from.
-export function selfReviewTarget(review: TaskRow): TaskRow | null {
+export function selfReviewTarget(
+  store: Store,
+  review: TaskRow,
+): TaskRow | null {
   const edge = store.edgesOfTask(review.id, [EdgeKind.selfReviews]).pop();
   const holder = edge ? store.holderOf(edge.to_key, review.id) : null;
   if (open(holder)) {
@@ -66,6 +69,7 @@ export function selfReviewTarget(review: TaskRow): TaskRow | null {
 }
 
 export function reviewFromPr(
+  store: Store,
   urlOrKey: string,
   from: TaskRow | null,
 ): ReviewFromPr {
@@ -74,8 +78,8 @@ export function reviewFromPr(
     return { error: `${urlOrKey} is not a pull request` };
   }
   const name = `${pr.repo}#${pr.number}`;
-  const own = isMyPr(pr.key);
-  const had = reviewing(pr.key, own);
+  const own = isMyPr(store, pr.key);
+  const had = reviewing(store, pr.key, own);
   if (had) {
     return { task: had, made: false, own };
   }
@@ -84,10 +88,10 @@ export function reviewFromPr(
   // task keeps a link to it.
   if (holder?.url && subjectKey(holder.url) === pr.key) {
     return {
-      error: `${store.taskRef(holder.id)} works on ${name} as its own URL: unlink it there first`,
+      error: `${taskRef(holder.id)} works on ${name} as its own URL: unlink it there first`,
     };
   }
-  const title = store.subject(pr.key)?.title ?? myTitle(pr.key);
+  const title = store.subject(pr.key)?.title ?? myTitle(store, pr.key);
   const task = store.batch(() => {
     if (holder) {
       store.removeEdge(holder.id, EdgeKind.follows, pr.key);
@@ -97,7 +101,7 @@ export function reviewFromPr(
       title: `Review ${name}${title ? `: ${title}` : ""}`.slice(0, 120),
       summary: [
         `Review ${own ? "my own PR" : "the PR"} ${name}: ${pr.url}`,
-        from ? `Made from ${store.taskRef(from.id)}: ${from.title}` : "",
+        from ? `Made from ${taskRef(from.id)}: ${from.title}` : "",
       ]
         .filter(Boolean)
         .join("\n"),
@@ -105,28 +109,28 @@ export function reviewFromPr(
       priority: from?.priority ?? Priority.important,
       repo: pr.repo,
       branch: `pr:${pr.number}`,
-      projectId: from?.project_id ?? repoProject(pr.repo),
+      projectId: from?.project_id ?? repoProject(store, pr.repo),
       fromTaskId: from?.id ?? null,
       channel: "owner",
-      triageReason: `you made it a code review from ${from ? store.taskRef(from.id) : name}`,
+      triageReason: `you made it a code review from ${from ? taskRef(from.id) : name}`,
     });
     if (own) {
       store.addSelfReview(made.id, pr.url, "owner");
     } else {
       store.addEdge(made.id, EdgeKind.reviews, pr.url, "owner");
     }
-    holdForStart(made.id);
+    holdForStart(store, made.id);
     return made;
   });
   return { task: store.getTask(task.id) ?? task, made: true, own };
 }
 
-function myTitle(key: string): string | null {
-  return myOpenPrs().prs.find((p) => p.key === key)?.title ?? null;
+function myTitle(store: Store, key: string): string | null {
+  return myOpenPrs(store).prs.find((p) => p.key === key)?.title ?? null;
 }
 
 // The repo's one project, when it has exactly one.
-function repoProject(repo: string): number | null {
+function repoProject(store: Store, repo: string): number | null {
   const owners = store
     .listProjects()
     .filter((p) => !p.solo && projectRepos(p).includes(repo));

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { Engine } from "../src/engine";
 import { sessionActivity } from "../src/lifecycle";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import { AgentState, Kind, TaskStatus, TurnRole } from "../src/types";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
@@ -11,20 +11,22 @@ import { engineTest, runEngine } from "./support/effect";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { testSeams, useMux } from "./support/seams";
 
+let store: Store;
+
 let engine: Engine;
 let fake: FakeMux;
 
 beforeEach(() => {
-  freshHome({
+  store = freshHome({
     repos: { "acme/api": "/src/api" },
   });
   fakeBrain(() => ({ about: "a", did: "b", next: "c", state: "done" }));
   fake = new FakeMux();
   useMux(fake);
-  engine = new Engine({ seams: testSeams(), config: testConfig() });
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
 });
 
-const ref = (id: number) => store.taskRef(id);
+const ref = (id: number) => taskRef(id);
 
 describe("a coding task's driver", () => {
   test("asks for repo, then path, then branch, and starts once it has them", async () => {
@@ -226,7 +228,7 @@ describe("a coding task's driver", () => {
 
   test("a start that never answers lets go of its task after the hold", () =>
     runEngine(
-      engineTest(fake),
+      engineTest(store, fake),
       Effect.gen(function* () {
         const { engine } = yield* EngineService;
         const task = engine.desk.newTask("Add a flag", Kind.coding, "", {
@@ -341,13 +343,13 @@ describe("Agents at once (maxActiveAgents)", () => {
   });
 
   beforeEach(() => {
-    freshHome({
+    store = freshHome({
       repos: { "acme/api": "/src/api" },
       maxActiveAgents: 2,
     });
     fake = new FakeMux();
     useMux(fake);
-    engine = new Engine({ seams: testSeams(), config: testConfig() });
+    engine = new Engine({ store, seams: testSeams(), config: testConfig() });
   });
 
   test("Starts pressed back to back never run more coding agents than the limit", async () => {
@@ -381,7 +383,7 @@ describe("Agents at once (maxActiveAgents)", () => {
     expect(fake.windows).toHaveLength(2);
 
     // A's claude finishes its turn (its Stop hook): idle, not working.
-    sessionActivity(latestRef(a.id), AgentState.waiting, "which way?");
+    sessionActivity(store, latestRef(a.id), AgentState.waiting, "which way?");
     engine.pool.drain();
     await Bun.sleep(0);
     await Bun.sleep(0);

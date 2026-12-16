@@ -17,7 +17,7 @@ import {
 } from "./digests";
 import { journalExists, journalFile } from "./journal";
 import { planCounts } from "./plan";
-import * as store from "./store";
+import { type Store, taskRef } from "./store";
 import { timerLine, timerRef } from "./timers";
 import { TimerKind, type ProjectRow, type TaskRow } from "./types";
 
@@ -65,15 +65,19 @@ function section(
 }
 
 // The task's story switch, as the Task section's field.
-function storyWords(config: RikerConfig, task: TaskRow): string {
-  const s = storySwitch(config, task);
+function storyWords(store: Store, config: RikerConfig, task: TaskRow): string {
+  const s = storySwitch(store, config, task);
   return `${s.on ? "on" : "off"} (${s.from}); J flips it, V reads it`;
 }
 
 // The project's journal switch (J flips it), its file and its tasks'
 // story default.
-function journalSection(config: RikerConfig, project: ProjectRow): InfoSection {
-  const file = journalFile(project);
+function journalSection(
+  store: Store,
+  config: RikerConfig,
+  project: ProjectRow,
+): InfoSection {
+  const file = journalFile(store, project);
   const s = section("Journal", [
     [
       "switch",
@@ -81,13 +85,14 @@ function journalSection(config: RikerConfig, project: ProjectRow): InfoSection {
     ],
     ["stories", switchWords("stories", projectStoryDefault(config, project))],
   ]);
-  if (journalExists(project)) {
+  if (journalExists(store, project)) {
     s.rows.push({ label: "file", value: file, open: `file://${file}` });
   }
   return s;
 }
 
 function taskSections(
+  store: Store,
   task: TaskRow,
   lane: Lane,
   now: Date,
@@ -105,7 +110,7 @@ function taskSections(
 
   return [
     section("Task", [
-      ["ref", store.taskRef(task.id)],
+      ["ref", taskRef(task.id)],
       ["title", task.title],
       ["kind", task.kind],
       ["status", task.status],
@@ -119,7 +124,7 @@ function taskSections(
         task.priority_pinned ? `${task.priority} (set by you)` : task.priority,
       ],
       ["waiting on", task.waiting_on],
-      ["story", config ? storyWords(config, task) : null],
+      ["story", config ? storyWords(store, config, task) : null],
       ["remind", when(task.remind_at, now)],
       ...store
         .timersForTask(task.id)
@@ -165,6 +170,7 @@ function taskSections(
 }
 
 export function itemInfo(
+  store: Store,
   item: RailItem,
   now = new Date(),
   config?: RikerConfig,
@@ -172,7 +178,7 @@ export function itemInfo(
   switch (item.type) {
     case "task": {
       const fresh = store.getTask(item.task.id) ?? item.task;
-      return taskSections(fresh, item.lane, now, config);
+      return taskSections(store, fresh, item.lane, now, config);
     }
     case "project": {
       const fresh = store.getProject(item.project.id) ?? item.project;
@@ -188,7 +194,7 @@ export function itemInfo(
             "solo",
             item.project.solo ? "yes: archived when its task is done" : null,
           ],
-          ["plan", planCounts(fresh) ?? "none: a bucket of tasks"],
+          ["plan", planCounts(store, fresh) ?? "none: a bucket of tasks"],
           ["created", when(item.project.created_at, now)],
         ]),
         section("Brief", [
@@ -197,7 +203,7 @@ export function itemInfo(
             fresh.brief ? `${fresh.brief}\n(p,e drops it)` : null,
           ],
         ]),
-        ...(config ? [journalSection(config, fresh)] : []),
+        ...(config ? [journalSection(store, config, fresh)] : []),
       ].filter((s) => s.rows.length > 0);
     }
     case "pr": {
@@ -219,7 +225,7 @@ export function itemInfo(
 
 export function infoTitle(item: RailItem): string {
   if (item.type === "task") {
-    return `${store.taskRef(item.task.id)} · ${item.task.title}`;
+    return `${taskRef(item.task.id)} · ${item.task.title}`;
   }
   if (item.type === "pr") {
     return `${item.mine.repo}#${item.mine.number} · ${item.mine.title}`;

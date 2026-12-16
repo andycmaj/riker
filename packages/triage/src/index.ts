@@ -8,12 +8,13 @@ import { triageNext } from "./worker";
 
 export function triageJudge(): Triage {
   return {
-    arrived: (message) => void linkByBranch(message),
-    next: (seams, config) => triageNext({ seams, config }),
-    again: (seams, message, config) => triage(message, { seams, config }),
-    fromHeld: (message, config) => {
-      const answer = heldVerdict(message.id);
-      return answer ? taskFromHeld(message, answer, config) : null;
+    arrived: (store, message) => void linkByBranch(store, message),
+    next: (store, seams, config) => triageNext(store, { seams, config }),
+    again: (store, seams, message, config) =>
+      triage(store, message, { seams, config }),
+    fromHeld: (store, message, config) => {
+      const answer = heldVerdict(store, message.id);
+      return answer ? taskFromHeld(store, message, answer, config) : null;
     },
   };
 }

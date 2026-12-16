@@ -31,19 +31,21 @@ import {
   watchTmux,
 } from "../src/projects";
 import { repoChoices, setTaskRepo } from "../src/repos";
-import * as store from "../src/store";
+import { type Store, projectRepos } from "../src/store";
 import { AgentState, Kind, SessionKind } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, config } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 import { testSeams, useMux } from "./support/seams";
 
+let store: Store;
+
 const NOW = frozenClock();
 
 let fake: FakeMux;
 
 beforeEach(() => {
-  freshHome({
+  store = freshHome({
     repos: { "acme/api": "/src/api" },
   });
   fake = new FakeMux();
@@ -158,18 +160,18 @@ describe("helpers", () => {
 
 describe("repo choices", () => {
   test("a coding task with no repo is offered its project's repos first, then mapped ones", async () => {
-    freshHome({
+    store = freshHome({
       repos: { "acme/api": "/src/api", "acme/web": "/src/web" },
     });
     const t = codingTask(null, "Spike");
-    expect(repoChoices(config(), t)).toEqual(["acme/api", "acme/web"]);
-    const p = await createProject(testSeams(), config(), {
+    expect(repoChoices(store, config(), t)).toEqual(["acme/api", "acme/web"]);
+    const p = await createProject(store, testSeams(), config(), {
       name: "Web",
       repo: "acme/web",
     });
     store.addProjectRepo(p.id, "acme/infra");
     store.updateTask(t.id, { project_id: p.id });
-    expect(repoChoices(config(), store.getTask(t.id)!)).toEqual([
+    expect(repoChoices(store, config(), store.getTask(t.id)!)).toEqual([
       "acme/web",
       "acme/infra",
       "acme/api",
@@ -178,11 +180,11 @@ describe("repo choices", () => {
 
   test("setting the repo lets start make a worktree", async () => {
     const t = codingTask(null, "Spike");
-    setTaskRepo(t.id, "acme/api");
-    const r = await startTask(testSeams(), config(), t.id);
+    setTaskRepo(store, t.id, "acme/api");
+    const r = await startTask(store, testSeams(), config(), t.id);
     expect(r.type).toBe("started");
     expect(fake.worktrees[0].repoPath).toBe("/src/api");
-    expect(() => setTaskRepo(t.id, "not a repo")).toThrow("owner/repo");
+    expect(() => setTaskRepo(store, t.id, "not a repo")).toThrow("owner/repo");
   });
 });
 
@@ -194,7 +196,7 @@ describe("projects", () => {
       projectId: null,
       viewer: false,
     });
-    const p = await createProject(testSeams(), config(), {
+    const p = await createProject(store, testSeams(), config(), {
       name: "Billing",
       repo: "acme/api",
     });
@@ -202,7 +204,7 @@ describe("projects", () => {
     expect(fake.sessions.find((s) => s.name === "billing-2")?.projectId).toBe(
       p.id,
     );
-    expect(store.projectRepos(p)).toEqual(["acme/api"]);
+    expect(projectRepos(p)).toEqual(["acme/api"]);
   });
 
   test("a project whose session cannot be tagged is not kept", async () => {
@@ -214,9 +216,9 @@ describe("projects", () => {
     });
     fake.tagFails = "tmux went away";
     await expect(
-      createProject(testSeams(), config(), { name: "Auth" }),
+      createProject(store, testSeams(), config(), { name: "Auth" }),
     ).rejects.toThrow("tmux went away");
-    await expect(adoptSession(testSeams(), "$1")).rejects.toThrow(
+    await expect(adoptSession(store, testSeams(), "$1")).rejects.toThrow(
       "tmux went away",
     );
     expect(store.listProjects()).toHaveLength(0);
@@ -228,14 +230,14 @@ describe("projects", () => {
       { id: "$1", name: "home", projectId: null, viewer: false },
       { id: "$2", name: "riker-view-1-1", projectId: null, viewer: true },
     );
-    await createProject(testSeams(), config(), { name: "tagged" });
+    await createProject(store, testSeams(), config(), { name: "tagged" });
     expect((await adoptableSessions(testSeams())).map((s) => s.name)).toEqual([
       "home",
     ]);
-    const p = await adoptSession(testSeams(), "$1");
+    const p = await adoptSession(store, testSeams(), "$1");
     expect(p.tmux_session).toBe("home");
     expect(fake.sessions[0].projectId).toBe(p.id);
-    expect(adoptSession(testSeams(), "$1")).rejects.toThrow(
+    expect(adoptSession(store, testSeams(), "$1")).rejects.toThrow(
       "already a project",
     );
   });
@@ -244,17 +246,17 @@ describe("projects", () => {
 describe("viewer", () => {
   test("a running task's window gets a viewer", async () => {
     const t = codingTask();
-    await startTask(testSeams(), config(), t.id);
-    expect(await viewerArgv(testSeams(), t.id)).toMatchObject({
+    await startTask(store, testSeams(), config(), t.id);
+    expect(await viewerArgv(store, testSeams(), t.id)).toMatchObject({
       argv: expect.any(Array),
     });
   });
 
   test("Riker never views the window it runs in, which would nest without end", async () => {
     const t = codingTask();
-    await startTask(testSeams(), config(), t.id);
+    await startTask(store, testSeams(), config(), t.id);
     fake.host = fake.windows[0].id;
-    const viewer = await viewerArgv(testSeams(), t.id);
+    const viewer = await viewerArgv(store, testSeams(), t.id);
     expect(viewer && "refused" in viewer && viewer.refused).toContain(
       "own tmux window",
     );
@@ -262,10 +264,12 @@ describe("viewer", () => {
 
   test("on a tmux server that can hang under a viewer, the viewer says so", async () => {
     const t = codingTask();
-    await startTask(testSeams(), config(), t.id);
-    expect(await viewerArgv(testSeams(), t.id)).not.toHaveProperty("warning");
+    await startTask(store, testSeams(), config(), t.id);
+    expect(await viewerArgv(store, testSeams(), t.id)).not.toHaveProperty(
+      "warning",
+    );
     fake.tmuxVersion = "3.7c";
-    const viewer = await viewerArgv(testSeams(), t.id);
+    const viewer = await viewerArgv(store, testSeams(), t.id);
     expect(viewer && "argv" in viewer && viewer.warning).toContain(
       "tmux 3.7c can hang",
     );
@@ -274,10 +278,12 @@ describe("viewer", () => {
 
 describe("starting a task", () => {
   test("worktree, window, tags and env for a task in a project", async () => {
-    const p = await createProject(testSeams(), config(), { name: "Auth" });
+    const p = await createProject(store, testSeams(), config(), {
+      name: "Auth",
+    });
     const t = codingTask();
     store.updateTask(t.id, { project_id: p.id });
-    const r = await startTask(testSeams(), config(), t.id);
+    const r = await startTask(store, testSeams(), config(), t.id);
     expect(r.type).toBe("started");
     if (r.type !== "started") {
       return;
@@ -307,12 +313,12 @@ describe("starting a task", () => {
     expect(after.agent_state).toBe(AgentState.working);
     expect(r.session.kind).toBe(SessionKind.tmux);
     expect(r.session.tmux_window).toBe(w.id);
-    expect(store.projectRepos(store.getProject(p.id)!)).toEqual(["acme/api"]);
+    expect(projectRepos(store.getProject(p.id)!)).toEqual(["acme/api"]);
   });
 
   test("a task with no project gets a project-of-one", async () => {
     const t = codingTask();
-    const r = await startTask(testSeams(), config(), t.id);
+    const r = await startTask(store, testSeams(), config(), t.id);
     expect(r.type).toBe("started");
     const p = store.getProject(store.getTask(t.id)!.project_id!)!;
     expect(p.solo).toBe(1);
@@ -322,26 +328,26 @@ describe("starting a task", () => {
   test("existing branches and pr:N switch; pr:N stores the real branch", async () => {
     fake.branches.add("hotfix");
     const a = codingTask();
-    await startTask(testSeams(), config(), a.id, { branch: "hotfix" });
+    await startTask(store, testSeams(), config(), a.id, { branch: "hotfix" });
     expect(fake.worktrees[0].create).toBe(false);
     const b = codingTask("acme/api", "Review");
-    await startTask(testSeams(), config(), b.id, { branch: "pr:12" });
+    await startTask(store, testSeams(), config(), b.id, { branch: "pr:12" });
     expect(fake.worktrees[1].create).toBe(false);
     expect(store.getTask(b.id)!.branch).toBe("pr-head-12");
     const c = codingTask("acme/api", "New thing");
-    await startTask(testSeams(), config(), c.id);
+    await startTask(store, testSeams(), config(), c.id);
     expect(fake.worktrees[2].create).toBe(true);
   });
 
   test("a coding start runs worktrunk's hooks; a review start skips them", async () => {
     const t = codingTask();
-    await startTask(testSeams(), config(), t.id);
+    await startTask(store, testSeams(), config(), t.id);
     expect(fake.worktrees[0].hooks).toBe(true);
     expect(fake.worktrees[0].env.RIKER_SKIP_HOOKS).toBeUndefined();
     expect(store.getTask(t.id)!.worktree_bare).toBe(0);
 
     const r = codingTask("acme/api", "Review it");
-    await startTask(testSeams(), config(), r.id, {
+    await startTask(store, testSeams(), config(), r.id, {
       branch: "pr:12",
       review: REVIEW,
     });
@@ -353,7 +359,7 @@ describe("starting a task", () => {
 
   test("a coding start in a review's worktree runs the skipped hooks once", async () => {
     const r = codingTask("acme/api", "Review it");
-    await startTask(testSeams(), config(), r.id, {
+    await startTask(store, testSeams(), config(), r.id, {
       branch: "pr:12",
       review: REVIEW,
     });
@@ -361,11 +367,11 @@ describe("starting a task", () => {
     await fake.killWindow(fake.windows[0].id);
 
     // Another review start there still needs nothing set up.
-    await startTask(testSeams(), config(), r.id, { review: REVIEW });
+    await startTask(store, testSeams(), config(), r.id, { review: REVIEW });
     expect(fake.setUp).toHaveLength(0);
     await fake.killWindow(fake.windows.at(-1)!.id);
 
-    const started = await startTask(testSeams(), config(), r.id);
+    const started = await startTask(store, testSeams(), config(), r.id);
     expect(started.type).toBe("started");
     expect(fake.setUp).toEqual([
       { path, env: expect.objectContaining({ RIKER: "1" }) },
@@ -373,19 +379,19 @@ describe("starting a task", () => {
     expect(fake.worktrees).toHaveLength(1);
     expect(store.getTask(r.id)!.worktree_bare).toBe(0);
     await fake.killWindow(fake.windows.at(-1)!.id);
-    await startTask(testSeams(), config(), r.id);
+    await startTask(store, testSeams(), config(), r.id);
     expect(fake.setUp).toHaveLength(1);
   });
 
   test("setup hooks that fail warn, and the agent starts anyway", async () => {
     const r = codingTask("acme/api", "Review it");
-    await startTask(testSeams(), config(), r.id, {
+    await startTask(store, testSeams(), config(), r.id, {
       branch: "pr:12",
       review: REVIEW,
     });
     await fake.killWindow(fake.windows[0].id);
     fake.setupFails = "pnpm install failed";
-    const started = await startTask(testSeams(), config(), r.id);
+    const started = await startTask(store, testSeams(), config(), r.id);
     expect(started).toMatchObject({
       type: "started",
       warning: expect.stringContaining("pnpm install failed"),
@@ -399,7 +405,7 @@ describe("starting a task", () => {
       repos: ["acme/api"],
     });
     const r = codingTask("acme/api", "Review it");
-    await startTask(testSeams(), config(), r.id, {
+    await startTask(store, testSeams(), config(), r.id, {
       branch: "pr:12",
       review: REVIEW,
     });
@@ -408,11 +414,11 @@ describe("starting a task", () => {
 
   test("an unmapped repo asks for its path; declining works in scratch", async () => {
     const t = codingTask("acme/web");
-    expect(await startTask(testSeams(), config(), t.id)).toMatchObject({
+    expect(await startTask(store, testSeams(), config(), t.id)).toMatchObject({
       type: "needs-path",
       need: { repo: "acme/web", problem: { kind: "unmapped" } },
     });
-    const r = await startTask(testSeams(), config(), t.id, {
+    const r = await startTask(store, testSeams(), config(), t.id, {
       noWorktree: true,
     });
     expect(r.type).toBe("started");
@@ -423,7 +429,7 @@ describe("starting a task", () => {
   test("a mapped checkout that is gone asks for its path again", async () => {
     fake.gone.add("/src/api");
     const t = codingTask("acme/api");
-    expect(await startTask(testSeams(), config(), t.id)).toMatchObject({
+    expect(await startTask(store, testSeams(), config(), t.id)).toMatchObject({
       type: "needs-path",
       need: {
         repo: "acme/api",
@@ -435,8 +441,8 @@ describe("starting a task", () => {
 
   test("starting again keeps a running claude's window", async () => {
     const t = codingTask();
-    await startTask(testSeams(), config(), t.id);
-    const again = await startTask(testSeams(), config(), t.id);
+    await startTask(store, testSeams(), config(), t.id);
+    const again = await startTask(store, testSeams(), config(), t.id);
     expect(fake.windows).toHaveLength(1);
     expect(again.type === "started" && again.windowId).toBe(fake.windows[0].id);
     expect(fake.worktrees).toHaveLength(1);
@@ -444,14 +450,14 @@ describe("starting a task", () => {
 
   test("resuming after claude exited replaces the leftover window", async () => {
     const t = codingTask();
-    const first = await startTask(testSeams(), config(), t.id);
+    const first = await startTask(store, testSeams(), config(), t.id);
     if (first.type !== "started") {
       throw new Error("not started");
     }
     store.updateSession(first.session.id, {
       ended_at: NOW.toISOString(),
     });
-    const again = await startTask(testSeams(), config(), t.id, {
+    const again = await startTask(store, testSeams(), config(), t.id, {
       resume: first.session.id,
     });
     expect(fake.windows).toHaveLength(1);
@@ -462,7 +468,7 @@ describe("starting a task", () => {
 
   test("a claude killed for its own resume ends nothing; one that exits in place does", async () => {
     const t = codingTask();
-    const first = await startTask(testSeams(), config(), t.id);
+    const first = await startTask(store, testSeams(), config(), t.id);
     if (first.type !== "started") {
       throw new Error("not started");
     }
@@ -470,7 +476,7 @@ describe("starting a task", () => {
     store.updateSession(first.session.id, {
       ended_at: NOW.toISOString(),
     });
-    const again = await startTask(testSeams(), config(), t.id, {
+    const again = await startTask(store, testSeams(), config(), t.id, {
       resume: first.session.id,
     });
     if (again.type !== "started") {
@@ -478,38 +484,53 @@ describe("starting a task", () => {
     }
     // In the fake a window's pane has the window's id.
     expect(
-      await endedElsewhere(testSeams(), first.session.id, first.windowId),
+      await endedElsewhere(
+        store,
+        testSeams(),
+        first.session.id,
+        first.windowId,
+      ),
     ).toBe(true);
     expect(
-      await endedElsewhere(testSeams(), first.session.id, again.windowId),
+      await endedElsewhere(
+        store,
+        testSeams(),
+        first.session.id,
+        again.windowId,
+      ),
     ).toBe(false);
-    expect(await endedElsewhere(testSeams(), first.session.id, undefined)).toBe(
-      false,
-    );
+    expect(
+      await endedElsewhere(store, testSeams(), first.session.id, undefined),
+    ).toBe(false);
     fake.windows = [];
     expect(
-      await endedElsewhere(testSeams(), first.session.id, first.windowId),
+      await endedElsewhere(
+        store,
+        testSeams(),
+        first.session.id,
+        first.windowId,
+      ),
     ).toBe(false);
   });
 });
 
 test("vim has the keys only in the task's own window", async () => {
   const t = codingTask();
-  await startTask(testSeams(), config(), t.id);
+  await startTask(store, testSeams(), config(), t.id);
   const window = store.latestSession(t.id)!.tmux_window!;
-  expect(await vimFocused(testSeams(), t.id)).toBe(false);
+  expect(await vimFocused(store, testSeams(), t.id)).toBe(false);
   fake.vimFocus.add(window);
-  expect(await vimFocused(testSeams(), t.id)).toBe(true);
-  expect(await vimFocused(testSeams(), codingTask().id)).toBe(false);
+  expect(await vimFocused(store, testSeams(), t.id)).toBe(true);
+  expect(await vimFocused(store, testSeams(), codingTask().id)).toBe(false);
 });
 
 describe("closing, moving, reconciling", () => {
   test("close kills the window, removes the worktree, archives a project-of-one", async () => {
     const t = codingTask();
-    await startTask(testSeams(), config(), t.id);
+    await startTask(store, testSeams(), config(), t.id);
     expect(existsSync(join(paths.launch(t.id), "brief.md"))).toBe(true);
     const projectId = store.getTask(t.id)!.project_id!;
-    const r = await closeTask(testSeams(), config(), t.id);
+    const r = await closeTask(store, testSeams(), config(), t.id);
     expect(r).toEqual({ warnings: [], archived: true });
     expect(fake.windows).toHaveLength(0);
     expect(fake.sessions).toHaveLength(0);
@@ -523,12 +544,14 @@ describe("closing, moving, reconciling", () => {
   });
 
   test("a dirty worktree is kept and reported", async () => {
-    const p = await createProject(testSeams(), config(), { name: "Auth" });
+    const p = await createProject(store, testSeams(), config(), {
+      name: "Auth",
+    });
     const t = codingTask();
     store.updateTask(t.id, { project_id: p.id });
-    await startTask(testSeams(), config(), t.id);
+    await startTask(store, testSeams(), config(), t.id);
     fake.removeFails = "worktree has uncommitted changes";
-    const r = await closeTask(testSeams(), config(), t.id);
+    const r = await closeTask(store, testSeams(), config(), t.id);
     expect(r.archived).toBe(false);
     expect(r.warnings[0]).toContain("uncommitted");
     expect(store.getTask(t.id)!.worktree).not.toBeNull();
@@ -538,11 +561,11 @@ describe("closing, moving, reconciling", () => {
   // checkout's path, so a task can hold it as its worktree.
   test("close leaves a main checkout alone and says nothing of it", async () => {
     const t = codingTask();
-    await startTask(testSeams(), config(), t.id);
+    await startTask(store, testSeams(), config(), t.id);
     store.updateTask(t.id, { worktree: "/src/api" });
     fake.checkouts.set("/src/api", { kind: "checkout", repos: ["acme/api"] });
     fake.removeFails = "The main worktree cannot be removed";
-    const r = await closeTask(testSeams(), config(), t.id);
+    const r = await closeTask(store, testSeams(), config(), t.id);
     expect(r.warnings).toEqual([]);
     expect(fake.removed).toEqual([]);
     expect(store.getTask(t.id)!.worktree).toBeNull();
@@ -550,11 +573,11 @@ describe("closing, moving, reconciling", () => {
 
   test("close skips a worktree already gone from disk", async () => {
     const t = codingTask();
-    await startTask(testSeams(), config(), t.id);
+    await startTask(store, testSeams(), config(), t.id);
     const wt = store.getTask(t.id)!.worktree!;
     fake.gone.add(wt);
     fake.removeFails = "No branch named fix-login-redirect";
-    const r = await closeTask(testSeams(), config(), t.id);
+    const r = await closeTask(store, testSeams(), config(), t.id);
     expect(r.warnings).toEqual([]);
     expect(fake.removed).toEqual([]);
     expect(store.getTask(t.id)!.worktree).toBeNull();
@@ -562,12 +585,12 @@ describe("closing, moving, reconciling", () => {
 
   test("moving a task moves its live window and empties the solo project", async () => {
     const t = codingTask();
-    await startTask(testSeams(), config(), t.id);
+    await startTask(store, testSeams(), config(), t.id);
     const solo = store.getTask(t.id)!.project_id!;
-    const target = await createProject(testSeams(), config(), {
+    const target = await createProject(store, testSeams(), config(), {
       name: "Big refactor",
     });
-    await moveTask(testSeams(), config(), t.id, target.id);
+    await moveTask(store, testSeams(), config(), t.id, target.id);
     const targetSession = fake.sessions.find((s) => s.projectId === target.id)!;
     expect(fake.windows[0].sessionId).toBe(targetSession.id);
     expect(store.getTask(t.id)!.project_id).toBe(target.id);
@@ -576,31 +599,33 @@ describe("closing, moving, reconciling", () => {
 
   test("reconcile stops a session whose window is gone", async () => {
     const t = codingTask();
-    await startTask(testSeams(), config(), t.id);
+    await startTask(store, testSeams(), config(), t.id);
     fake.windows = [];
-    await reconcile(testSeams());
+    await reconcile(store, testSeams());
     expect(store.latestSession(t.id)!.ended_at).not.toBeNull();
     expect(store.getTask(t.id)!.agent_state).toBe(AgentState.stopped);
   });
 
   test("reconcile leaves sessions alone when tmux does not answer", async () => {
     const t = codingTask();
-    await startTask(testSeams(), config(), t.id);
+    await startTask(store, testSeams(), config(), t.id);
     fake.stateFails = "command timed out";
-    await expect(reconcile(testSeams())).rejects.toThrow("timed out");
+    await expect(reconcile(store, testSeams())).rejects.toThrow("timed out");
     expect(store.latestSession(t.id)!.ended_at).toBeNull();
   });
 
   test("reconcile follows a renamed session; a killed one is made again", async () => {
-    const p = await createProject(testSeams(), config(), { name: "Auth" });
+    const p = await createProject(store, testSeams(), config(), {
+      name: "Auth",
+    });
     fake.sessions[0].name = "auth-renamed";
-    await reconcile(testSeams());
+    await reconcile(store, testSeams());
     expect(store.getProject(p.id)!.tmux_session).toBe("auth-renamed");
 
     fake.sessions = [];
     const t = codingTask();
     store.updateTask(t.id, { project_id: p.id });
-    await startTask(testSeams(), config(), t.id);
+    await startTask(store, testSeams(), config(), t.id);
     expect(fake.sessions[0]).toMatchObject({
       name: "auth-renamed",
       projectId: p.id,
@@ -608,14 +633,21 @@ describe("closing, moving, reconciling", () => {
   });
 
   test("renaming renames the live session; its windows and agents keep running", async () => {
-    const p = await createProject(testSeams(), config(), { name: "Auth" });
+    const p = await createProject(store, testSeams(), config(), {
+      name: "Auth",
+    });
     const t = codingTask();
     store.updateTask(t.id, { project_id: p.id });
-    await startTask(testSeams(), config(), t.id);
+    await startTask(store, testSeams(), config(), t.id);
     const window = fake.windows[0];
     const session = store.liveSessions()[0];
 
-    const renamed = await renameProject(testSeams(), p.id, "  Login Flow ");
+    const renamed = await renameProject(
+      store,
+      testSeams(),
+      p.id,
+      "  Login Flow ",
+    );
     expect(renamed).toMatchObject({
       name: "Login Flow",
       tmux_session: "login-flow",
@@ -628,14 +660,16 @@ describe("closing, moving, reconciling", () => {
     expect(store.liveSessions()).toEqual([session]);
     expect(store.getTask(t.id)!.project_id).toBe(p.id);
 
-    await reconcile(testSeams());
+    await reconcile(store, testSeams());
     expect(store.getProject(p.id)!.tmux_session).toBe("login-flow");
     expect(store.liveSessions()).toHaveLength(1);
   });
 
   test("renaming takes a free session name and refuses another project's", async () => {
-    const p = await createProject(testSeams(), config(), { name: "Auth" });
-    await createProject(testSeams(), config(), { name: "Billing" });
+    const p = await createProject(store, testSeams(), config(), {
+      name: "Auth",
+    });
+    await createProject(store, testSeams(), config(), { name: "Billing" });
     fake.sessions.push({
       id: "$90",
       name: "web",
@@ -643,36 +677,40 @@ describe("closing, moving, reconciling", () => {
       viewer: false,
     });
 
-    await expect(renameProject(testSeams(), p.id, "billing")).rejects.toThrow(
-      "there is already a project Billing",
-    );
-    await expect(renameProject(testSeams(), p.id, "  ")).rejects.toThrow(
+    await expect(
+      renameProject(store, testSeams(), p.id, "billing"),
+    ).rejects.toThrow("there is already a project Billing");
+    await expect(renameProject(store, testSeams(), p.id, "  ")).rejects.toThrow(
       "a project needs a name",
     );
-    expect((await renameProject(testSeams(), p.id, "Web")).tmux_session).toBe(
-      "web-2",
-    );
+    expect(
+      (await renameProject(store, testSeams(), p.id, "Web")).tmux_session,
+    ).toBe("web-2");
     // A change of case keeps the session.
-    expect((await renameProject(testSeams(), p.id, "WEB")).tmux_session).toBe(
-      "web-2",
-    );
+    expect(
+      (await renameProject(store, testSeams(), p.id, "WEB")).tmux_session,
+    ).toBe("web-2");
   });
 
   test("renaming a project with no live session names the next one", async () => {
-    const p = await createProject(testSeams(), config(), { name: "Auth" });
+    const p = await createProject(store, testSeams(), config(), {
+      name: "Auth",
+    });
     fake.sessions = [];
-    await renameProject(testSeams(), p.id, "Login");
+    await renameProject(store, testSeams(), p.id, "Login");
     const t = codingTask();
     store.updateTask(t.id, { project_id: p.id });
-    await startTask(testSeams(), config(), t.id);
+    await startTask(store, testSeams(), config(), t.id);
     expect(fake.sessions[0]).toMatchObject({ name: "login", projectId: p.id });
   });
 
   test("archiving kills the project's windows (viewers too) and stops its tasks", async () => {
-    const p = await createProject(testSeams(), config(), { name: "Auth" });
+    const p = await createProject(store, testSeams(), config(), {
+      name: "Auth",
+    });
     const t = codingTask();
     store.updateTask(t.id, { project_id: p.id });
-    await startTask(testSeams(), config(), t.id);
+    await startTask(store, testSeams(), config(), t.id);
     const session = fake.sessions.find((s) => s.projectId === p.id)!;
     fake.sessions.push({
       id: "$v",
@@ -680,7 +718,7 @@ describe("closing, moving, reconciling", () => {
       projectId: null,
       viewer: true,
     });
-    await archiveProject(testSeams(), p.id);
+    await archiveProject(store, testSeams(), p.id);
     expect(fake.windows).toHaveLength(0);
     expect(fake.sessions.some((s) => s.id === session.id)).toBe(false);
     expect(store.getProject(p.id)!.status).toBe("archived");
@@ -708,7 +746,7 @@ describe("closing, moving, reconciling", () => {
   test("nudge types a line into the live window only", async () => {
     const t = codingTask();
     expect(await nudge(testSeams(), t.id, "hi")).toBe(false);
-    await startTask(testSeams(), config(), t.id);
+    await startTask(store, testSeams(), config(), t.id);
     expect(await nudge(testSeams(), t.id, "New review on #12")).toBe(true);
     expect(fake.sent).toEqual([
       { windowId: fake.windows[0].id, text: "New review on #12" },
@@ -719,7 +757,7 @@ describe("closing, moving, reconciling", () => {
   test("jump moves Riker's own client; outside tmux it answers the attach line", async () => {
     const t = codingTask();
     expect(await jump(testSeams(), t.id)).toBe("gone");
-    await startTask(testSeams(), config(), t.id);
+    await startTask(store, testSeams(), config(), t.id);
     const w = fake.windows[0];
     // No host window: Riker is not in a client of this server, and says why.
     const attach = `tmux attach -t ${w.sessionId}:${w.id}`;

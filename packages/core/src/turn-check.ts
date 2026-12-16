@@ -8,7 +8,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { claudeDir } from "./capabilities";
 import { turnEnded } from "./lifecycle";
-import * as store from "./store";
+import type { Store } from "./store";
 import { AgentState, SessionKind } from "./types";
 
 // Long enough that a turn between two tools is never caught mid-way.
@@ -44,6 +44,7 @@ export function claudeStatuses(
 // Returns the sessions it settled. A claude with no file says nothing: the
 // window check (reconcile) decides whether it is gone.
 export function settleStaleTurns(
+  store: Store,
   statuses: Map<string, string> = claudeStatuses(),
   now = Date.now(),
 ): string[] {
@@ -58,7 +59,7 @@ export function settleStaleTurns(
     if (statuses.get(s.id) !== "idle") {
       continue;
     }
-    turnEnded({ taskId: s.task_id, sessionId: s.id }, null);
+    turnEnded(store, { taskId: s.task_id, sessionId: s.id }, null);
     settled.push(s.id);
   }
   return settled;

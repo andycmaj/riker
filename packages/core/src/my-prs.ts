@@ -18,7 +18,7 @@ import {
   type RailMinePr,
   type RailSection,
 } from "./rail";
-import * as store from "./store";
+import type { Store } from "./store";
 import {
   PrChecks,
   PrMergeable,
@@ -55,11 +55,11 @@ export interface MyPrList {
 
 const KV_KEY = "github.my-open-prs";
 
-export function setMyOpenPrs(prs: MyPr[], at: string): void {
+export function setMyOpenPrs(store: Store, prs: MyPr[], at: string): void {
   store.kvSet(KV_KEY, JSON.stringify({ at, prs }));
 }
 
-export function myOpenPrs(): MyPrList {
+export function myOpenPrs(store: Store): MyPrList {
   const raw = store.kvGet(KV_KEY);
   if (!raw) {
     return { at: null, prs: [] };
@@ -76,8 +76,8 @@ export function myOpenPrs(): MyPrList {
 }
 
 // Each listed PR with its last read and the open task that has it.
-export function lensPrs(): RailMinePr[] {
-  return myOpenPrs().prs.map((pr) => ({
+export function lensPrs(store: Store): RailMinePr[] {
+  return myOpenPrs(store).prs.map((pr) => ({
     ...pr,
     status: store.prStatus(pr.key),
     task: store.openTaskWith(pr.key),

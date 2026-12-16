@@ -10,7 +10,7 @@ import { basename } from "node:path";
 import { REF_WORD } from "./brand";
 import type { RikerConfig } from "./config";
 import { expandHome, repoPath } from "./repos";
-import * as store from "./store";
+import { type Store, taskRef } from "./store";
 import { TaskStatus, type DocProposalRow, type KnowledgeRow } from "./types";
 
 // The `doc` of a Knowledge proposal in doc_proposals: no brain doc has it.
@@ -136,6 +136,7 @@ export function gitFiles(): RepoFiles {
 // A cited file is gone only when no file of that name is left in the repo,
 // so a move between folders is not one.
 export function entryFacts(
+  store: Store,
   entry: KnowledgeRow,
   config: RikerConfig,
   files: RepoFiles,
@@ -144,10 +145,10 @@ export function entryFacts(
   const taskId = entryTask(entry);
   const task = taskId ? store.getTask(taskId) : null;
   if (taskId && !task) {
-    facts.push(`its task ${store.taskRef(taskId)} no longer exists`);
+    facts.push(`its task ${taskRef(taskId)} no longer exists`);
   }
   if (task?.status === TaskStatus.dropped) {
-    facts.push(`its task ${store.taskRef(task.id)} was dropped`);
+    facts.push(`its task ${taskRef(task.id)} was dropped`);
   }
   const path = repoPath(config, task?.repo ?? null);
   const tracked = path ? files(expandHome(path)) : null;
@@ -172,6 +173,7 @@ function clip(text: string): string {
 // replaces (knowledge add --supersedes), and pairs that read as the same
 // thing. Facts for the model to weigh, by entry.
 export async function knowledgeHints(
+  store: Store,
   pairs: () => Promise<{ a: number; b: number; similarity: number }[]>,
 ): Promise<Map<number, string[]>> {
   const hints = new Map<number, string[]>();
@@ -191,6 +193,7 @@ export async function knowledgeHints(
 
 // Every live entry with its facts: the model's whole view of Knowledge.
 export function knowledgeSection(
+  store: Store,
   config: RikerConfig,
   files: RepoFiles = gitFiles(),
   hints: Map<number, string[]> = new Map(),
@@ -199,7 +202,7 @@ export function knowledgeSection(
   const text = entries
     .map((e) => {
       const facts = [
-        ...entryFacts(e, config, files),
+        ...entryFacts(store, e, config, files),
         ...(hints.get(e.id) ?? []),
       ];
       return [
@@ -316,7 +319,7 @@ export function proposalHeadline(p: DocProposalRow): string {
 type Snapshot = Pick<KnowledgeRow, "id" | "topic" | "title" | "body">;
 
 // The entries a plan touches, as they were: the proposal's base.
-export function snapshot(plan: KnowledgePlan): string {
+export function snapshot(store: Store, plan: KnowledgePlan): string {
   const rows: Snapshot[] = planIds(plan)
     .map((id) => store.getKnowledge(id))
     .filter((e): e is KnowledgeRow => e !== null)
@@ -333,7 +336,10 @@ function entryText(
 
 // The review's two sides, as Markdown: the entries the plan touches, and what
 // stands in their place after it (a merge's one entry; a retired one gone).
-export function reviewTexts(plan: KnowledgePlan): {
+export function reviewTexts(
+  store: Store,
+  plan: KnowledgePlan,
+): {
   yours: string;
   proposed: string;
 } {
@@ -354,6 +360,7 @@ export function reviewTexts(plan: KnowledgePlan): {
 // Accept: each step whose entries are all still live is done; one whose
 // entries were retired since is skipped.
 export function applyPlan(
+  store: Store,
   plan: KnowledgePlan,
   at = new Date(),
 ): { done: number; skipped: number } {

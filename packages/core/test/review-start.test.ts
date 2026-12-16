@@ -15,11 +15,13 @@ import { Engine } from "../src/engine";
 import type { MadeWorktree, Worktree } from "../src/mux";
 import type { PrHead, ReviewSource } from "../src/plugins";
 import { EdgeKind } from "../src/edges";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import { Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
 import { testSeams, useMux } from "./support/seams";
+
+let store: Store;
 
 const pr = {
   repo: "acme/api",
@@ -92,7 +94,7 @@ let mux: GitWorktrees;
 
 beforeEach(() => {
   w = world();
-  freshHome({ autostart: false, repos: { "acme/api": w.mine } });
+  store = freshHome({ autostart: false, repos: { "acme/api": w.mine } });
   mux = new GitWorktrees();
   mux.checkouts.set(w.mine, { kind: "checkout", repos: ["acme/api"] });
   useMux(mux);
@@ -110,6 +112,7 @@ function asked(head: ReviewSource["head"] | undefined, reviewed = true) {
     ...(head ? { head } : {}),
   };
   const engine = new Engine({
+    store,
     seams: testSeams(),
     config: testConfig(),
     plugins: [{ name: "gh", reviews: source }],

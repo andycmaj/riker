@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { buildRail, localDay, type RailSection } from "../src/rail";
 import { goToList, search, searchIndex } from "../src/search";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import { Kind, TaskStatus, TurnRole } from "../src/types";
 import { freshHome } from "./support/helpers";
+
+let store: Store;
 
 const NOW = new Date(Date.UTC(2026, 10, 10, 12));
 const at = (h: number) => new Date(Date.UTC(2026, 10, 10, h)).toISOString();
@@ -64,7 +66,9 @@ function githubMessage(taskId: number, login: string, repo: string, n: number) {
 }
 
 describe("search", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   test("matches the title, best when it begins it", () => {
     store.createTask({
@@ -274,7 +278,9 @@ describe("search", () => {
 });
 
 describe("go-to list", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   function docs() {
     const sections = rail();
@@ -324,7 +330,7 @@ describe("go-to list", () => {
       goToList(all(), q, [], showDone).map((h) => h.title);
     expect(titles("")).not.toContain("Guide findings");
     expect(titles("guide")).toEqual(["Guide review"]);
-    expect(titles(store.taskRef(gone.id))).toEqual([]);
+    expect(titles(taskRef(gone.id))).toEqual([]);
     // A done task visited lately stays hidden too.
     expect(
       goToList(all(), "", [`t${gone.id}`]).map((h) => h.title),
@@ -336,7 +342,7 @@ describe("go-to list", () => {
       ["Guide findings", "Dropped"],
     ]);
     expect(
-      goToList(all(), store.taskRef(gone.id), [], true).map((h) => h.item.key),
+      goToList(all(), taskRef(gone.id), [], true).map((h) => h.item.key),
     ).toEqual([`t${gone.id}`]);
     void open;
   });

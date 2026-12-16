@@ -28,7 +28,7 @@ import { OPEN_REVIEW_TITLE } from "../src/guide-turn";
 import { paths } from "../src/paths";
 import { keepFeedback, startAction } from "../src/run-action";
 import { actionNamed } from "../src/task-actions";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import { actionRailWord } from "../src/rows";
 import {
   Kind,
@@ -44,13 +44,15 @@ import { freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 import { testSeams, useBrain, useMux } from "./support/seams";
 
+let store: Store;
+
 const NOW = frozenClock();
 
 describe("the guide action", () => {
   let saved: { file: string; cwd: string; pr?: string }[];
 
   beforeEach(() => {
-    freshHome({ autostart: false });
+    store = freshHome({ autostart: false });
     useMux(new FakeMux());
     saved = [];
     setGuideTool({
@@ -80,7 +82,11 @@ describe("the guide action", () => {
   }
 
   function codingTask(worktree: string) {
-    const engine = new Engine({ seams: testSeams(), config: testConfig() });
+    const engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+    });
     const t = engine.desk.newTask("Add div", Kind.coding);
     store.updateTask(t.id, { worktree });
     return { engine, task: store.getTask(t.id)! };
@@ -270,6 +276,7 @@ describe("the guide action", () => {
     const { engine, task } = codingTask(dir);
     const config = engine.desk.config();
     const run = startAction(
+      store,
       testSeams(),
       config,
       task,
@@ -614,6 +621,7 @@ describe("the guide action", () => {
       brain: { ...base.brain, agentModel: "haiku" },
     };
     const first = startAction(
+      store,
       testSeams(),
       agentHaiku,
       task,
@@ -626,6 +634,7 @@ describe("the guide action", () => {
     expect((await first.done).ok).toBe(true);
     const deployment = { ...base, actions: { guide: { model: "opus" } } };
     const second = startAction(
+      store,
       testSeams(),
       deployment,
       task,
@@ -663,6 +672,7 @@ describe("the guide action", () => {
     };
     expect(actionNamed(config, "guide")!.batchChars).toBe(10);
     const run = startAction(
+      store,
       testSeams(),
       config,
       task,
@@ -700,6 +710,7 @@ describe("the guide action", () => {
     });
     const config = engine.desk.config();
     const run = startAction(
+      store,
       testSeams(),
       config,
       task,

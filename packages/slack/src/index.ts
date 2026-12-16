@@ -31,8 +31,10 @@ export interface SlackOptions {
 }
 
 // From Slack, work is started or ended only on the owner's own yes there.
-export const confirmGuard: MoveGuard = (verb, args, by) =>
-  by === SLACK_ASKER && CONFIRM_MOVES.has(verb) ? holdForYes(verb, args) : null;
+export const confirmGuard: MoveGuard = (store, verb, args, by) =>
+  by === SLACK_ASKER && CONFIRM_MOVES.has(verb)
+    ? holdForYes(store, verb, args)
+    : null;
 
 export function slackPlugin(
   options: SlackOptions = {},

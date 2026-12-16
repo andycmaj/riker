@@ -7,7 +7,9 @@ import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import type { StartResult } from "@riker/core/driver";
-import * as store from "@riker/core/store";
+import { type Store, taskRef } from "@riker/core/store";
+
+let store: Store;
 
 const ID = 6; // CSV import fails on a BOM: a coding task in the demo
 const REPOS = ["acme/first", "acme/second"];
@@ -30,6 +32,7 @@ async function mount(repo: string | null) {
   home = mkdtempSync(join(tmpdir(), "riker-start-repo-cancel-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   store.updateTask(ID, { repo });
   const driver = engine.drivers.for(store.getTask(ID)!);
   driver.start = async (task, opts): Promise<StartResult> => {

@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { db, openDb, bindDb } from "../src/db";
+import { openDb } from "../src/db";
 import { Lane } from "../src/lanes";
 import { taskClosed, workFinished } from "../src/lifecycle";
 import { localDay } from "../src/rail";
-import * as store from "../src/store";
+import { makeStore, type Store, type NewTask } from "../src/store";
 import {
   Kind,
   SessionKind,
@@ -27,14 +27,18 @@ import {
 import { freshHome } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 
+let store: Store;
+
 const NOW = frozenClock();
 
-beforeEach(() => freshHome());
+beforeEach(() => {
+  store = freshHome();
+});
 
 const now = () => NOW;
 const today = () => localDay(now());
 
-function task(title: string, extra: Partial<store.NewTask> = {}): TaskRow {
+function task(title: string, extra: Partial<NewTask> = {}): TaskRow {
   return store.createTask({
     title,
     kind: Kind.general,
@@ -44,7 +48,7 @@ function task(title: string, extra: Partial<store.NewTask> = {}): TaskRow {
 }
 
 const kinds = (id: number) =>
-  db()
+  store.db
     .query("SELECT kind FROM task_events WHERE task_id = ? ORDER BY id")
     .all(id)
     .map((r) => (r as { kind: string }).kind);
@@ -81,11 +85,12 @@ describe("task events", () => {
     });
     store.updateTask(t.id, { title: "renamed" });
     workFinished(
+      store,
       { taskId: t.id, sessionId: "s1" },
       { summary: "shipped it", closes: false },
     );
     store.updateTask(t.id, { merged_at: NOW.toISOString() });
-    taskClosed(t.id, "you");
+    taskClosed(store, t.id, "you");
     store.reopen(t.id);
     // Closing ends the agent's session.
     expect(kinds(t.id)).toEqual([
@@ -124,11 +129,11 @@ describe("task events", () => {
       .run();
     first.close();
     const second = openDb(file);
-    bindDb(second);
+    store = makeStore(second);
     expect(kinds(1)).toEqual(["created", "done", "merged"]);
     second.close();
     const third = openDb(file);
-    bindDb(third);
+    store = makeStore(third);
     expect(kinds(1)).toHaveLength(3);
     third.close();
   });
@@ -165,7 +170,7 @@ describe("winsDay", () => {
     // Today it came back.
     store.reopen(closed.id);
 
-    const past = winsDay(yday, now());
+    const past = winsDay(store, yday, now());
     expect(past.isToday).toBe(false);
     expect(past.wins.map((w) => [w.task.id, w.outcome])).toEqual([
       [closed.id, Outcome.done],
@@ -176,7 +181,7 @@ describe("winsDay", () => {
     ]);
     expect(past.wins[0].lane).toBeNull();
 
-    const present = winsDay(today(), now());
+    const present = winsDay(store, today(), now());
     expect(present.wins).toEqual([]);
     expect(present.also.map((r) => r.task.id)).toEqual([]);
   });
@@ -189,7 +194,7 @@ describe("winsDay", () => {
     store.addTurn({ taskId: worked.id, role: TurnRole.you, body: "hi" });
     store.addTurn({ taskId: worked.id, role: TurnRole.agent, body: "hello" });
     store.addTurn({ taskId: win.id, role: TurnRole.you, body: "go" });
-    taskClosed(shipped.id, "you");
+    taskClosed(store, shipped.id, "you");
     store.addTurn({
       taskId: store.homeTask().id,
       role: TurnRole.you,
@@ -197,7 +202,7 @@ describe("winsDay", () => {
     });
     store.enqueueMove("note", { task: "RIKER-0001" }, "assistant");
 
-    const d = winsDay(today(), now());
+    const d = winsDay(store, today(), now());
     expect(d.isToday).toBe(true);
     expect(d.wins.map((w) => [w.task.id, w.outcome, w.you])).toEqual([
       [win.id, Outcome.open, 1],
@@ -249,7 +254,7 @@ describe("winsDay", () => {
       startedAt: yAt(17),
     });
 
-    const d = winsDay(day, now());
+    const d = winsDay(store, day, now());
     // No activity sorts after any; among the quiet, the later pinned first.
     expect(d.wins.map((w) => w.task.id)).toEqual([late.id, early.id, quiet.id]);
     expect(d.also.map((r) => r.task.id)).toEqual([
@@ -260,10 +265,9 @@ describe("winsDay", () => {
       TaskEventKind.done,
       TaskEventKind.merged,
     ]);
-    expect(winDetail(closedEarly.id, day)!.events.map((e) => e.kind)).toEqual([
-      TaskEventKind.done,
-      TaskEventKind.merged,
-    ]);
+    expect(
+      winDetail(store, closedEarly.id, day)!.events.map((e) => e.kind),
+    ).toEqual([TaskEventKind.done, TaskEventKind.merged]);
   });
 
   test("an earlier day's Win carries over while its task is open; today's and closed ones do not", () => {
@@ -287,7 +291,7 @@ describe("winsDay", () => {
       body: "hi",
       startedAt: noon(yday),
     });
-    const past = winsDay(yday, now());
+    const past = winsDay(store, yday, now());
     const carry = (id: number) =>
       carriesOver(
         [...past.wins, ...past.also].find((r) => r.task.id === id)!,
@@ -302,7 +306,7 @@ describe("winsDay", () => {
     // Pinned today already: nothing to carry, there or on today's row.
     store.addWin(today(), open.id);
     expect(carry(open.id)).toBe(false);
-    const present = winsDay(today(), now());
+    const present = winsDay(store, today(), now());
     expect(
       carriesOver(present.wins[0], today(), {
         day: today(),
@@ -312,7 +316,7 @@ describe("winsDay", () => {
   });
 
   test("an empty day is empty", () => {
-    const d = winsDay("2020-01-01", now());
+    const d = winsDay(store, "2020-01-01", now());
     expect(d).toMatchObject({ wins: [], also: [], made: 0, moves: 0 });
   });
 });
@@ -341,11 +345,11 @@ describe("winDetail", () => {
       startedBy: "riker",
     });
     const { from } = dayBounds(today());
-    db()
+    store.db
       .query("UPDATE sessions SET started_at = ?, ended_at = ? WHERE id = 's1'")
       .run(noon(yday), new Date(Date.parse(from) + 3600_000).toISOString());
 
-    const d = winDetail(t.id, today())!;
+    const d = winDetail(store, t.id, today())!;
     expect(d.turns.map((x) => x.body)).toEqual([
       "turn 7",
       "turn 6",
@@ -358,6 +362,6 @@ describe("winDetail", () => {
     expect(d.moves).toHaveLength(1);
     expect(d.agentMs).toBe(3600_000);
     expect(d.events.map((e) => e.kind)).toEqual([TaskEventKind.created]);
-    expect(winDetail(t.id, yday)!.agentMs).toBe(12 * 3600_000);
+    expect(winDetail(store, t.id, yday)!.agentMs).toBe(12 * 3600_000);
   });
 });

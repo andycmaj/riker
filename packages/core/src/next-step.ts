@@ -7,13 +7,12 @@
 
 import { think } from "./brain";
 import type { RikerConfig } from "./config";
-import { Table, tableVersion } from "./db";
+import { Table } from "./db";
 import { lines, redact } from "./digests";
 import { logger } from "./log";
 import type { Seams } from "./seams";
 import { capReached } from "./spend";
-import * as store from "./store";
-import type { NextStepRow } from "./store";
+import type { NextStepRow, Store } from "./store";
 import { AgentState, SpendRole } from "./types";
 
 const log = logger("next-step");
@@ -81,7 +80,7 @@ export function nextStepOf(r: NextStepRow): string | null {
 }
 
 // Every open task's next step: one read the rail's rows share.
-export function nextSteps(): Map<number, string> {
+export function nextSteps(store: Store): Map<number, string> {
   const out = new Map<number, string>();
   for (const r of store.nextStepRows()) {
     const step = nextStepOf(r);
@@ -149,6 +148,7 @@ export class NextStepAsker {
   private failed = new Set<string>();
 
   async tick(
+    store: Store,
     seams: Pick<Seams, "brain">,
     config: RikerConfig,
   ): Promise<number> {
@@ -156,7 +156,7 @@ export class NextStepAsker {
       return 0;
     }
     const versions = [Table.tasks, Table.digests, Table.notes]
-      .map(tableVersion)
+      .map((t) => store.tableVersion(t))
       .join("/");
     if (versions === this.seen) {
       return 0;
@@ -170,11 +170,11 @@ export class NextStepAsker {
           continue;
         }
         // Not marked seen: they are asked once the day's spend allows.
-        if (capReached(config)) {
+        if (capReached(store, config)) {
           return asked;
         }
         asked++;
-        if (!(await ask(seams, config, r))) {
+        if (!(await ask(store, seams, config, r))) {
           this.failed.add(key);
         }
       }
@@ -188,12 +188,13 @@ export class NextStepAsker {
 }
 
 async function ask(
+  store: Store,
   seams: Pick<Seams, "brain">,
   config: RikerConfig,
   r: NextStepRow,
 ): Promise<boolean> {
   try {
-    const result = await think(seams, {
+    const result = await think(store, seams, {
       prompt: prompt(r),
       system: SYSTEM,
       schema: SCHEMA,

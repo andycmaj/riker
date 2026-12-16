@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { Kind, SessionKind } from "@riker/core/types";
 import { config, freshHome } from "@riker/core/test/support/helpers";
 import { linkByBranch, triage } from "../src/triage";
 import { ROUTING } from "@riker/core/edges";
 import { frozenClock } from "@riker/core/test/support/clock";
 import { testSeams } from "@riker/core/test/support/seams";
+
+let store: Store;
 
 const NOW = frozenClock();
 
@@ -14,7 +16,9 @@ const heard = (taskId: number) => [
   ...new Set(store.edgesOfTask(taskId, ROUTING).map((e) => e.to_key)),
 ];
 
-beforeEach(() => freshHome());
+beforeEach(() => {
+  store = freshHome();
+});
 
 let seq = 0;
 function prMessage(
@@ -67,13 +71,16 @@ describe("linking a PR to its task by branch", () => {
   test("a PR from the task's branch joins the task, and triage attaches to it", async () => {
     const t = branchTask();
     const m = prMessage(230, "Please add a test", { head: "keep-transfers" });
-    expect(linkByBranch(m)).toBe(t.id);
+    expect(linkByBranch(store, m)).toBe(t.id);
     expect(heard(t.id)).toEqual([
       "github:acme/ledger#214",
       "github:acme/ledger#230",
     ]);
     expect(store.openTaskForThread("github:acme/ledger#230")?.id).toBe(t.id);
-    const outcome = await triage(m, { seams: testSeams(), config: config() });
+    const outcome = await triage(store, m, {
+      seams: testSeams(),
+      config: config(),
+    });
     expect(outcome.taskId).toBe(t.id);
     expect(store.listTasks()).toHaveLength(1);
   });
@@ -81,8 +88,8 @@ describe("linking a PR to its task by branch", () => {
   test("other branches and other channels are not linked", () => {
     branchTask();
     expect(
-      linkByBranch(prMessage(231, "x", { head: "someone-else" })),
+      linkByBranch(store, prMessage(231, "x", { head: "someone-else" })),
     ).toBeNull();
-    expect(linkByBranch(prMessage(232, "x"))).toBeNull();
+    expect(linkByBranch(store, prMessage(232, "x"))).toBeNull();
   });
 });

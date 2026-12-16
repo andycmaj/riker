@@ -7,6 +7,7 @@
 // with a plan has a Plan tab beside its chat (plan-tab.tsx). A coding task
 // has no box: its agent is talked to in its terminal.
 
+import type { Store } from "@riker/core/store";
 import { ReviewView } from "./review-view";
 import {
   createEffect,
@@ -120,11 +121,12 @@ type Terminals = ReturnType<typeof useTerminals>;
 // viewer is up the terminal shows connecting; a viewer that cannot open
 // leaves the tabs, and once it stops, its Result in the chat shows.
 function agentTerminal(
+  store: Store,
   terminals: Terminals,
   task: TaskRow,
   live: boolean,
 ): string | undefined {
-  if (!inTmux(task)) {
+  if (!inTmux(store, task)) {
     return undefined;
   }
   const tm = terminals.forTask(task.id);
@@ -158,33 +160,37 @@ function overTerminal(
 // that lands there now (a task action's answer) is out of sight. `live` is
 // whether the task's agent session runs (riker.isLive).
 export function chatHidden(
+  store: Store,
   terminals: Terminals,
   task: TaskRow,
   live: boolean,
 ): boolean {
   return Boolean(
-    overTerminal(terminals, task.id) ?? shownAgent(terminals, task, live),
+    overTerminal(terminals, task.id) ??
+    shownAgent(store, terminals, task, live),
   );
 }
 
 // The agent's terminal unless the owner went to a tab over it.
 function shownAgent(
+  store: Store,
   terminals: Terminals,
   task: TaskRow,
   live: boolean,
 ): string | undefined {
   return tabsOverAgent(task.id)
     ? undefined
-    : agentTerminal(terminals, task, live);
+    : agentTerminal(store, terminals, task, live);
 }
 
 // Whether the task's Canvas shows its tabs: work with no terminal over it.
 export function showsTabs(
+  store: Store,
   terminals: Terminals,
   task: TaskRow,
   live: boolean,
 ): boolean {
-  return hasTabs(task) && !chatHidden(terminals, task, live);
+  return hasTabs(task) && !chatHidden(store, terminals, task, live);
 }
 
 type Compose = (initial: string, keep: (text: string) => void) => void;
@@ -216,11 +222,13 @@ export function Canvas(props: {
   };
   const term = createMemo(() => {
     const t = task();
-    return t ? shownAgent(terminals, t, live()) : undefined;
+    return t ? shownAgent(riker.store, terminals, t, live()) : undefined;
   });
   const agentUnder = () => {
     const t = task();
-    return Boolean(t && !term() && agentTerminal(terminals, t, live()));
+    return Boolean(
+      t && !term() && agentTerminal(riker.store, terminals, t, live()),
+    );
   };
   // A review row under the selected task (core/reviews.ts): the Canvas
   // shows that review in place of the task's own body.
@@ -249,7 +257,7 @@ export function Canvas(props: {
   const editor = () => terminals.get("editor");
   const tabbed = () => {
     const t = task();
-    return Boolean(t && showsTabs(terminals, t, live()));
+    return Boolean(t && showsTabs(riker.store, terminals, t, live()));
   };
   const showTab = (tab: TaskTab) => {
     const t = task();
@@ -940,7 +948,7 @@ function ChatInput(props: {
   });
   const suggestions = createMemo(() => {
     const at = mention();
-    return at ? suggestMentions(at.query) : [];
+    return at ? suggestMentions(riker.store, at.query) : [];
   });
   const offering = () => suggestions().length > 0;
 

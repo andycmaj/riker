@@ -18,9 +18,11 @@ import {
 import { searchIndex } from "../src/search";
 import { railProjects } from "../src/lookup";
 import { taskClosed } from "../src/lifecycle";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import { AgentState, Kind } from "../src/types";
 import { freshHome } from "./support/helpers";
+
+let store: Store;
 
 const at = (h: number) => new Date(Date.UTC(2026, 10, 5, h)).toISOString();
 
@@ -47,7 +49,7 @@ function setup() {
 function railNow(wins: number[]): RailSection[] {
   return buildRail({
     home: store.homeTask(),
-    projects: railProjects(),
+    projects: railProjects(store),
     tasks: store.listTasks(),
     pendingActions: new Set(),
     lastHeard: new Map(),
@@ -63,7 +65,9 @@ const task = (item: RailItem | null | undefined) =>
   item?.type === "task" ? item : null;
 
 describe("a Win under Wins and in its project", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   test("each sits in its project; Wins lists its own as copies", () => {
     const { project, neither, win, other, both } = setup();
@@ -157,7 +161,7 @@ describe("a Win under Wins and in its project", () => {
 
   test("a done Win has no row in its project: its row under Wins is its own", () => {
     const { win } = setup();
-    taskClosed(win.id);
+    taskClosed(store, win.id);
     const rail = railNow([win.id]);
     expect(keysOf(rail, "wins")).toEqual([`t${win.id}`]);
     expect(keysOf(rail, "tasks")).not.toContain(`t${win.id}`);

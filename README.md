@@ -402,6 +402,108 @@ comment writes, only on the Notion connector (an override can narrow them or
 add `notion-update-comment`); neither can add another write. The mapping
 lives in `packages/core/src/capabilities.ts`.
 
+A capability can also be a Claude Code plugin, which gives a headless role
+that plugin's skills. Coding agents load your own settings, so they already
+have every plugin you enabled. `capabilities.plugins` names a capability and
+the plugin it loads: `name@marketplace`, a bare plugin name, or an absolute
+folder. Then you grant that capability to roles in `capabilities.grants`, as
+with a connector. So to give the Assistant and task agents the skills of the
+simple-english plugin:
+
+```json
+"capabilities": {
+  "plugins": { "writing": "simple-english@simple-english" },
+  "grants": {
+    "general": ["docs.write", "writing"],
+    "assistant": ["slack.read", "docs.read", "writing"]
+  }
+}
+```
+
+The role gets the Skill tool, and the plugin loads with `--plugin-dir` and
+its hooks off. A skill can add to what a role can run: once the skill runs,
+its `allowed-tools` join the session. So if a rule that its skills ask for is
+not granted, Riker does not load the plugin. If a skill asks
+for a command, grant that command to the same capability in
+`capabilities.commands`. For example, take a plugin whose skill declares
+`allowed-tools: Bash(plannotator annotate:*)`:
+
+```json
+"capabilities": {
+  "plugins": { "annotate": "my-review@my-market" },
+  "commands": { "annotate": ["plannotator annotate"] },
+  "grants": { "general": ["annotate"] }
+}
+```
+
+A command is the program's words only, with no globs, quotes or paths.
+Riker refuses a wrapper that runs other commands (`sh`, `env`, `xargs`,
+`sudo` and the like). A capability can also name commands and no plugin:
+then it lets the role run those commands on Bash. If a plugin is not
+installed, or its skills ask for more than its capability grants, nothing
+loads and `riker.log` says why.
+
+A task action can load a capability for its own run only, with no grant to
+any role. Its `capability` field names it (see Task actions below):
+
+```json
+"capabilities": {
+  "plugins": { "writing": "simple-english@simple-english" }
+},
+"actions": {
+  "plain": {
+    "skill": "simple-english:simple-english",
+    "capability": "writing",
+    "via": "headless",
+    "args": "Rewrite the brief of {ref} in plain English",
+    "title": "Plain-English brief"
+  }
+}
+```
+
+`capabilities.styles` gives a role a writing style. Coding agents load your
+own Claude Code settings, so they already use your `outputStyle`. Headless
+agents skip those settings, and a plugin loaded there runs no hooks. A style
+names a Claude Code output style: `plugin:style`, an absolute path to a `.md`
+file, or a bare plugin name. A bare name works only for a plugin with one
+style. Riker reads that file and puts its text at the end of the role's
+system prompt. Each role takes its own style, and a role with none keeps its
+prompt as it is. So to give the Assistant and the project managers the
+simple-english plugin's style:
+
+```json
+"capabilities": {
+  "styles": {
+    "assistant": "simple-english:simple-english",
+    "manager": "simple-english:simple-english"
+  }
+}
+```
+
+A style that is not installed is logged in `riker.log` and changes nothing.
+The skills that a role can run stay in `capabilities.grants`, as above.
+
+All of it together: task agents read Slack and Notion, make Claude Docs and
+have the simple-english skills. The Assistant reads Slack, Claude Docs and
+Notion. Managers read Slack, make Claude Docs and make Notion pages. All three
+roles write in the simple-english style:
+
+```json
+"capabilities": {
+  "plugins": { "writing": "simple-english@simple-english" },
+  "grants": {
+    "general": ["slack.read", "docs.write", "notion.read", "writing"],
+    "assistant": ["slack.read", "docs.read", "notion.read"],
+    "manager": ["slack.read", "docs.write", "notion.write"]
+  },
+  "styles": {
+    "general": "simple-english:simple-english",
+    "assistant": "simple-english:simple-english",
+    "manager": "simple-english:simple-english"
+  }
+}
+```
+
 ### Task actions
 
 An action is a skill Riker runs on one task, at your word: `a a` on a row picks

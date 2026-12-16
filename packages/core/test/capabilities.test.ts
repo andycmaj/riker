@@ -300,6 +300,7 @@ describe("capabilities", () => {
       plugins: {},
       commands: {},
       grants: {},
+      styles: {},
     });
     const merged = mergeConfig({
       capabilities: { grants: { assistant: ["slack.read"] } },

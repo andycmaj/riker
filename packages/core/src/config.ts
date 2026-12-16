@@ -197,6 +197,9 @@ export interface RikerConfig {
     commands: Record<string, string[]>;
     // role -> capabilities; no role inherits another's.
     grants: { general?: string[]; assistant?: string[]; manager?: string[] };
+    // role -> an output style laid into its system prompt (core/styles.ts):
+    // "plugin:style", a bare plugin with one style, or an absolute .md path.
+    styles?: { general?: string; assistant?: string; manager?: string };
   };
   // Task actions by name (core/task-actions.ts): a built-in changed field by
   // field, turned off with false, or a new one registered.
@@ -253,6 +256,7 @@ export const DEFAULT_CONFIG: RikerConfig = {
     plugins: {},
     commands: {},
     grants: {},
+    styles: {},
   },
   journal: { enabled: false },
   story: { enabled: false },
@@ -311,6 +315,7 @@ export function mergeConfig(
       plugins: { ...raw.capabilities?.plugins },
       commands: { ...raw.capabilities?.commands },
       grants: { ...raw.capabilities?.grants },
+      styles: { ...raw.capabilities?.styles },
     },
     actions: { ...raw.actions },
     journal: { ...DEFAULT_CONFIG.journal, ...raw.journal },

@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openDb, useDb } from "@riker/core/db";
+import { bindDb, openDb } from "@riker/core/db";
 import { paths } from "@riker/core/paths";
 import * as store from "@riker/core/store";
 
@@ -19,7 +19,7 @@ const BRIEF = `# What to change\n\nQuotes "here", $HOME and \`ticks\`.\n`;
 function newHome(): string {
   const home = mkdtempSync(join(tmpdir(), "riker-move-file-"));
   process.env.RIKER_HOME = home;
-  useDb(openDb(paths.db()));
+  bindDb(openDb(paths.db()));
   return home;
 }
 

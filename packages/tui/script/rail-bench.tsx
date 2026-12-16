@@ -21,7 +21,7 @@ import { triagePlugin } from "@riker/triage";
 import { githubPlugin } from "@riker/github";
 import { slackPlugin } from "@riker/slack";
 import { DEFAULT_CONFIG, fixedConfig } from "@riker/core/config";
-import { db, openDb, useDb } from "@riker/core/db";
+import { bindDb, db, openDb } from "@riker/core/db";
 import { Engine } from "@riker/core/engine";
 import { timedMux, TmuxMux } from "@riker/core/mux";
 import { liveSeams } from "@riker/core/seams";
@@ -157,7 +157,7 @@ process.exit(0);
 function copyHome(from: string): Engine {
   process.env.RIKER_HOME = home;
   copyFileSync(from, join(home, "riker.db"));
-  useDb(openDb());
+  bindDb(openDb());
   return new Engine({
     seams: liveSeams({ mux: timedMux(new TmuxMux("riker-bench")) }),
     config: fixedConfig({ ...DEFAULT_CONFIG, autostart: false }),

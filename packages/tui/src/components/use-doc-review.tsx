@@ -10,14 +10,30 @@ import { useTerminals } from "../context/terminals";
 import { writeReview } from "@riker/core/proposals";
 import { taskRef } from "@riker/core/rows";
 import { Kind, type TaskRow } from "@riker/core/types";
+import { Commands } from "../commands";
+import { useKeyFor } from "./ui";
 
 export const docReviewId = (taskId: number) => `review-${taskId}`;
+
+// What revdiff shows over the diff, with the keys as bound now.
+export function reviewDescription(
+  title: string,
+  stale: string[],
+  key: (cmd: string) => string,
+): string {
+  const accept = key(Commands.DOC_ACCEPT);
+  const reject = key(Commands.DOC_REJECT);
+  return stale.length
+    ? `${title}. ${stale.join(", ")} changed since where the proposal edits it, so this is the proposal against the text it was drafted on; ${accept} keeps it waiting, ${reject} rejects.`
+    : `${title}. Left: your doc. Right: the proposal. Notes you leave are sent back to redraft it; ${accept} accepts, ${reject} rejects.`;
+}
 
 export function useDocReview() {
   const riker = useRiker();
   const terminals = useTerminals();
   const { setActivePane } = useFocus();
   const { showToast } = useToast();
+  const key = useKeyFor();
 
   function argv(diff: string, out: string, title: string): string[] {
     const revdiff = Bun.which("revdiff");
@@ -41,7 +57,10 @@ export function useDocReview() {
     }
     const files = writeReview(task.id);
     if (!files) {
-      showToast("nothing to review here: y accepts, x rejects", 3000);
+      showToast(
+        `nothing to review here: ${key(Commands.DOC_ACCEPT)} accepts, ${key(Commands.DOC_REJECT)} rejects`,
+        3000,
+      );
       return;
     }
     if (files.empty) {
@@ -60,9 +79,7 @@ export function useDocReview() {
       argv: argv(
         files.diff,
         files.out,
-        files.stale.length
-          ? `${task.title}. ${files.stale.join(", ")} changed since where the proposal edits it, so this is the proposal against the text it was drafted on; y keeps it waiting, x rejects.`
-          : `${task.title}. Left: your doc. Right: the proposal. Notes you leave are sent back to redraft it; y accepts, x rejects.`,
+        reviewDescription(task.title, files.stale, key),
       ),
       cwd: files.dir,
       onExit: () => {

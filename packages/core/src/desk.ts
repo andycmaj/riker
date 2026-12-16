@@ -575,7 +575,7 @@ export class Desk {
     if (task.kind === Kind.system && !inTmux(task)) {
       return {
         type: "failed",
-        error: "a System task has no agent: y accepts, x rejects",
+        error: "a System task has no agent: accept or reject it",
       };
     }
     const review = opts.review ?? this.reviewStart(task);

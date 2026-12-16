@@ -78,13 +78,15 @@ export function systemTask(title: string, summary: string): TaskRow {
 
 export const ONBOARD_TASK = "onboard.task";
 
+// The moves, never their keys: this is stored on the task, and the Canvas's
+// hints show the keys as bound now.
 const KEYS =
-  "e: read the diff in revdiff (notes you leave there redraft it). y: accept. x: reject.";
+  "Read the diff in revdiff (notes you leave there redraft it), then accept or reject it.";
 
 function summaryFor(source: string, doc: DocName, reason: string): string {
   switch (source) {
     case ProposalSource.shipped:
-      return `Riker ships a new ${doc}. Yours has edits, so it was left alone. e: read the diff in revdiff. y: take the shipped one (yours goes to docs/.trash). x: keep yours.`;
+      return `Riker ships a new ${doc}. Yours has edits, so it was left alone. Read the diff in revdiff: accept takes the shipped one (yours goes to docs/.trash), reject keeps yours.`;
     default:
       return `${reason}\n\n${KEYS}`;
   }
@@ -246,7 +248,7 @@ export function rebased(p: DocProposalRow): string | null {
 }
 
 const STALE =
-  "changed since where the proposal edits it: x rejects it and the next pass drafts again";
+  "changed since where the proposal edits it: reject it and the next pass drafts again";
 
 function openOn(taskId: number): DocProposalRow[] {
   return store
@@ -373,7 +375,7 @@ export async function redraftProposals(
     store.addTurn({
       taskId,
       role: TurnRole.trigger,
-      body: "Nothing here to redraft: y takes it as it is, x keeps what you have",
+      body: "Nothing here to redraft: accept takes it as it is, reject keeps what you have",
     });
     return "nothing to redraft";
   }

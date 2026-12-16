@@ -43,7 +43,7 @@ import {
 } from "./people";
 import { paths } from "./paths";
 import type { Seams } from "./seams";
-import * as store from "./store";
+import { type Store, taskRef } from "./store";
 import {
   Kind,
   ProposalSource,
@@ -68,7 +68,11 @@ export function docNamed(name: string): DocName | null {
   return isDocName(full) ? full : null;
 }
 
-export function systemTask(title: string, summary: string): TaskRow {
+export function systemTask(
+  store: Store,
+  title: string,
+  summary: string,
+): TaskRow {
   return store.createTask({
     title,
     summary,
@@ -98,7 +102,7 @@ function titleFor(source: string, doc: DocName): string {
 }
 
 // The open onboarding task, if the offer is still waiting.
-export function onboardingTask(): TaskRow | null {
+export function onboardingTask(store: Store): TaskRow | null {
   const id = Number(store.kvGet(ONBOARD_TASK) ?? 0);
   const task = id ? store.getTask(id) : null;
   return task && task.status === TaskStatus.open ? task : null;
@@ -114,7 +118,7 @@ export interface Proposal {
 
 // One open proposal per doc and source: a newer one revises it in place
 // rather than stacking a second task.
-export function propose(p: Proposal): DocProposalRow {
+export function propose(store: Store, p: Proposal): DocProposalRow {
   const base = readDoc(p.doc);
   const existing = store.openProposalFor(p.doc, p.source);
   if (existing) {
@@ -133,9 +137,10 @@ export function propose(p: Proposal): DocProposalRow {
   }
   let task: TaskRow | null = null;
   if (p.source === ProposalSource.onboard) {
-    task = onboardingTask();
+    task = onboardingTask(store);
     if (!task) {
       task = systemTask(
+        store,
         "Your docs, drafted from the interview",
         `Drafts of PERSONA, JOB and STYLE from the onboarding interview.\n\n${KEYS}`,
       );
@@ -148,6 +153,7 @@ export function propose(p: Proposal): DocProposalRow {
     }
   }
   task ??= systemTask(
+    store,
     titleFor(p.source, p.doc),
     summaryFor(p.source, p.doc, p.reason ?? ""),
   );
@@ -164,12 +170,15 @@ export function propose(p: Proposal): DocProposalRow {
 
 // The doc pass's plan for Knowledge, on its own System task like a doc's: a
 // newer plan revises the open one in place.
-export function proposeKnowledge(plan: KnowledgePlan): DocProposalRow {
+export function proposeKnowledge(
+  store: Store,
+  plan: KnowledgePlan,
+): DocProposalRow {
   const reason = planReason(plan);
   const fields = {
     proposed: JSON.stringify(plan),
     reason,
-    base: snapshot(plan),
+    base: snapshot(store, plan),
   };
   const existing = store.openProposalFor(KNOWLEDGE_DOC, ProposalSource.evolve);
   if (existing) {
@@ -183,6 +192,7 @@ export function proposeKnowledge(plan: KnowledgePlan): DocProposalRow {
     return store.getProposal(existing.id)!;
   }
   const task = systemTask(
+    store,
     "Knowledge: proposed cleanup",
     `${reason}\n\n${KEYS}`,
   );
@@ -249,21 +259,21 @@ export function rebased(p: DocProposalRow): string | null {
 const STALE =
   "changed since where the proposal edits it: x rejects it and the next pass drafts again";
 
-function openOn(taskId: number): DocProposalRow[] {
+function openOn(store: Store, taskId: number): DocProposalRow[] {
   return store
     .proposalsForTask(taskId)
     .filter((p) => p.status === ProposalStatus.open);
 }
 
-export function hasOpenProposals(taskId: number): boolean {
-  return openOn(taskId).length > 0;
+export function hasOpenProposals(store: Store, taskId: number): boolean {
+  return openOn(store, taskId).length > 0;
 }
 
 // Accept: each doc written (its old file to the trash), its absorbed lessons
 // out of LEARNED.md and into the archive. A proposal whose lines changed
 // since stays open. One line back.
-export function acceptProposals(taskId: number): string {
-  const open = openOn(taskId);
+export function acceptProposals(store: Store, taskId: number): string {
+  const open = openOn(store, taskId);
   if (open.length === 0) {
     return "nothing to accept";
   }
@@ -272,12 +282,12 @@ export function acceptProposals(taskId: number): string {
   const linked: string[] = [];
   for (const p of open) {
     if (p.doc === PEOPLE_DOC) {
-      linked.push(acceptPair(p));
+      linked.push(acceptPair(store, p));
       store.setProposalStatus(p.id, ProposalStatus.accepted);
       continue;
     }
     if (p.doc === KNOWLEDGE_DOC) {
-      const { done, skipped } = applyPlan(parsePlan(p.proposed));
+      const { done, skipped } = applyPlan(store, parsePlan(p.proposed));
       store.setProposalStatus(p.id, ProposalStatus.accepted);
       wrote.push(
         `Knowledge (${done} change${done === 1 ? "" : "s"}${skipped ? `, ${skipped} skipped: their entries were retired since` : ""})`,
@@ -311,7 +321,7 @@ export function acceptProposals(taskId: number): string {
     wrote.push(doc);
   }
   if (held.length === 0) {
-    taskClosed(taskId);
+    taskClosed(store, taskId);
   }
   return [
     ...linked,
@@ -320,16 +330,16 @@ export function acceptProposals(taskId: number): string {
   ].join("; ");
 }
 
-export function rejectProposals(taskId: number): string {
-  const open = openOn(taskId);
+export function rejectProposals(store: Store, taskId: number): string {
+  const open = openOn(store, taskId);
   const said: string[] = [];
   for (const p of open) {
     if (p.doc === PEOPLE_DOC) {
-      said.push(rejectPair(p));
+      said.push(rejectPair(store, p));
     }
     store.setProposalStatus(p.id, ProposalStatus.rejected);
   }
-  taskClosed(taskId);
+  taskClosed(store, taskId);
   if (said.length && open.every((p) => p.doc === PEOPLE_DOC)) {
     return said.join("; ");
   }
@@ -354,12 +364,13 @@ const REDRAFT_SCHEMA = {
 // model call per doc, the proposal revised in place. A shipped version has
 // nobody to redraft it.
 export async function redraftProposals(
+  store: Store,
   seams: Pick<Seams, "brain">,
   config: RikerConfig,
   taskId: number,
   notes: string,
 ): Promise<string> {
-  const open = openOn(taskId).filter(
+  const open = openOn(store, taskId).filter(
     (p) => p.source !== ProposalSource.shipped && isDocName(p.doc),
   );
   if (!notes.trim()) {
@@ -383,7 +394,7 @@ export async function redraftProposals(
   for (const p of open) {
     const doc = p.doc as DocName;
     const now = readDoc(doc);
-    const result = await think(seams, {
+    const result = await think(store, seams, {
       prompt: [
         `## ${doc} as it is now`,
         now,
@@ -462,12 +473,12 @@ function fileDiff(
 
 // The task's proposals as one diff file for revdiff (or a pager). Each doc's
 // diff comes from git diff --no-index, its paths cut back to the doc's name.
-export function writeReview(taskId: number): ReviewFiles | null {
-  const open = openOn(taskId);
+export function writeReview(store: Store, taskId: number): ReviewFiles | null {
+  const open = openOn(store, taskId);
   if (open.length === 0) {
     return null;
   }
-  const dir = join(paths.home(), "review", store.taskRef(taskId));
+  const dir = join(paths.home(), "review", taskRef(taskId));
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(join(dir, "yours"), { recursive: true });
   mkdirSync(join(dir, "proposed"), { recursive: true });
@@ -481,13 +492,13 @@ export function writeReview(taskId: number): ReviewFiles | null {
           dir,
           `${PEOPLE_DOC}.md`,
           "",
-          pair ? `${pairText(pair)}\n` : "",
+          pair ? `${pairText(store, pair)}\n` : "",
         ),
       );
       continue;
     }
     if (p.doc === KNOWLEDGE_DOC) {
-      const { yours, proposed } = reviewTexts(parsePlan(p.proposed));
+      const { yours, proposed } = reviewTexts(store, parsePlan(p.proposed));
       parts.push(fileDiff(dir, `${KNOWLEDGE_DOC}.md`, yours, proposed));
       continue;
     }

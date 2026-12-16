@@ -9,7 +9,7 @@ import { sameAsFiled } from "./knowledge-search";
 import { inAPlan, stepBrief } from "./plan";
 import { taskPr } from "./pr";
 import type { Seams } from "./seams";
-import * as store from "./store";
+import { type Store, taskRef } from "./store";
 import { subjectKey } from "./subjects";
 import {
   DigestBy,
@@ -73,7 +73,11 @@ export function projectStoryDefault(
   return { on: config.story.enabled, from: SwitchFrom.config };
 }
 
-export function storySwitch(config: RikerConfig, task: TaskRow): Switch {
+export function storySwitch(
+  store: Store,
+  config: RikerConfig,
+  task: TaskRow,
+): Switch {
   return storySwitchOf(
     config,
     task,
@@ -81,7 +85,11 @@ export function storySwitch(config: RikerConfig, task: TaskRow): Switch {
   );
 }
 
-export function journalOn(config: RikerConfig, task: TaskRow): boolean {
+export function journalOn(
+  store: Store,
+  config: RikerConfig,
+  task: TaskRow,
+): boolean {
   if (!task.project_id) {
     return false;
   }
@@ -90,12 +98,16 @@ export function journalOn(config: RikerConfig, task: TaskRow): boolean {
 
 // A digest is made when either reader wants it, or the task is a plan
 // step: its manager writes the step's Outcome from it.
-export function digestWanted(config: RikerConfig, task: TaskRow): boolean {
+export function digestWanted(
+  store: Store,
+  config: RikerConfig,
+  task: TaskRow,
+): boolean {
   return (
-    storySwitch(config, task).on ||
-    journalOn(config, task) ||
-    stepBrief(task) !== null ||
-    inAPlan(task)
+    storySwitch(store, config, task).on ||
+    journalOn(store, config, task) ||
+    stepBrief(store, task) !== null ||
+    inAPlan(store, task)
   );
 }
 
@@ -105,7 +117,7 @@ export function digestWanted(config: RikerConfig, task: TaskRow): boolean {
 const WATCHED = "digest.watched";
 const WATCHED_KEPT = 50;
 
-function watchedMap(): Record<string, string | null> {
+function watchedMap(store: Store): Record<string, string | null> {
   try {
     return JSON.parse(store.kvGet(WATCHED) ?? "{}") as Record<
       string,
@@ -116,9 +128,13 @@ function watchedMap(): Record<string, string | null> {
   }
 }
 
-export function noteWatched(endedEventId: number, why: string | null): void {
+export function noteWatched(
+  store: Store,
+  endedEventId: number,
+  why: string | null,
+): void {
   const map: Record<string, string | null> = {
-    ...watchedMap(),
+    ...watchedMap(store),
     [String(endedEventId)]: why,
   };
   const kept = Object.keys(map)
@@ -132,14 +148,17 @@ export function noteWatched(endedEventId: number, why: string | null): void {
 
 // null while the watcher has not had its say; `why` null when it is
 // written up.
-export function watchedOf(endedEventId: number): { why: string | null } | null {
-  const map = watchedMap();
+export function watchedOf(
+  store: Store,
+  endedEventId: number,
+): { why: string | null } | null {
+  const map = watchedMap(store);
   return endedEventId in map ? { why: map[endedEventId] } : null;
 }
 
 // A task's last write-up as its manager reads it on a done wake: what it
 // did, decided, learned and left next; null when it wrote none.
-export function writeUp(taskId: number): string | null {
+export function writeUp(store: Store, taskId: number): string | null {
   const d = store.latestDigest(taskId);
   if (!d) {
     return null;
@@ -284,11 +303,12 @@ function outcomeOf(v: string | undefined): DigestOutcome {
 // The links a session leaves: the task's PR and branch, and the docs
 // linked to the task since the session started.
 export function sessionLinks(
+  store: Store,
   task: TaskRow,
   session: SessionRow | null,
 ): DigestLinks {
   const links: DigestLinks = {};
-  const pr = taskPr(task);
+  const pr = taskPr(store, task);
   if (pr) {
     links.pr = pr.url;
   }
@@ -310,6 +330,7 @@ export function sessionLinks(
 // The learned lines that restate an entry the agent filed with knowledge
 // add in this session (agents were told to do both): by text, the entry.
 export async function filedThisSession(
+  store: Store,
   seams: Pick<Seams, "embedder">,
   task: TaskRow,
   session: SessionRow | null,
@@ -319,7 +340,7 @@ export async function filedThisSession(
   if (asks.length === 0) {
     return {};
   }
-  const author = `agent ${store.taskRef(task.id)}`;
+  const author = `agent ${taskRef(task.id)}`;
   const since = session?.started_at ?? "";
   const filed = store
     .listKnowledge()
@@ -342,11 +363,12 @@ export async function filedThisSession(
 // its text and the entry's id, so nothing is written twice. A line that
 // restates an entry this session already filed points at that one.
 function knowledgeFrom(
+  store: Store,
   task: TaskRow,
   learned: string[],
   filed: Record<string, number> = {},
 ): { lines: string[]; ids: number[] } {
-  const ref = store.taskRef(task.id);
+  const ref = taskRef(task.id);
   const ids: number[] = [];
   const out = learned.map((line) => {
     const l = parseLearned(line);
@@ -387,17 +409,18 @@ export function transcriptSize(session: SessionRow | null): number | null {
 // The agent's own digest, at done. Null when neither the journal nor the
 // story wants one for this task.
 export function digestFromDone(
+  store: Store,
   config: RikerConfig,
   task: TaskRow,
   session: SessionRow | null,
   args: DigestArgs,
 ): DigestRow | null {
-  if (!digestWanted(config, task)) {
+  if (!digestWanted(store, config, task)) {
     return null;
   }
   const clean = (v: string | string[] | undefined) => toLines(v).map(redact);
   const did = clean(args.did);
-  const knowledge = knowledgeFrom(task, clean(args.learned), args.filed);
+  const knowledge = knowledgeFrom(store, task, clean(args.learned), args.filed);
   return store.addDigest({
     task_id: task.id,
     session_id: session?.id ?? null,
@@ -410,7 +433,7 @@ export function digestFromDone(
     next: clean(args.next).join("\n"),
     blocked: clean(args.blocked).join("\n"),
     questions: clean(args.question).join("\n"),
-    links: JSON.stringify(sessionLinks(task, session)),
+    links: JSON.stringify(sessionLinks(store, task, session)),
     knowledge: JSON.stringify(knowledge.ids),
     covers_to: transcriptSize(session),
   });

@@ -29,7 +29,7 @@ import { envName, LEGACY, PLUGIN } from "./brand";
 import { logger } from "./log";
 import { paths } from "./paths";
 import { taskPr, taskPrStatus } from "./pr";
-import * as store from "./store";
+import { type Store, taskRef } from "./store";
 import { messageMeta } from "./meta";
 import { Kind, type MessageRow, type TaskRow } from "./types";
 
@@ -305,16 +305,24 @@ export function actionNamed(
 }
 
 // Why an action cannot run on this task now, or null when it can.
-export function whyNot(spec: ActionSpec, task: TaskRow): string | null {
-  return why(spec, task, false);
+export function whyNot(
+  store: Store,
+  spec: ActionSpec,
+  task: TaskRow,
+): string | null {
+  return why(store, spec, task, false);
 }
 
 // Why an action is not offered on this task, or null when it is: as whyNot,
 // except that a worktree it lacks counts as met when the task has a repo to
 // make one in (makesCheckout), so a review that arrived from GitHub offers
 // its guide before any agent has started.
-export function whyNotOffered(spec: ActionSpec, task: TaskRow): string | null {
-  return why(spec, task, true);
+export function whyNotOffered(
+  store: Store,
+  spec: ActionSpec,
+  task: TaskRow,
+): string | null {
+  return why(store, spec, task, true);
 }
 
 // The action needs a worktree the task has not got (or has lost), and its
@@ -333,7 +341,12 @@ function hasWorktree(task: TaskRow): boolean {
   return !!task.worktree && existsSync(task.worktree);
 }
 
-function why(spec: ActionSpec, task: TaskRow, offered: boolean): string | null {
+function why(
+  store: Store,
+  spec: ActionSpec,
+  task: TaskRow,
+  offered: boolean,
+): string | null {
   const kinds = spec.kinds ?? WORK_KINDS;
   if (!kinds.includes(task.kind)) {
     return `${spec.name} is for ${kinds.join(" or ")} tasks`;
@@ -357,7 +370,7 @@ function why(spec: ActionSpec, task: TaskRow, offered: boolean): string | null {
     if (need === ActionNeed.session && !store.latestSession(task.id)) {
       return `${spec.name} needs an agent session (start the agent first)`;
     }
-    if (need === ActionNeed.pr && !taskPr(task)) {
+    if (need === ActionNeed.pr && !taskPr(store, task)) {
       return `${spec.name} needs a pull request on the task`;
     }
   }
@@ -368,6 +381,7 @@ function why(spec: ActionSpec, task: TaskRow, offered: boolean): string | null {
 // and they apply to it. A pane action needs the owner at the keyboard, so
 // nothing runs one by itself.
 export function triggeredBy(
+  store: Store,
   config: RikerConfig,
   event: ActionEvent,
   task: TaskRow,
@@ -377,13 +391,15 @@ export function triggeredBy(
     (spec) =>
       spec.via !== ActionVia.pane &&
       (spec.on ?? []).some(
-        (t) => t.event === event && triggerMatches(t, task, message ?? null),
+        (t) =>
+          t.event === event && triggerMatches(store, t, task, message ?? null),
       ) &&
-      whyNot(spec, task) === null,
+      whyNot(store, spec, task) === null,
   );
 }
 
 function triggerMatches(
+  store: Store,
   t: ActionTrigger,
   task: TaskRow,
   message: MessageRow | null,
@@ -445,9 +461,13 @@ export function keyedActions(
 
 // The actions the picker offers for a task: the ones it can run now, and
 // the ones it can once their worktree is made.
-export function actionsFor(config: RikerConfig, task: TaskRow): ActionSpec[] {
+export function actionsFor(
+  store: Store,
+  config: RikerConfig,
+  task: TaskRow,
+): ActionSpec[] {
   return registeredActions(config).filter(
-    (a) => whyNotOffered(a, task) === null,
+    (a) => whyNotOffered(store, a, task) === null,
   );
 }
 
@@ -459,24 +479,28 @@ export const ACTION_BASE = "main";
 // read of it said (another PR's branch when it is stacked), else main. A
 // read that failed keeps the base the one before it said; a PR never read,
 // or a row about a PR the task no longer points at, says nothing.
-export function actionBase(task: TaskRow): string {
-  return taskPrStatus(task)?.status?.base || ACTION_BASE;
+export function actionBase(store: Store, task: TaskRow): string {
+  return taskPrStatus(store, task)?.status?.base || ACTION_BASE;
 }
 
-export function prUrl(task: TaskRow): string | null {
-  const pr = taskPr(task);
+export function prUrl(store: Store, task: TaskRow): string | null {
+  const pr = taskPr(store, task);
   return pr ? `https://github.com/${pr.repo}/pull/${pr.number}` : null;
 }
 
 // The args with the task filled in; a value it lacks reads "none".
-export function fillArgs(template: string, task: TaskRow): string {
+export function fillArgs(
+  store: Store,
+  template: string,
+  task: TaskRow,
+): string {
   const values: Record<string, string> = {
-    ref: store.taskRef(task.id),
+    ref: taskRef(task.id),
     title: task.title,
     worktree: task.worktree ?? "none",
     branch: task.branch ?? "none",
-    base: actionBase(task),
-    pr: prUrl(task) ?? "none",
+    base: actionBase(store, task),
+    pr: prUrl(store, task) ?? "none",
   };
   return template.replace(/\{(\w+)\}/g, (whole, key: string) =>
     key in values ? values[key]! : whole,
@@ -486,11 +510,12 @@ export function fillArgs(template: string, task: TaskRow): string {
 // What the prompt says: the skill as a slash command, then its args. A
 // wrapped user skill is invoked by its wrapper's name (`as`).
 export function invocation(
+  store: Store,
   spec: ActionSpec,
   task: TaskRow,
   as: string = spec.skill,
 ): string {
-  const args = spec.args ? fillArgs(spec.args, task) : "";
+  const args = spec.args ? fillArgs(store, spec.args, task) : "";
   return `/${as}${args ? ` ${args}` : ""}`;
 }
 
@@ -580,6 +605,7 @@ function linkTarget(path: string): string | null {
 // nothing, since interactive claude loads the user's settings. RIKER_TASK_ID
 // without a session id keeps Riker's hooks off it: it is not the task's agent.
 export function paneCommand(
+  store: Store,
   spec: ActionSpec,
   task: TaskRow,
   capabilityDirs: string[],
@@ -607,7 +633,7 @@ export function paneCommand(
       "claude",
       ...(spec.model ? ["--model", spec.model] : []),
       ...dirs.flatMap((d) => ["--plugin-dir", d]),
-      invocation(spec, task),
+      invocation(store, spec, task),
     ],
     env,
   };

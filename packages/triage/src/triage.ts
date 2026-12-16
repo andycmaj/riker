@@ -30,7 +30,7 @@ import { err, ok, type Result } from "@riker/core/result";
 import { projectRepos } from "@riker/core/rows";
 import { isTimerMessage, routeTimer } from "@riker/core/timers";
 import type { Seams } from "@riker/core/seams";
-import * as store from "@riker/core/store";
+import { type Store, taskRef } from "@riker/core/store";
 import {
   AgentState,
   Kind,
@@ -126,7 +126,7 @@ export function verdictPrompt(
     .join("\n");
   const open = openTasks
     .slice(-25)
-    .map((t) => `- ${store.taskRef(t.id)} [${t.kind}] ${t.title}`)
+    .map((t) => `- ${taskRef(t.id)} [${t.kind}] ${t.title}`)
     .join("\n");
   return [
     `A message arrived on ${message.channel}.`,
@@ -139,7 +139,7 @@ export function verdictPrompt(
     head(message.body, 4000),
     earlier ? `\nEarlier on this thread:\n${earlier}` : "",
     candidate
-      ? `\nCandidate open task on this conversation: ${store.taskRef(candidate.id)} "${candidate.title}" - ${candidate.summary}\nSet same_ask true if this message continues that ask rather than starting a new one.`
+      ? `\nCandidate open task on this conversation: ${taskRef(candidate.id)} "${candidate.title}" - ${candidate.summary}\nSet same_ask true if this message continues that ask rather than starting a new one.`
       : "",
     open ? `\nThe owner's open tasks:\n${open}` : "",
     projects.length
@@ -167,6 +167,7 @@ export function verdictSystem(config: TriageConfig): string {
 }
 
 export async function askVerdict(
+  store: Store,
   seams: Pick<Seams, "brain">,
   message: MessageRow,
   thread: MessageRow[],
@@ -176,13 +177,13 @@ export async function askVerdict(
   const openTasks = store
     .listTasks()
     .filter((t) => t.status === TaskStatus.open);
-  const result = await think(seams, {
+  const result = await think(store, seams, {
     prompt: verdictPrompt(
       message,
       thread,
       candidate,
       openTasks,
-      projectCandidates(),
+      projectCandidates(store),
       store.recentProjectMoves(),
     ),
     system: verdictSystem(config),
@@ -211,17 +212,18 @@ function projectLine(p: ProjectRow): string {
 }
 
 // Projects new work can be filed under: a solo project is one task's own.
-function projectCandidates(): ProjectRow[] {
+function projectCandidates(store: Store): ProjectRow[] {
   return store.listProjects().filter((p) => !p.solo);
 }
 
 // The project a new task belongs to: its repo's one project first (no
 // guess), then the one the model named, else none.
 export function pickProject(
+  store: Store,
   repo: string | null,
   named: string | undefined,
 ): ProjectPick {
-  const projects = projectCandidates();
+  const projects = projectCandidates(store);
   if (repo) {
     const owners = projects.filter((p) => projectRepos(p).includes(repo));
     if (owners.length === 1) {
@@ -309,7 +311,7 @@ function matches(
 // Not a gate: the engine runs it on every fresh message before triage, so a
 // PR whose head branch is a task's worktree branch is that task's thread and
 // the threading rules below attach its reviews and CI to the task.
-export function linkByBranch(message: MessageRow): number | null {
+export function linkByBranch(store: Store, message: MessageRow): number | null {
   const meta = messageMeta(message);
   if (meta.channel !== "github" || !meta.repo || !meta.head) {
     return null;
@@ -356,6 +358,7 @@ const pass = (why: string): RuleResult => err({ why });
 // One inbound message and what the rules need to know about it, worked out
 // once before the chain runs.
 export interface Inbound {
+  store: Store;
   message: MessageRow;
   openOnThread: TaskRow | null;
   // The open task on the thread, else the last one it had.
@@ -380,22 +383,24 @@ export interface TriageRule {
 // and no thread is asked.
 const timer: TriageRule = {
   name: "timer",
-  handle: ({ message }) =>
-    isTimerMessage(message) ? ok(routeTimer(message)) : pass("not a timer"),
+  handle: ({ store, message }) =>
+    isTimerMessage(message)
+      ? ok(routeTimer(store, message))
+      : pass("not a timer"),
 };
 
 const ownMessage: TriageRule = {
   name: "own message",
   handle: (i) =>
     i.message.from_me
-      ? ok(ownAnswer(i.message, i.openOnThread))
+      ? ok(ownAnswer(i.store, i.message, i.openOnThread))
       : pass("not from you"),
 };
 
 // A greeting never becomes a task; it waits for the ask it opens.
 const greeting: TriageRule = {
   name: "greeting",
-  handle: ({ message }) => {
+  handle: ({ store, message }) => {
     if (!OPENER.test(message.body.trim())) {
       return pass("more than a greeting");
     }
@@ -412,10 +417,10 @@ const greeting: TriageRule = {
 
 const noise: TriageRule = {
   name: "noise",
-  handle: ({ message, config }) => {
+  handle: ({ store, message, config }) => {
     const reason = noiseReason(message, config.triage.noise);
     return reason
-      ? ok(fileFyi(message, reason))
+      ? ok(fileFyi(store, message, reason))
       : pass("no noise filter matches");
   },
 };
@@ -425,7 +430,7 @@ const sameThread: TriageRule = {
   name: "same thread",
   handle: (i) =>
     i.openOnThread && !i.dm
-      ? ok(attach(i.message, i.openOnThread, i.config))
+      ? ok(attach(i.store, i.message, i.openOnThread, i.config))
       : pass(
           i.openOnThread
             ? "a DM: each ask is judged on its own"
@@ -438,7 +443,7 @@ const afterClose: TriageRule = {
   name: "after close",
   handle: (i) =>
     !i.openOnThread && i.lastOnThread?.status === TaskStatus.done && !i.dm
-      ? ok(attach(i.message, i.lastOnThread, i.config))
+      ? ok(attach(i.store, i.message, i.lastOnThread, i.config))
       : pass(
           i.dm
             ? "a DM: a new message is judged again"
@@ -451,14 +456,14 @@ const afterClose: TriageRule = {
 // task. With no open task on its thread it is filed for them to read.
 const ownPrReview: TriageRule = {
   name: "own PR review ask",
-  handle: ({ message }) => {
+  handle: ({ store, message }) => {
     const meta = messageMeta(message);
     if (meta.channel !== "github" || meta.reason !== "review_requested") {
       return pass("not a GitHub review request");
     }
     const pr = prOf(message);
-    return pr && isOwnPr(pr, meta.openedBy)
-      ? ok(fileFyi(message, "a review request on your own PR"))
+    return pr && isOwnPr(store, pr, meta.openedBy)
+      ? ok(fileFyi(store, message, "a review request on your own PR"))
       : pass("not your own PR");
   },
 };
@@ -471,17 +476,29 @@ const ownPrReview: TriageRule = {
 const reviewAsk: TriageRule = {
   name: "review ask",
   handle: async (i) => {
+    const { store } = i;
     const pr = prOf(i.message);
     if (!pr) {
       return pass("not a pull request");
     }
-    const yours = reviewIsYours(i.message, watchedTeams(i.config));
+    const yours = reviewIsYours(
+      store,
+      i.message,
+      watchedTeams(store, i.config),
+    );
     if (!yours.ok) {
       return pass(yours.error);
     }
     const j = await i.judged();
     return ok(
-      createReview(i.message, pr, j.ok ? j.value : null, yours.value, i.config),
+      createReview(
+        i.store,
+        i.message,
+        pr,
+        j.ok ? j.value : null,
+        yours.value,
+        i.config,
+      ),
     );
   },
 };
@@ -494,18 +511,20 @@ const reviewAsk: TriageRule = {
 const slackReviewAsk: TriageRule = {
   name: "slack review ask",
   handle: async (i) => {
+    const { store } = i;
     if (messageMeta(i.message).channel !== "slack") {
       return pass("not from Slack");
     }
     const why = escalation(
+      store,
       i.message,
       i.config.triage.escalate,
-      watchedTeams(i.config),
+      watchedTeams(store, i.config),
     );
     if (!why) {
       return pass("not a DM to you or a mention of you");
     }
-    const prs = mentionedPrs(i.carries);
+    const prs = mentionedPrs(i.store, i.carries);
     if (prs.length !== 1) {
       return pass(
         prs.length
@@ -514,12 +533,13 @@ const slackReviewAsk: TriageRule = {
       );
     }
     const pr = prs[0]!;
-    if (isOwnPr(pr)) {
+    if (isOwnPr(i.store, pr)) {
       return pass(`links ${pr.repo}#${pr.number}, your own PR`);
     }
     const j = await i.judged();
     return ok(
       createReview(
+        i.store,
         i.message,
         pr,
         j.ok ? j.value : null,
@@ -535,13 +555,13 @@ const slackReviewAsk: TriageRule = {
 // not known, the model still judges it.
 const othersReview: TriageRule = {
   name: "others' review",
-  handle: ({ message, config }) => {
+  handle: ({ store, message, config }) => {
     if (!prOf(message)) {
       return pass("not a pull request");
     }
-    const whose = reviewForOthers(message, watchedTeams(config));
+    const whose = reviewForOthers(store, message, watchedTeams(store, config));
     return whose
-      ? ok(fileFyi(message, whose))
+      ? ok(fileFyi(store, message, whose))
       : pass("not known to be someone else's");
   },
 };
@@ -550,7 +570,7 @@ const othersReview: TriageRule = {
 // be work.
 const unjudged: TriageRule = {
   name: "unjudged",
-  handle: async ({ message, judged }) => {
+  handle: async ({ store, message, judged }) => {
     const j = await judged();
     if (j.ok) {
       return pass(`the model answered: ${j.value.verdict}`);
@@ -573,19 +593,17 @@ const sameAsk: TriageRule = {
     }
     const j = await i.judged();
     return j.ok && j.value.same_ask
-      ? ok(attach(i.message, i.openOnThread, i.config))
-      : pass(
-          `the model says a new ask, not ${store.taskRef(i.openOnThread.id)}`,
-        );
+      ? ok(attach(i.store, i.message, i.openOnThread, i.config))
+      : pass(`the model says a new ask, not ${taskRef(i.openOnThread.id)}`);
   },
 };
 
 const judgedFyi: TriageRule = {
   name: "judged fyi",
-  handle: async ({ message, judged }) => {
+  handle: async ({ store, message, judged }) => {
     const j = await judged();
     return j.ok && j.value.verdict === Verdict.fyi
-      ? ok(fileFyi(message, j.value.reason))
+      ? ok(fileFyi(store, message, j.value.reason))
       : pass(j.ok ? `verdict ${j.value.verdict}, not fyi` : "no verdict");
   },
 };
@@ -603,10 +621,11 @@ const GITHUB_WHY: Record<string, string> = {
 // A PR's review ask or tag of you or a watched team, and a Slack DM or tag
 // of you linking one PR, never get here: a review ask rule made its task.
 export function escalation(
+  store: Store,
   message: MessageRow,
   rules: EscalateRules,
   teams: readonly string[],
-  mine: readonly string[] = myIdentities(),
+  mine: readonly string[] = myIdentities(store),
 ): string | null {
   const meta = messageMeta(message);
   if (meta.channel === "slack") {
@@ -659,11 +678,12 @@ function whyHeld(message: MessageRow): string {
 // the Inbox item is what they act on, and m makes it a task.
 const escalate: TriageRule = {
   name: "escalation",
-  handle: async ({ message, judged, config }) => {
+  handle: async ({ store, message, judged, config }) => {
     const why = escalation(
+      store,
       message,
       config.triage.escalate,
-      watchedTeams(config),
+      watchedTeams(store, config),
     );
     if (why) {
       return pass(`${why}: it becomes a task`);
@@ -685,7 +705,7 @@ const newTask: TriageRule = {
   handle: async (i) => {
     const j = await i.judged();
     return j.ok
-      ? ok(createFromVerdict(i.message, j.value, i.config))
+      ? ok(createFromVerdict(i.store, i.message, j.value, i.config))
       : pass("no verdict");
   },
 };
@@ -771,10 +791,11 @@ export interface TriageDeps {
 }
 
 export async function triage(
+  store: Store,
   message: MessageRow,
   deps: TriageDeps,
 ): Promise<TriageOutcome> {
-  const item = inbound(message, deps, deps.batch ?? []);
+  const item = inbound(store, message, deps, deps.batch ?? []);
   const { rule, outcome, steps } = await runChain(
     deps.rules ?? TRIAGE_RULES,
     item,
@@ -787,12 +808,8 @@ export async function triage(
       input: {
         dm: item.dm,
         fromMe: Boolean(message.from_me),
-        openOnThread: item.openOnThread
-          ? store.taskRef(item.openOnThread.id)
-          : null,
-        lastOnThread: item.lastOnThread
-          ? store.taskRef(item.lastOnThread.id)
-          : null,
+        openOnThread: item.openOnThread ? taskRef(item.openOnThread.id) : null,
+        lastOnThread: item.lastOnThread ? taskRef(item.lastOnThread.id) : null,
         ...(batched.length ? { batch: batched.map((m) => m.id) } : {}),
       },
       verdict: asked ? (asked.ok ? asked.value : { error: asked.error }) : null,
@@ -807,7 +824,7 @@ export async function triage(
     });
     store.settleMessage(message.id, settledState(outcome));
     for (const other of batched) {
-      followLead(other, message.id, outcome);
+      followLead(store, other, message.id, outcome);
     }
   });
   logger("triage").debug("routed", {
@@ -828,6 +845,7 @@ export const BATCH_RULE = "batch";
 // one went: its text was part of what the chain read, so it is filed the
 // same way and its run says with which.
 function followLead(
+  store: Store,
   other: MessageRow,
   leadId: number,
   outcome: TriageOutcome,
@@ -896,13 +914,18 @@ export function earlierOnThread(
 
 // A top-level DM message is its own thread's parent: a reply to it lands on
 // slack:<channel>:<ts>, its external id, so the task holds that key too.
-function linkDmReplies(taskId: number, message: MessageRow): void {
+function linkDmReplies(
+  store: Store,
+  taskId: number,
+  message: MessageRow,
+): void {
   if (DM_THREAD.test(message.thread_key)) {
     store.addEdge(taskId, EdgeKind.follows, message.external_id, "triage");
   }
 }
 
 function inbound(
+  store: Store,
   message: MessageRow,
   deps: Pick<TriageDeps, "seams" | "config">,
   carried: readonly MessageRow[],
@@ -916,6 +939,7 @@ function inbound(
   let settled: Judged | null = null;
   const judged = (): Promise<Judged> =>
     (verdict ??= askVerdict(
+      store,
       deps.seams,
       message,
       // What is being triaged right now is the message itself, not earlier.
@@ -942,6 +966,7 @@ function inbound(
       },
     ));
   return {
+    store,
     message,
     openOnThread,
     lastOnThread,
@@ -967,24 +992,24 @@ function wantsAgent(kind: Kind): boolean {
   return kind === Kind.general || kind === Kind.reply;
 }
 
-function fileFyi(message: MessageRow, reason: string): TriageOutcome {
+function fileFyi(
+  store: Store,
+  message: MessageRow,
+  reason: string,
+): TriageOutcome {
   store.fileMessage(message.id, Verdict.fyi, reason, null);
   return { verdict: Verdict.fyi, taskId: null, reason, effects: [] };
 }
 
 function attach(
+  store: Store,
   message: MessageRow,
   task: TaskRow,
   config: TriageConfig,
 ): TriageOutcome {
   const effects: TriageEffect[] = [];
   store.batch(() => {
-    store.fileMessage(
-      message.id,
-      null,
-      `joined ${store.taskRef(task.id)}`,
-      task.id,
-    );
+    store.fileMessage(message.id, null, `joined ${taskRef(task.id)}`, task.id);
     store.addTurn({
       taskId: task.id,
       role: TurnRole.incoming,
@@ -998,8 +1023,8 @@ function attach(
       store.reopen(task.id);
     }
     store.updateTask(task.id, { waiting_on: null });
-    linkDmReplies(task.id, message);
-    finishSuperseded(task.id);
+    linkDmReplies(store, task.id, message);
+    finishSuperseded(store, task.id);
   });
   if (isLive(task)) {
     effects.push({
@@ -1017,14 +1042,18 @@ function attach(
   return {
     verdict: "attached",
     taskId: task.id,
-    reason: `joined ${store.taskRef(task.id)}`,
+    reason: `joined ${taskRef(task.id)}`,
     effects,
   };
 }
 
 // A comment by the owner on the task's thread: any suggested response is
 // retired, and the agent re-thinks it.
-function ownAnswer(message: MessageRow, task: TaskRow | null): TriageOutcome {
+function ownAnswer(
+  store: Store,
+  message: MessageRow,
+  task: TaskRow | null,
+): TriageOutcome {
   if (!task || task.status !== TaskStatus.open) {
     store.fileMessage(message.id, null, "your own message", task?.id ?? null);
     store.markMessageRead(message.id);
@@ -1063,17 +1092,21 @@ function ownAnswer(message: MessageRow, task: TaskRow | null): TriageOutcome {
 // m on a message triage held: the task the model's verdict would have made.
 // The owner chose it, so nothing here teaches triage.
 export function taskFromHeld(
+  store: Store,
   message: MessageRow,
   answer: VerdictAnswer,
   config: TriageConfig,
 ): TriageOutcome {
-  const outcome = createFromVerdict(message, answer, config);
+  const outcome = createFromVerdict(store, message, answer, config);
   store.markMessageRead(message.id);
   return outcome;
 }
 
 // The model's verdict from the newest triage run that asked for one.
-export function heldVerdict(messageId: number): VerdictAnswer | null {
+export function heldVerdict(
+  store: Store,
+  messageId: number,
+): VerdictAnswer | null {
   for (const run of store.triageRunsFor(messageId)) {
     if (!run.verdict) {
       continue;
@@ -1097,6 +1130,7 @@ export function heldVerdict(messageId: number): VerdictAnswer | null {
 }
 
 function createFromVerdict(
+  store: Store,
   message: MessageRow,
   answer: VerdictAnswer,
   config: TriageConfig,
@@ -1107,13 +1141,13 @@ function createFromVerdict(
   const pr = requestedPr(message) ?? prFromUrl(answer.review_pr);
   const asked = messageMeta(message);
   const opened = asked.channel === "github" ? asked.openedBy : null;
-  if (pr && !isOwnPr(pr, opened)) {
-    return createReview(message, pr, answer, answer.reason, config);
+  if (pr && !isOwnPr(store, pr, opened)) {
+    return createReview(store, message, pr, answer, answer.reason, config);
   }
   const kind = answer.verdict as Kind;
   const meta = messageMeta(message);
   const repo = answer.repo || (meta.channel === "github" ? meta.repo : null);
-  const project = pickProject(repo ?? null, answer.project);
+  const project = pickProject(store, repo ?? null, answer.project);
   const task = store.batch(() => {
     const created = store.createTask({
       title: answer.title.slice(0, 120),
@@ -1129,7 +1163,7 @@ function createFromVerdict(
       createdAt: message.received_at,
     });
     store.fileMessage(message.id, answer.verdict, answer.reason, created.id);
-    linkDmReplies(created.id, message);
+    linkDmReplies(store, created.id, message);
     store.addTurn({
       taskId: created.id,
       role: TurnRole.incoming,
@@ -1139,7 +1173,7 @@ function createFromVerdict(
       startedAt: message.received_at,
     });
     if (kind === Kind.coding) {
-      holdForStart(created.id);
+      holdForStart(store, created.id);
     }
     return created;
   });
@@ -1179,7 +1213,7 @@ export function prFromUrl(url: string | null | undefined): ReviewPr | null {
 
 // The pull requests these messages linked, as ingest read them (their
 // thread's mentions edges).
-function mentionedPrs(messageIds: readonly number[]): ReviewPr[] {
+function mentionedPrs(store: Store, messageIds: readonly number[]): ReviewPr[] {
   return store
     .mentionedBy(messageIds)
     .filter((s) => s.type === SubjectType.pr)
@@ -1210,9 +1244,10 @@ function prOf(message: MessageRow): ReviewPr | null {
 // Whether the owner opened a PR: the login ingest read (meta.openedBy),
 // else the authored_by edge the graph has for it.
 export function isOwnPr(
+  store: Store,
   pr: ReviewPr,
   openedBy: string | null = null,
-  mine: readonly string[] = myIdentities(),
+  mine: readonly string[] = myIdentities(store),
 ): boolean {
   if (mine.length === 0) {
     return false;
@@ -1235,12 +1270,12 @@ export function requestedPr(message: MessageRow): ReviewPr | null {
 // The teams whose review asks are the owner's: the ones config names
 // (triage.reviewTeams), and the ones the owner's accounts are member_of
 // (core/people.ts) but triage.ignoreTeams.
-export function watchedTeams(config: TriageConfig): string[] {
+export function watchedTeams(store: Store, config: TriageConfig): string[] {
   const ignore = config.triage.ignoreTeams ?? [];
   return [
     ...new Set([
       ...config.triage.reviewTeams,
-      ...myTeams().filter((t) => !watchedTeam(t, ignore)),
+      ...myTeams(store).filter((t) => !watchedTeam(t, ignore)),
     ]),
   ];
 }
@@ -1277,9 +1312,10 @@ export function taggedTeams(body: string): string[] {
 // watch, or tags either: GitHub says you were tagged (mention), or which
 // team was is read from the comment (team_mention names none).
 export function reviewIsYours(
+  store: Store,
   message: MessageRow,
   watched: readonly string[],
-  mine: readonly string[] = myIdentities(),
+  mine: readonly string[] = myIdentities(store),
 ): Result<string, string> {
   const meta = messageMeta(message) as GithubMeta;
   if (meta.reason === "mention") {
@@ -1322,9 +1358,10 @@ export function reviewIsYours(
 // teams you do not watch. Null when it may be yours or who was asked is not
 // known.
 export function reviewForOthers(
+  store: Store,
   message: MessageRow,
   watched: readonly string[],
-  mine: readonly string[] = myIdentities(),
+  mine: readonly string[] = myIdentities(store),
 ): string | null {
   const meta = messageMeta(message) as GithubMeta;
   if (meta.reason === "team_mention") {
@@ -1361,12 +1398,13 @@ export function reviewBrief(pr: ReviewPr, summary = ""): string {
 }
 
 function joinReview(
+  store: Store,
   message: MessageRow,
   task: TaskRow,
   prThread: string,
   config: TriageConfig,
 ): TriageOutcome {
-  const outcome = attach(message, task, config);
+  const outcome = attach(store, message, task, config);
   if (message.thread_key !== prThread) {
     store.batch(() => {
       store.addEdge(task.id, EdgeKind.follows, message.thread_key, "triage");
@@ -1388,6 +1426,7 @@ function joinReview(
 // owner's Start like any coding task. Its repo's checkout is never guessed:
 // when none is mapped, the task says so, and Start asks.
 function createReview(
+  store: Store,
   message: MessageRow,
   pr: ReviewPr,
   answer: VerdictAnswer | null,
@@ -1398,11 +1437,11 @@ function createReview(
   // One task per PR, wherever it was asked: a later ask (a Slack tag, the
   // GitHub request after it) joins the task the first one made, and brings
   // a closed one back.
-  const existing = reviewTaskFor(prThread);
+  const existing = reviewTaskFor(store, prThread);
   if (existing) {
-    return joinReview(message, existing, prThread, config);
+    return joinReview(store, message, existing, prThread, config);
   }
-  const project = pickProject(pr.repo, answer?.project);
+  const project = pickProject(store, pr.repo, answer?.project);
   const task = store.batch(() => {
     const created = store.createTask({
       title: (answer?.title || `Review ${pr.repo}#${pr.number}`).slice(0, 120),
@@ -1421,7 +1460,7 @@ function createReview(
     // Marked as a review of someone else's PR: the guide opens it in
     // Plannotator's PR mode, where the owner posts their review to GitHub.
     store.addEdge(created.id, EdgeKind.reviews, pr.url, "triage");
-    linkDmReplies(created.id, message);
+    linkDmReplies(store, created.id, message);
     // Asked for in Slack: reviewing the PR brings its reviews and CI here,
     // and the ask stays a link.
     if (message.thread_key !== prThread) {
@@ -1453,7 +1492,7 @@ function createReview(
       });
     }
     // Offered, never run: a guide spends money, so it waits for the owner.
-    const offer = guideOffer(config, created);
+    const offer = guideOffer(store, config, created);
     if (offer) {
       store.addTurn({
         taskId: created.id,
@@ -1462,7 +1501,7 @@ function createReview(
         startedAt: message.received_at,
       });
     }
-    holdForStart(created.id);
+    holdForStart(store, created.id);
     return created;
   });
   return {

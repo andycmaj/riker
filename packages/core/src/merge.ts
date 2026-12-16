@@ -11,7 +11,7 @@ import { mergeUndone, workMerged } from "./lifecycle";
 import { errorMessage, logger } from "./log";
 import { rollupState, unmergedPr, workPrs } from "./pr";
 import { repoPath } from "./repos";
-import * as store from "./store";
+import type { Store } from "./store";
 import { PrState, TaskStatus, type TaskRow } from "./types";
 import type { Seams } from "./seams";
 
@@ -20,8 +20,8 @@ const log = logger("merge");
 // The words for how it landed, false when it has not, null when nothing can
 // say yet (a PR linked but not read). Several PRs land together: once every
 // one not closed is merged.
-export function landed(task: TaskRow): string | false | null {
-  const reads = workPrs(task);
+export function landed(store: Store, task: TaskRow): string | false | null {
+  const reads = workPrs(store, task);
   if (reads.length === 0) {
     return false;
   }
@@ -35,33 +35,34 @@ export function landed(task: TaskRow): string | false | null {
   return state === null ? null : false;
 }
 
-function wantsCheck(task: TaskRow): boolean {
+function wantsCheck(store: Store, task: TaskRow): boolean {
   if (task.status !== TaskStatus.open && task.status !== TaskStatus.later) {
     return false;
   }
-  return !!task.merged_at || workPrs(task).length > 0;
+  return !!task.merged_at || workPrs(store, task).length > 0;
 }
 
 // One task: true when its merged mark changed.
 export async function checkMerge(
+  store: Store,
   _config: RikerConfig,
   task: TaskRow,
 ): Promise<boolean> {
-  if (!wantsCheck(task)) {
+  if (!wantsCheck(store, task)) {
     return false;
   }
   try {
-    const how = landed(task);
+    const how = landed(store, task);
     const current = store.getTask(task.id);
     if (!current) {
       return false;
     }
     if (how && !current.merged_at) {
-      workMerged(task.id, how);
+      workMerged(store, task.id, how);
       return true;
     }
     if (how === false && current.merged_at) {
-      mergeUndone(task.id);
+      mergeUndone(store, task.id);
       return true;
     }
   } catch (err) {
@@ -71,10 +72,13 @@ export async function checkMerge(
 }
 
 // Every task: no git, only what its PR says.
-export async function checkMerges(config: RikerConfig): Promise<number> {
+export async function checkMerges(
+  store: Store,
+  config: RikerConfig,
+): Promise<number> {
   let changed = 0;
-  for (const task of store.listTasks().filter(wantsCheck)) {
-    if (await checkMerge(config, task)) {
+  for (const task of store.listTasks().filter((t) => wantsCheck(store, t))) {
+    if (await checkMerge(store, config, task)) {
       changed++;
     }
   }
@@ -92,6 +96,7 @@ export interface NotMerged {
 }
 
 export async function unmergedWork(
+  store: Store,
   seams: Pick<Seams, "mux">,
   config: RikerConfig,
   task: TaskRow,
@@ -99,7 +104,7 @@ export async function unmergedWork(
   if (task.merged_at) {
     return null;
   }
-  const reads = workPrs(task);
+  const reads = workPrs(store, task);
   const state = rollupState(reads.map((r) => r.status?.state ?? null));
   if (state === PrState.merged) {
     return null;
@@ -111,7 +116,7 @@ export async function unmergedWork(
     };
   }
   if (reads.some((r) => r.status)) {
-    return { why: unmergedPr(task) };
+    return { why: unmergedPr(store, task) };
   }
   const path = repoPath(config, task.repo);
   if (!task.branch || !path) {

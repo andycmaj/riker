@@ -37,7 +37,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { projectDir } from "./journal";
 import { mergeText } from "./proposals";
-import * as store from "./store";
+import { type Store, taskRef } from "./store";
 import { subjectKey, taskNode } from "./subjects";
 import {
   Kind,
@@ -350,22 +350,22 @@ export function draftedSteps(text: string): string {
 
 // ── the file and its versions ───────────────────────────────────────────
 
-export function planFile(project: ProjectRow): string {
-  return join(projectDir(project), "plan.md");
+export function planFile(store: Store, project: ProjectRow): string {
+  return join(projectDir(store, project), "plan.md");
 }
 
-export function readPlan(project: ProjectRow): string {
-  const file = planFile(project);
+export function readPlan(store: Store, project: ProjectRow): string {
+  const file = planFile(store, project);
   return existsSync(file) ? readFileSync(file, "utf8") : "";
 }
 
-export function hasPlan(project: ProjectRow): boolean {
-  return readPlan(project).trim() !== "";
+export function hasPlan(store: Store, project: ProjectRow): boolean {
+  return readPlan(store, project).trim() !== "";
 }
 
 // What the project is for, as its plan says it; empty for a bucket.
-export function planOpening(project: ProjectRow): string {
-  const text = readPlan(project);
+export function planOpening(store: Store, project: ProjectRow): string {
+  const text = readPlan(store, project);
   return text.trim() ? parsePlan(text).opening : "";
 }
 
@@ -392,8 +392,8 @@ export function withBrief(text: string, brief: string): string {
 // What the owner's editor opens on: the plan, or for a bucket a first plan,
 // its opening the bucket's brief if it has one, and an empty Steps section
 // for its steps.
-export function planSeed(project: ProjectRow): string {
-  const text = readPlan(project);
+export function planSeed(store: Store, project: ProjectRow): string {
+  const text = readPlan(store, project);
   if (text.trim()) {
     return text;
   }
@@ -403,11 +403,14 @@ export function planSeed(project: ProjectRow): string {
 
 // The version the file holds now. A file changed outside Riker since its
 // last version becomes a version of its own, by the owner.
-export function currentPlan(project: ProjectRow): {
+export function currentPlan(
+  store: Store,
+  project: ProjectRow,
+): {
   text: string;
   version: number;
 } {
-  const text = readPlan(project);
+  const text = readPlan(store, project);
   const last = store.latestPlanVersion(project.id);
   if (last && last.text === text) {
     return { text, version: last.n };
@@ -415,12 +418,13 @@ export function currentPlan(project: ProjectRow): {
   if (!last && !text.trim()) {
     return { text, version: 0 };
   }
-  return { text, version: addVersion(project, text, "you").n };
+  return { text, version: addVersion(store, project, text, "you").n };
 }
 
 // The one way a version is kept: its row, and the project's edges to what
 // it links.
 function addVersion(
+  store: Store,
   project: ProjectRow,
   text: string,
   by: string,
@@ -435,8 +439,8 @@ function addVersion(
   return version;
 }
 
-function writeFile(project: ProjectRow, text: string): void {
-  const file = planFile(project);
+function writeFile(store: Store, project: ProjectRow, text: string): void {
+  const file = planFile(store, project);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, text);
 }
@@ -450,21 +454,22 @@ export type PlanWrite =
 // older version does not land: a task in the project carries it to the
 // owner, with what merging it over the plan as it is now would give.
 export function writePlan(
+  store: Store,
   project: ProjectRow,
   text: string,
   by: string,
   base: number,
 ): PlanWrite {
-  const now = currentPlan(project);
+  const now = currentPlan(store, project);
   const mine = stripBriefs(text).trimEnd() + "\n";
   if (base !== now.version) {
     return {
       ok: false,
-      task: reconcileTask(project, mine, by, base, now),
+      task: reconcileTask(store, project, mine, by, base, now),
       version: now.version,
     };
   }
-  return land(project, mine, by, now);
+  return land(store, project, mine, by, now);
 }
 
 // Writes the Steps section drafted from version `base` into the plan as it
@@ -472,12 +477,13 @@ export function writePlan(
 // an edit to it since `base` never crosses this write. Only a Steps
 // section changed since `base` sends the draft to the owner to reconcile.
 export function writeSteps(
+  store: Store,
   project: ProjectRow,
   text: string,
   by: string,
   base: number,
 ): PlanWrite {
-  const now = currentPlan(project);
+  const now = currentPlan(store, project);
   const steps = stepsSection(now.text);
   if (steps === null) {
     return {
@@ -487,13 +493,14 @@ export function writeSteps(
   }
   const section = draftedSteps(text);
   if (base === now.version) {
-    return land(project, spliceSteps(now.text, section), by, now);
+    return land(store, project, spliceSteps(now.text, section), by, now);
   }
   const from = store.planVersion(project.id, base)?.text ?? null;
   if (from === null || stepsSection(from) !== steps) {
     return {
       ok: false,
       task: reconcileTask(
+        store,
         project,
         spliceSteps(from ?? now.text, section),
         by,
@@ -503,7 +510,7 @@ export function writeSteps(
       version: now.version,
     };
   }
-  return land(project, spliceSteps(now.text, section), by, now);
+  return land(store, project, spliceSteps(now.text, section), by, now);
 }
 
 // A held step's name: its task once made, else its words.
@@ -535,6 +542,7 @@ function liftsHold(by: string, before: string, after: string): string | null {
 }
 
 function land(
+  store: Store,
   project: ProjectRow,
   text: string,
   by: string,
@@ -554,8 +562,8 @@ function land(
     if (last && next === now.text) {
       return { ok: true, version: last };
     }
-    writeFile(project, next);
-    return { ok: true, version: addVersion(project, next, by) };
+    writeFile(store, project, next);
+    return { ok: true, version: addVersion(store, project, next, by) };
   });
 }
 
@@ -567,6 +575,7 @@ export type PlanRevert =
 // is undone by another. An edit made outside Riker since the last version
 // is kept as a version of its own first (currentPlan).
 export function revertPlan(
+  store: Store,
   project: ProjectRow,
   n: number,
   by: string,
@@ -581,7 +590,7 @@ export function revertPlan(
         : `${project.name} has no plan to put back`,
     };
   }
-  const now = currentPlan(project);
+  const now = currentPlan(store, project);
   const lifted = liftsHold(by, now.text, old.text);
   if (lifted) {
     return { ok: false, why: lifted };
@@ -595,18 +604,19 @@ export function revertPlan(
           : `${project.name}'s plan (version ${now.version}) already says what version ${n} did`,
     };
   }
-  writeFile(project, old.text);
-  return { ok: true, version: addVersion(project, old.text, by, n) };
+  writeFile(store, project, old.text);
+  return { ok: true, version: addVersion(store, project, old.text, by, n) };
 }
 
 function reconcileTask(
+  store: Store,
   project: ProjectRow,
   text: string,
   by: string,
   base: number,
   now: { text: string; version: number },
 ): TaskRow {
-  const dir = join(projectDir(project), "plan-drafts");
+  const dir = join(projectDir(store, project), "plan-drafts");
   mkdirSync(dir, { recursive: true });
   const stem = `v${base}-to-v${now.version}-${Date.now()}`;
   const draft = join(dir, `${stem}.md`);
@@ -624,7 +634,7 @@ function reconcileTask(
     projectId: project.id,
     summary: [
       `${by} rewrote ${project.name}'s plan from version ${base}, but it is at version ${now.version} now, so the rewrite did not land.`,
-      `The plan: ${planFile(project)}\nThe rewrite: ${draft}`,
+      `The plan: ${planFile(store, project)}\nThe rewrite: ${draft}`,
       mergedFile
         ? `Its changes laid over the plan as it is now merge cleanly: ${mergedFile}. Copy it in on the project's Plan tab (p,E edits the plan), or ask the manager to write it.`
         : "Its changes and the edit since touch the same lines: read both and keep what stands (p,E edits the plan).",
@@ -640,12 +650,16 @@ function reconcileTask(
 // versions, the last write wins, and it stays after its work is done and
 // after its step leaves the plan.
 
-export function stepsDir(project: ProjectRow): string {
-  return join(projectDir(project), "steps");
+export function stepsDir(store: Store, project: ProjectRow): string {
+  return join(projectDir(store, project), "steps");
 }
 
-export function stepFile(project: ProjectRow, taskId: number): string {
-  return join(stepsDir(project), `${taskId}.md`);
+export function stepFile(
+  store: Store,
+  project: ProjectRow,
+  taskId: number,
+): string {
+  return join(stepsDir(store, project), `${taskId}.md`);
 }
 
 function readFile(file: string): string | null {
@@ -655,28 +669,30 @@ function readFile(file: string): string | null {
 // A task's step brief, when it has one: a task in a project whose steps/
 // holds its file.
 export function stepBrief(
+  store: Store,
   task: TaskRow,
 ): { file: string; text: string } | null {
   const project = task.project_id ? store.getProject(task.project_id) : null;
   if (!project) {
     return null;
   }
-  const file = stepFile(project, task.id);
+  const file = stepFile(store, project, task.id);
   const text = readFile(file);
   return text === null ? null : { file, text: text.trim() };
 }
 
 // What a task's agent works from: its step's file, else its summary.
-export function taskBrief(task: TaskRow): string {
-  return stepBrief(task)?.text ?? task.summary;
+export function taskBrief(store: Store, task: TaskRow): string {
+  return stepBrief(store, task)?.text ?? task.summary;
 }
 
 export function writeStepFile(
+  store: Store,
   project: ProjectRow,
   taskId: number,
   text: string,
 ): string {
-  const file = stepFile(project, taskId);
+  const file = stepFile(store, project, taskId);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, text.trim() + "\n");
   return file;
@@ -722,13 +738,14 @@ export type StepLink =
 // links the task as `task:N` is linked the same way. A write by `by` on the
 // plan as it is now.
 export function linkStep(
+  store: Store,
   project: ProjectRow,
   task: TaskRow,
   words: string,
   by: string,
   brief?: string,
 ): StepLink {
-  const now = currentPlan(project);
+  const now = currentPlan(store, project);
   const plan = parsePlan(now.text);
   if (!plan.stepsAt) {
     return {
@@ -749,10 +766,10 @@ export function linkStep(
   if (others.length) {
     return {
       ok: false,
-      why: `the step "${step.text}" is ${others.map((t) => store.taskRef(t.id)).join(", ")}'s: a step's brief is one task's`,
+      why: `the step "${step.text}" is ${others.map((t) => taskRef(t.id)).join(", ")}'s: a step's brief is one task's`,
     };
   }
-  const file = stepFile(project, task.id);
+  const file = stepFile(store, project, task.id);
   const had = readFile(file);
   const from: StepBriefFrom =
     had !== null
@@ -778,6 +795,7 @@ export function linkStep(
   ].join("\n");
   if (had === null) {
     writeStepFile(
+      store,
       project,
       task.id,
       from === "brief"
@@ -789,7 +807,7 @@ export function linkStep(
             : task.title,
     );
   }
-  const wrote = land(project, next, by, now);
+  const wrote = land(store, project, next, by, now);
   if (!wrote.ok) {
     return { ok: false, why: "the plan did not take the link" };
   }
@@ -856,19 +874,20 @@ export function stripBriefs(text: string): string {
 
 // The briefs of a project's made steps, read from their files.
 export function briefsOf(
+  store: Store,
   project: ProjectRow,
 ): (taskId: number) => string | null {
-  return (taskId) => readFile(stepFile(project, taskId))?.trim() ?? null;
+  return (taskId) => readFile(stepFile(store, project, taskId))?.trim() ?? null;
 }
 
 // The plan as a copy outside Riker carries it: every brief under its step.
-export function mirrorPlan(project: ProjectRow): string {
-  return expandSteps(readPlan(project), briefsOf(project));
+export function mirrorPlan(store: Store, project: ProjectRow): string {
+  return expandSteps(readPlan(store, project), briefsOf(store, project));
 }
 
 // ── reading it against the work ─────────────────────────────────────────
 
-export function taskOfAddress(address: string): TaskRow | null {
+export function taskOfAddress(store: Store, address: string): TaskRow | null {
   const m = address.match(TASK_ADDRESS);
   if (m) {
     return store.getTask(Number(m[1]));
@@ -903,6 +922,7 @@ export interface StepWork {
 }
 
 export function stepWork(
+  store: Store,
   step: PlanStep,
   briefOf: (taskId: number) => string | null = () => null,
 ): StepWork {
@@ -910,7 +930,7 @@ export function stepWork(
   const loose: string[] = [];
   const outside: string[] = [];
   for (const a of step.addresses) {
-    const t = taskOfAddress(a);
+    const t = taskOfAddress(store, a);
     if (t) {
       if (!tasks.some((x) => x.id === t.id)) {
         tasks.push(t);
@@ -943,12 +963,13 @@ export interface PlanReading {
 }
 
 export function readAgainstWork(
+  store: Store,
   project: ProjectRow,
   text: string,
 ): PlanReading {
   const plan = parsePlan(text);
-  const briefs = briefsOf(project);
-  const work = plan.steps.map((s) => stepWork(s, briefs));
+  const briefs = briefsOf(store, project);
+  const work = plan.steps.map((s) => stepWork(store, s, briefs));
   const linked = new Set(work.flatMap((w) => w.tasks.map((t) => t.id)));
   const unplanned = store
     .tasksForProject(project.id)
@@ -972,7 +993,7 @@ export function readAgainstWork(
       disagree.push(
         `${at} is ticked, but ${live
           .filter((t) => !finished(t))
-          .map((t) => store.taskRef(t.id))
+          .map((t) => taskRef(t.id))
           .join(", ")} is not done`,
       );
     } else if (!w.step.checked && w.done) {
@@ -990,27 +1011,27 @@ export function readAgainstWork(
 
 const workWords = (w: StepWork) =>
   [
-    ...w.tasks.map((t) => `${store.taskRef(t.id)} ${taskState(t)}`),
+    ...w.tasks.map((t) => `${taskRef(t.id)} ${taskState(t)}`),
     ...w.loose.map((a) => `${a} missing`),
   ].join("; ");
 
 // The plan as the manager reads it: the text with each open made step's
 // brief under its line (a done one folded to its line and Outcome), then
 // each linked step's work, then what needs its eye.
-export function planBlock(project: ProjectRow): string {
-  const now = currentPlan(project);
+export function planBlock(store: Store, project: ProjectRow): string {
+  const now = currentPlan(store, project);
   if (!now.text.trim()) {
     return "\nNo plan: this project is a bucket of tasks. When it has a course of several steps, write one with move plan --whole.";
   }
-  const r = readAgainstWork(project, now.text);
+  const r = readAgainstWork(store, project, now.text);
   const done = new Set(r.work.filter((w) => w.done).map((w) => w.step.line));
-  const shown = expandSteps(now.text, briefsOf(project), {
+  const shown = expandSteps(now.text, briefsOf(store, project), {
     fold: (s) => done.has(s.line),
     marked: true,
   });
   const linked = r.work.filter((w) => w.tasks.length || w.loose.length);
   return [
-    `\nPlan (version ${now.version}, ${r.done}/${r.work.length} steps done; ${planFile(project)}; step briefs in ${stepsDir(project)}):`,
+    `\nPlan (version ${now.version}, ${r.done}/${r.work.length} steps done; ${planFile(store, project)}; step briefs in ${stepsDir(store, project)}):`,
     "````markdown",
     shown.trimEnd(),
     "````",
@@ -1021,8 +1042,7 @@ export function planBlock(project: ProjectRow): string {
       ? `\nThe plan and the work disagree:\n${[
           ...r.disagree,
           ...r.unplanned.map(
-            (t) =>
-              `${store.taskRef(t.id)} (${t.title}) is open and no step links it`,
+            (t) => `${taskRef(t.id)} (${t.title}) is open and no step links it`,
           ),
         ]
           .map((l) => `- ${l}`)
@@ -1044,7 +1064,11 @@ export function outline(plan: Plan): string {
 
 // The step that links a task: by `task:N`, or by the URL of a Subject the
 // task holds, closed or not (a merged PR's task has closed by then).
-export function stepFor(plan: Plan, task: TaskRow): PlanStep | undefined {
+export function stepFor(
+  store: Store,
+  plan: Plan,
+  task: TaskRow,
+): PlanStep | undefined {
   const me = taskNode(task.id);
   let held: Set<string> | null = null;
   const holds = (address: string): boolean => {
@@ -1061,24 +1085,30 @@ export function stepFor(plan: Plan, task: TaskRow): PlanStep | undefined {
 }
 
 // Some project's plan has a step this task does.
-export function inAPlan(task: TaskRow): boolean {
+export function inAPlan(store: Store, task: TaskRow): boolean {
   return store.listProjects().some((p) => {
-    const text = readPlan(p);
-    return text.trim() !== "" && stepFor(parsePlan(text), task) !== undefined;
+    const text = readPlan(store, p);
+    return (
+      text.trim() !== "" && stepFor(store, parsePlan(text), task) !== undefined
+    );
   });
 }
 
 // The plan as a task in the project reads it: what the project is for,
 // the other steps in its own step's section a line each, the outline, and
 // where the plan and its step's brief are. Its brief itself is the task's.
-export function planForTask(task: TaskRow, project: ProjectRow): string {
-  const text = readPlan(project);
+export function planForTask(
+  store: Store,
+  task: TaskRow,
+  project: ProjectRow,
+): string {
+  const text = readPlan(store, project);
   if (!text.trim()) {
     return "";
   }
-  const r = readAgainstWork(project, text);
+  const r = readAgainstWork(store, project, text);
   const plan = r.plan;
-  const mine = stepFor(plan, task);
+  const mine = stepFor(store, plan, task);
   const at = mine?.section.join(" > ");
   const near = mine
     ? r.work.filter(
@@ -1087,7 +1117,7 @@ export function planForTask(task: TaskRow, project: ProjectRow): string {
           w.step.section.join("\n") === mine.section.join("\n"),
       )
     : [];
-  const brief = stepBrief(task);
+  const brief = stepBrief(store, task);
   return [
     plan.opening ? `The project's plan opens:\n${plan.opening}` : "",
     mine
@@ -1098,9 +1128,9 @@ export function planForTask(task: TaskRow, project: ProjectRow): string {
         }`
       : "No step in the plan links this task yet.",
     plan.sections.length ? `The plan's outline:\n${outline(plan)}` : "",
-    `The whole plan: ${planFile(project)}`,
+    `The whole plan: ${planFile(store, project)}`,
     brief
-      ? `This step's brief, which is your task's brief: ${brief.file}. When what the step is changes, rewrite it there with move brief ${store.taskRef(task.id)} --file <path>; the manager hears.`
+      ? `This step's brief, which is your task's brief: ${brief.file}. When what the step is changes, rewrite it there with move brief ${taskRef(task.id)} --file <path>; the manager hears.`
       : "",
   ]
     .filter(Boolean)
@@ -1115,12 +1145,12 @@ function stepLine(w: StepWork): string {
 }
 
 // How far a plan-driven project is, in a few words; null for a bucket.
-export function planCounts(project: ProjectRow): string | null {
-  const text = readPlan(project);
+export function planCounts(store: Store, project: ProjectRow): string | null {
+  const text = readPlan(store, project);
   if (!text.trim()) {
     return null;
   }
-  const r = readAgainstWork(project, text);
+  const r = readAgainstWork(store, project, text);
   const unplanned = r.unplanned.length
     ? `, ${r.unplanned.length} unplanned task${r.unplanned.length === 1 ? "" : "s"}`
     : "";
@@ -1128,8 +1158,8 @@ export function planCounts(project: ProjectRow): string | null {
 }
 
 // The plan's top sections, for Home: the shape of each project's course.
-export function planHeadings(project: ProjectRow): string[] {
-  const plan = parsePlan(readPlan(project));
+export function planHeadings(store: Store, project: ProjectRow): string[] {
+  const plan = parsePlan(readPlan(store, project));
   const top = Math.min(...plan.sections.map((s) => s.level));
   return plan.sections
     .filter((s) => s.level === top)
@@ -1246,8 +1276,11 @@ function disagrees(w: StepWork): boolean {
 }
 
 // A project's plan read against its work; null for a bucket.
-export function projectPlan(projectId: number): PlanReading | null {
+export function projectPlan(
+  store: Store,
+  projectId: number,
+): PlanReading | null {
   const project = store.getProject(projectId);
-  const text = project ? readPlan(project) : "";
-  return project && text.trim() ? readAgainstWork(project, text) : null;
+  const text = project ? readPlan(store, project) : "";
+  return project && text.trim() ? readAgainstWork(store, project, text) : null;
 }

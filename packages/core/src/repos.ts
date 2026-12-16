@@ -322,6 +322,10 @@ export function setTaskRepo(taskId: number, repo: string): void {
   store.updateTask(taskId, { repo: checkRepo(repo) });
 }
 
+export function clearTaskRepo(taskId: number): void {
+  store.updateTask(taskId, { repo: null });
+}
+
 // ── the whole picture, for the Repos list and riker-tools repos ─────────────
 
 export interface RepoState {

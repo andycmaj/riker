@@ -32,8 +32,13 @@ export function useRepos(dialogs: Dialogs) {
   const desk = riker.desk;
 
   // What can be done about one repo's checkout. `done` runs after a change
-  // took (a Start starts again, the Repos list shows again).
-  function pathChoices(pick: PathPick, done: () => void): Choice[] {
+  // took (a Start starts again, the Repos list shows again); `cancel` when
+  // a dialog it opens is dismissed.
+  function pathChoices(
+    pick: PathPick,
+    done: () => void,
+    cancel?: () => void,
+  ): Choice[] {
     const { repo, problem } = pick;
     const act = (what: () => void) => {
       try {
@@ -102,6 +107,7 @@ export function useRepos(dialogs: Dialogs) {
               placeholder="~/workspace/owner/repo"
               onSubmit={usePath}
               onClose={dialogs.close}
+              onCancel={cancel}
             />
           )),
       },

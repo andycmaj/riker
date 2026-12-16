@@ -42,7 +42,7 @@ describe("a coding task's driver", () => {
     const noBranch = await engine.desk.startAgent(task.id);
     expect(noBranch).toEqual({
       type: "needs",
-      need: { what: "branch", suggested: "add-a-flag" },
+      need: { what: "branch", repo: "acme/api", suggested: "add-a-flag" },
     });
 
     const started = await engine.desk.startAgent(task.id, { branch: "flag" });

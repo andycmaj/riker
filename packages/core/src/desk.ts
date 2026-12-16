@@ -1308,6 +1308,10 @@ export class Desk {
     repos.setTaskRepo(taskId, repo);
   }
 
+  clearTaskRepo(taskId: number) {
+    repos.clearTaskRepo(taskId);
+  }
+
   // ── repos and their checkouts ─────────────────────────────────────────
 
   repoReport(fresh = false) {

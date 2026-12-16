@@ -15,8 +15,10 @@ import type { Dialogs } from "./actions";
 import { ChoiceModal, PromptModal } from "./modals";
 import { useRepos } from "./use-repos";
 
-// attach rides the dialogs' restarts with the rest of the options.
-type Start = StartOptions & { attach?: boolean };
+// attach rides the dialogs' restarts with the rest of the options, and so
+// does pickedRepo: the repo was chosen in these dialogs, so dismissing a
+// later one forgets it and the next start asks again.
+type Start = StartOptions & { attach?: boolean; pickedRepo?: boolean };
 
 export function useAgentStart(
   dialogs: Dialogs,
@@ -46,7 +48,7 @@ export function useAgentStart(
   }
 
   async function startAgent(taskId: number, opts: Start = {}) {
-    const { attach = false, ...start } = opts;
+    const { attach = false, pickedRepo: _picked, ...start } = opts;
     const began = here();
     const task = riker.task(taskId);
     if (!task) {
@@ -72,7 +74,7 @@ export function useAgentStart(
           case "path":
             return askRepoPath(task, result.need, opts);
           case "branch":
-            return askBranch(task, result.need.suggested, opts);
+            return askBranch(task, result.need, opts);
         }
       // falls through: every need returned above
       case "failed":
@@ -114,7 +116,7 @@ export function useAgentStart(
         showToast(errorMessage(err), 4000, "error");
         return;
       }
-      void startAgent(task.id, opts);
+      void startAgent(task.id, { ...opts, pickedRepo: true });
     };
     dialogs.show(() => (
       <ChoiceModal
@@ -150,9 +152,11 @@ export function useAgentStart(
   // path or scratch. Start asks again if what was picked still will not do.
   function askRepoPath(task: TaskRow, need: PathNeed, opts: Start) {
     const { repo, problem } = need;
+    const cancel = () => forgetPickedRepo(task, opts);
     const choices = pathChoices(
       { ...need, mapped: false },
       () => void startAgent(task.id, opts),
+      cancel,
     );
     choices.push({
       label: "No worktree: a scratch folder",
@@ -169,14 +173,19 @@ export function useAgentStart(
         choices={choices}
         wide
         onClose={dialogs.close}
+        onCancel={cancel}
       />
     ));
   }
 
-  function askBranch(task: TaskRow, suggested: string, opts: Start) {
+  function askBranch(
+    task: TaskRow,
+    { repo, suggested }: { repo: string; suggested: string },
+    opts: Start,
+  ) {
     dialogs.show(() => (
       <PromptModal
-        title={`Branch for ${taskRef(task.id)}`}
+        title={`Branch for ${taskRef(task.id)} in ${repo}`}
         hint="A new branch gets a worktree of its own. An existing branch or pr:N works too."
         initial={suggested}
         onSubmit={(branch) =>
@@ -186,8 +195,15 @@ export function useAgentStart(
           })
         }
         onClose={dialogs.close}
+        onCancel={() => forgetPickedRepo(task, opts)}
       />
     ));
+  }
+
+  function forgetPickedRepo(task: TaskRow, opts: Start) {
+    if (opts.pickedRepo) {
+      desk.clearTaskRepo(task.id);
+    }
   }
 
   return { startAgent };

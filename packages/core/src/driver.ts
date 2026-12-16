@@ -41,7 +41,7 @@ export interface StartOptions {
 export type StartNeed =
   | { what: "repo"; choices: string[] }
   | PathNeed
-  | { what: "branch"; suggested: string };
+  | { what: "branch"; repo: string; suggested: string };
 
 export type StartResult =
   | { type: "started"; project: ProjectRow | null; warning?: string }
@@ -206,6 +206,7 @@ export class TmuxDriver implements AgentDriver {
           type: "needs",
           need: {
             what: "branch",
+            repo: task.repo,
             suggested: task.branch ?? projects.defaultBranch(task),
           },
         };

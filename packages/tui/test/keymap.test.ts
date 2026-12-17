@@ -120,13 +120,15 @@ test("in each pane, no key is bound to two commands", () => {
 });
 
 // A key that runs a command and starts a sequence would wait every time.
+// An escape sequence never reaches the engine (the pane or box holds it), so
+// its first letter never waits.
 test("no key is both a command and the start of a sequence", () => {
   const both: string[] = [];
   for (const scope of ["rail", "canvas", "board", "input"]) {
     const specs = [...(keymap[scope] ?? []), ...(keymap.app ?? [])];
     const prefixes = new Set(
       specs
-        .filter((s) => keyStrokes(s.key).length > 1)
+        .filter((s) => keyStrokes(s.key).length > 1 && !s.escape)
         .map((s) => keyStrokes(s.key)[0]),
     );
     for (const s of specs) {
@@ -273,11 +275,13 @@ test("ctrl+\\ detaches, and is bound nowhere else", () => {
   expect(uses).toEqual([`terminal:${Commands.TERMINAL_DETACH}`]);
 });
 
-test("k,j back to the rail is typed fast from the box and an agent only", () => {
+test("k,j back to the rail is typed fast from everywhere but the rail", () => {
   const uses = Object.entries(keymap).flatMap(([scope, bindings]) =>
     bindings.filter((b) => b.escape).map((b) => `${scope}:${b.key}:${b.cmd}`),
   );
   expect(uses.sort()).toEqual([
+    `board:k,j:${Commands.ESCAPE_RAIL}`,
+    `canvas:k,j:${Commands.ESCAPE_RAIL}`,
     `input:k,j:${Commands.ESCAPE_RAIL}`,
     `terminal:k,j:${Commands.ESCAPE_RAIL}`,
   ]);

@@ -1,10 +1,11 @@
-// k,j typed fast in the chat box or on an attached agent goes back to the
-// rail (an escape sequence). The box keeps a lone k as typed and takes it
-// back out when j follows; the agent never sees the sequence, and gets a
-// lone k once the window passes. Pressed through the real App.
+// k,j typed fast goes back to the rail (an escape sequence) from the chat
+// box, the Canvas, the Board and any attached terminal but one where vim has
+// the keys. The box keeps a lone k as typed and takes it back out when j
+// follows; a list moves on k at once; a terminal never sees the sequence,
+// and gets a lone k once the window passes. Pressed through the real App.
 
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testRender } from "@opentui/solid";
@@ -24,14 +25,15 @@ afterEach(() => {
 
 const CSV = "CSV import fails on a BOM";
 
-// A stand-in agent: says it is up, then logs each byte it gets.
-const agent = (log: string) => [
-  "sh",
+// A stand-in agent: says it is up, then logs each byte it gets. Run as
+// `bin`, which ps reports as its command (a link named nvim is vim).
+const agent = (log: string, bin = "sh") => [
+  bin,
   "-c",
   `stty -icanon -echo min 1; echo agent-up; while true; do dd bs=1 count=1 2>/dev/null | od -An -c | tr -d ' \\n' >> ${log}; echo >> ${log}; done`,
 ];
 
-async function boot(keys?: KeysConfig, split?: { focused: boolean }) {
+async function boot(keys?: KeysConfig, vim?: { focused: boolean }) {
   home = mkdtempSync(join(tmpdir(), "riker-chord-"));
   process.env.RIKER_HOME = home;
   const log = join(home, "agent-bytes");
@@ -43,7 +45,7 @@ async function boot(keys?: KeysConfig, split?: { focused: boolean }) {
   const isLive = engine.desk.isLive.bind(engine.desk);
   engine.desk.isLive = (t) => t.id === csv.id || isLive(t);
   engine.desk.viewer = async () => ({ argv: agent(log) });
-  engine.desk.splitFocused = async () => split?.focused ?? false;
+  engine.desk.vimFocused = async () => vim?.focused ?? false;
   if (keys) {
     const config = engine.desk.config.bind(engine.desk);
     engine.desk.config = () => ({ ...config(), keys });
@@ -109,11 +111,11 @@ async function boot(keys?: KeysConfig, split?: { focused: boolean }) {
   };
   // $EDITOR from the chat box (ctrl+g), standing in as the agent does: the
   // Canvas holds it attached until it exits.
-  const intoEditor = async () => {
+  const intoEditor = async (bin?: string) => {
     await goTo("Badge printer");
     await type("ai");
     const was = process.env.VISUAL;
-    process.env.VISUAL = `${agent(log)
+    process.env.VISUAL = `${agent(log, bin)
       .map((a) => `'${a.replace(/'/g, "'\\''")}'`)
       .join(" ")} #`;
     try {
@@ -128,6 +130,12 @@ async function boot(keys?: KeysConfig, split?: { focused: boolean }) {
     expect(await until(() => frame().includes("agent-up"))).toBe(true);
     expect(frame()).toContain("Editing ");
   };
+  // A link named nvim to sh: what ps sees is vim.
+  const fakeVim = () => {
+    const bin = join(home!, "nvim");
+    symlinkSync("/bin/sh", bin);
+    return bin;
+  };
   return {
     press,
     type,
@@ -138,6 +146,8 @@ async function boot(keys?: KeysConfig, split?: { focused: boolean }) {
     intoBox,
     attach,
     intoEditor,
+    goTo,
+    fakeVim,
   };
 }
 
@@ -204,9 +214,21 @@ test("k then another letter reaches the agent in order, at once", async () => {
   expect(s.frame()).toContain("[attached]");
 });
 
-test("k,j in $EDITOR on the Canvas reaches the editor at once", async () => {
+test("k,j in an $EDITOR that is not vim goes to the rail; the editor sees nothing", async () => {
   const s = await boot();
   await s.intoEditor();
+  await Bun.sleep(50);
+  await s.type("kj");
+  expect(s.onRail()).toBe(true);
+  await Bun.sleep(300);
+  expect(s.bytes()).toEqual([]);
+});
+
+test("k,j in vim as $EDITOR reaches it at once", async () => {
+  const s = await boot();
+  await s.intoEditor(s.fakeVim());
+  // The first answer from ps.
+  await Bun.sleep(200);
   await s.type("kj");
   expect(await s.until(() => s.bytes().length === 2)).toBe(true);
   expect(s.bytes()).toEqual(["k", "j"]);
@@ -214,11 +236,11 @@ test("k,j in $EDITOR on the Canvas reaches the editor at once", async () => {
   expect(s.frame()).toContain("Editing ");
 });
 
-// A diff viewer split off the agent's window (annodiff in nvim) has the
-// keys: its kj is its own.
-test("k,j on an attached agent whose split has focus reaches the split at once", async () => {
-  const split = { focused: true };
-  const s = await boot(undefined, split);
+// vim in the agent's window: the editor claude opens with ctrl+g, or a diff
+// viewer split off it (annodiff in nvim). Its kj is its own.
+test("k,j on an attached agent where vim has the keys reaches vim at once", async () => {
+  const vim = { focused: true };
+  const s = await boot(undefined, vim);
   await s.attach();
   await Bun.sleep(50);
   await s.type("kj");
@@ -227,14 +249,43 @@ test("k,j on an attached agent whose split has focus reaches the split at once",
   expect(s.frame()).toContain("[attached]");
 });
 
-test("once the split goes, k,j detaches from the agent again", async () => {
-  const split = { focused: true };
-  const s = await boot(undefined, split);
+test("once vim goes, k,j detaches from the agent again", async () => {
+  const vim = { focused: true };
+  const s = await boot(undefined, vim);
   await s.attach();
-  split.focused = false;
+  vim.focused = false;
   await Bun.sleep(600);
   await s.type("kj");
   expect(s.onRail()).toBe(true);
   await Bun.sleep(300);
   expect(s.bytes()).toEqual([]);
+});
+
+test("k,j on the Canvas (no agent attached) goes to the rail", async () => {
+  const s = await boot();
+  await s.goTo("Badge printer");
+  await s.press("TAB");
+  expect(s.onRail()).toBe(false);
+  await s.type("kj");
+  expect(s.onRail()).toBe(true);
+});
+
+test("a lone k on the Canvas scrolls and you stay there", async () => {
+  const s = await boot();
+  await s.goTo("Badge printer");
+  await s.press("TAB");
+  await s.type("k");
+  await Bun.sleep(250);
+  await s.type("j");
+  expect(s.onRail()).toBe(false);
+});
+
+test("k,j on the Board goes to Chat's rail", async () => {
+  const s = await boot();
+  await s.press("g");
+  await s.press("o");
+  expect(s.frame()).toContain("Columns");
+  expect(s.onRail()).toBe(false);
+  await s.type("kj");
+  expect(s.onRail()).toBe(true);
 });

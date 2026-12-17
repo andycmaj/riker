@@ -26,7 +26,7 @@ export class FakeMux implements Mux {
   splits: (SplitPane & { id: string })[] = [];
   livePanes = new Set<string>();
   // Windows where a split, not claude's pane, has focus.
-  splitFocus = new Set<string>();
+  vimFocus = new Set<string>();
   switched: string[] = [];
   removeFails: string | null = null;
   // Worktrees whose skipped pre-start hooks were run (setupWorktree).
@@ -165,8 +165,8 @@ export class FakeMux implements Mux {
     return this.windows.some((w) => w.id === windowId) ? [windowId] : null;
   }
 
-  async splitFocused(windowId: string): Promise<boolean> {
-    return this.splitFocus.has(windowId);
+  async vimFocused(windowId: string): Promise<boolean> {
+    return this.vimFocus.has(windowId);
   }
 
   async switchClient(sessionId: string, windowId?: string): Promise<void> {

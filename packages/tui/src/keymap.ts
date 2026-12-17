@@ -809,6 +809,12 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       desc: "back to the rail",
     },
     {
+      key: "k,j",
+      cmd: Commands.ESCAPE_RAIL,
+      desc: "back to the rail (typed fast)",
+      escape: true,
+    },
+    {
       key: "return",
       cmd: Commands.OPEN,
       help: "its task",
@@ -885,12 +891,12 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       desc: "detach from the terminal",
       help: "detach",
     },
-    // On an agent only (a split in its window, the editor and ghdash get
-    // every j and k at once).
+    // Unless vim has the keys there (the editor, vim claude opened, a diff
+    // viewer split off the agent): vim gets every j and k at once.
     {
       key: "k,j",
       cmd: Commands.ESCAPE_RAIL,
-      desc: "detach, back to the rail (typed fast, on an agent)",
+      desc: "detach, back to the rail (typed fast; not in vim)",
       help: "rail",
       escape: true,
     },
@@ -904,6 +910,12 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
   board: [
     ...listNav(),
     ...pageNav(),
+    {
+      key: "k,j",
+      cmd: Commands.ESCAPE_RAIL,
+      desc: "back to Chat's rail (typed fast)",
+      escape: true,
+    },
     // Columns move between columns; Wins between days.
     {
       key: "h",

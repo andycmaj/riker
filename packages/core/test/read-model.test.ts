@@ -244,6 +244,7 @@ describe("read model", () => {
       notes: (r) => r.notes(),
       searchSources: (r) => r.searchSources([plain.id, withPr.id]),
       closedTasks: (r) => r.closedTasks(),
+      openTasks: (r) => r.openTasks(),
       rail: (r) => r.rail(NOW, pending),
       board: (r) => r.board(pending),
       prLens: (r) => r.prLens(),

@@ -302,6 +302,13 @@ export function closedTasks(limit = 500): TaskRow[] {
   );
 }
 
+// Open and For later work: the go-to list finds one the rail leaves out.
+export function openTasks(): TaskRow[] {
+  return all<TaskRow>(
+    `SELECT * FROM tasks WHERE status IN ('open', 'later') AND ${WORK} ORDER BY updated_at DESC, id DESC`,
+  );
+}
+
 // Tasks whose agent is at work right now, Home's included: what counts
 // against Agents at once.
 export function workingTaskIds(): number[] {

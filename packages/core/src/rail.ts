@@ -10,6 +10,7 @@ import { SubjectSource } from "./subjects";
 import {
   AgentState,
   Kind,
+  PrState,
   TaskStatus,
   type Priority,
   type ProjectRow,
@@ -565,6 +566,9 @@ export function buildRail(input: RailInput): RailSection[] {
           input.now.toISOString(),
         ].sort()[0]
       : undefined;
+    const review = reviews.has(task.id)
+      ? reviewFields(input.prs?.get(task.id))
+      : {};
     const item: TaskItem = {
       type: "task",
       key: taskKey(task.id),
@@ -587,7 +591,7 @@ export function buildRail(input: RailInput): RailSection[] {
       ...(lane === Lane.feedback
         ? { feedback: input.feedback?.get(task.id) }
         : {}),
-      ...(reviews.has(task.id) ? reviewFields(input.prs?.get(task.id)) : {}),
+      ...review,
     };
     // A Win is listed under Wins for the day, done ones too (the box shows
     // how the day went), as well as where it sits.
@@ -595,7 +599,12 @@ export function buildRail(input: RailInput): RailSection[] {
       wins.has(task.id) &&
       task.kind !== Kind.system &&
       task.status !== TaskStatus.dropped;
-    const place = placeOf(task, lane, onYou);
+    // A review whose PR merged or closed has nothing left to review: off
+    // the rail, still reachable as a task.
+    const over =
+      review.reviewPr?.status?.state === PrState.merged ||
+      review.reviewPr?.status?.state === PrState.closed;
+    const place = over ? null : placeOf(task, lane, onYou);
     const tagsFor = (section: Section | null): Tag[] =>
       win && section !== Section.wins ? [Tag.win] : [];
     if (place === Section.later) {

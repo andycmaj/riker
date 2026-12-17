@@ -54,7 +54,8 @@ export interface SearchDoc {
   numbers: { n: number; where: string }[];
   people: Person[];
   content: Content[];
-  // Done or dropped: in the go-to list only while it shows done work.
+  // Off the rail (done, dropped, or open with no row): in the go-to list
+  // only while it shows done work.
   closed?: boolean;
 }
 
@@ -164,8 +165,10 @@ export interface SearchSources {
 export function searchIndex(
   sections: RailSection[],
   sources: SearchSources,
-  // Done and dropped work, off the rail: the go-to list's done toggle.
-  closed: TaskRow[] = [],
+  // Work the rail may leave out, for the go-to list's done toggle: done
+  // and dropped, and open work with no row (a Code Review whose PR is
+  // over). A task the rail lists is found at its row instead.
+  offRail: TaskRow[] = [],
 ): SearchDoc[] {
   const docs: SearchDoc[] = [];
   for (const s of sections) {
@@ -202,14 +205,24 @@ export function searchIndex(
       }
     }
   }
-  for (const task of closed) {
+  const listed = new Set(docs.map((d) => d.taskId));
+  for (const task of offRail) {
+    if (listed.has(task.id)) {
+      continue;
+    }
+    listed.add(task.id);
     const item = closedItem(task);
     docs.push({
       ...taskDoc(
         item,
         {
           item,
-          section: task.status === TaskStatus.dropped ? "Dropped" : "Done",
+          section:
+            task.status === TaskStatus.dropped
+              ? "Dropped"
+              : task.status === TaskStatus.done
+                ? "Done"
+                : "Off the rail",
           order: docs.length,
           title: task.title,
         },
@@ -461,7 +474,7 @@ export function search(
 
 // How many recent rows head the go-to list.
 export const RECENT_SHOWN = 9;
-// How many done and dropped rows the go-to list shows with nothing typed.
+// How many rows off the rail the go-to list shows with nothing typed.
 export const CLOSED_SHOWN = 50;
 
 function hitOf(doc: SearchDoc, recent?: boolean): SearchHit {
@@ -475,9 +488,10 @@ function hitOf(doc: SearchDoc, recent?: boolean): SearchHit {
 }
 
 // The go-to list: with nothing typed, the rows seen lately come first, then
-// the rail as it stands without them; typing searches. Done and dropped work
-// is left out unless showDone, since what you jump to is mostly open; with it,
-// typing finds them too and a bare list ends with them, last closed first.
+// the rail as it stands without them; typing searches. Work off the rail
+// (done, dropped, an open task with no row) is left out unless showDone,
+// since what you jump to is mostly open; with it, typing finds them too and
+// a bare list ends with them, last closed first.
 export function goToList(
   docs: SearchDoc[],
   query: string,

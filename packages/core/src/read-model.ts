@@ -164,6 +164,7 @@ function reads(desk: LiveCheck) {
       searchSources,
     ],
     closedTasks: [[T.tasks], store.closedTasks],
+    openTasks: [[T.tasks], store.openTasks],
     rail: [
       [
         T.tasks,

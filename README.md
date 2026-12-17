@@ -800,6 +800,7 @@ bun run typecheck
 bun test            # core logic: triage gates, rail, lanes, agents, hooks, learning, ingest
 bun run demo        # drive in tmux: tmux new -d -s riker 'bun run demo'; tmux capture-pane -p -t riker
 bun run docs:screenshots [name...]  # retake docs/screenshots from the demo (needs tmux and Chrome)
+bun run bench:rail [--db path]      # time j/k, a write and read.rail on the real App (a large made-up home, or a copy of a riker.db)
 ```
 
 See [AGENTS.md](AGENTS.md) for the layout and conventions.

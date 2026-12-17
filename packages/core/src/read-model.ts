@@ -41,29 +41,12 @@ export function briefEditable(taskId: number): boolean {
 
 function rail(now: Date, pending: Set<number>): RailSection[] {
   const tasks = store.listTasks();
-  const lastHeard = new Map<number, string>();
-  for (const t of tasks) {
-    if (!t.waiting_on) {
-      continue;
-    }
-    const heard = [...store.messagesForTask(t.id)]
-      .reverse()
-      .find((m) => !m.from_me);
-    if (heard) {
-      lastHeard.set(t.id, heard.received_at);
-    }
-  }
+  const lastHeard = store.lastHeardByTask(
+    tasks.filter((t) => t.waiting_on).map((t) => t.id),
+  );
   const reviews = store.tasksFromReviewRequests();
   // A review has waited since someone last asked or wrote on it.
-  const asked = new Map<number, string>();
-  for (const id of reviews) {
-    const last = [...store.messagesForTask(id)]
-      .reverse()
-      .find((m) => !m.from_me);
-    if (last) {
-      asked.set(id, last.received_at);
-    }
-  }
+  const asked = store.lastHeardByTask(reviews);
   const held = prsByTask();
   return buildRail({
     home: store.homeTask(),

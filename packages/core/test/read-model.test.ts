@@ -306,3 +306,39 @@ describe("read model", () => {
     d.query = query;
   });
 });
+
+describe("last heard", () => {
+  const say = (id: number, n: number, minutes: number, fromMe = false) =>
+    store.fileMessage(
+      store.insertMessage({
+        channel: "github",
+        externalId: `heard-${id}-${n}`,
+        threadKey: `github:o/r#${id}`,
+        author: fromMe ? "me" : "pat",
+        authorName: fromMe ? "Me" : "Pat",
+        title: "t",
+        body: "b",
+        receivedAt: new Date(NOW.getTime() + minutes * 60_000).toISOString(),
+        fromMe,
+      })!.id,
+      Verdict.task,
+      "test",
+      id,
+    );
+
+  test("is each task's newest message the owner did not write", () => {
+    const asked = task("asked");
+    const mine = task("only mine");
+    const quiet = task("quiet");
+    const other = task("not asked about");
+    say(asked.id, 1, 1);
+    say(asked.id, 2, 3);
+    say(asked.id, 3, 5, true);
+    say(mine.id, 1, 2, true);
+    say(other.id, 1, 9);
+    expect(store.lastHeardByTask([asked.id, mine.id, quiet.id])).toEqual(
+      new Map([[asked.id, new Date(NOW.getTime() + 3 * 60_000).toISOString()]]),
+    );
+    expect(store.lastHeardByTask([]).size).toBe(0);
+  });
+});

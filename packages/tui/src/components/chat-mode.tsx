@@ -215,7 +215,8 @@ export function ChatMode() {
         inProject: true,
       };
     }
-    // A PR in the PR lens no task has: open it, or make it a task.
+    // A PR in the PR lens no task has: open it, show it in ghdash, or make
+    // it a task.
     if (item.type === "pr") {
       return {
         item: "pr",
@@ -224,7 +225,7 @@ export function ChatMode() {
         live: false,
         coding: false,
         started: false,
-        pr: false,
+        pr: true,
       };
     }
     const t = item.task;

@@ -96,7 +96,7 @@ import { useTaskStanding, type TaskItem } from "./rail-row-shell";
 import { ChatBubbles, talksInBubbles } from "./chat-bubbles";
 import { actionTermId, unlessTyping, type TaskActions } from "./task-actions";
 import { docReviewId } from "./use-doc-review";
-import { prDashId, usePrDash } from "./use-pr-dash";
+import { lensDashId, prDashId, usePrDash } from "./use-pr-dash";
 import { viewerId, viewerUnavailable } from "./use-viewer";
 import { RAIL_WIDTH } from "./rail";
 import {
@@ -231,11 +231,17 @@ export function Canvas(props: {
     const t = task();
     return t ? overTerminal(terminals, t.id) : undefined;
   });
+  // ghdash on a PR lens row no task has.
+  const lensDash = createMemo(() => {
+    const i = item();
+    const t = i?.type === "pr" ? terminals.get(lensDashId(i.mine.key)) : null;
+    return t?.running ? t : undefined;
+  });
   const attached = () => {
     const id = term();
     return (
       isPaneFocused("canvas") &&
-      Boolean(dash() ?? (id && terminals.get(id)?.running))
+      Boolean(dash() ?? lensDash() ?? (id && terminals.get(id)?.running))
     );
   };
   const editor = () => terminals.get("editor");
@@ -334,7 +340,13 @@ export function Canvas(props: {
   createEffect(
     on(
       () => riker.selectedKey(),
-      () => prDash.closeOthers(task()?.id ?? null),
+      () => {
+        const i = item();
+        const t = task();
+        prDash.closeOthers(
+          t ? prDashId(t.id) : i?.type === "pr" ? lensDashId(i.mine.key) : null,
+        );
+      },
     ),
   );
 
@@ -455,7 +467,26 @@ export function Canvas(props: {
         </Match>
         <Match when={item()?.type === "pr" && item()}>
           {(i: Accessor<RailItem>) => (
-            <LensPrView item={i() as Extract<RailItem, { type: "pr" }>} />
+            <Show
+              when={lensDash()}
+              fallback={
+                <LensPrView item={i() as Extract<RailItem, { type: "pr" }>} />
+              }
+            >
+              {(d: Accessor<TermState>) => (
+                <>
+                  <LensPrTitle
+                    item={i() as Extract<RailItem, { type: "pr" }>}
+                  />
+                  <TerminalHost
+                    id={d().id}
+                    attached={attached}
+                    pane={() => pane}
+                    onDetach={leave}
+                  />
+                </>
+              )}
+            </Show>
           )}
         </Match>
         <Match when={item()?.type === "project" && item()}>
@@ -1216,6 +1247,19 @@ function NoManager(props: { projectId: number }) {
   );
 }
 
+// Over ghdash on a PR lens row no task has: which PR it is.
+function LensPrTitle(props: { item: Extract<RailItem, { type: "pr" }> }) {
+  const theme = useTheme();
+  const pr = () => props.item.mine;
+  return (
+    <box paddingLeft={2} paddingTop={1} flexShrink={0}>
+      <text fg={theme.secondary} attributes={1}>
+        {`${pr().repo}#${pr().number} · ${pr().title}`}
+      </text>
+    </box>
+  );
+}
+
 // One of the owner's open PRs that no task has, from the rail's PR lens:
 // what GitHub last said of it, and the way to make it a task.
 function LensPrView(props: { item: Extract<RailItem, { type: "pr" }> }) {
@@ -1256,6 +1300,7 @@ function LensPrView(props: { item: Extract<RailItem, { type: "pr" }> }) {
         hints={[
           ["enter", "make a task"],
           [key(Commands.OPEN_URL), "open in browser"],
+          [key(Commands.PR_DASH), "ghdash"],
           [key(Commands.LENS_PRS), "back to tasks"],
         ]}
       />

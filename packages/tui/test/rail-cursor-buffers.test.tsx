@@ -105,3 +105,57 @@ test("a cursor move rewrites as many text buffers on a long rail as on a short o
   expect(most(long)).toBeLessThan(30);
   expect(most(long)).toBeLessThanOrEqual(most(short) + 4);
 }, 30_000);
+
+// The rows the highlight covers, by line: a cell in the title's column
+// whose background is not the rail's own.
+function litLines(
+  spans: { spans: { text: string; bg: { equals(o: unknown): boolean } }[] }[],
+): number[] {
+  const COL = 12;
+  const bgAt = (line: number) => {
+    let x = 0;
+    for (const s of spans[line].spans) {
+      if (COL < x + s.text.length) {
+        return s.bg;
+      }
+      x += s.text.length;
+    }
+    return null;
+  };
+  const bgs = spans.map((_, i) => bgAt(i));
+  const plain = bgs.find(
+    (bg) => bg && bgs.filter((o) => o && bg.equals(o)).length > 10,
+  );
+  return bgs.flatMap((bg, i) => (bg && plain && !bg.equals(plain) ? [i] : []));
+}
+
+test("the highlight follows the cursor and leaves the row it left", async () => {
+  home = mkdtempSync(join(tmpdir(), "riker-rail-cursor-"));
+  process.env.RIKER_HOME = home;
+  const engine = installFixture("demo");
+  const setup = await testRender(() => <App engine={engine} />, {
+    width: 140,
+    height: 45,
+  });
+  destroy = () => setup.renderer.destroy();
+  const settle = async () => {
+    await Bun.sleep(40);
+    await setup.renderOnce();
+  };
+  for (let i = 0; i < 3; i++) {
+    await settle();
+  }
+  const lit = () => litLines(setup.captureSpans().lines);
+  const seen = [lit()];
+  for (const key of ["j", "j", "k"]) {
+    setup.mockInput.pressKey(key);
+    await settle();
+    seen.push(lit());
+  }
+  for (const lines of seen) {
+    expect(lines.length).toBeGreaterThan(0);
+  }
+  expect(seen[1]).not.toEqual(seen[0]);
+  expect(seen[2]).not.toEqual(seen[1]);
+  expect(seen[3]).toEqual(seen[1]);
+});

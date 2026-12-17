@@ -101,7 +101,7 @@ test("a cursor move rewrites as many text buffers on a long rail as on a short o
   const long = await writesPerKey(80);
   const most = (xs: number[]) => Math.max(...xs);
   // The row it left, the one it lands on, and what else follows the cursor
-  // (the footer's keys): about forty in all, on any length of rail.
-  expect(most(long)).toBeLessThan(60);
+  // (the footer's keys): under twenty, on any length of rail.
+  expect(most(long)).toBeLessThan(30);
   expect(most(long)).toBeLessThanOrEqual(most(short) + 4);
 }, 30_000);

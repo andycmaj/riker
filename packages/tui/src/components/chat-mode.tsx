@@ -118,7 +118,10 @@ export function ChatMode() {
                 label: `Action: ${OPEN_REVIEW_TITLE}`,
                 hint: ".",
                 inContext: true,
-                run: () => void shell.actions.openGuideReview(task),
+                run: () =>
+                  riker.spawn("openGuideReview", () =>
+                    shell.actions.openGuideReview(task),
+                  ),
               },
             ]
           : [],

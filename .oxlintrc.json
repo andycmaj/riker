@@ -12,6 +12,8 @@
     "riker/no-raw-timer": "error",
     "riker/no-raw-clock": "error",
     "riker/no-raw-world": "error",
+    "riker/no-raw-void": "error",
+    "riker/no-detached-fiber": "error",
     "typescript/no-misused-promises": "error",
     "typescript/await-thenable": "error",
     "typescript/switch-exhaustiveness-check": [

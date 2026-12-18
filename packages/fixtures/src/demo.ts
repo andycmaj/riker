@@ -18,6 +18,7 @@ import { reviewBrief } from "@riker/triage/triage";
 import { openDb } from "@riker/core/db";
 import { DocName, ensureDocs, readDoc, writeDoc } from "@riker/core/docs";
 import { Engine } from "@riker/core/engine";
+import type { EngineSetup } from "@riker/core/engine-layer";
 import type { MadeFile } from "@riker/core/files";
 import { timedMux, TmuxMux } from "@riker/core/mux";
 import { liveSeams, type Seams } from "@riker/core/seams";
@@ -1188,6 +1189,15 @@ export function installFixture(
   name: string,
   given: Partial<Seams> = {},
 ): Engine {
+  return new Engine(fixtureSetup(name, given));
+}
+
+// What the demo's engine is built from, for an entry point that builds it
+// through the engine's layer (core/engine-layer.ts).
+export function fixtureSetup(
+  name: string,
+  given: Partial<Seams> = {},
+): EngineSetup {
   if (name !== "demo") {
     throw new Error(`unknown fixture "${name}" (try: demo)`);
   }
@@ -1217,7 +1227,7 @@ export function installFixture(
     ...given,
   });
   const fake = fileURLToPath(new URL("./fake-claude.ts", import.meta.url));
-  return new Engine({
+  return {
     config,
     seams,
     store,
@@ -1228,5 +1238,5 @@ export function installFixture(
       ...launch,
       argv: [...scriptArgv(fake, DEMO_AGENT_SUBCOMMAND), task.title],
     }),
-  });
+  };
 }

@@ -142,8 +142,7 @@ export class GithubConnector implements Connector {
       });
       return;
     }
-    void this.poll();
-    this.ctx.every(github.pollSeconds * 1000, () => void this.poll());
+    this.ctx.poll(github.pollSeconds * 1000, () => this.poll());
   }
 
   pollNow(): Promise<void> {

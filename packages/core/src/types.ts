@@ -311,6 +311,8 @@ export const ActionState = {
   sent: "sent",
   // A newer turn drafted again, or the task closed with it unsent.
   retired: "retired",
+  // The owner dropped it unsent.
+  dismissed: "dismissed",
   failed: "failed",
 } as const;
 export type ActionState = (typeof ActionState)[keyof typeof ActionState];

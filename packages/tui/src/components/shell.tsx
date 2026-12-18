@@ -25,6 +25,7 @@ import { INBOX_KEY, setBoardTab } from "./board-tab";
 import { goToTab, hasTabs, showAgent, TaskTab } from "./task-tabs";
 import { SearchModal, StatusModal } from "./modals";
 import { RailLegend } from "./rail";
+import { useKeyFor } from "./ui";
 import { useFocusBindings } from "./footer";
 import { logger } from "@riker/core/log";
 import { paletteEntries, type PaletteExtra } from "../palette";
@@ -57,6 +58,7 @@ export function useShell(opts: {
   const { activeModal, openModal, closeModal, toggleSidebar } = focus;
   const { showToast } = useToast();
   const theme = useTheme();
+  const key = useKeyFor();
   const dialogs = useDialogs();
   const actions = useActions(dialogs);
   const keymap = useKeymap();
@@ -303,7 +305,7 @@ export function useShell(opts: {
             footer={
               <box flexDirection="column">
                 <text fg={theme.textMuted}>
-                  Nothing goes out until you press y and confirm.
+                  {`Nothing goes out until you press ${key(Commands.SEND)} and confirm.`}
                 </text>
                 <text fg={theme.textMuted}>
                   Click a row or a tab to go there; drag over text to copy it.

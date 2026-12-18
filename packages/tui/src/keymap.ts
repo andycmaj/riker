@@ -424,6 +424,13 @@ const taskActions: BindingSpec<HelpCtx>[] = [
     desc: "ask for a different draft",
     relevant: (c) => c.hasDraft,
   },
+  {
+    key: "d,x",
+    cmd: Commands.DISMISS_DRAFT,
+    help: "dismiss",
+    desc: "dismiss the draft unsent",
+    relevant: (c) => c.hasDraft,
+  },
   // The task itself.
   {
     key: "t,d",

@@ -1016,6 +1016,15 @@ export function useActions(dialogs: Dialogs) {
     ));
   }
 
+  function dismissDraft(task: TaskRow) {
+    showToast(
+      desk.dismissDraft(task.id)
+        ? `Draft dismissed · ${keyFor(Commands.REDRAFT)} asks for another`
+        : "No draft waiting",
+      3000,
+    );
+  }
+
   // The engine records the line and hands it on; a coding claude gets it
   // typed into its tmux window, which the embedded viewer shows.
   function say(task: TaskRow, text: string) {
@@ -1665,6 +1674,7 @@ export function useActions(dialogs: Dialogs) {
       [Commands.EDIT_DRAFT]: onTask(editor.editDraft),
       [Commands.EDIT_BRIEF]: onTask(editor.editBrief),
       [Commands.REDRAFT]: onTask(redraft),
+      [Commands.DISMISS_DRAFT]: onTask(dismissDraft),
       [Commands.START]: onTask(start, true),
       [Commands.START_ATTACH]: onTask(startAttach),
       [Commands.STOP]: () => {

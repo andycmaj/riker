@@ -153,6 +153,16 @@ export async function sendPending(
 
 // The owner rewrote the draft before sending. Returns the words it replaced
 // (the caller keeps them as a correction: editing a draft teaches voice).
+// The waiting draft, dropped unsent: its words, or null when none waits.
+export function dismissPending(taskId: number, drafts: Drafts): string | null {
+  const pending = store.pendingAction(taskId);
+  if (!pending) {
+    return null;
+  }
+  store.updateTurn(pending.turn.id, { action_state: ActionState.dismissed });
+  return drafts.text(pending.action);
+}
+
 export function editPending(
   taskId: number,
   text: string,

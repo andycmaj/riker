@@ -513,7 +513,11 @@ describe("the daily doc pass", () => {
       "- Ship small [s:4 | ev: c1,c3 | seen: 2026-11-17]",
     );
     writeDoc(DocName.learned, moved);
-    expect(acceptProposals(p.task_id)).toContain("changed since");
+    const said = acceptProposals(p.task_id);
+    expect(said).toContain("changed since");
+    // The move, not a key: the keys are the Canvas's to say.
+    expect(said).toContain("reject it");
+    expect(said).not.toContain("x rejects");
     expect(readDoc(DocName.learned)).toBe(moved);
     expect(store.getProposal(p.id)!.status).toBe(ProposalStatus.open);
     expect(writeReview(p.task_id)!.stale).toEqual([DocName.learned]);

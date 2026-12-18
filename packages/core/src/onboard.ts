@@ -31,7 +31,7 @@ export function onboardBrief(config: RikerConfig, task: TaskRow): string {
     `4. Hand each in: write the whole doc with the Write tool to ${draft("PERSONA")}, then run`,
     `   ${toolsCommand("move", "propose_doc", "--doc", "PERSONA", "--file", draft("PERSONA"), "--reason", "<one line>")}`,
     "   then JOB, then STYLE. Never put the doc itself on the command line. Handing one in again replaces the draft. Nothing is written until the owner accepts.",
-    "5. Tell the owner the drafts wait on this task in riker: end this session (/exit), then e shows the diff in revdiff (notes left there redraft it), y accepts, x rejects. y with no drafts waiting picks this interview up again.",
+    "5. Tell the owner the drafts wait on this task in riker: end this session (/exit), then read the diff in revdiff (notes left there redraft it), and accept or reject it; the task's key hints in riker name the keys. Accept with no drafts waiting picks this interview up again.",
     "Do not edit the brain docs, the owner's dotfiles or Claude settings yourself.",
     "",
     "The docs as they are now:",

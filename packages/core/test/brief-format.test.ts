@@ -15,7 +15,7 @@ import { setMux } from "../src/mux";
 import { docDraftsDir } from "../src/paths";
 import { labeled } from "../src/rows";
 import * as store from "../src/store";
-import { MoveStatus } from "../src/types";
+import { MoveStatus, NoteLabel } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { askMove } from "./support/move-files";
 import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
@@ -179,6 +179,16 @@ describe("how briefs are asked for", () => {
     expect(managerSystem(config(), project)).toContain(BRIEF_OMITS);
     expect(MOVES.new.args.brief.help).toContain("CODING.md");
     expect(MOVES.brief.args.text.help).toContain("CODING.md");
+  });
+
+  test("a coding brief names every note label it asks for", async () => {
+    const brief = codingBrief(config(), await made({ brief: "x" }));
+    for (const label of Object.values(NoteLabel)) {
+      if (label !== NoteLabel.note) {
+        const arg = label.includes(" ") ? `"${label}"` : label;
+        expect(brief).toContain(`--label ${arg}`);
+      }
+    }
   });
 
   test("a one-line field stays on its label's line", () => {

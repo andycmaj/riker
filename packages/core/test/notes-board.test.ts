@@ -58,7 +58,7 @@ describe("the notes board", () => {
       "merged: ready to push",
     ]);
     const detail = taskDetail(store.getTask(merged)!);
-    expect(detail).toContain("[ready to push]: merged: ready to push");
+    expect(detail).toContain("[ready]: merged: ready to push");
     expect(detail).toContain("[working on]: merged: working on");
   });
 

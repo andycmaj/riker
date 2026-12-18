@@ -42,9 +42,18 @@ describe("riker-tools note", () => {
     const home = mkdtempSync(join(tmpdir(), "riker-note-"));
     const file = join(home, "note.txt");
     writeFileSync(file, `${tricky}\n`);
-    const r = run(home, ["--label", "ready to push", "--file", file]);
+    const r = run(home, ["--label", "ready", "--file", file]);
     expect(r).toMatchObject({ code: 0, out: "posted\n" });
-    expect(notes(home)).toEqual([{ label: "ready to push", body: tricky }]);
+    expect(notes(home)).toEqual([{ label: "ready", body: tricky }]);
+  }, 30_000);
+
+  test("an older brief's label is posted as ready; a wrong one names them", () => {
+    const home = mkdtempSync(join(tmpdir(), "riker-note-"));
+    expect(run(home, ["--label", "ready to push", "done"]).code).toBe(0);
+    const wrong = run(home, ["--label", "finished", "done"]);
+    expect(wrong.code).toBe(1);
+    expect(wrong.err).toContain("note | working on | blocked | ready");
+    expect(notes(home)).toEqual([{ label: "ready", body: "done" }]);
   }, 30_000);
 
   test("--file - reads stdin, and a plain body still works", () => {

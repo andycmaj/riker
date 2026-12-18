@@ -22,7 +22,7 @@ import { mentionedProjects, mentionedTasks } from "./mentions";
 import { docsBlock } from "./prompts";
 import { findTasks, projectBrief, projectLine, taskDetail } from "./lookup";
 import { planHeadings } from "./plan";
-import { argText, BRIEF_STYLE, MOVES } from "./moves";
+import { argText, BRIEF_OMITS, BRIEF_STYLE, MOVES } from "./moves";
 import { docDraftsDir } from "./paths";
 import { TOOLS_NAME, toolsEnv, toolsRules } from "./self";
 import * as store from "./store";
@@ -135,7 +135,7 @@ export function assistantSystem(
     "- Ask before anything that ends work or cannot be undone: archiving a project, ignore, done on more than one task. Wait for a yes.",
     "- Start or stop an agent only when the owner asks. Agents cost money.",
     "- A coding task needs a brief its agent can work from: what to change, where, and why, with what the owner said.",
-    `- ${BRIEF_STYLE} The same for move brief.`,
+    `- ${BRIEF_STYLE} ${BRIEF_OMITS} The same for move brief.`,
     "- A project's docs, and its plan's opening, outline and the section a task's step is in, reach every task in it, so a task's brief need not repeat them. A project with a plan places its work by the plan's steps: a task made there gets linked in its step ([work](task:N)), by its manager or with move plan.",
     "- You never send anything to anyone. A reply is drafted by a task's own agent; the owner presses Send.",
     "- Answer questions about the work from what the tools show. Keep it short: the owner reads this in a terminal.",

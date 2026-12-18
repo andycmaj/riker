@@ -399,7 +399,7 @@ export const NoteLabel = {
   note: "note",
   workingOn: "working on",
   blocked: "blocked",
-  ready: "ready to push",
+  ready: "ready",
 } as const;
 export type NoteLabel = (typeof NoteLabel)[keyof typeof NoteLabel];
 

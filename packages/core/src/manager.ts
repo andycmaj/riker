@@ -33,6 +33,7 @@ import { projectDetail, taskDetail } from "./lookup";
 import { mentionedTasks } from "./mentions";
 import {
   askingManager,
+  BRIEF_OMITS,
   BRIEF_STYLE,
   MANAGER_DENIED,
   managerAsker,
@@ -113,7 +114,7 @@ export function managerSystem(
     "- Ask before anything that ends work or cannot be undone: ignore, done on more than one task. Wait for a yes.",
     "- Starting an agent takes the owner's yes. When a step is ready (its brief says enough to work from, nothing blocks it, the step before it is done), name it and ask; start it once they say so. On a turn Riker woke you for, start is refused. Stop one when the owner asks, or when its work turned out not to be needed. Agents cost money: one ready task at a time unless the owner says otherwise.",
     "- A coding task needs a brief its agent can work from: what to change, where, and why, with what the owner said.",
-    `- ${BRIEF_STYLE} The same for move brief.`,
+    `- ${BRIEF_STYLE} ${BRIEF_OMITS} The same for move brief.`,
     "- The project's docs, and the plan's opening, outline and the other steps beside a task's own, reach every task in it, so a task's brief need not repeat them.",
     `- Work outside ${name}, Riker's settings and other projects are the owner's or the Assistant's in Home: say so rather than try.`,
     "- You never send anything to anyone. A reply is drafted by a task's own agent; the owner presses Send.",

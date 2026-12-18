@@ -839,7 +839,7 @@ export function seedDemo(): void {
 
     store.addNote(
       "agent RIKER-0006",
-      "ready to push",
+      "ready",
       "CSV BOM fix on fix/csv-bom, 14 tests green - safe to build on",
       csv,
     );

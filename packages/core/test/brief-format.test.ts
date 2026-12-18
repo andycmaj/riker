@@ -9,12 +9,13 @@ import { codingBrief, codingLaunch, turnPrompt } from "../src/agents";
 import { assistantSystem } from "../src/assistant";
 import { Engine } from "../src/engine";
 import { taskDetail } from "../src/lookup";
-import { BRIEF_STYLE } from "../src/moves";
+import { managerSystem } from "../src/manager";
+import { BRIEF_OMITS, BRIEF_STYLE, MOVES } from "../src/moves";
 import { setMux } from "../src/mux";
 import { docDraftsDir } from "../src/paths";
 import { labeled } from "../src/rows";
 import * as store from "../src/store";
-import { MoveStatus } from "../src/types";
+import { MoveStatus, NoteLabel } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { askMove } from "./support/move-files";
 import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
@@ -163,6 +164,31 @@ describe("how briefs are asked for", () => {
     expect(assistantSystem(config())).toContain(BRIEF_STYLE);
     const task = await made({ brief: "x" });
     expect(codingBrief(config(), task)).not.toContain(BRIEF_STYLE);
+  });
+
+  test("brief writers leave delivery to the brain docs", () => {
+    for (const word of ["push", "PR", "merges", "done", "CODING.md"]) {
+      expect(BRIEF_OMITS).toContain(word);
+    }
+    expect(assistantSystem(config())).toContain(BRIEF_OMITS);
+    const project = store.createProject({
+      name: "Briefs",
+      tmuxSession: "briefs",
+      repos: ["acme/api"],
+    });
+    expect(managerSystem(config(), project)).toContain(BRIEF_OMITS);
+    expect(MOVES.new.args.brief.help).toContain("CODING.md");
+    expect(MOVES.brief.args.text.help).toContain("CODING.md");
+  });
+
+  test("a coding brief names every note label it asks for", async () => {
+    const brief = codingBrief(config(), await made({ brief: "x" }));
+    for (const label of Object.values(NoteLabel)) {
+      if (label !== NoteLabel.note) {
+        const arg = label.includes(" ") ? `"${label}"` : label;
+        expect(brief).toContain(`--label ${arg}`);
+      }
+    }
   });
 
   test("a one-line field stays on its label's line", () => {

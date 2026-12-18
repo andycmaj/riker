@@ -227,6 +227,12 @@ function briefText(
 export const BRIEF_STYLE =
   "Write a brief as short plain paragraphs, a blank line between, each under its label on its own line: What to change, Where, Why, Constraints, Related, Owner's words (skip empty ones). No bullets, bold, tables, headings or (1) markers.";
 
+// What a brief leaves out. How work is delivered (push, PR, merge, done) is
+// the brain docs' (CODING.md), which every coding agent reads; a brief's
+// word outranks them in the agent's eyes, so one there overrides the owner.
+export const BRIEF_OMITS =
+  "Leave out how the work is delivered: pushing, opening a PR, draft or not, who merges, how to report done. CODING.md and the other brain docs say that to every coding agent, and a brief that says it overrides them.";
+
 // A name that matches no project says which ones there are, so the caller
 // can pick one or ask the owner whether to make it.
 function switchValue(v: string | undefined): SwitchValue {
@@ -735,7 +741,9 @@ export const MOVES: Record<string, MoveSpec> = {
         values: KINDS,
         default: Kind.general,
       },
-      brief: { help: "what is to be done, with what the agent needs to know" },
+      brief: {
+        help: "what is to be done, with what the agent needs to know; not how it is delivered (push, PR, done), which is CODING.md's",
+      },
       file: {
         help: "or read the brief from a file (- for stdin): Markdown, or text a shell would mangle",
         fileInto: "brief",
@@ -912,7 +920,9 @@ export const MOVES: Record<string, MoveSpec> = {
     example: "RIKER-0012 --file brief.md",
     task: true,
     args: {
-      text: { help: "the whole new brief" },
+      text: {
+        help: "the whole new brief; not how the work is delivered (push, PR, done), which is CODING.md's",
+      },
       file: {
         help: "or read the brief from a file (- for stdin): Markdown, or text a shell would mangle",
         fileInto: "text",

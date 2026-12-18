@@ -431,6 +431,19 @@ const feedback = tool({
 
 const labels = Object.values(NoteLabel) as string[];
 
+// Briefs once named this label; an agent started on one may still use it.
+const OLD_LABELS: Record<string, NoteLabel> = {
+  "ready to push": NoteLabel.ready,
+};
+
+function noteLabel(given: string): NoteLabel | null {
+  const label = given.trim().toLowerCase();
+  if (labels.includes(label)) {
+    return label as NoteLabel;
+  }
+  return OLD_LABELS[label] ?? null;
+}
+
 // A file's text, or stdin's for -.
 async function readText(file: string, command: string): Promise<string> {
   try {
@@ -457,10 +470,9 @@ const note = tool({
       description: "the note (or --file)",
     },
     label: {
-      type: "enum",
-      options: labels,
+      type: "string",
       default: NoteLabel.note,
-      description: "what kind of note it is",
+      description: `what kind of note it is: ${labels.join(" | ")}`,
     },
     file: {
       type: "string",
@@ -469,7 +481,13 @@ const note = tool({
     },
   },
   async run({ args }) {
-    const label = args.label as NoteLabel;
+    const label = noteLabel(String(args.label ?? NoteLabel.note));
+    if (!label) {
+      console.error(
+        `riker-tools note: --label is one of ${labels.join(" | ")}, not ${args.label}`,
+      );
+      process.exit(1);
+    }
     const body = args.file
       ? await readText(args.file, "note")
       : String(args.body ?? "");

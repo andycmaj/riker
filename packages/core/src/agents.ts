@@ -72,6 +72,7 @@ import { storyBlock } from "./story";
 import * as store from "./store";
 import {
   Kind,
+  NoteLabel,
   SessionKind,
   SpendRole,
   TaskStatus,
@@ -966,7 +967,7 @@ export function codingBrief(config: RikerConfig, task: TaskRow): string {
     `You are working Riker task ${ref}. When the work is finished, run:`,
     `  ${toolsCommand("done", "--summary", "<one line: what you did>")} [--reply "<words to the person who asked>"]`,
     ...(digestWanted(config, task) ? DIGEST_LINES : []),
-    "Leave the live handoff board a note when you start, get blocked, or have something ready:",
+    `Leave the live handoff board a note when you start (--label "${NoteLabel.workingOn}"), get blocked (--label ${NoteLabel.blocked}), or have something ready (--label ${NoteLabel.ready}):`,
     `  ${toolsCommand("note", "--label", "working on", "<what, which files>")} (long text, or quotes and $: --file <path>, - for stdin)`,
     `Read what other agents left before you start: ${toolsCommand("notes")}`,
     `When you open a pull request, link it so its reviews come back to this task: ${toolsCommand("pr", "<url>")}`,

@@ -59,7 +59,15 @@ describe("the engine never opens a path a move names", () => {
 
   test("every move that takes --file has a text arg it reads into", () => {
     expect(FILE_MOVES.map(([verb]) => verb).sort()).toEqual(
-      ["brief", "new", "note", "plan", "propose_doc", "review_closed"].sort(),
+      [
+        "brief",
+        "new",
+        "note",
+        "plan",
+        "propose_doc",
+        "request_plan_changes",
+        "review_closed",
+      ].sort(),
     );
     for (const [verb, spec] of Object.entries(MOVES)) {
       for (const [name, arg] of Object.entries(spec.args)) {

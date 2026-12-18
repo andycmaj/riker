@@ -50,7 +50,11 @@ import {
   revertPlan,
   planSeed,
   fenceSteps,
+  findStep,
   linkStep,
+  parsePlan,
+  readPlan,
+  stepFor,
   stepBrief,
   writePlan,
   writeStepFile,
@@ -59,7 +63,7 @@ import {
   type PlanWrite,
   type StepLink,
 } from "./plan";
-import { queueWakes } from "./manager";
+import { planChangeLine, queueWakes } from "./manager";
 import {
   autoView,
   clearAutoFailed,
@@ -1449,6 +1453,68 @@ export class Desk {
   }
 
   // ── a project's manager (core/manager.ts) ─────────────────────────────
+
+  // A task asks its project's manager for a change to the plan: a wake that
+  // names the task, held like any other while the manager is mid-turn. It
+  // never writes the plan; the manager decides.
+  requestPlanChange(
+    taskId: number,
+    change: string,
+    by: string,
+    step?: string,
+  ):
+    | { ok: true; manager: TaskRow; project: ProjectRow }
+    | { ok: false; why: string } {
+    const task = store.getTask(taskId);
+    const project = task?.project_id ? store.getProject(task.project_id) : null;
+    if (!task) {
+      return { ok: false, why: `no task ${taskId}` };
+    }
+    const ref = store.taskRef(task.id);
+    if (!project) {
+      return {
+        ok: false,
+        why: `${ref} is in no project: only a project's plan has a manager to ask. Say what you would change under Next steps`,
+      };
+    }
+    const text = readPlan(project);
+    if (!text.trim()) {
+      return {
+        ok: false,
+        why: `${project.name} has no plan, so no plan to change: say what you would change under Next steps`,
+      };
+    }
+    const manager = store.managerOf(project.id);
+    if (manager?.status !== TaskStatus.open) {
+      return {
+        ok: false,
+        why: `${project.name} has no manager to ask: the owner writes its plan. Say what you would change under Next steps`,
+      };
+    }
+    if (!change.trim()) {
+      return { ok: false, why: "say what to change and why" };
+    }
+    const plan = parsePlan(text);
+    let named: string | undefined;
+    if (step?.trim()) {
+      const found = findStep(plan, step);
+      if (!found.ok) {
+        return {
+          ok: false,
+          why: `${found.why}. Leave --step out for a step the plan lacks`,
+        };
+      }
+      named = found.step.text;
+    }
+    const own = stepFor(plan, task)?.text;
+    queueWakes(
+      new Map([
+        [manager.id, [planChangeLine(task, change, by, { named, own })]],
+      ]),
+      Date.now(),
+    );
+    return { ok: true, manager, project };
+  }
 
   // The owner talks to a project on its row: its manager is made the first
   // time, and every line after continues the same conversation.

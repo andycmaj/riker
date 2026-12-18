@@ -1102,6 +1102,9 @@ export function planForTask(task: TaskRow, project: ProjectRow): string {
     brief
       ? `This step's brief, which is your task's brief: ${brief.file}. When what the step is changes, rewrite it there with move brief ${store.taskRef(task.id)} --file <path>; the manager hears.`
       : "",
+    store.managerOf(project.id)?.status === TaskStatus.open
+      ? `Only the project's manager writes the plan. When it should change (a step is wrong, missing, or should be split), ask the manager: move request_plan_changes ${store.taskRef(task.id)} "<the change and why>" [--step "<the step>"]. It decides, and tells you.`
+      : "",
   ]
     .filter(Boolean)
     .join("\n\n");

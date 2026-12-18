@@ -343,8 +343,9 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
   const reviewCount = createMemo(() =>
     reviewRail().reduce((n, s) => n + s.count, 0),
   );
-  // The reviews lens as shown: the reviews, then the other tasks on a PR.
-  const reviewLens = createMemo(() => withPrTasks(reviewRail(), rail()));
+  // The reviews lens as shown: the reviews, then the other tasks on a PR
+  // still open.
+  const reviewLens = createMemo(() => withPrTasks(reviewRail(), rail(), true));
   const startedTasks = createMemo(() =>
     startedRail(taskRail(), startedOnly() ? reads.startedTasks() : null),
   );

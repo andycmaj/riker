@@ -69,6 +69,7 @@ import { transcript } from "./transcript";
 import { digestWanted, storySwitch } from "./digests";
 import { labeled } from "./rows";
 import { storyBlock } from "./story";
+import { plainRunner, type Runner } from "./runner";
 import type { Seams } from "./seams";
 import { type Store, taskRef } from "./store";
 import {
@@ -345,6 +346,8 @@ export interface PoolOptions {
   drafts?: Drafts;
   // The plugins' lines for the Assistant's system prompt.
   assistantLines?: (config: RikerConfig) => string[];
+  // Runs the turns it takes off its queue (core/runner.ts).
+  runner?: Runner;
 }
 
 interface Running {
@@ -419,9 +422,11 @@ export class AgentPool {
   private waiting: Waiting[] = [];
 
   private readonly drafts: Drafts;
+  private readonly runner: Runner;
 
   constructor(private options: PoolOptions) {
     this.drafts = options.drafts ?? new Drafts();
+    this.runner = options.runner ?? plainRunner();
   }
 
   get store(): Store {
@@ -549,10 +554,13 @@ export class AgentPool {
         continue;
       }
       log.debug("dequeued", { task: next.taskId, reason: next.reason });
-      if (next.start) {
-        void this.launch(next.taskId, next.start);
+      const { taskId, reason, start } = next;
+      if (start) {
+        this.runner.spawn("queued start", () => this.launch(taskId, start));
       } else {
-        void this.run(next.taskId, next.reason).finally(() => this.drain());
+        this.runner.spawn("queued turn", () =>
+          this.run(taskId, reason).finally(() => this.drain()),
+        );
       }
     }
   }
@@ -838,7 +846,7 @@ export class AgentPool {
 
   // The turn never began (the database was locked past busy_timeout, say):
   // nothing changed, so the owner sees why in the thread and types again.
-  // Called from a void request, so it must not throw.
+  // Called from work nobody awaits, so it must not throw.
   private async couldNotStart(
     taskId: number,
     sessionId: string,

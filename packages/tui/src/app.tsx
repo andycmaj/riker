@@ -21,6 +21,7 @@ import { TerminalsProvider } from "./context/terminals";
 import { ToastProvider } from "./context/toast";
 import { Toast } from "./components/toast";
 import type { Engine } from "@riker/core/engine";
+import type { EngineRuntime } from "@riker/core/engine-layer";
 import { BoardMode } from "./components/board-mode";
 import { ChatMode } from "./components/chat-mode";
 import { logger } from "@riker/core/log";
@@ -66,6 +67,7 @@ function Mouse(props: {
   on: boolean;
   clipboard: (text: string) => Promise<boolean>;
 }) {
+  const riker = useRiker();
   const renderer = useRenderer();
   const { showToast } = useToast();
   renderer.useMouse = props.on;
@@ -74,11 +76,13 @@ function Mouse(props: {
     if (!text.trim()) {
       return;
     }
-    void props
-      .clipboard(text)
-      .then((ok) =>
-        ok ? showToast("Copied") : showToast("Could not copy", 4000, "error"),
-      );
+    riker.spawn("props", () =>
+      props
+        .clipboard(text)
+        .then((ok) =>
+          ok ? showToast("Copied") : showToast("Could not copy", 4000, "error"),
+        ),
+    );
   };
   renderer.on(CliRenderEvents.SELECTION, copy);
   onCleanup(() => renderer.off(CliRenderEvents.SELECTION, copy));
@@ -132,6 +136,8 @@ function KeyNotices(props: {
 
 export function App(props: {
   engine: Engine;
+  // The runtime index.tsx built the engine with; a test's engine has none.
+  runtime?: EngineRuntime;
   theme?: ThemeName;
   // Tests copy somewhere other than the system clipboard.
   clipboard?: (text: string) => Promise<boolean>;
@@ -158,7 +164,7 @@ export function App(props: {
   return (
     <ThemeProvider name={props.theme}>
       <SelectionColors />
-      <RikerProvider engine={props.engine}>
+      <RikerProvider engine={props.engine} runtime={props.runtime}>
         <TerminalsProvider>
           <ToastProvider>
             <KeymapProvider

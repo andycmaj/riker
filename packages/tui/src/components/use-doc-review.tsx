@@ -98,9 +98,11 @@ export function useDocReview() {
           return;
         }
         showToast("redrafting from your notes…", 3000);
-        void riker.desk.redraftDocs(task.id, notes).then((line) => {
-          showToast(line, 4000);
-        });
+        riker.spawn("redraftDocs", () =>
+          riker.desk.redraftDocs(task.id, notes).then((line) => {
+            showToast(line, 4000);
+          }),
+        );
       },
     });
     setTimeout(() => setActivePane("canvas"), 0);

@@ -1,17 +1,23 @@
-// How the engine and its desk reach time: a loop, a timeout, work fired
-// and forgotten, and the time now. The plain runner is setInterval,
-// setTimeout, `void` and Date.now, which is what Riker runs today.
+// How the engine and its desk reach time: a loop, a timeout, work nobody
+// awaits, work a caller awaits but the engine still answers for, and the
+// time now. The plain runner is setInterval, setTimeout, promises it counts
+// and Date.now, for code that builds an Engine without its layer.
 // engine-layer.ts gives the engine an Effect runner instead: each becomes
 // a fiber in the engine's scope and `now` reads Effect's Clock, so a test
-// steps one clock and waits for the engine's work to finish. This is the
-// one file in src that may touch the raw timers and clock
-// (riker/no-raw-timer, riker/no-raw-clock).
+// steps one clock and waits for the engine's work to finish, and closing
+// the scope interrupts what is left. This is the one file in src that may
+// touch the raw timers and clock (riker/no-raw-timer, riker/no-raw-clock)
+// or drop a promise (riker/no-raw-void).
+
+import { errorMessage, logger } from "./log";
+
+const log = logger("runner");
 
 // `every` and `after` take a body that returns nothing, so one that returns
 // a Promise, an Effect or a value is a type error at the call: a returned
 // Promise or Effect would be dropped unrun. Async work goes through
-// `spawn`; a repeating Effect stays inside engine-layer.ts (Effect.repeat,
-// forkScoped, FiberSet.run) and never comes through this file.
+// `spawn` or `track`; a repeating Effect stays inside engine-layer.ts
+// (Effect.repeat, FiberSet.run) and never comes through this file.
 export interface Runner {
   // fn every `ms`, the first run `ms` after the call.
   every(label: string, ms: number, fn: () => undefined): void;
@@ -20,7 +26,13 @@ export interface Runner {
   // Work nobody awaits (null: there was none to start). Its rejection is
   // the runner's to report.
   spawn(label: string, work: () => Promise<unknown> | null): void;
-  // Stops every loop. Work already spawned runs on.
+  // Work the caller awaits, counted as the engine's: idle waits for it and
+  // the engine's stop interrupts it, which rejects the promise returned.
+  track<T>(work: () => Promise<T>): Promise<T>;
+  // Resolves once no spawned or tracked work runs, work it started
+  // included. Loops and timeouts never end, so they are not counted.
+  idle(): Promise<void>;
+  // Stops every loop and timeout. Work already started runs on.
   stop(): void;
   // Epoch milliseconds, on the same clock as every, after and spawn.
   now(): number;
@@ -28,22 +40,58 @@ export interface Runner {
 
 export function plainRunner(): Runner {
   let loops: ReturnType<typeof setInterval>[] = [];
+  let timeouts = new Set<ReturnType<typeof setTimeout>>();
+  // Each counted promise's settling, which never rejects: the caller
+  // handles the work's own rejection.
+  const running = new Set<Promise<void>>();
+  const count = <T>(work: Promise<T>): Promise<T> => {
+    const done = () => {
+      running.delete(settled);
+    };
+    const settled = work.then(done, done);
+    running.add(settled);
+    return work;
+  };
   return {
     every(_label, ms, fn) {
       loops.push(setInterval(fn, ms));
     },
     after(ms, fn) {
-      const t = setTimeout(fn, ms);
-      return () => clearTimeout(t);
+      const t = setTimeout(() => {
+        timeouts.delete(t);
+        fn();
+      }, ms);
+      timeouts.add(t);
+      return () => {
+        timeouts.delete(t);
+        clearTimeout(t);
+      };
     },
-    spawn(_label, work) {
-      void work();
+    spawn(label, work) {
+      const started = work();
+      if (started) {
+        count(started).catch((err: unknown) => {
+          log.error(`${label} failed`, { error: errorMessage(err) });
+        });
+      }
+    },
+    track(work) {
+      return count(work());
+    },
+    async idle() {
+      while (running.size) {
+        await Promise.all(running);
+      }
     },
     stop() {
       for (const t of loops) {
         clearInterval(t);
       }
+      for (const t of timeouts) {
+        clearTimeout(t);
+      }
       loops = [];
+      timeouts = new Set();
     },
     now() {
       return Date.now();

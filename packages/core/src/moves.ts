@@ -882,11 +882,17 @@ export const MOVES: Record<string, MoveSpec> = {
         return started.text;
       }
       // Not awaited: moves run one at a time, and an action takes minutes.
-      void started.done.then(
-        (r) =>
-          log.info("action from a move", { task: task!.id, name, ok: r.ok }),
-        (err) =>
-          log.error("action from a move threw", { task: task!.id, name, err }),
+      desk.spawn("action from a move", () =>
+        started.done.then(
+          (r) =>
+            log.info("action from a move", { task: task!.id, name, ok: r.ok }),
+          (err) =>
+            log.error("action from a move threw", {
+              task: task!.id,
+              name,
+              err,
+            }),
+        ),
       );
       return `started ${name} on ${ref(task)}: its answer lands in the task's chat when done (. on the task, Read, shows it over a live agent)`;
     },

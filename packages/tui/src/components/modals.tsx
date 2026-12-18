@@ -334,6 +334,7 @@ export function InfoModal(props: {
   onOpen: (target: string) => void;
   onClose: () => void;
 }) {
+  const riker = useRiker();
   const theme = useTheme();
   const dims = useTerminalDimensions();
   // Each row with its index and the scrollbox line it sits on: every
@@ -397,8 +398,10 @@ export function InfoModal(props: {
           if (!row) {
             return;
           }
-          void copyToClipboard(row.value).then((ok) =>
-            props.onCopied(row.label, ok),
+          riker.spawn("copy", () =>
+            copyToClipboard(row.value).then((ok) =>
+              props.onCopied(row.label, ok),
+            ),
           );
         },
       }}
@@ -501,7 +504,9 @@ export function ActionAnswerModal(props: {
         "answer.copy": () => {
           const body = turn()?.body;
           if (body) {
-            void copyToClipboard(body).then(props.onCopied);
+            riker.spawn("copy", () =>
+              copyToClipboard(body).then(props.onCopied),
+            );
           }
         },
       }}
@@ -545,6 +550,7 @@ export function ReaderModal(props: {
   onCopied: (ok: boolean) => void;
   onClose: () => void;
 }) {
+  const riker = useRiker();
   const theme = useTheme();
   const dims = useTerminalDimensions();
   const width = () => Math.min(100, dims().width - 8);
@@ -597,7 +603,9 @@ export function ReaderModal(props: {
         "reader.copy": () => {
           const text = props.text();
           if (text) {
-            void copyToClipboard(text).then(props.onCopied);
+            riker.spawn("copy", () =>
+              copyToClipboard(text).then(props.onCopied),
+            );
           }
         },
         "reader.edit": () => {

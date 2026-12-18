@@ -73,7 +73,7 @@ export function useViewer() {
     }
     attaching.add(taskId);
     try {
-      const viewer = await desk.viewer(taskId);
+      const viewer = await riker.run(() => desk.viewer(taskId));
       markViewable(taskId, Boolean(viewer && !("refused" in viewer)));
       if (viewer && "refused" in viewer) {
         if (!refused.has(taskId)) {
@@ -124,7 +124,7 @@ export function useViewer() {
       terminals.close(id);
     }
     if (task && inTmux(riker.store, task) && riker.isLive(task)) {
-      void attachViewer(task.id);
+      riker.spawn("attachViewer", () => attachViewer(task.id));
     }
   });
 

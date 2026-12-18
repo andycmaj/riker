@@ -33,3 +33,70 @@ describe("the runner's loop and timeout bodies", () => {
     expect(typeof wrongBodies).toBe("function");
   });
 });
+
+describe("the plain runner's work", () => {
+  test("idle waits for spawned and tracked work, work they start included", async () => {
+    const runner = plainRunner();
+    const answers: (() => void)[] = [];
+    const held = () => new Promise<void>((r) => answers.push(r));
+    runner.spawn("one", () =>
+      held().then(() => {
+        runner.spawn("two", held);
+      }),
+    );
+    const tracked = runner.track(held);
+    let quiet = false;
+    const waited = runner.idle().then(() => {
+      quiet = true;
+    });
+    await new Promise((r) => setImmediate(r));
+    expect(quiet).toBe(false);
+    answers.shift()!();
+    answers.shift()!();
+    await tracked;
+    await new Promise((r) => setImmediate(r));
+    expect(quiet).toBe(false);
+    answers.shift()!();
+    await waited;
+    expect(quiet).toBe(true);
+  });
+
+  test("idle waits for tracked work alone", async () => {
+    const runner = plainRunner();
+    let answer = () => {};
+    const tracked = runner.track(() => new Promise<void>((r) => (answer = r)));
+    let quiet = false;
+    const waited = runner.idle().then(() => {
+      quiet = true;
+    });
+    await new Promise((r) => setImmediate(r));
+    expect(quiet).toBe(false);
+    answer();
+    await tracked;
+    await waited;
+    expect(quiet).toBe(true);
+  });
+
+  test("a tracked rejection is the caller's; a spawned one is logged", async () => {
+    const runner = plainRunner();
+    const boom = new Error("boom");
+    await expect(runner.track(() => Promise.reject(boom))).rejects.toBe(boom);
+    runner.spawn("fails", () => Promise.reject(boom));
+    await runner.idle();
+  });
+
+  test("stop clears timeouts as well as loops", () => {
+    const runner = plainRunner();
+    let ran = 0;
+    runner.after(1, () => {
+      ran++;
+    });
+    runner.stop();
+    return new Promise<void>((resolve) => {
+      runner.after(5, () => {
+        expect(ran).toBe(0);
+        resolve();
+      });
+    });
+  });
+});

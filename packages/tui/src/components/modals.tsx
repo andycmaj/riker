@@ -701,7 +701,7 @@ function searchTag(item: RailItem): string {
 }
 
 // / and the go-to chord: every row on the rail, folded and For later ones
-// too, the ones seen lately first. Done and dropped work joins it while tab
+// too, the ones seen lately first. Work off the rail joins it while tab
 // has it shown (typing is the filter's, so the toggle is a key that types
 // nothing). Picking one selects it.
 export function SearchModal(props: {
@@ -723,7 +723,10 @@ export function SearchModal(props: {
     const ids = sections
       .flatMap((s) => s.items)
       .flatMap((i) => (i.type === "task" ? [i.task.id] : []));
-    return searchIndex(sections, riker.searchSources(ids), riker.closedTasks());
+    return searchIndex(sections, riker.searchSources(ids), [
+      ...riker.openTasks(),
+      ...riker.closedTasks(),
+    ]);
   });
   const nav = useListNavigation({
     itemCount: () => hits().length,

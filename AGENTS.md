@@ -211,7 +211,9 @@ Tests live beside their package (`packages/<name>/test/`).
   `checkMerges`) closes the task as done by `riker` when nothing else it
   holds is open, else drops that `reviews` edge; a PR closed unmerged is
   left alone, and the PRs it settled are kept in kv so the owner's
-  `reopen` or relink stays. Rows under
+  `reopen` or relink stays. A Code Review whose PR merged or closed has
+  no row in Code Reviews (`buildRail`), open or done; Wins still lists
+  it, and the Board and go-to reach it as a task. Rows under
   Wins are `components/win-rail-row.tsx`: no project or channel on the
   sub line. A task row's sub line is its ref, age and source
   (`taskSub`): the lane is its bar and mark, never a word there. The line
@@ -240,7 +242,8 @@ Tests live beside their package (`packages/<name>/test/`).
   (a PR no task has gets its own, `lensDashId`). Under its repos, and
   under Code Reviews in `f,r`, `withPrTasks` lists every other task on
   the rail that works on or reviews a PR (`RailPrs.onPr`) as Tasks on
-  PRs: its own row and nested rows, once. Another lens is one more
+  PRs: its own row and nested rows, once; `f,r` only while one of those
+  PRs is not merged or closed (`RailPrs.livePr`). Another lens is one more
   `RailLens`: `f,r` is Code Reviews (`lensSections`), which the tasks
   lens leaves out, its filter bar counting them; going to a task the
   lens leaves out switches lens.

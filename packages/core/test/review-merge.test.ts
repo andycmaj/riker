@@ -89,8 +89,9 @@ function inCodeReviews(id: number): boolean {
 describe("a Code Review task's PR", () => {
   test("merged: the task is marked done, and leaves Code Reviews", async () => {
     const id = reviewTask();
-    prState(PR, "merged");
     expect(inCodeReviews(id)).toBe(true);
+    prState(PR, "merged");
+    expect(store.getTask(id)!.status).toBe(TaskStatus.open);
     await engine.checkMerges();
     const task = store.getTask(id)!;
     expect(task.status).toBe(TaskStatus.done);
@@ -126,6 +127,7 @@ describe("a Code Review task's PR", () => {
     expect(reviewedPr(store.getTask(id)!)?.url).toBe(PR);
     expect(triggers(id)).toEqual(before);
     expect(mergedReviews()).toEqual([]);
+    expect(inCodeReviews(id)).toBe(false);
   });
 
   test("still open: the task stays open, unchanged", async () => {

@@ -307,7 +307,10 @@ whenever the task stays open.
 
 ### Sections
 
-Home, **Due**, **Wins**, System, Tasks, Code Reviews, For later. Due lists each open task a timer fired on that the owner has not
+Home, **Due**, **Wins**, System, Tasks, Code Reviews, For later. Code
+Reviews lists only reviews whose PR is still open or a draft: once the PR
+merges or closes, the task leaves the rail, open or done, and the Board
+and go-to still reach it. Due lists each open task a timer fired on that the owner has not
 opened since (`core/timers.ts`; its timer message is unread,
 `store.ringingTimers`): a follow-up or schedule the owner or the Assistant
 set, and every reminder. An agent's own follow-up wakes the agent and does

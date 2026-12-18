@@ -212,10 +212,12 @@ export function lensSections(
 // The tasks on the rail that work on or review a PR and that the lens does
 // not list already, after the lens's own sections: each task's own row
 // with its nested rows, out of its project, in the rail's order. Copies
-// (a Win, a Due task) are left out; the task's own row is the one.
+// (a Win, a Due task) are left out; the task's own row is the one. With
+// liveOnly, a task whose PRs all merged or closed is left out too.
 export function withPrTasks(
   lens: RailSection[],
   rail: RailSection[],
+  liveOnly = false,
 ): RailSection[] {
   const listed = new Set(
     lens.flatMap((s) => s.items.map((i) => baseKey(i.key))),
@@ -223,7 +225,7 @@ export function withPrTasks(
   const items: RailItem[] = [];
   for (const section of rail) {
     for (const item of section.items) {
-      if (item.type !== "task" || !item.onPr) {
+      if (item.type !== "task" || !item.onPr || (liveOnly && !item.livePr)) {
         continue;
       }
       const own = taskKey(item.task.id);

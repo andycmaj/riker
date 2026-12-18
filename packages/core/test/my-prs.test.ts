@@ -312,6 +312,48 @@ describe("tasks on a PR under the PR and reviews lenses", () => {
     );
   });
 
+  test("the reviews lens leaves out a task whose PRs all merged or closed", () => {
+    store.setPrStatus(status(mine("acme/web", 9), { state: PrState.merged }));
+    store.setPrStatus(status(mine("acme/api", 5), { state: PrState.closed }));
+    const { rail } = day();
+    const reviews = withPrTasks(
+      lensSections(rail, RailLens.reviews),
+      rail,
+      true,
+    );
+    expect(reviews.map((s) => s.section)).toEqual([Section.reviews]);
+  });
+
+  test("the PR lens still lists a task whose PRs merged or closed", () => {
+    store.setPrStatus(status(mine("acme/api", 5), { state: PrState.closed }));
+    const { b, rail } = day();
+    const onPrs = withPrTasks(buildPrLens(lensPrs()), rail).find(
+      (s) => s.section === Section.onPrs,
+    );
+    expect(keys(onPrs)).toContain(`t${b.id}`);
+  });
+
+  test("the reviews lens keeps a task while one of its PRs is open", () => {
+    store.setPrStatus(status(mine("acme/api", 5), { state: PrState.closed }));
+    const { b } = day();
+    store.addEdge(b.id, EdgeKind.worksOn, "github:acme/api#7", "riker");
+    store.setPrStatus(status(mine("acme/api", 7), { state: PrState.draft }));
+    const again = buildRail({
+      tasks: store.listTasks(),
+      pendingActions: new Set(),
+      reviews: store.tasksFromReviewRequests(),
+      lastHeard: new Map(),
+      now: new Date(at(1)),
+      prs: prsByTask().prs,
+    });
+    const onPrs = withPrTasks(
+      lensSections(again, RailLens.reviews),
+      again,
+      true,
+    ).find((s) => s.section === Section.onPrs);
+    expect(keys(onPrs)).toContain(`t${b.id}`);
+  });
+
   test("adds nothing when every task on a PR is listed already", () => {
     const web = mine("acme/web", 1);
     const t = store.createTask({

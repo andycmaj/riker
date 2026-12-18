@@ -3,14 +3,17 @@ import { EdgeKind } from "../src/edges";
 import { setMux } from "../src/mux";
 import { prsByTask } from "../src/pr";
 import { buildRail, isPrRow, reviewTitle } from "../src/rail";
+import { goToList, searchIndex } from "../src/search";
 import * as store from "../src/store";
 import {
+  AgentState,
   Kind,
   PrChecks,
   PrMergeable,
   PrQueue,
   PrReview,
   PrState,
+  TaskStatus,
 } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome } from "./support/helpers";
@@ -155,5 +158,107 @@ describe("a Code Review task on the rail", () => {
     const [row] = reviews.items;
     expect(row.type === "task" && row.review).toBe(true);
     expect(row.type === "task" && row.reviewPr).toBeUndefined();
+  });
+});
+
+describe("Code Reviews leaves out a review whose PR is over", () => {
+  const URL = "https://github.com/acme/web/pull/9";
+
+  function reviewOn(state: PrState, review: PrReview = PrReview.required) {
+    const t = store.createTask({
+      title: "Review web#9: tidy",
+      kind: Kind.coding,
+      channel: "github",
+    });
+    store.addEdge(t.id, EdgeKind.reviews, URL, "triage");
+    store.setPrStatus({
+      subject_key: "github:acme/web#9",
+      repo: "acme/web",
+      number: 9,
+      url: URL,
+      state,
+      checks: PrChecks.pass,
+      review,
+      mergeable: PrMergeable.clean,
+      queue: PrQueue.none,
+      queue_position: null,
+      queue_reason: null,
+      fetched_at: NOW.toISOString(),
+      error: null,
+    });
+    return t;
+  }
+
+  function sections(reviews: Set<number>, wins: number[] = []) {
+    const { prs, states } = prsByTask();
+    return buildRail({
+      tasks: store.listTasks(),
+      pendingActions: new Set(),
+      lastHeard: new Map(),
+      now: NOW,
+      prs,
+      prStates: states,
+      reviews,
+      wins,
+    });
+  }
+
+  const keysIn = (all: ReturnType<typeof sections>, section: string) =>
+    all.find((s) => s.section === section)?.items.map((i) => i.key) ?? [];
+
+  test("a PR closed unmerged: the task stays open, off the rail", () => {
+    const t = reviewOn(PrState.closed);
+    const all = sections(new Set([t.id]));
+    expect(keysIn(all, "reviews")).toEqual([]);
+    expect(keysIn(all, "tasks")).toEqual([]);
+    expect(store.getTask(t.id)?.status).toBe(TaskStatus.open);
+  });
+
+  test("a PR merged: its done review leaves Code Reviews unread", () => {
+    const t = reviewOn(PrState.merged);
+    store.updateTask(t.id, {
+      status: TaskStatus.done,
+      agent_state: AgentState.ready,
+      unread_result: 1,
+    });
+    expect(keysIn(sections(new Set([t.id])), "reviews")).toEqual([]);
+  });
+
+  test("a PR still open waiting on its author stays", () => {
+    const t = reviewOn(PrState.open, PrReview.changes);
+    expect(keysIn(sections(new Set([t.id])), "reviews")).toEqual([`t${t.id}`]);
+  });
+
+  test("a draft PR stays", () => {
+    const t = reviewOn(PrState.draft);
+    expect(keysIn(sections(new Set([t.id])), "reviews")).toEqual([`t${t.id}`]);
+  });
+
+  test("go-to finds it with done work shown, once", () => {
+    const t = reviewOn(PrState.closed);
+    const open = store.createTask({
+      title: "Tidy web",
+      kind: Kind.task,
+      channel: "owner",
+    });
+    const docs = searchIndex(
+      sections(new Set([t.id])),
+      { messages: new Map(), turns: new Map() },
+      [...store.openTasks(), ...store.closedTasks()],
+    );
+    const hits = (showDone: boolean) =>
+      goToList(docs, "tidy", [], showDone).map((h) => [h.item.key, h.section]);
+    expect(hits(false)).toEqual([[`t${open.id}`, "Tasks"]]);
+    expect(hits(true)).toEqual([
+      [`t${open.id}`, "Tasks"],
+      [`t${t.id}`, "Off the rail"],
+    ]);
+  });
+
+  test("a Win on a closed PR is still listed under Wins", () => {
+    const t = reviewOn(PrState.closed);
+    const all = sections(new Set([t.id]), [t.id]);
+    expect(keysIn(all, "reviews")).toEqual([]);
+    expect(keysIn(all, "wins")).toEqual([`t${t.id}`]);
   });
 });

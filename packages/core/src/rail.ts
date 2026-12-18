@@ -10,6 +10,7 @@ import { SubjectSource } from "./subjects";
 import {
   AgentState,
   Kind,
+  PrState,
   TaskStatus,
   type Priority,
   type ProjectRow,
@@ -113,9 +114,12 @@ export interface RailPrs {
   rows: RailPr[];
   // The PR it reviews, when it has one: a Code Review task wears it.
   review?: RailPr;
-  // It works on or reviews one, not only links it: the PR and review
-  // lenses list it.
+  // It works on or reviews one not merged or closed, not only links it:
+  // the PR and review lenses list it.
   onPr: boolean;
+  // One of those PRs is not merged or closed: the reviews lens lists only
+  // these.
+  livePr: boolean;
 }
 
 // A project as the rail shows it: what is open in it and what is running.
@@ -286,8 +290,10 @@ export type RailItem =
       // A row of the PR lens for a PR this task has (key
       // `t<id>@mine/<PR key>`, `pr` set too, so the PR's keys reach it).
       mine?: RailMinePr;
-      // The task works on or reviews a PR (RailPrs.onPr).
+      // The task works on or reviews a PR (RailPrs.onPr), one not merged
+      // or closed (RailPrs.livePr).
       onPr?: boolean;
+      livePr?: boolean;
     }
   | ({ type: "project"; key: string; at: string } & RailProject)
   // A row of the PR lens for a PR no open task has (key `m/<PR key>`).
@@ -565,6 +571,9 @@ export function buildRail(input: RailInput): RailSection[] {
           input.now.toISOString(),
         ].sort()[0]
       : undefined;
+    const review = reviews.has(task.id)
+      ? reviewFields(input.prs?.get(task.id))
+      : {};
     const item: TaskItem = {
       type: "task",
       key: taskKey(task.id),
@@ -584,10 +593,11 @@ export function buildRail(input: RailInput): RailSection[] {
       tags: [],
       prStatus: input.prs?.get(task.id)?.chip ?? null,
       ...(input.prs?.get(task.id)?.onPr ? { onPr: true } : {}),
+      ...(input.prs?.get(task.id)?.livePr ? { livePr: true } : {}),
       ...(lane === Lane.feedback
         ? { feedback: input.feedback?.get(task.id) }
         : {}),
-      ...(reviews.has(task.id) ? reviewFields(input.prs?.get(task.id)) : {}),
+      ...review,
     };
     // A Win is listed under Wins for the day, done ones too (the box shows
     // how the day went), as well as where it sits.
@@ -595,7 +605,12 @@ export function buildRail(input: RailInput): RailSection[] {
       wins.has(task.id) &&
       task.kind !== Kind.system &&
       task.status !== TaskStatus.dropped;
-    const place = placeOf(task, lane, onYou);
+    // A review whose PR merged or closed has nothing left to review: off
+    // the rail, still reachable as a task.
+    const over =
+      review.reviewPr?.status?.state === PrState.merged ||
+      review.reviewPr?.status?.state === PrState.closed;
+    const place = over ? null : placeOf(task, lane, onYou);
     const tagsFor = (section: Section | null): Tag[] =>
       win && section !== Section.wins ? [Tag.win] : [];
     if (place === Section.later) {

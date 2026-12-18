@@ -145,6 +145,10 @@ export interface SubjectRow {
 }
 
 const HOLDS = HOLDING.map((k) => `'${k}'`).join(", ");
+const OPEN_STATUSES: readonly TaskStatus[] = [
+  TaskStatus.open,
+  TaskStatus.later,
+];
 const PEOPLE = PEOPLE_KINDS.map((k) => `'${k}'`).join(", ");
 
 // A Subject a task has, with every kind of edge it has to it (oldest
@@ -481,7 +485,8 @@ export function makeStore(db: Database) {
 
   // A task's own columns' edges; `before`'s came_from edges go once nothing
   // says them. A PR the task held by its old URL stays held: taking a PR off
-  // a task is `unlink`'s.
+  // a task is `unlink`'s. A URL that is a PR another open task holds is a
+  // link, and the task is told so once.
   function writeOwnEdges(task: TaskRow, at: string, before?: TaskRow): void {
     const from = taskNode(task.id);
     const want = ownEdges(task);
@@ -500,9 +505,60 @@ export function makeStore(db: Database) {
       ) {
         continue;
       }
+      const holder =
+        e.kind === EdgeKind.worksOn ? holderOf(e.ref.key, task.id) : null;
+      if (holder) {
+        if (!hasEdge(from, EdgeKind.refs, e.ref.key)) {
+          putEdge(from, EdgeKind.refs, e.ref, "riker", null, at);
+          addTurn({
+            taskId: task.id,
+            role: TurnRole.trigger,
+            body: `${prName(e.ref.key)} is held by ${taskRef(holder.id)}, so this task links it and does not hold it.`,
+          });
+        }
+        continue;
+      }
       putEdge(from, e.kind, e.ref, "riker", null, at);
     }
     changed();
+  }
+
+  function prName(key: string): string {
+    const ref = parseSubject(key);
+    const item = ref ? githubItem(ref) : null;
+    return item ? `${item.repo}#${item.number}` : key;
+  }
+
+  // A task coming back to open or later: a PR it held that another open
+  // task holds now stays there, and this task keeps a link to it.
+  function releaseTakenHolds(taskId: number): void {
+    const from = taskNode(taskId);
+    for (const e of edgesOfTask(taskId, HOLDING)) {
+      const holder = holderOf(e.to_key, taskId);
+      if (!holder) {
+        continue;
+      }
+      demoteHold(from, e.kind, e.to_key);
+      addTurn({
+        taskId,
+        role: TurnRole.trigger,
+        body: `${prName(e.to_key)} stayed with ${taskRef(holder.id)}, so this task links it now.`,
+      });
+    }
+  }
+
+  // A hold becomes a link: the edge's time stays.
+  function demoteHold(from: string, kind: EdgeKind, key: string): void {
+    run(
+      `INSERT INTO edges (from_key, kind, to_key, by, note, at)
+       SELECT from_key, '${EdgeKind.refs}', to_key, by, NULL, at FROM edges
+       WHERE from_key = ? AND kind = ? AND to_key = ?
+       ON CONFLICT DO NOTHING`,
+      from,
+      kind,
+      key,
+    );
+    dropEdge(from, kind, key);
   }
 
   function getTask(id: number): TaskRow | null {
@@ -784,6 +840,39 @@ export function makeStore(db: Database) {
     });
   }
 
+  // A task takes a PR from its holder: the holder keeps a link. `sawHolder`
+  // is the holder the caller decided on (null for none), read before an
+  // await perhaps; when another task holds it now, nothing changes and that
+  // task comes back. A holder whose own URL is the PR keeps it.
+  function takeOver(
+    taskId: number,
+    kind: typeof EdgeKind.worksOn | typeof EdgeKind.reviews,
+    urlOrKey: string,
+    sawHolder: number | null,
+    by: string,
+  ): { heldBy: TaskRow } | null {
+    const ref = parseSubject(urlOrKey);
+    if (!ref || !getTask(taskId)) {
+      return null;
+    }
+    return batch(() => {
+      const holder = holderOf(ref.key, taskId);
+      if (holder && (holder.id !== sawHolder || ownPr(holder, ref.key))) {
+        return { heldBy: holder };
+      }
+      if (holder) {
+        const from = taskNode(holder.id);
+        for (const held of HOLDING) {
+          if (hasEdge(from, held, ref.key)) {
+            demoteHold(from, held, ref.key);
+          }
+        }
+        dropEdge(from, EdgeKind.follows, ref.key);
+      }
+      return addEdge(taskId, kind, urlOrKey, by);
+    });
+  }
+
   // Taking a tie off takes off every spelling of its Subject (one key):
   // `refs` a link, `follows` a thread the task follows or a PR it works on
   // by one. A PR stays held while the task's own URL is that PR.
@@ -1036,15 +1125,20 @@ export function makeStore(db: Database) {
   }
 
   function updateTask(id: number, patch: TaskPatch): void {
-    if (!("url" in patch) && !("thread_key" in patch)) {
+    const reopening =
+      patch.status === TaskStatus.open || patch.status === TaskStatus.later;
+    if (!reopening && !("url" in patch) && !("thread_key" in patch)) {
       patchRow<TaskRow>("tasks", id, patch, "updated_at");
       return;
     }
     batch(() => {
       const before = getTask(id);
+      if (reopening && before && !OPEN_STATUSES.includes(before.status)) {
+        releaseTakenHolds(id);
+      }
       patchRow<TaskRow>("tasks", id, patch, "updated_at");
       const after = getTask(id);
-      if (before && after) {
+      if (before && after && ("url" in patch || "thread_key" in patch)) {
         writeOwnEdges(after, now(), before);
       }
     });
@@ -3242,6 +3336,7 @@ export function makeStore(db: Database) {
     mentionedBy,
     related,
     addEdge,
+    takeOver,
     removeEdge,
     unlinkSubject,
     addSelfReview,

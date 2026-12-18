@@ -50,13 +50,18 @@ const triggers = (id: number) =>
     .filter((t) => t.role === TurnRole.trigger)
     .map((t) => t.body);
 
-function prState(id: number, state: "open" | "draft" | "closed" | "merged") {
-  const url = "https://github.com/acme/api/pull/12";
+// One open task holds a PR, so a test with several tasks gives each its own.
+function prState(
+  id: number,
+  state: "open" | "draft" | "closed" | "merged",
+  number = 12,
+) {
+  const url = `https://github.com/acme/api/pull/${number}`;
   store.updateTask(id, { url });
   store.setPrStatus({
-    subject_key: "github:acme/api#12",
+    subject_key: `github:acme/api#${number}`,
     repo: "acme/api",
-    number: 12,
+    number,
     url,
     state,
     checks: "pass",
@@ -97,9 +102,9 @@ describe("merged", () => {
   });
 
   test("an open, draft or closed PR is never merged", async () => {
-    for (const state of ["open", "draft", "closed"] as const) {
+    for (const [i, state] of (["open", "draft", "closed"] as const).entries()) {
       const id = branchTask(`b-${state}`);
-      prState(id, state);
+      prState(id, state, 20 + i);
       expect(await checkMerges(store, config())).toBe(0);
       expect(store.getTask(id)!.merged_at).toBeNull();
     }

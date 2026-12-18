@@ -6,7 +6,7 @@ import { turnSystem } from "../src/agents";
 import { assistantSystem } from "../src/assistant";
 import { DEFAULT_CONFIG, mergeConfig, type RikerConfig } from "../src/config";
 import { managerSystem } from "../src/manager";
-import { type Store, taskRef } from "../src/store";
+import type { Store } from "../src/store";
 import {
   STYLE_MAX_CHARS,
   pluginStyleFiles,

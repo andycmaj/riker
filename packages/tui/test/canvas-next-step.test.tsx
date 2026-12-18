@@ -10,7 +10,7 @@ import { pressKeys } from "./support/keys";
 import { App } from "../src/app";
 import { RAIL_WIDTH } from "../src/components/rail-row-shell";
 import { installFixture } from "@riker/fixtures/demo";
-import { type Store, taskRef } from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { Kind, Priority } from "@riker/core/types";
 
 let store: Store;

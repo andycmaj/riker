@@ -204,7 +204,16 @@ export function TaskTabs(props: {
                 }
                 bg={on() ? theme.primary : undefined}
                 onMouseDown={onPress(() => pickTab(props.task.id, t.tab))}
-              >{` ${key(t.cmd)} ${t.label}${count() ? ` ${count()}` : ""} `}</text>
+              >
+                <span
+                  style={{
+                    fg: on()
+                      ? contrastingForeground(theme.primary)
+                      : theme.primary,
+                  }}
+                >{` ${key(t.cmd)} `}</span>
+                {`${t.label}${count() ? ` ${count()}` : ""} `}
+              </text>
             );
           }}
         </For>

@@ -1228,7 +1228,7 @@ const DOORS = [
   ["core/log.ts", "All logging", "Writes riker.log under RIKER_HOME, never the terminal. Off unless RIKER_LOG, log.enabled or RIKER_DEV."],
   ["tui/src/keymap.ts", "Every key binding", "One table; the footer, ? help and : palette all list from it. Each mode has its own FocusProvider."],
   ["core/subjects.ts", "Every key of a thing outside Riker", "subjectKey(): a URL or thread key to one Subject key (github:owner/repo#N, slack:<chan>:<ts>, notion:<id>, url:, file:), every spelling of one thing folded into it."],
-  ["store.addEdge", "Every tie a task is given", "works_on and reviews hold a PR for one open task; another is refused with the holder. Triage, riker-tools pr, move link --as and a PR its branch pushed all go through it."],
+  ["store.addEdge", "Every tie a task is given", "works_on and reviews hold a PR for one open task; another is refused with the holder. Triage, riker-tools pr, move link --as and a PR its branch pushed all go through it. Two triggers in db.ts refuse a second open holder from any writer or process; a task whose own url is a held PR, or that comes back open beside a new holder, links it instead, and takeOver moves a PR only from the holder its caller saw."],
   ["store.insertMessage", "Every message in", "Its thread becomes a Subject and what its text links becomes that Subject's mentions edges, and the accounts it names identities with authored_by and review_requested edges, before triage reads it (core/edges.ts writeMentions, core/identities.ts writeIdentities)."],
   ["core/project-doc.ts", "The project doc you edit", "Name, repos and docs in one file, applied back to the project and its refs edges; a bucket's brief from before plans shows there until you drop it."],
 ];

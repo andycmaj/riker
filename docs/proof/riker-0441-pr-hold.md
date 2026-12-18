@@ -196,3 +196,26 @@ GROUP BY 1, 2;
 -- works_on|done|161
 -- works_on|open|3
 ```
+
+## The guard as built
+
+`packages/core/test/pr-hold.test.ts` turns the gap tests above around:
+each path now leaves one holder. Each change was taken out of the code in
+turn, and the tests were run against what was left. A good test fails.
+
+```
+no route read after the model    caught: 1 failing
+reopen keeps taken holds         caught: 2 failing
+own URL ignores the holder       caught: 2 failing
+no triggers                      caught: 5 failing
+takeOver ignores sawHolder       caught: 1 failing
+no repair                        caught: 1 failing
+```
+
+The full suite with the guard and the store changes:
+
+```
+ 2100 pass
+ 0 fail
+Ran 2109 tests across 209 files. [171.32s]
+```

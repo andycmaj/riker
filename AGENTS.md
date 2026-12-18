@@ -459,8 +459,8 @@ Tests live beside their package (`packages/<name>/test/`).
   the PR moved past it leaves them out.
   Triage marks that PR as one to review (`reviewedPr`, `core/pr.ts`): its
   guide's review opens in Plannotator's PR mode, whose Post to GitHub
-  sends the owner's review and closes the task, and nothing goes to the
-  agent. On the owner's own work, notes go to the agent, resuming one
+  sends the owner's review and closes the task (but Request Changes,
+  below), and nothing goes to the agent. On the owner's own work, notes go to the agent, resuming one
   whose session ended; a bare Approve sends nothing. Plannotator runs with
   `--json` so `desk.finishReview` reads how it ended (`reviewExit`).
   Start on that task runs its agent instead, which does the review itself
@@ -468,8 +468,12 @@ Tests live beside their package (`packages/<name>/test/`).
   `--plugin-dir`): its own guide (`plannotator guide import --pr`), the
   review on the PR with its findings posted through Plannotator's live
   annotation API, and what Plannotator printed handed back by the
-  `review_closed` move, where only a Post to GitHub closes the task. Riker's
-  guide never runs for it.
+  `review_closed` move, where only a Post to GitHub closes the task. A
+  Post as Request Changes, from either, keeps the task and its agent open,
+  waiting on the PR's author (`core/review-wait.ts`): their reply or a
+  re-request reaches it as any message on the PR does, and a push (the
+  PR read's `head_oid` moving) wakes the agent to continue the review.
+  Riker's guide never runs for it.
 - **Other processes ask for moves through `core/moves.ts`.** One registry
   (verb, args, help, example, run) feeds `riker-tools move <verb>` and its
   `--help`, the Assistant's prompt and the engine's dispatch, which runs each

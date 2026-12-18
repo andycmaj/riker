@@ -792,6 +792,8 @@ const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
   { table: "pr_status", column: "changed_at", ddl: "TEXT" },
   // GitHub's mergeStateStatus, lowercased: clean is ready to merge.
   { table: "pr_status", column: "merge_state", ddl: "TEXT" },
+  // The head commit's oid: a new one is a push (core/review-wait.ts).
+  { table: "pr_status", column: "head_oid", ddl: "TEXT" },
   // When the owner last looked at the task (its Canvas open a moment).
   { table: "tasks", column: "seen_at", ddl: "TEXT" },
   { table: "messages", column: "state", ddl: "TEXT NOT NULL DEFAULT 'new'" },

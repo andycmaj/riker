@@ -10,14 +10,18 @@ import { setGuideTool } from "@riker/code-review-plannotator/guide";
 import { repo } from "@riker/code-review-plannotator/test/support/repo";
 import { codingLaunch } from "../src/agents";
 import { setBrain, type BrainResult } from "../src/brain";
+import { db } from "../src/db";
 import { EdgeKind } from "../src/edges";
 import { Engine } from "../src/engine";
 import { guideOffer } from "../src/guide-turn";
+import { writePrPeople } from "../src/identities";
 import { runMove } from "../src/moves";
+import { authorPushes, awaitsAuthor } from "../src/review-wait";
 import { setMux, type MadeWorktree, type Worktree } from "../src/mux";
 import { toolsCommand } from "../src/self";
 import * as store from "../src/store";
 import { Kind, TurnRole } from "../src/types";
+import { TEST_NOW } from "./support/clock";
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome, testConfig } from "./support/helpers";
 
@@ -37,6 +41,11 @@ class PrMux extends FakeMux {
 const record = (decision: string, message: string) =>
   JSON.stringify({ decision, message });
 const POSTED = record("annotated", `Pull request reviewed on GitHub: ${PR}`);
+const APPROVED_ON_GITHUB = record(
+  "annotated",
+  `Pull request approved on GitHub: ${PR}`,
+);
+const CHANGES = record("annotated", `Changes requested on GitHub: ${PR}`);
 const DISMISSED = record(
   "dismissed",
   "Review session closed without feedback.",
@@ -260,5 +269,131 @@ describe("review_closed", () => {
       result: `${store.taskRef(t.id)} reviews no pull request asked of you`,
     });
     expect(store.getTask(t.id)!.status).toBe("open");
+  });
+});
+
+describe("review_closed with Request Changes", () => {
+  const KEY = "github:acme/api#40";
+
+  // The PR as a read leaves it: its author, and its head.
+  function read(head: string) {
+    store.setPrStatus({
+      subject_key: KEY,
+      repo: "acme/api",
+      number: 40,
+      url: PR,
+      state: "open",
+      checks: "pass",
+      review: "changes",
+      mergeable: "clean",
+      queue: "none",
+      queue_position: null,
+      queue_reason: null,
+      fetched_at: TEST_NOW.toISOString(),
+      error: null,
+      head_oid: head,
+    });
+  }
+
+  function started() {
+    const r = reviewTask();
+    writePrPeople(
+      db(),
+      KEY,
+      {
+        author: "alice",
+        reviewers: [],
+        requestedUsers: [],
+        requestedTeams: [],
+      },
+      TEST_NOW.toISOString(),
+    );
+    read("a".repeat(40));
+    return r;
+  }
+
+  test("keeps the task and its agent open, waiting on the PR's author", async () => {
+    const { engine, task } = started();
+    await engine.desk.startAgent(task.id, { branch: "pr:40" });
+    expect(mux.windows).toHaveLength(1);
+    const r = await closed(engine, task.id, CHANGES);
+    expect(r.ok).toBe(true);
+    expect(r.result).toContain(
+      `${store.taskRef(task.id)}: Changes requested on GitHub: ${PR}; waiting on @alice`,
+    );
+    expect(r.result).toContain("continue the review from there");
+    const after = store.getTask(task.id)!;
+    expect(after.status).toBe("open");
+    expect(after.waiting_on).toBe("@alice");
+    expect(mux.windows).toHaveLength(1);
+    expect(awaitsAuthor(task.id)).toMatchObject({ author: "@alice" });
+  });
+
+  test("an author Riker has not read is waited on in words", async () => {
+    const { engine, task } = reviewTask();
+    await closed(engine, task.id, CHANGES);
+    expect(store.getTask(task.id)!.waiting_on).toBe("the PR's author");
+  });
+
+  test("Approve and Comment posted to GitHub still close the task", async () => {
+    for (const out of [APPROVED_ON_GITHUB, POSTED]) {
+      const { engine, task } = started();
+      const r = await closed(engine, task.id, out);
+      expect(r.ok).toBe(true);
+      expect(r.result).toContain("closed");
+      expect(store.getTask(task.id)!.status).toBe("done");
+    }
+  });
+
+  test("posted again after the author answered, the task closes and stops waiting", async () => {
+    const { engine, task } = started();
+    await closed(engine, task.id, CHANGES);
+    await closed(engine, task.id, APPROVED_ON_GITHUB);
+    expect(store.getTask(task.id)!.status).toBe("done");
+    expect(awaitsAuthor(task.id)).toBeNull();
+  });
+
+  test("a push wakes the agent to continue the review, once", async () => {
+    const { engine, task } = started();
+    await engine.desk.startAgent(task.id, { branch: "pr:40" });
+    await closed(engine, task.id, CHANGES);
+    // A read with the head unchanged is no push.
+    read("a".repeat(40));
+    expect(authorPushes()).toEqual([]);
+    read("b".repeat(40));
+    await engine.checkMerges();
+    const after = store.getTask(task.id)!;
+    expect(after.waiting_on).toBeNull();
+    expect(awaitsAuthor(task.id)).toBeNull();
+    const line = store
+      .turnsForTask(task.id)
+      .filter((t) => t.role === TurnRole.trigger)
+      .at(-1)!.body;
+    expect(line).toContain("@alice pushed to acme/api#40");
+    expect(line).toContain("Continue the review from there");
+    await Bun.sleep(0);
+    expect(mux.sent.map((x) => x.text).join("\n")).toContain(
+      "@alice pushed to acme/api#40",
+    );
+    read("c".repeat(40));
+    expect(authorPushes()).toEqual([]);
+  });
+
+  test("a head no read had when changes were asked is the one waited past", async () => {
+    const { engine, task } = reviewTask();
+    await closed(engine, task.id, CHANGES);
+    read("a".repeat(40));
+    expect(authorPushes()).toEqual([]);
+    read("b".repeat(40));
+    expect(authorPushes().map((p) => p.taskId)).toEqual([task.id]);
+  });
+
+  test("a closed review stops waiting", async () => {
+    const { engine, task } = started();
+    await closed(engine, task.id, CHANGES);
+    await engine.desk.close(task.id);
+    read("b".repeat(40));
+    expect(authorPushes()).toEqual([]);
+    expect(awaitsAuthor(task.id)).toBeNull();
   });
 });

@@ -900,7 +900,7 @@ export const MOVES: Record<string, MoveSpec> = {
     },
   },
   review_closed: {
-    help: "A review task's agent hands Riker what `plannotator review --json` printed when the owner closed it: a Post to GitHub closes the task, anything else leaves it open",
+    help: "A review task's agent hands Riker what `plannotator review --json` printed when the owner closed it: a Post to GitHub as Approve or Comment closes the task, as Request Changes leaves it waiting on the PR's author, anything else leaves it open",
     example: "RIKER-0012 --file review.json",
     task: true,
     args: {

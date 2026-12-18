@@ -22,6 +22,7 @@ import { syncDocs } from "./doc-sync";
 import { refreshInstalls } from "./install";
 import { Drivers } from "./driver";
 import { checkMerge, checkMerges } from "./merge";
+import { authorPushes } from "./review-wait";
 import { ReviewMergeAct, settleMergedReviews } from "./review-merge";
 import { journalTick } from "./journal";
 import { NextStepAsker } from "./next-step";
@@ -435,6 +436,11 @@ export class Engine {
           unlinked: reviews.filter((r) => r.act === ReviewMergeAct.unlink)
             .length,
         });
+      }
+      // A PR read may show a push a review waits for.
+      for (const pushed of authorPushes()) {
+        log.info("author pushed", { task: pushed.taskId });
+        this.desk.authorPushed(pushed.taskId, pushed.line);
       }
       const changed = await checkMerges(this.options.config.get());
       if (changed) {

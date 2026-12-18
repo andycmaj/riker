@@ -729,9 +729,28 @@ describe("when the review closes", () => {
       });
     }
     expect(
-      reviewExit("github", record("annotated", "Changes requested on GitHub"))
-        .end,
+      reviewExit(
+        "github",
+        record(
+          "annotated",
+          "Pull request approved on GitHub: https://github.com/acme/api/pull/40",
+        ),
+      ).end,
     ).toBe("posted");
+    expect(
+      reviewExit(
+        "github",
+        record(
+          "annotated",
+          "Changes requested on GitHub: https://github.com/acme/api/pull/40",
+        ),
+      ),
+    ).toEqual({
+      end: "changes",
+      notes: null,
+      status:
+        "Changes requested on GitHub: https://github.com/acme/api/pull/40",
+    });
     expect(reviewExit("github", DISMISSED)).toEqual({
       end: "none",
       notes: null,
@@ -752,6 +771,29 @@ describe("when the review closes", () => {
       `${store.taskRef(task.id)}: Pull request reviewed on GitHub: https://github.com/acme/api/pull/40; closed`,
     );
     expect(store.getTask(task.id)!.status).toBe("done");
+  });
+
+  test("posted as Request Changes: the review task stays open, waiting on the author", async () => {
+    const { engine, task } = review();
+    store.addEdge(task.id, EdgeKind.reviews, task.url!, "triage");
+    await engine.desk.prepareAction(task.id, "guide");
+    const said = await engine.desk.finishReview(
+      task.id,
+      "github",
+      record(
+        "annotated",
+        "Changes requested on GitHub: https://github.com/acme/api/pull/40",
+      ),
+    );
+    expect(said!.text).toBe(
+      `${store.taskRef(task.id)}: Changes requested on GitHub: https://github.com/acme/api/pull/40; waiting on the PR's author`,
+    );
+    const after = store.getTask(task.id)!;
+    expect(after.status).toBe("open");
+    expect(after.waiting_on).toBe("the PR's author");
+    expect(store.turnsForTask(task.id).at(-1)!.body).toContain(
+      "a push, a reply or a review asked again wakes the agent",
+    );
   });
 
   test("not posted: the review task stays open", async () => {

@@ -905,14 +905,16 @@ export function setPrStatus(row: PrStatusRow): void {
       ] as const
     ).every((k) => had[k] === row[k]);
   const sql = `INSERT INTO pr_status (subject_key, repo, number, url, state, checks, review, mergeable,
-       queue, queue_position, queue_reason, fetched_at, error, base, merge_state)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       queue, queue_position, queue_reason, fetched_at, error, base, merge_state,
+       head_oid)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (subject_key) DO UPDATE SET repo = excluded.repo, number = excluded.number,
        url = excluded.url, state = excluded.state, checks = excluded.checks,
        review = excluded.review, mergeable = excluded.mergeable, queue = excluded.queue,
        queue_position = excluded.queue_position, queue_reason = excluded.queue_reason,
        fetched_at = excluded.fetched_at, error = excluded.error, base = excluded.base,
-       merge_state = COALESCE(excluded.merge_state, merge_state)`;
+       merge_state = COALESCE(excluded.merge_state, merge_state),
+       head_oid = COALESCE(excluded.head_oid, head_oid)`;
   const params = [
     row.subject_key,
     row.repo,
@@ -929,6 +931,7 @@ export function setPrStatus(row: PrStatusRow): void {
     row.error,
     row.base ?? null,
     row.merge_state ?? null,
+    row.head_oid ?? null,
   ];
   if (same && had.merge_state === (row.merge_state ?? had.merge_state)) {
     db()

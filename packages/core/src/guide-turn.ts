@@ -122,8 +122,10 @@ export function guideProgressLine(p: GuideProgress): string {
 // record, {decision: approved | annotated | dismissed, message}; an older
 // Plannotator prints the message alone, read the same way.
 export const ReviewEnd = {
-  // Posted to GitHub from Plannotator's PR mode.
+  // Posted to GitHub from Plannotator's PR mode, as Approve or Comment.
   posted: "posted",
+  // Posted to GitHub as Request Changes: the author answers next.
+  changes: "changes",
   // Approved with nothing to say.
   approved: "approved",
   // Notes for the task's agent.
@@ -174,9 +176,10 @@ function bareApproval(decision: string | null, message: string): boolean {
 }
 
 // PR mode's Post to GitHub ends the session with one status line: "Pull
-// request reviewed on GitHub: <url>", "Approved on GitHub", "Changes
-// requested on GitHub".
+// request reviewed on GitHub: <url>" (Comment), "Pull request approved on
+// GitHub: <url>", "Changes requested on GitHub: <url>".
 const POSTED = /\bon GitHub\b/;
+const CHANGES_REQUESTED = /^Changes requested on GitHub\b/;
 
 // What a guide's review leaves when it closes: how it ended, notes for the
 // agent, and a line for the toast. A PR the owner was asked to review opens
@@ -211,10 +214,11 @@ export function reviewExit(
   }
   const lines = said.split("\n").filter((l) => l.trim());
   if (decision !== "approved" && lines.length === 1 && POSTED.test(lines[0]!)) {
+    const line = lines[0]!.trim();
     return {
-      end: ReviewEnd.posted,
+      end: CHANGES_REQUESTED.test(line) ? ReviewEnd.changes : ReviewEnd.posted,
       notes: null,
-      status: lines[0]!.trim().slice(0, 200),
+      status: line.slice(0, 200),
     };
   }
   return {

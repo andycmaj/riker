@@ -112,7 +112,13 @@ is one `--json` record. Hand it to Riker, whatever it says:
 
     <riker-tools> move review_closed <task> --file <the output, saved to a file>
 
-- Posted to GitHub: Riker closes the task (and this window). Done.
+- Posted to GitHub as Approve or Comment: Riker closes the task (and
+  this window). Done.
+- Posted to GitHub as Request Changes: the task stays open, waiting on
+  the PR's author, and so do you. Say so in one line and wait. When they
+  push, reply or ask for a review again, you hear it here: read what
+  changed since your review, check it answers what was asked, and go back
+  to step 3 to open the review again with your findings on the new code.
 - Notes sent back to you instead: answer them, and change your comments
   if they ask; to open the review again, go back to step 3 (your guide is
   still saved).

@@ -708,9 +708,20 @@ const newTask: TriageRule = {
   name: "new task",
   handle: async (i) => {
     const j = await i.judged();
-    return j.ok
-      ? ok(createFromVerdict(i.store, i.message, j.value, i.config))
-      : pass("no verdict");
+    if (!j.ok) {
+      return pass("no verdict");
+    }
+    // The rules above read the thread before the model call; an open task
+    // may have taken it, or its PR, while the call ran.
+    const took =
+      i.openOnThread || i.dm
+        ? null
+        : i.store.openTaskForThread(i.message.thread_key);
+    return ok(
+      took
+        ? attach(i.store, i.message, took, i.config)
+        : createFromVerdict(i.store, i.message, j.value, i.config),
+    );
   },
 };
 
@@ -1438,13 +1449,29 @@ function createReview(
   config: TriageConfig,
 ): TriageOutcome {
   const prThread = `github:${pr.repo}#${pr.number}`;
-  // One task per PR, wherever it was asked: a later ask (a Slack tag, the
-  // GitHub request after it) joins the task the first one made, and brings
-  // a closed one back.
-  const existing = reviewTaskFor(store, prThread);
-  if (existing) {
-    return joinReview(store, message, existing, prThread, config);
-  }
+  // One transaction from the read to the write: another process may take
+  // the PR in between otherwise.
+  return store.batch(() => {
+    // One task per PR, wherever it was asked: a later ask (a Slack tag, the
+    // GitHub request after it) joins the task that holds it or the first
+    // one made, and brings a closed one back.
+    const existing = reviewTaskFor(store, prThread);
+    if (existing) {
+      return joinReview(store, message, existing, prThread, config);
+    }
+    return makeReview(store, message, pr, answer, reason, config, prThread);
+  });
+}
+
+function makeReview(
+  store: Store,
+  message: MessageRow,
+  pr: ReviewPr,
+  answer: VerdictAnswer | null,
+  reason: string,
+  config: TriageConfig,
+  prThread: string,
+): TriageOutcome {
   const project = pickProject(store, pr.repo, answer?.project);
   const task = store.batch(() => {
     const created = store.createTask({

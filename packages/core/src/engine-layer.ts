@@ -15,7 +15,7 @@
 import { Cause, Clock, Context, Data, Effect, FiberSet, Layer } from "effect";
 import { claudeBrain, type Brain as BrainFn } from "./brain";
 import type { ConfigSource } from "./config";
-import { isBusy, openDb } from "./db";
+import { isBusy, isPrHeld, openDb } from "./db";
 import { modelEmbedder, type LoadEmbedder } from "./embed";
 import { Engine as RikerEngine, type EngineOptions } from "./engine";
 import { errorMessage, logger } from "./log";
@@ -41,6 +41,13 @@ export class DbLocked extends Data.TaggedError("DbLocked")<{
   readonly cause: unknown;
 }> {}
 
+// A write would have given a PR a second open holder. The store answers a
+// caller with the holder first ({ heldBy }), so this one means a write that
+// skipped that check; the database refused it and nothing changed.
+export class PrHeld extends Data.TaggedError("PrHeld")<{
+  readonly cause: unknown;
+}> {}
+
 export class Db extends Context.Service<Db, Store>()("riker/Db") {
   // The store over riker.db under RIKER_HOME, or `file`: opened and
   // migrated when the layer is built (a newer schema is refused there),
@@ -59,18 +66,22 @@ export class Db extends Context.Service<Db, Store>()("riker/Db") {
     Layer.succeed(Db, store);
 
   // store.batch: one IMMEDIATE transaction. A busy database fails with
-  // DbLocked; any other throw is a defect. A single store call goes through
+  // DbLocked, a second holder of a PR with PrHeld; any other throw is a
+  // defect. A single store call goes through
   // Db.useSync. Either way a read and the write it guards stay in one
   // synchronous run, never split by an await.
   static readonly batch = <T>(
     fn: (store: Store) => T,
-  ): Effect.Effect<T, DbLocked, Db> =>
+  ): Effect.Effect<T, DbLocked | PrHeld, Db> =>
     Db.use((store) =>
       Effect.try({
         try: () => store.batch(() => fn(store)),
         catch: (cause) => {
           if (isBusy(cause)) {
             return new DbLocked({ cause });
+          }
+          if (isPrHeld(cause)) {
+            return new PrHeld({ cause });
           }
           throw cause;
         },

@@ -42,7 +42,8 @@ other way (a new package gets a line in its `ALLOWED`).
   prs, clock })`, `slackPlugin({ transport, remoteLink })`.
 - **`@riker/triage`**: the chain of rules (`src/triage.ts`) and the inbox's
   worker (`src/worker.ts`); `triagePlugin()`.
-- **`@riker/github`**: notifications in (`ingest.ts`), the one door to gh
+- **`@riker/github`**: notifications in (`ingest.ts`), the issues of the
+  repos `github.watch` names (`issues.ts`), the one door to gh
   (`client.ts`), the rate-limit gate (`gate.ts`), each task's PR status read (`pr-status.ts`; the rail's words
   for it stay `core/pr.ts`), a review's context (`review-context.ts`), its draft (`draft.ts`, sent through gh in
   `send.ts`), its config (`config.ts`), the poll (`connector.ts`);

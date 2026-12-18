@@ -593,6 +593,7 @@ const GITHUB_WHY: Record<string, string> = {
   mention: "mentions you",
   review_requested: "review requested of you",
   team_mention: "mentions your team",
+  watched: "an issue in a repo you watch",
 };
 
 // Why this message may make a task without the owner, or null: it waits in
@@ -649,6 +650,9 @@ function whyHeld(message: MessageRow): string {
   }
   if (meta.reason === "team_mention") {
     return "mentions a team you do not watch";
+  }
+  if (meta.reason === "watched") {
+    return 'an issue in a repo you watch (github.watch); add "watched" to triage.escalate.github to make these tasks';
   }
   return `GitHub says ${meta.reason ?? "nothing"}, which you do not escalate`;
 }

@@ -17,6 +17,7 @@ import {
 } from "@riker/core/people";
 import { githubIdentity } from "@riker/core/subjects";
 import { errorMessage, logger } from "@riker/core/log";
+import { messageMeta } from "@riker/core/meta";
 import { prKey } from "@riker/core/pr";
 import * as store from "@riker/core/store";
 import { PrState, type TaskRow } from "@riker/core/types";
@@ -37,6 +38,7 @@ import {
 import { githubConfig } from "./config";
 import { myPrsVia, refreshMyPrs, type MyPrsFetch } from "./my-prs";
 import { ghLogin, pollGithub, type GhApi } from "./ingest";
+import { pollWatchedRepo, WATCHED } from "./issues";
 import {
   prBatchVia,
   prsToRead,
@@ -95,6 +97,20 @@ function pauseWords(what: string, p: Pause, budget: GhBudget): string {
 }
 
 const log = logger("github");
+
+interface Notified {
+  fresh: number;
+  watchFailed: string[];
+}
+
+// A message on this thread came from the notifications feed, so the owner
+// takes part in it and GitHub will notify them of what comes next.
+function notifiedThread(threadKey: string): boolean {
+  return store.messagesForThread(threadKey).some((m) => {
+    const meta = messageMeta(m);
+    return meta.channel === "github" && meta.reason !== WATCHED;
+  });
+}
 
 export class GithubConnector implements Connector {
   readonly name = "github";
@@ -246,9 +262,11 @@ export class GithubConnector implements Connector {
     );
   }
 
-  // New notifications into the inbox, then the cursor. Who gh is logged in
-  // as is asked once a process: asked per poll, it is half of a quiet one.
-  private async notifications(api: GhApi): Promise<number> {
+  // New notifications into the inbox, then the cursor, then the watched
+  // repos' issues (after, so an issue a notification just brought is
+  // skipped). Who gh is logged in as is asked once a process: asked per
+  // poll, it is half of a quiet one.
+  private async notifications(api: GhApi): Promise<Notified> {
     const startedAt = now();
     const since =
       store.kvGet("github.since") ??
@@ -257,12 +275,52 @@ export class GithubConnector implements Connector {
       this.login = await ghLogin(api);
       claimGithubLogin(this.login);
     }
-    const fresh = this.ctx.ingest(
+    let fresh = this.ctx.ingest(
       await pollGithub(since, api, store.hasBranchTasks, this.login),
     );
     store.kvSet("github.since", startedAt);
+    const watched = await this.watchedIssues(api, this.login, startedAt);
+    fresh += watched.fresh;
     await this.people(api, this.login);
-    return fresh;
+    return { fresh, watchFailed: watched.failed };
+  }
+
+  // Each watched repo keeps its own cursor, so one added later starts a
+  // day back rather than from the notifications' cursor. A repo that cannot
+  // be read (a typo, no access) is said on the status line; the rest go on.
+  private async watchedIssues(
+    api: GhApi,
+    me: string,
+    startedAt: string,
+  ): Promise<{ fresh: number; failed: string[] }> {
+    const repos = githubConfig.of(this.ctx.config.get()).watch;
+    let fresh = 0;
+    const failed: string[] = [];
+    for (const repo of repos) {
+      const key = `github.watch.since.${repo}`;
+      const since =
+        store.kvGet(key) ?? new Date(Date.now() - 86400000).toISOString();
+      try {
+        const read = await pollWatchedRepo(
+          repo,
+          since,
+          startedAt,
+          api,
+          me,
+          notifiedThread,
+        );
+        fresh += this.ctx.ingest(read.messages);
+        store.kvSet(key, read.cursor);
+      } catch (err) {
+        const message = errorMessage(err);
+        if (ghTrouble(message) === GhTrouble.rateLimit) {
+          throw err;
+        }
+        log.warn("watched repo failed", { repo, error: message });
+        failed.push(`${repo}: ${short(message)}`);
+      }
+    }
+    return { fresh, failed };
   }
 
   // What the people rules read (core/people.ts): the owner's teams, once a
@@ -328,7 +386,9 @@ export class GithubConnector implements Connector {
       // and touch different rows, so they read side by side; the poll ends
       // only when both have, so the next one never overlaps either.
       const [notified, read] = await Promise.allSettled([
-        restHeld ? Promise.resolve(0) : this.notifications(api),
+        restHeld
+          ? Promise.resolve({ fresh: 0, watchFailed: [] })
+          : this.notifications(api),
         // On the same clock: the owner's open PRs, then what the rail says
         // about each task's PR.
         graphHeld ? Promise.resolve(null) : this.readPrs(gate),
@@ -339,7 +399,7 @@ export class GithubConnector implements Connector {
       if (read.status === "rejected") {
         throw read.reason;
       }
-      const fresh = notified.value;
+      const { fresh, watchFailed } = notified.value;
       const prs = read.value;
       if (prs?.limited) {
         await this.githubLimited(GhBudget.graphql);
@@ -353,7 +413,7 @@ export class GithubConnector implements Connector {
       await this.ctx.checkMerges();
       const ms = Date.now() - started;
       done({ fresh, prs: prs?.asked ?? 0, failed: prs?.failed ?? 0 });
-      this.githubPolled(fresh, prs, ms);
+      this.githubPolled(fresh, prs, ms, watchFailed);
     } catch (err) {
       done({ ok: false, err });
       const message = errorMessage(err);
@@ -410,7 +470,12 @@ export class GithubConnector implements Connector {
 
   // What the round says: new messages, PRs that could not be read, a paused
   // budget, a slow poll. Every PR failing is the poll failing.
-  private githubPolled(fresh: number, prs: PrRefresh | null, ms: number): void {
+  private githubPolled(
+    fresh: number,
+    prs: PrRefresh | null,
+    ms: number,
+    watchFailed: string[] = [],
+  ): void {
     const gate = this.githubGate();
     const restHeld = gate.pause(GhBudget.rest);
     const graphHeld = gate.pause(GhBudget.graphql);
@@ -426,6 +491,7 @@ export class GithubConnector implements Connector {
           ? `${fresh} new`
           : "up to date",
       failedWords,
+      watchFailed.length ? `watch ${watchFailed.join(", ")}` : "",
       graphHeld ? pauseWords("PR status ", graphHeld, GhBudget.graphql) : "",
       ms > SLOW_GITHUB_MS ? `slow ${Math.round(ms / 1000)}s` : "",
     ];

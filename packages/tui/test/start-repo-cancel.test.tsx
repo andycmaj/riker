@@ -7,7 +7,7 @@ import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import type { StartResult } from "@riker/core/driver";
-import { type Store, taskRef } from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 
 let store: Store;
 

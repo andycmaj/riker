@@ -13,7 +13,7 @@ import { Commands } from "../src/commands";
 import { keymap } from "../src/keymap";
 import { pressKeys } from "./support/keys";
 import { installFixture } from "@riker/fixtures/demo";
-import { type Store, taskRef } from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import type { KeysConfig } from "@riker/core/config";
 import { Kind, TurnRole } from "@riker/core/types";
 

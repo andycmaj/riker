@@ -1,7 +1,7 @@
 // Key hints for the focused pane: the bindings reachable from it that apply
 // to the item under it (`helpBindings`), plus the view switch on the right.
 
-import { createMemo, For, Show, type Accessor } from "solid-js";
+import { createMemo, Index, Show, type Accessor } from "solid-js";
 import { useTerminalDimensions } from "@opentui/solid";
 import {
   formatKey,
@@ -93,17 +93,19 @@ export function RikerFooter(props: { ctx: Accessor<HelpCtx>; left?: number }) {
       justifyContent="space-between"
     >
       <box flexDirection="row" flexShrink={1}>
-        <For each={visible()}>
+        {/* Index, not For: the hints are made again on every write and
+            cursor move, and For would make every text again too. */}
+        <Index each={visible()}>
           {(item, index) => (
             <>
-              <Show when={index() > 0}>
+              <Show when={index > 0}>
                 <text fg={theme.textMuted}> · </text>
               </Show>
-              <text fg={theme.primary}>{item.keys}</text>
-              <text fg={theme.textMuted}> {item.text}</text>
+              <text fg={theme.primary}>{item().keys}</text>
+              <text fg={theme.textMuted}> {item().text}</text>
             </>
           )}
-        </For>
+        </Index>
       </box>
       <ModeSegments
         modes={VIEW_MODES}

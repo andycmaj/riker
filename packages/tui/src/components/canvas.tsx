@@ -63,6 +63,7 @@ import {
   ProposalStatus,
   type ProjectRow,
   type TaskRow,
+  type TurnRow,
 } from "@riker/core/types";
 import { inTmux } from "@riker/core/driver";
 import { overseerCandidates } from "@riker/core/manager";
@@ -103,6 +104,7 @@ import {
   Badge,
   CHANNEL_WORD,
   dayClock,
+  keepUnchanged,
   KeyHints,
   useKeyFor,
   priorityColor,
@@ -765,7 +767,9 @@ function TaskChat(props: {
   const riker = useRiker();
   const theme = useTheme();
   const key = useKeyFor();
-  const turns = createMemo(() => riker.turns(props.task.id));
+  const turns = createMemo((prev?: TurnRow[]) =>
+    keepUnchanged(prev, riker.turns(props.task.id)),
+  );
   const latestAgentId = createMemo(
     () => [...turns()].reverse().find((t) => t.role === "agent")?.id ?? null,
   );

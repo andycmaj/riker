@@ -1504,6 +1504,20 @@ export function messagesForTask(taskId: number): MessageRow[] {
   );
 }
 
+// When someone other than the owner last wrote on each of these tasks, in
+// one query: the rail asks this of every Code Review on each write.
+export function lastHeardByTask(
+  taskIds: Iterable<number>,
+): Map<number, string> {
+  const rows = all<{ task_id: number; at: string }>(
+    `SELECT task_id, MAX(received_at) AS at FROM messages
+     WHERE from_me = 0 AND task_id IN (SELECT value FROM json_each(?))
+     GROUP BY task_id`,
+    JSON.stringify([...taskIds]),
+  );
+  return new Map(rows.map((r) => [r.task_id, r.at]));
+}
+
 // Every rail task's messages in one query, for search.
 export function messagesForTasks(taskIds: number[]): Map<number, MessageRow[]> {
   const out = new Map<number, MessageRow[]>();

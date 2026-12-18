@@ -4,7 +4,7 @@
 // and what a task's row says of where it stands. Each kind of row (rail.tsx's RailRow, ReviewRailRow, WinRailRow) works out its
 // own RowView and draws it here.
 
-import { For, Show, type Accessor } from "solid-js";
+import { createMemo, For, Show, type Accessor } from "solid-js";
 import {
   contrastingForeground,
   truncate,
@@ -291,7 +291,9 @@ export function RailRowShell(
 ) {
   const theme = () => props.theme;
   const view = () => props.view;
-  const lit = () => (props.focused ? props.cursor : props.onTable);
+  // A memo: props.cursor reads the rail's cursor, so as a plain accessor
+  // every row's texts would be written again on each j/k.
+  const lit = createMemo(() => (props.focused ? props.cursor : props.onTable));
   const selFg = () =>
     contrastingForeground(props.focused ? theme().primary : theme().secondary);
   const bg = () =>

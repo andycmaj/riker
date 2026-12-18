@@ -20,6 +20,7 @@
     "docs:keys": "bun run packages/tui/script/keys-doc.ts",
     "docs:screenshots": "bun run packages/tui/script/screenshots.ts",
     "docs:site": "bun run packages/tui/script/site.ts",
+    "bench:rail": "bun run --conditions=browser --preload @opentui/solid/preload ./packages/tui/script/rail-bench.tsx",
     "test": "bun test",
     "lint": "oxlint packages && oxfmt --check packages",
     "format": "oxlint --fix packages; oxfmt packages"

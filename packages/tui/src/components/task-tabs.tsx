@@ -23,7 +23,7 @@ import { isClosed, taskRef } from "@riker/core/rows";
 import { Kind, TurnRole, type TaskRow, type TurnRow } from "@riker/core/types";
 import { UpdatesTimeline } from "./updates-timeline";
 import { Commands } from "../commands";
-import { dayClock, KeyHints, onPress, useKeyFor } from "./ui";
+import { dayClock, keepUnchanged, KeyHints, onPress, useKeyFor } from "./ui";
 
 export const TaskTab = {
   brief: "brief",
@@ -121,7 +121,9 @@ export function TaskTabs(props: {
   const tab = useTaskTab(() => props.task);
   let scroll: ScrollBoxRenderable | undefined;
 
-  const turns = createMemo(() => riker.turns(props.task.id));
+  const turns = createMemo((prev?: TurnRow[]) =>
+    keepUnchanged(prev, riker.turns(props.task.id)),
+  );
   const editable = createMemo(() => riker.briefEditable(props.task.id));
   // A plan step's brief is its file: read again when the task's turns move
   // (each rewrite leaves one).

@@ -1,6 +1,6 @@
 // Small shared pieces: tone -> theme color, channel words, the inline key hint.
 
-import { For, Show } from "solid-js";
+import { For, Index, Show } from "solid-js";
 import { MouseButton, TextAttributes, type MouseEvent } from "@opentui/core";
 import {
   contrastingForeground,
@@ -124,17 +124,18 @@ export function KeyHints(props: { hints: [string, string][] }) {
   const theme = useTheme();
   return (
     <box flexDirection="row" flexShrink={0}>
-      <For each={props.hints}>
-        {([key, word], i) => (
+      {/* Index, not For: callers make their hints again on each read. */}
+      <Index each={props.hints}>
+        {(hint, i) => (
           <>
-            <Show when={i() > 0}>
+            <Show when={i > 0}>
               <text fg={theme.textMuted}> · </text>
             </Show>
-            <text fg={theme.primary}>{key}</text>
-            <text fg={theme.textMuted}> {word}</text>
+            <text fg={theme.primary}>{hint()[0]}</text>
+            <text fg={theme.textMuted}> {hint()[1]}</text>
           </>
         )}
-      </For>
+      </Index>
     </box>
   );
 }
@@ -233,4 +234,32 @@ export function onPress(fn: () => void) {
     (event.target ?? event.currentTarget)?.ctx.clearSelection();
     fn();
   };
+}
+
+// Rows read again come back as new objects, and a <For> over them makes
+// every item again (a chat's bubbles, Markdown and all). This keeps the
+// previous object for each row whose fields are all the same, and the
+// previous list when no row changed, so a memo over it holds still too.
+export function keepUnchanged<T extends { id: number }>(
+  prev: readonly T[] | undefined,
+  next: T[],
+): T[] {
+  if (!prev?.length) {
+    return next;
+  }
+  const byId = new Map(prev.map((row) => [row.id, row]));
+  const kept = next.map((row) => {
+    const old = byId.get(row.id);
+    return old && sameFields(old, row) ? old : row;
+  });
+  return kept.length === prev.length && kept.every((row, i) => row === prev[i])
+    ? (prev as T[])
+    : kept;
+}
+
+function sameFields<T extends object>(a: T, b: T): boolean {
+  const keys = Object.keys(b) as (keyof T)[];
+  return (
+    keys.length === Object.keys(a).length && keys.every((k) => a[k] === b[k])
+  );
 }

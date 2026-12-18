@@ -1059,7 +1059,8 @@ function ChatInput(props: {
       },
       [Commands.INPUT_LEAVE]: () => {
         if (offering()) {
-          return void setDismissed(before());
+          setDismissed(before());
+          return;
         }
         setActivePane("canvas");
       },

@@ -58,8 +58,7 @@ export class SlackConnector implements Connector {
     const can = slack.available();
     const settings = slackConfig.of(config);
     if (settings.enabled && can.ok) {
-      void this.poll();
-      this.ctx.every(settings.pollSeconds * 1000, () => void this.poll());
+      this.ctx.poll(settings.pollSeconds * 1000, () => this.poll());
     } else if (!settings.enabled) {
       this.ctx.setStatus(off("disabled in config"));
     } else {
@@ -212,10 +211,9 @@ export class RemoteConnector implements Connector {
     if (!this.ready()) {
       return;
     }
-    void this.poll();
-    this.ctx.every(
+    this.ctx.poll(
       remoteConfig.of(this.ctx.config.get()).pollSeconds * 1000,
-      () => void this.poll(),
+      () => this.poll(),
     );
   }
 

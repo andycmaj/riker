@@ -90,11 +90,17 @@ export function useRepos(dialogs: Dialogs) {
         hint: "gh repo clone",
         run: () => {
           showToast(`Cloning ${repo}...`);
-          void desk
-            .cloneRepo(repo)
-            .then(done, (err) =>
-              showToast(`Could not clone: ${errorMessage(err)}`, 4000, "error"),
-            );
+          riker.spawn("desk", () =>
+            desk
+              .cloneRepo(repo)
+              .then(done, (err) =>
+                showToast(
+                  `Could not clone: ${errorMessage(err)}`,
+                  4000,
+                  "error",
+                ),
+              ),
+          );
         },
       },
       {
@@ -135,12 +141,12 @@ export function useRepos(dialogs: Dialogs) {
   async function showRepos(fresh = false) {
     let report: Awaited<ReturnType<typeof desk.repoReport>>;
     try {
-      report = await desk.repoReport(fresh);
+      report = await riker.run(() => desk.repoReport(fresh));
     } catch (err) {
       showToast(`Could not list repos: ${errorMessage(err)}`, 4000, "error");
       return;
     }
-    const reopen = () => void showRepos();
+    const reopen = () => riker.spawn("showRepos", () => showRepos());
     const one = (s: RepoState) =>
       dialogs.show(() => (
         <ChoiceModal
@@ -183,7 +189,10 @@ export function useRepos(dialogs: Dialogs) {
           reopen();
         },
       })),
-      { label: "Look on disk again", run: () => void showRepos(true) },
+      {
+        label: "Look on disk again",
+        run: () => riker.spawn("showRepos", () => showRepos(true)),
+      },
     ];
     dialogs.show(() => (
       <ChoiceModal

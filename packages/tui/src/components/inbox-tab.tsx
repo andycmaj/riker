@@ -173,7 +173,7 @@ export function useInboxTab(opts: {
       if (r.taskId !== null) {
         return false;
       }
-      void opts.actions.retriage(r.message);
+      riker.spawn("retriage", () => opts.actions.retriage(r.message));
     }),
     [Commands.INBOX_BODY]: onMessage((r) => {
       cursor.open(r.key);

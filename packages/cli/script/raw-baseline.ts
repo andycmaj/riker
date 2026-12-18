@@ -1,6 +1,6 @@
-// raw-baseline.json: how many raw timers, clock reads and world calls each
-// src file has (riker/no-raw-*, lint-rules.ts), counted by real oxlint with
-// the baseline off. `bun run lint:baseline` writes it after a file loses
+// raw-baseline.json: how many raw timers, clock reads, world calls and
+// dropped promises each src file has (riker/no-raw-*, lint-rules.ts),
+// counted by real oxlint with the baseline off. `bun run lint:baseline` writes it after a file loses
 // some; lint fails a file that gains one, so the counts only go down.
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,7 +10,12 @@ const ROOT = join(import.meta.dir, "../../..");
 const PLUGIN = join(import.meta.dir, "lint-rules.ts");
 const OXLINT = join(ROOT, "node_modules/.bin/oxlint");
 export const BASELINE = join(import.meta.dir, "raw-baseline.json");
-export const RAW_RULES = ["no-raw-timer", "no-raw-clock", "no-raw-world"];
+export const RAW_RULES = [
+  "no-raw-timer",
+  "no-raw-clock",
+  "no-raw-world",
+  "no-raw-void",
+];
 
 export type Counts = Record<string, Record<string, number>>;
 

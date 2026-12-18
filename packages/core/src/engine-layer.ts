@@ -12,7 +12,18 @@
 // the work it fired, and closing the scope stops the engine and interrupts
 // what is left. AGENTS.md, Effect, says which idioms Riker uses.
 
-import { Cause, Clock, Context, Data, Effect, FiberSet, Layer } from "effect";
+import {
+  Cause,
+  Clock,
+  Context,
+  Data,
+  Effect,
+  Fiber,
+  FiberSet,
+  Layer,
+  ManagedRuntime,
+  Schedule,
+} from "effect";
 import { claudeBrain, type Brain as BrainFn } from "./brain";
 import type { ConfigSource } from "./config";
 import { isBusy, isPrHeld, openDb } from "./db";
@@ -143,11 +154,15 @@ export const liveSeams: Layer.Layer<Seams, never, Config> = Layer.mergeAll(
 
 export interface EngineService {
   readonly engine: RikerEngine;
-  // Done when no spawned work is running, work it spawned included. Loops
-  // and timeouts are not work: they never end, so they are not counted.
+  // Done when no spawned or tracked work is running, work it started
+  // included. Loops and timeouts are not work: they never end, so they are
+  // not counted.
   readonly idle: Effect.Effect<void>;
   // Work the caller does not await, tracked like the engine's own.
   readonly spawn: (label: string, work: () => Promise<unknown> | null) => void;
+  // Work the caller awaits, in the engine's work set: idle waits for it and
+  // closing the scope interrupts it.
+  readonly track: <T>(work: () => Promise<T>) => Effect.Effect<T>;
 }
 
 export class Engine extends Context.Service<Engine, EngineService>()(
@@ -187,7 +202,11 @@ export const engineLayer = (
       const work = yield* FiberSet.make();
       const forkLoop = yield* FiberSet.runtime(loops)();
       const forkWork = yield* FiberSet.runtime(work)();
+      const awaitWork = yield* FiberSet.runtimePromise(work)();
       const clock = yield* Clock.Clock;
+      // A rejection stays the caller's to handle: it comes back as is.
+      const tracked = <T>(run: () => Promise<T>) =>
+        Effect.tryPromise({ try: run, catch: (cause) => cause });
       const spawn = (label: string, run: () => Promise<unknown> | null) => {
         forkWork(
           Effect.tryPromise(async () => run()).pipe(
@@ -198,11 +217,10 @@ export const engineLayer = (
       };
       const runner: Runner = {
         every(label, ms, fn) {
+          const step = Effect.sync(fn).pipe(Effect.catchCause(logged(label)));
           forkLoop(
-            Effect.sync(fn).pipe(
-              Effect.catchCause(logged(label)),
-              Effect.delay(ms),
-              Effect.forever,
+            Effect.sleep(ms).pipe(
+              Effect.andThen(Effect.repeat(step, Schedule.spaced(ms))),
             ),
           );
         },
@@ -216,6 +234,8 @@ export const engineLayer = (
           return () => fiber.interruptUnsafe();
         },
         spawn,
+        track: (run) => awaitWork(tracked(run)),
+        idle: () => Effect.runPromise(FiberSet.awaitEmpty(work)),
         stop() {
           Effect.runFork(FiberSet.clear(loops));
         },
@@ -233,6 +253,54 @@ export const engineLayer = (
         Effect.sync(() => engine.start()),
         () => Effect.sync(() => engine.stop()),
       );
-      return { engine, idle: FiberSet.awaitEmpty(work), spawn };
+      const track = <T>(run: () => Promise<T>) =>
+        FiberSet.run(work, tracked(run)).pipe(
+          Effect.flatMap(Fiber.join),
+          Effect.orDie,
+        );
+      return { engine, idle: FiberSet.awaitEmpty(work), spawn, track };
+    }),
+  );
+
+// What an entry point builds an engine from: everything but the runner,
+// which the layer makes.
+export type EngineSetup = Omit<EngineOptions, "runner">;
+
+// The engine's layer over services that hold what `setup` names. The store
+// stays the caller's to close, after the layer's scope.
+export const engineFrom = (setup: EngineSetup): Layer.Layer<Engine> => {
+  const { config, store, seams, ...options } = setup;
+  return engineLayer(options).pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Config.layer(config),
+        Db.layer(store),
+        Brain.layer(seams.brain),
+        Mux.layer(seams.mux),
+        Sender.layer(seams.sender),
+        Embedder.layer(seams.embedder),
+        StraySource.layer(seams.strays),
+      ),
+    ),
+  );
+};
+
+// What the TUI holds: the engine's layer built once, disposed at exit,
+// which closes its scope.
+export type EngineRuntime = ManagedRuntime.ManagedRuntime<Engine, never>;
+
+export const engineRuntime = (setup: EngineSetup): EngineRuntime =>
+  ManagedRuntime.make(engineFrom(setup));
+
+// A runtime over an engine something else built and started (a test's
+// `new Engine`): its work runs on that engine's own runner, and disposing
+// the runtime leaves the engine as it is.
+export const runtimeOf = (engine: RikerEngine): EngineRuntime =>
+  ManagedRuntime.make(
+    Layer.succeed(Engine, {
+      engine,
+      idle: Effect.promise(() => engine.idle()),
+      spawn: (label, work) => engine.spawn(label, work),
+      track: (work) => Effect.promise(() => engine.track(work)),
     }),
   );

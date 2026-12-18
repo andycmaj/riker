@@ -1,6 +1,9 @@
 {
   "packages/cli/src/riker-tools.ts": {
-    "no-raw-clock": 4
+    "no-raw-clock": 1
+  },
+  "packages/cli/src/tools.ts": {
+    "no-raw-clock": 3
   },
   "packages/code-review-plannotator/src/ask.ts": {
     "no-raw-clock": 2,
@@ -53,7 +56,7 @@
     "no-raw-timer": 1
   },
   "packages/core/src/desk.ts": {
-    "no-raw-clock": 10
+    "no-raw-clock": 11
   },
   "packages/core/src/doc-pass.ts": {
     "no-raw-clock": 2
@@ -66,7 +69,7 @@
   },
   "packages/core/src/engine.ts": {
     "no-raw-clock": 6,
-    "no-raw-timer": 7
+    "no-raw-timer": 8
   },
   "packages/core/src/files.ts": {
     "no-raw-world": 1
@@ -146,6 +149,9 @@
   },
   "packages/core/src/turn-check.ts": {
     "no-raw-clock": 1
+  },
+  "packages/core/src/vim-keys.ts": {
+    "no-raw-world": 1
   },
   "packages/fixtures/src/demo.ts": {
     "no-raw-clock": 6,

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { linkPr } from "../src/feedback";
 import { prChip, prLine, taskPr, unmergedPr } from "../src/pr";
 import { EdgeKind } from "../src/edges";
+import { LANE_META } from "../src/lanes";
 import * as store from "../src/store";
 import { Kind, TaskStatus, type PrStatusRow } from "../src/types";
 import { freshHome } from "./support/helpers";
@@ -95,6 +96,13 @@ describe("words for it", () => {
     fetched_at: "",
     error: null,
     ...patch,
+  });
+
+  test("a PR in review wears the review lane's tone", () => {
+    expect(prChip(row({ review: "required" }))).toEqual({
+      text: "#219 ● in review",
+      tone: LANE_META.review.tone,
+    });
   });
 
   test("the rail chip names what is in the way first", () => {

@@ -3,7 +3,7 @@
 // opens ghdash on it (components/use-pr-dash); @riker/github reads it on
 // its clock (pr-status.ts).
 
-import type { Tone } from "./lanes";
+import { LANE_META, type Tone } from "./lanes";
 import type { RailPr, RailPrs, RailReview } from "./rail";
 import { feedbackWord, READY_TO_MERGE, type ReviewState } from "./reviews";
 import { messageMeta } from "./meta";
@@ -169,8 +169,9 @@ export function prChip(s: PrStatusRow): { text: string; tone: Tone } {
   if (s.review === PrReview.approved) {
     return say("✓ approved", "success");
   }
+  // The task's review lane's tone, so the PR and its task read as one state.
   if (s.review === PrReview.required) {
-    return say("● in review", "warning");
+    return say("● in review", LANE_META.review.tone);
   }
   return say("✓ ci", "success");
 }

@@ -106,7 +106,7 @@ test("t,c on a PR no task has makes a review with no source", async () => {
   expect(rail()).toContain("Code Reviews (2)");
 });
 
-test("going to a Code Review from the tasks brings the reviews lens, and back", async () => {
+test("going to a Code Review from the tasks brings the reviews lens, and back from a task it does not list", async () => {
   const { rail, press } = await demo();
   const goTo = async (words: string) => {
     await press("/");
@@ -118,7 +118,26 @@ test("going to a Code Review from the tasks brings the reviews lens, and back", 
   await goTo("dark mode");
   expect(rail()).toContain("Code Reviews (1)");
   expect(rail()).toMatch(/▸.*web#88/);
+  // A task on a PR is listed under the reviews: the lens stays.
   await goTo("bump pydantic");
+  expect(rail()).toContain("Code Reviews (1)");
+  expect(rail()).toMatch(/▸.*Bump pydantic/);
+  await goTo("rotate staging");
   expect(rail()).toContain("Tasks (");
   expect(rail()).not.toContain("Code Reviews (");
+});
+
+test("the reviews lens lists, under the reviews, the tasks working on a PR", async () => {
+  const { rail, press } = await demo();
+  await press("f,r");
+  const lens = rail();
+  expect(lens).toContain("Code Reviews (1)");
+  expect(lens).toContain("Tasks on PRs (3)");
+  const under = lens.slice(lens.indexOf("Tasks on PRs"));
+  expect(under).toContain("CSV import fails on a BOM");
+  expect(under).toContain("ledger#219");
+  expect(under).toContain("schemas#57");
+  expect(under).toContain("Bump pydantic to 2.9");
+  expect(under).toContain("Retry webhook deliveries");
+  expect(under).not.toContain("web#88");
 });

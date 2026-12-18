@@ -140,7 +140,7 @@ export function useActions(dialogs: Dialogs) {
   const desk = riker.desk;
   const editor = useEditor();
   const { attachViewer } = useViewer();
-  const { togglePrDash } = usePrDash();
+  const { togglePrDash, toggleLensDash } = usePrDash();
   const { reviewDocs } = useDocReview();
   const { startAgent } = useAgentStart(dialogs, attachViewer);
   const { showRepos, pathChoices } = useRepos(dialogs);
@@ -1865,6 +1865,10 @@ export function useActions(dialogs: Dialogs) {
       },
       [Commands.PR_DASH]: () => {
         const item = get();
+        if (item?.type === "pr") {
+          toggleLensDash(item.key, item.mine);
+          return;
+        }
         // A nested thread or +N row has no PR of its own; a review's is
         // the one it was submitted for.
         const child = childKind(item);

@@ -340,6 +340,7 @@ export function prsByTask(): {
       chip: one?.status ?? null,
       rows,
       ...(review ? { review } : {}),
+      onPr: work.length > 0 || review !== undefined,
     });
     const state =
       work.length > 0

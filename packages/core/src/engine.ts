@@ -133,7 +133,6 @@ export class Engine {
   readonly drivers: Drivers;
   readonly desk: Desk;
   private readonly runner: Runner;
-  private timers: ReturnType<typeof setInterval>[] = [];
   private statusListeners = new Set<(s: EngineStatus) => void>();
   status: EngineStatus = {
     advisor: off("not started"),
@@ -187,6 +186,7 @@ export class Engine {
       seams: options.seams,
       drafts,
       assistantLines: (c) => plugins.flatMap((p) => p.assistant?.(c) ?? []),
+      runner: this.runner,
     });
     this.drivers = new Drivers({
       pool: this.pool,
@@ -228,7 +228,13 @@ export class Engine {
       status: () => this.status[c.name] ?? off("not started"),
       setStatus: (next) => this.setStatus(c.name, next),
       ingest: (messages) => this.ingest(messages),
-      every: (ms, fn) => void this.timers.push(setInterval(fn, ms)),
+      poll: (ms, work) => {
+        const label = `${c.name}.poll`;
+        this.runner.spawn(label, work);
+        this.runner.every(label, ms, () => {
+          this.runner.spawn(label, work);
+        });
+      },
       say: (taskId, text, author) => this.desk.say(taskId, text, author),
       wake: (taskId, reason) => {
         const task = this.store.getTask(taskId);
@@ -298,9 +304,9 @@ export class Engine {
     }
     this.recoverSessions();
     this.checkAllAuto();
-    void this.reconcile();
+    this.spawn("reconcile", () => this.reconcile());
     this.runner.every("engine.tick", 30_000, () => {
-      this.runner.spawn("reconcile", () => this.reconcile("tick"));
+      this.spawn("reconcile", () => this.reconcile("tick"));
       this.watchTmux();
     });
     this.watchTmux();
@@ -309,17 +315,17 @@ export class Engine {
       this.fireTimers();
     });
     this.expireInbox();
-    this.timers.push(setInterval(() => this.expireInbox(), 60 * 60_000));
+    this.runner.every("engine.inbox_expiry", 60 * 60_000, () => {
+      this.expireInbox();
+    });
     this.watchMoves();
-    this.timers.push(
-      setInterval(() => {
-        this.fireEventActions();
-        void this.writeJournals();
-        for (const id of this.turnEnds()) {
-          void this.recheckMerge(id);
-        }
-      }, 2_000),
-    );
+    this.runner.every("engine.events", 2_000, () => {
+      this.fireEventActions();
+      this.spawn("journals", () => this.writeJournals());
+      for (const id of this.turnEnds()) {
+        this.spawn("turn-end merge", () => this.recheckMerge(id));
+      }
+    });
     if (this.options.offline) {
       for (const c of this.connectors) {
         this.setStatus(c.name, off("fixture mode"));
@@ -327,10 +333,14 @@ export class Engine {
       this.setStatus("advisor", off("fixture mode"));
       return;
     }
-    void this.resumeTriage();
+    this.spawn("triage", () => this.resumeTriage());
     // Retries come due on their own clock.
-    this.timers.push(setInterval(() => void this.triageInbox(), 15_000));
-    this.timers.push(setInterval(() => void this.askNextSteps(), 15_000));
+    this.runner.every("engine.triage", 15_000, () => {
+      this.spawn("triage", () => this.triageInbox());
+    });
+    this.runner.every("engine.next_steps", 15_000, () => {
+      this.spawn("next steps", () => this.askNextSteps());
+    });
     const config = this.options.config.get();
     log.info("engine start", {
       connectors: this.connectors.map((c) => c.name).join(","),
@@ -339,11 +349,17 @@ export class Engine {
     for (const c of this.connectors) {
       c.start();
     }
-    this.timers.push(setInterval(() => void this.advisorTick(), 10 * 60_000));
-    setTimeout(() => void this.advisorTick(), 20_000);
+    this.runner.every("engine.advisor", 10 * 60_000, () => {
+      this.spawn("advisor", () => this.advisorTick());
+    });
+    this.runner.after(20_000, () => {
+      this.spawn("advisor", () => this.advisorTick());
+    });
     // A local merge needs no network, so it has its own clock.
-    void this.checkMerges();
-    this.timers.push(setInterval(() => void this.checkMerges(), 2 * 60_000));
+    this.spawn("merges", () => this.checkMerges());
+    this.runner.every("engine.merges", 2 * 60_000, () => {
+      this.spawn("merges", () => this.checkMerges());
+    });
   }
 
   // Due timers become messages on the inbox (core/timers.ts); the worker
@@ -359,14 +375,14 @@ export class Engine {
     if (fired) {
       log.info("timers fired", { fired });
       if (!this.options.offline) {
-        void this.triageInbox();
+        this.spawn("triage", () => this.triageInbox());
       }
     }
     return fired;
   }
 
   // Archives Inbox rows past config inbox.expireDays (core/inbox.ts).
-  expireInbox(at = new Date()): number {
+  expireInbox(at = new Date(this.runner.now())): number {
     try {
       const { messages, ideas } = expireInbox(
         this.store,
@@ -486,10 +502,6 @@ export class Engine {
 
   stop(): void {
     log.info("engine stop");
-    for (const t of this.timers) {
-      clearInterval(t);
-    }
-    this.timers = [];
     this.runner.stop();
     this.watching?.abort();
     this.watching = null;
@@ -497,6 +509,22 @@ export class Engine {
       c.stop?.();
     }
     this.pool.stopAll();
+  }
+
+  // Work nobody awaits, on the engine's books: idle waits for it and stop
+  // interrupts it under the engine's layer.
+  spawn(label: string, work: () => Promise<unknown> | null): void {
+    this.runner.spawn(label, work);
+  }
+
+  // Work a caller awaits that the engine still answers for, like spawn's.
+  track<T>(work: () => Promise<T>): Promise<T> {
+    return this.runner.track(work);
+  }
+
+  // Resolves once no spawned or tracked work runs.
+  idle(): Promise<void> {
+    return this.runner.idle();
   }
 
   // tmux keeps coding agents alive across restarts; reconcile asks it which
@@ -881,7 +909,7 @@ export class Engine {
       this.judge?.arrived?.(this.store, row);
     }
     if (fresh && !this.options.offline) {
-      void this.triageInbox();
+      this.spawn("triage", () => this.triageInbox());
     }
     return fresh;
   }
@@ -970,7 +998,10 @@ export class Engine {
   private async advisorTick(force = false): Promise<void> {
     if (
       !force &&
-      !advisorDue(this.store.kvGet("advisor.lastRun"), new Date())
+      !advisorDue(
+        this.store.kvGet("advisor.lastRun"),
+        new Date(this.runner.now()),
+      )
     ) {
       return;
     }
@@ -981,7 +1012,7 @@ export class Engine {
         this.store,
         this.options.seams,
         this.options.config.get(),
-        new Date(),
+        new Date(this.runner.now()),
         force,
       );
       done({ added, skipped: skipped ?? null });
@@ -1012,7 +1043,7 @@ export class Engine {
         this.store,
         this.options.seams,
         this.options.config.get(),
-        new Date(),
+        new Date(this.runner.now()),
         force,
       );
     } catch (err) {
@@ -1039,7 +1070,7 @@ export class Engine {
         this.options.seams,
         () => {
           count("engine.tmux_event");
-          void this.reconcile("tmux");
+          this.spawn("reconcile", () => this.reconcile("tmux"));
         },
         abort.signal,
       )

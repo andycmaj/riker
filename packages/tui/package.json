@@ -19,6 +19,7 @@
     "@riker/slack": "workspace:*",
     "@riker/triage": "workspace:*",
     "citty": "^0.2.2",
+    "effect": "4.2.1",
     "ghostty-opentui": "1.5.0",
     "solid-js": "1.9.12"
   }

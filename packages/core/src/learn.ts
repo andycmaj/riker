@@ -12,6 +12,7 @@ import { think } from "./brain";
 import type { RikerConfig } from "./config";
 import { DocName, LEARNED_SECTIONS, readDoc, writeDoc } from "./docs";
 import type { Seams } from "./seams";
+import type { Runner } from "./runner";
 import type { Store } from "./store";
 import { SpendRole, type CorrectionRow } from "./types";
 
@@ -165,16 +166,17 @@ export async function learnFrom(
 export function correct(
   store: Store,
   seams: Pick<Seams, "brain">,
+  runner: Pick<Runner, "spawn">,
   config: RikerConfig,
   c: Parameters<typeof store.addCorrection>[0],
   onLearned?: (line: string) => void,
 ): void {
   const row = store.addCorrection(c);
-  void learnFrom(store, seams, config, row)
-    .then((line) => {
+  runner.spawn("learn", () =>
+    learnFrom(store, seams, config, row).then((line) => {
       if (line) {
         onLearned?.(line);
       }
-    })
-    .catch(() => {});
+    }),
+  );
 }

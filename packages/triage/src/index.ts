@@ -8,7 +8,9 @@ import { triageNext } from "./worker";
 
 export function triageJudge(): Triage {
   return {
-    arrived: (store, message) => void linkByBranch(store, message),
+    arrived: (store, message) => {
+      linkByBranch(store, message);
+    },
     next: (store, seams, config) => triageNext(store, { seams, config }),
     again: (store, seams, message, config) =>
       triage(store, message, { seams, config }),

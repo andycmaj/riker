@@ -227,6 +227,11 @@ export class Desk {
     this.runner = options.runner ?? plainRunner();
   }
 
+  // Work nobody awaits, on the engine's books (core/runner.ts).
+  spawn(label: string, work: () => Promise<unknown> | null): void {
+    this.runner.spawn(label, work);
+  }
+
   get store(): Store {
     return this.options.store;
   }
@@ -543,10 +548,12 @@ export class Desk {
           task.status === TaskStatus.open &&
           this.drivers.for(task).isLive(task)
         ) {
-          void this.say(
-            task.id,
-            `${by} rewrote your step's brief (${had.file}; note ${noteRef(note.id)} holds it). Read it again and steer by it from here:\n\n${text.trim()}`,
-            by,
+          this.runner.spawn("brief rewrite", () =>
+            this.say(
+              task.id,
+              `${by} rewrote your step's brief (${had.file}; note ${noteRef(note.id)} holds it). Read it again and steer by it from here:\n\n${text.trim()}`,
+              by,
+            ),
           );
         }
         return true;
@@ -569,7 +576,7 @@ export class Desk {
     }
     // A SYSTEM task has no agent: what you type is notes on its proposal.
     if (task.kind === Kind.system) {
-      void this.redraftDocs(taskId, text);
+      this.runner.spawn("redraft docs", () => this.redraftDocs(taskId, text));
       return true;
     }
     this.store.batch(() => {
@@ -1495,6 +1502,7 @@ export class Desk {
       correct(
         this.store,
         this.options.seams,
+        this.runner,
         this.config(),
         {
           taskId,
@@ -1950,6 +1958,7 @@ export class Desk {
     correct(
       this.store,
       this.options.seams,
+      this.runner,
       this.config(),
       { taskId, what: "edited the draft before sending", before, after: text },
       this.learnedNotice,
@@ -1969,6 +1978,7 @@ export class Desk {
     correct(
       this.store,
       this.options.seams,
+      this.runner,
       this.config(),
       { taskId, what: "dismissed the draft unsent", before: words },
       this.learnedNotice,
@@ -1985,6 +1995,7 @@ export class Desk {
         correct(
           this.store,
           this.options.seams,
+          this.runner,
           this.config(),
           {
             taskId,
@@ -1995,7 +2006,9 @@ export class Desk {
           this.learnedNotice,
         );
         this.store.retirePendingActions(taskId);
-        void this.say(taskId, `Redraft the reply: ${instruction}`);
+        this.runner.spawn("redraft reply", () =>
+          this.say(taskId, `Redraft the reply: ${instruction}`),
+        );
       },
     );
   }
@@ -2074,7 +2087,9 @@ export class Desk {
     }
     this.onTask("ignore", taskId, () => {
       const by = this.undos.by();
-      void this.drivers.for(task).stop(task);
+      this.runner.spawn("stop ignored", () =>
+        this.drivers.for(task).stop(task),
+      );
       taskDropped(this.store, taskId, by, why);
       for (const m of this.store.messagesForTask(taskId)) {
         this.store.fileMessage(m.id, Verdict.fyi, `ignored by ${by}`, null);
@@ -2112,6 +2127,7 @@ export class Desk {
       correct(
         this.store,
         this.options.seams,
+        this.runner,
         this.config(),
         {
           taskId,
@@ -2144,6 +2160,7 @@ export class Desk {
       correct(
         this.store,
         this.options.seams,
+        this.runner,
         this.config(),
         {
           taskId,
@@ -2555,7 +2572,7 @@ export class Desk {
     }
     this.store.setPending([turnId], true);
     if (driver.isLive(task)) {
-      void driver.deliver(task);
+      this.runner.spawn("line deliver", () => driver.deliver(task));
       return;
     }
     if (!driver.resumes(task)) {
@@ -2566,35 +2583,39 @@ export class Desk {
     // window it made.
     const inFlight = this.starting.get(task.id)?.done;
     if (inFlight) {
-      void inFlight
-        .then(async () => {
-          const fresh = this.store.getTask(task.id);
-          if (fresh && driver.isLive(fresh)) {
-            await driver.deliver(fresh);
+      this.runner.spawn("line after start", () =>
+        inFlight
+          .then(async () => {
+            const fresh = this.store.getTask(task.id);
+            if (fresh && driver.isLive(fresh)) {
+              await driver.deliver(fresh);
+            }
+          })
+          .catch((err: unknown) =>
+            log.warn("line not delivered", {
+              task: task.id,
+              err: errorMessage(err),
+            }),
+          ),
+      );
+      return;
+    }
+    this.runner.spawn("line resume", () =>
+      this.startOnce(task.id, () => driver.start(task)).then(
+        (r) => {
+          if (r.type === "failed") {
+            log.warn("resume with a line failed", {
+              task: task.id,
+              err: r.error,
+            });
           }
-        })
-        .catch((err: unknown) =>
-          log.warn("line not delivered", {
+        },
+        (err: unknown) =>
+          log.warn("resume with a line failed", {
             task: task.id,
             err: errorMessage(err),
           }),
-        );
-      return;
-    }
-    void this.startOnce(task.id, () => driver.start(task)).then(
-      (r) => {
-        if (r.type === "failed") {
-          log.warn("resume with a line failed", {
-            task: task.id,
-            err: r.error,
-          });
-        }
-      },
-      (err: unknown) =>
-        log.warn("resume with a line failed", {
-          task: task.id,
-          err: errorMessage(err),
-        }),
+      ),
     );
   }
 
@@ -2702,6 +2723,7 @@ export class Desk {
       correct(
         this.store,
         this.options.seams,
+        this.runner,
         this.config(),
         {
           messageId,
@@ -2774,7 +2796,9 @@ export class Desk {
       this.store.getTask(task.id)?.status !== TaskStatus.open &&
       inTmux(this.store, task)
     ) {
-      void this.drivers.for(task).close(task);
+      this.runner.spawn("close review", () =>
+        this.drivers.for(task).close(task),
+      );
     }
     return said;
   }
@@ -2807,19 +2831,21 @@ export class Desk {
       }
       const ref = taskRef(task.id);
       const started = task;
-      void this.drivers
-        .for(started)
-        .start(started, { noWorktree: true })
-        .then((result) => {
-          if (result.type !== "failed" && result.type !== "needs") {
-            return;
-          }
-          this.store.addTurn({
-            taskId: started.id,
-            role: TurnRole.trigger,
-            body: `Could not start the interview: ${result.type === "failed" ? result.error : `it needs a ${result.need.what}`}. y tries again.`,
-          });
-        });
+      this.runner.spawn("onboard start", () =>
+        this.drivers
+          .for(started)
+          .start(started, { noWorktree: true })
+          .then((result) => {
+            if (result.type !== "failed" && result.type !== "needs") {
+              return;
+            }
+            this.store.addTurn({
+              taskId: started.id,
+              role: TurnRole.trigger,
+              body: `Could not start the interview: ${result.type === "failed" ? result.error : `it needs a ${result.need.what}`}. y tries again.`,
+            });
+          }),
+      );
       return `the interview is starting in ${ref}`;
     });
   }

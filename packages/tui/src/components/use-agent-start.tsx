@@ -71,7 +71,7 @@ export function useAgentStart(
     if (coding) {
       showToast(`Starting ${taskRef(taskId)}...`);
     }
-    const result = await desk.startAgent(taskId, start);
+    const result = await riker.run(() => desk.startAgent(taskId, start));
     switch (result.type) {
       case "needs":
         switch (result.need.what) {
@@ -122,7 +122,9 @@ export function useAgentStart(
         showToast(errorMessage(err), 4000, "error");
         return;
       }
-      void startAgent(task.id, { ...opts, pickedRepo: true });
+      riker.spawn("startAgent", () =>
+        startAgent(task.id, { ...opts, pickedRepo: true }),
+      );
     };
     dialogs.show(() => (
       <ChoiceModal
@@ -145,7 +147,10 @@ export function useAgentStart(
           },
           {
             label: "No repo: a scratch folder",
-            run: () => void startAgent(task.id, { ...opts, noWorktree: true }),
+            run: () =>
+              riker.spawn("startAgent", () =>
+                startAgent(task.id, { ...opts, noWorktree: true }),
+              ),
           },
         ]}
         onClose={dialogs.close}
@@ -161,12 +166,15 @@ export function useAgentStart(
     const cancel = () => forgetPickedRepo(task, opts);
     const choices = pathChoices(
       { ...need, mapped: false },
-      () => void startAgent(task.id, opts),
+      () => riker.spawn("startAgent", () => startAgent(task.id, opts)),
       cancel,
     );
     choices.push({
       label: "No worktree: a scratch folder",
-      run: () => void startAgent(task.id, { ...opts, noWorktree: true }),
+      run: () =>
+        riker.spawn("startAgent", () =>
+          startAgent(task.id, { ...opts, noWorktree: true }),
+        ),
     });
     dialogs.show(() => (
       <ChoiceModal
@@ -195,10 +203,12 @@ export function useAgentStart(
         hint="A new branch gets a worktree of its own. An existing branch or pr:N works too."
         initial={suggested}
         onSubmit={(branch) =>
-          void startAgent(task.id, {
-            ...opts,
-            branch: branch.trim() || suggested,
-          })
+          riker.spawn("startAgent", () =>
+            startAgent(task.id, {
+              ...opts,
+              branch: branch.trim() || suggested,
+            }),
+          )
         }
         onClose={dialogs.close}
         onCancel={() => forgetPickedRepo(task, opts)}

@@ -926,39 +926,58 @@ the parts work together.
 
 ## Effect
 
-The engine's runtime shell is moving onto Effect (`effect`, pinned at
-4.2.1 in core; docs/effect-architecture.md). Today one file uses it:
-`core/engine-layer.ts`. Everything else stays plain TypeScript, and Effect
-calls it. Models know v3 better than v4: v3's `Context.Tag` is v4's
-`Context.Service`, `Effect.fork` is `Effect.forkChild`, and `TestClock`
-comes from `effect/testing`. Each module's doc comments
-(`node_modules/effect/src/<Module>.ts`) carry "When to use" and "Gotchas";
-read them, not your memory of v3.
+The engine's runtime shell is on Effect (`effect`, pinned at 4.2.1 in
+core and the TUI; docs/effect-architecture.md). `core/engine-layer.ts` is
+the layer; the TUI's entry point and its context run it. Everything else
+stays plain TypeScript, and Effect calls it. Models know v3 better than
+v4: v3's `Context.Tag` is v4's `Context.Service`, `Effect.fork` is
+`Effect.forkChild`, and `TestClock` comes from `effect/testing`. Each
+module's doc comments (`node_modules/effect/src/<Module>.ts`) carry "When
+to use" and "Gotchas"; read them, not your memory of v3.
 
 - **Plain ports inside, Effect at the layer.** Code below the layer
   takes a plain TypeScript interface and never imports `effect`; the
   layer implements it with fibers and Effect's `Clock`. The engine, the
-  desk and the drivers stay plain this way, and a test still steps them
-  on one virtual clock.
+  desk, the pool and the drivers stay plain this way, and a test still
+  steps them on one virtual clock.
 - **What the engine does not await goes through its `Runner`**
   (`core/runner.ts`): `every(label, ms, fn)` for a loop, `after(ms, fn)`
   for a timeout (it returns the cancel), `spawn(label, () => promise)`
-  for work fired and forgotten, and `now()` for the time. A body for
-  `every` or `after` returns nothing (`() => undefined`): write
+  for work fired and forgotten, `track(() => promise)` for work a caller
+  awaits that the engine still answers for, `idle()` for when no spawned
+  or tracked work runs, and `now()` for the time. A body for `every` or
+  `after` returns nothing (`() => undefined`): write
   `() => { this.fireTimers(); }`, not `() => this.fireTimers()`. A body
   that returns a Promise, an Effect or a value is a type error, because a
-  returned Promise or Effect would be dropped unrun. Async work goes
-  through `spawn`. A repeating Effect never goes through `core/runner.ts`,
-  which imports no `effect`: run it in the layer (`Effect.repeat`,
-  `forkScoped`, `FiberSet.run`), and give the `Engine` service an
-  `everyEffect` for it when code outside the layer needs one. The engine hands its runner to the desk
-  and the drivers. Code they reach takes `this.runner`, never
-  `setInterval`, `setTimeout` or `void promise`. `plainRunner()` is
-  today's timers; `engineLayer` (`core/engine-layer.ts`) forks each into
-  a `FiberSet` in its scope. The moves watch, the tmux tick and the
-  due-timers look are on it; the rest of `Engine.start`'s `setInterval`s
-  (`this.timers`) and the connectors' `every` move one at a time, each
-  with a test, and the start-up call beside a loop stays as it is.
+  returned Promise or Effect would be dropped unrun. A repeating Effect
+  never goes through `core/runner.ts`, which imports no `effect`: run it
+  in the layer (`Effect.repeat`, `FiberSet.run`). The engine hands its
+  runner to the pool, the desk and the drivers; code they reach takes
+  `this.runner` (the desk's `spawn` for a move), never `setInterval`,
+  `setTimeout` or `void promise`. `plainRunner()` is for an engine built
+  without its layer (most tests); `engineLayer` forks each loop and
+  timeout into one `FiberSet` and each spawned or tracked work into
+  another, every loop on `Schedule.spaced`. Closing the layer's scope is
+  the engine's stop: its loops end and the work left is interrupted.
+- **A connector's clock is `ctx.poll(ms, () => this.poll())`**: the poll
+  now and every `ms` after, each run the engine's work, so `idle` waits
+  for a poll in flight and stop interrupts it.
+- **Work nobody awaits is a ratchet too.** `riker/no-raw-void` flags
+  `void promise` in `packages/*/src` but `core/runner.ts` and the
+  one-door modules, which keep their own process's plumbing;
+  `raw-baseline.json` counts what is left. `riker/no-detached-fiber`
+  flags `forkDetach` anywhere, and `Effect.runFork`, `runPromise` and
+  `runSync` in src outside the edges (`RUN_EDGES` in
+  `packages/cli/script/lint-rules.ts`).
+- **The TUI holds one `ManagedRuntime`.** `index.tsx` builds it from
+  the engine's options (`engineRuntime(setup)`; the demo's is
+  `fixtureSetup`, the sim's `simSetup`), which starts the engine, and
+  disposes it at exit. `App` hands it to `context/riker.tsx`, whose
+  `riker.run(() => desk.x())` (awaited) and `riker.spawn(label, ...)`
+  (not) run a key's desk call as the engine's work. A component never
+  sees an `Effect` and never writes `void`. A test's `new Engine` (or
+  `installFixture`) gets a runtime over its own runner (`runtimeOf`).
+  A test never makes a `ManagedRuntime` of its own but to test this one.
 - **A seam is a service.** `class Brain extends Context.Service<Brain,
   BrainFn>()("riker/Brain")`, with a `live` layer that is the real one
   and a `layer(impl)` for a stand-in. The services are Brain, Mux,
@@ -989,7 +1008,8 @@ read them, not your memory of v3.
   plans and undo do).
 - **A failure in a loop or in spawned work is logged, and the loop goes
   on**: `Effect.catchCause` with the `logged(label)` helper, as a throw in
-  a `setInterval` callback did.
+  a `setInterval` callback did. Tracked work's rejection goes back to its
+  caller as it was thrown.
 - **A test of the engine runs on its layer under `TestClock`**
   (`test/support/effect.ts`):
 
@@ -1008,8 +1028,8 @@ read them, not your memory of v3.
 
   `engineTest(store, mux)` uses `freshHome()`'s config and store and the
   seams the test set (`fakeBrain()`, `useSender()`, ...), so those still
-  run in `beforeEach`; `packages/core/test/engine-timers.test.ts` is a whole
-  file to copy. The layer has started the engine before the body runs,
+  run in `beforeEach`; `packages/core/test/engine-timers.test.ts` and
+  `engine-loops.test.ts` are whole files to copy. The layer has started the engine before the body runs,
   so its start-up work is done: make tasks, moves and timers inside the
   body. Wait for a promise with `yield* Effect.promise(() => p)`, and use
   plain `expect`. Never `Bun.sleep` in an Effect test.
@@ -1019,8 +1039,9 @@ Gotchas:
 - `TestClock.adjust` returns once the fibers it woke have suspended. A
   promise they started may still be running, so `yield* idle` before
   asserting what it wrote.
-- `idle` waits only for work that went through `spawn`. A `void` call
-  deeper down is not counted, so move it onto the runner.
+- `idle` waits only for work that went through `spawn` or `track`. A
+  promise dropped deeper down (a door's, or a `.then` nobody returns) is
+  not counted, so return it into the spawned work.
 - `TestClock` moves Effect's clock and `runner.now()`, which
   `engineTest` starts at `TEST_NOW`. `Date.now()`, `Bun.sleep` and
   SQLite's `'now'` do not move, so `frozenClock()`/`withClock()` still

@@ -214,14 +214,16 @@ export function useActions(dialogs: Dialogs) {
   function newProject(then?: (projectId: number) => void) {
     const repos = Object.keys(desk.config().repos);
     const create = (name: string, repo: string | null) =>
-      void desk.createProject(name, repo).then(
-        (p) => {
-          showToast(`Project ${p.name}: tmux session ${p.tmux_session}`);
-          then?.(p.id);
-          offerHooks();
-        },
-        (err) =>
-          showToast(`Could not create: ${errorMessage(err)}`, 4000, "error"),
+      riker.spawn("createProject", () =>
+        desk.createProject(name, repo).then(
+          (p) => {
+            showToast(`Project ${p.name}: tmux session ${p.tmux_session}`);
+            then?.(p.id);
+            offerHooks();
+          },
+          (err) =>
+            showToast(`Could not create: ${errorMessage(err)}`, 4000, "error"),
+        ),
       );
     dialogs.show(() => (
       <PromptModal
@@ -284,17 +286,19 @@ export function useActions(dialogs: Dialogs) {
           ...sessions.map((s) => ({
             label: `session ${s.name}`,
             run: () =>
-              void desk.adoptSession(s.id).then(
-                (p) => {
-                  showToast(`Project ${p.name}`);
-                  offerHooks();
-                },
-                (err) =>
-                  showToast(
-                    `Could not adopt: ${errorMessage(err)}`,
-                    4000,
-                    "error",
-                  ),
+              riker.spawn("adoptSession", () =>
+                desk.adoptSession(s.id).then(
+                  (p) => {
+                    showToast(`Project ${p.name}`);
+                    offerHooks();
+                  },
+                  (err) =>
+                    showToast(
+                      `Could not adopt: ${errorMessage(err)}`,
+                      4000,
+                      "error",
+                    ),
+                ),
               ),
           })),
         ]}
@@ -305,19 +309,21 @@ export function useActions(dialogs: Dialogs) {
 
   function adoptClaude(stray: Stray, projectId?: number) {
     const into = (id: number) =>
-      void desk.adoptStray(stray, id).then(
-        (task) => {
-          showToast(
-            stray.pane
-              ? `${taskRef(task.id)} ${task.title}`
-              : `${taskRef(task.id)}: quit that claude, then s continues it here`,
-            stray.pane ? 3000 : 6000,
-          );
-          riker.selectTask(task.id);
-          offerHooks();
-        },
-        (err) =>
-          showToast(`Could not adopt: ${errorMessage(err)}`, 4000, "error"),
+      riker.spawn("adoptStray", () =>
+        desk.adoptStray(stray, id).then(
+          (task) => {
+            showToast(
+              stray.pane
+                ? `${taskRef(task.id)} ${task.title}`
+                : `${taskRef(task.id)}: quit that claude, then s continues it here`,
+              stray.pane ? 3000 : 6000,
+            );
+            riker.selectTask(task.id);
+            offerHooks();
+          },
+          (err) =>
+            showToast(`Could not adopt: ${errorMessage(err)}`, 4000, "error"),
+        ),
       );
     const active = riker.projects().filter((p) => p.status === "active");
     const ordered = [
@@ -343,10 +349,12 @@ export function useActions(dialogs: Dialogs) {
 
   function moveToProject(task: TaskRow) {
     const move = (projectId: number) =>
-      void desk.moveTask(task.id, projectId).then(
-        () => showToast(`${taskRef(task.id)} moved`),
-        (err) =>
-          showToast(`Could not move: ${errorMessage(err)}`, 4000, "error"),
+      riker.spawn("moveTask", () =>
+        desk.moveTask(task.id, projectId).then(
+          () => showToast(`${taskRef(task.id)} moved`),
+          (err) =>
+            showToast(`Could not move: ${errorMessage(err)}`, 4000, "error"),
+        ),
       );
     const others = riker.projects().filter((p) => p.id !== task.project_id);
     dialogs.show(() => (
@@ -393,17 +401,19 @@ export function useActions(dialogs: Dialogs) {
           if (!name.trim() || name.trim() === project.name) {
             return;
           }
-          void desk.renameProject(projectId, name).then(
-            ({ project: now }) =>
-              showToast(
-                `${project.name} is now ${now.name} (tmux session ${now.tmux_session})`,
-              ),
-            (err) =>
-              showToast(
-                `Could not rename: ${errorMessage(err)}`,
-                4000,
-                "error",
-              ),
+          riker.spawn("renameProject", () =>
+            desk.renameProject(projectId, name).then(
+              ({ project: now }) =>
+                showToast(
+                  `${project.name} is now ${now.name} (tmux session ${now.tmux_session})`,
+                ),
+              (err) =>
+                showToast(
+                  `Could not rename: ${errorMessage(err)}`,
+                  4000,
+                  "error",
+                ),
+            ),
           );
         }}
         onClose={dialogs.close}
@@ -427,14 +437,16 @@ export function useActions(dialogs: Dialogs) {
           {
             label: "Archive it",
             run: () =>
-              void desk.archiveProject(projectId).then(
-                () => showToast(`${project.name} archived`),
-                (err) =>
-                  showToast(
-                    `Could not archive: ${errorMessage(err)}`,
-                    4000,
-                    "error",
-                  ),
+              riker.spawn("archiveProject", () =>
+                desk.archiveProject(projectId).then(
+                  () => showToast(`${project.name} archived`),
+                  (err) =>
+                    showToast(
+                      `Could not archive: ${errorMessage(err)}`,
+                      4000,
+                      "error",
+                    ),
+                ),
               ),
           },
           { label: "Keep it", run: () => {} },
@@ -453,22 +465,27 @@ export function useActions(dialogs: Dialogs) {
     if (outcome === "jumped") {
       return;
     }
-    void copyToClipboard(outcome.attach).then((ok) => {
-      const run = `In a terminal run${ok ? " (copied)" : ""}: ${outcome.attach}`;
-      const also = here ? ` ${here}.` : "";
-      const why =
-        outcome.why === NoJump.outside
-          ? "Riker is not in tmux, so it has no client to jump."
-          : outcome.why === NoJump.lost
-            ? `Riker's tmux server lost its socket (${outcome.socket}) to a newer server, where its agents run, so it cannot jump. To jump again, run Riker in a client of that server (tmux attach).`
-            : `Riker runs in another tmux server (${outcome.socket}) than its agents, so it cannot jump.`;
-      showToast(`${why}${also} ${run}`, 15000);
-    });
+    riker.spawn("copyToClipboard", () =>
+      copyToClipboard(outcome.attach).then((ok) => {
+        const run = `In a terminal run${ok ? " (copied)" : ""}: ${outcome.attach}`;
+        const also = here ? ` ${here}.` : "";
+        const why =
+          outcome.why === NoJump.outside
+            ? "Riker is not in tmux, so it has no client to jump."
+            : outcome.why === NoJump.lost
+              ? `Riker's tmux server lost its socket (${outcome.socket}) to a newer server, where its agents run, so it cannot jump. To jump again, run Riker in a client of that server (tmux attach).`
+              : `Riker runs in another tmux server (${outcome.socket}) than its agents, so it cannot jump.`;
+        showToast(`${why}${also} ${run}`, 15000);
+      }),
+    );
   }
 
   async function jumpToProject(projectId: number) {
     try {
-      jumped(await desk.jumpToProject(projectId), "That project is gone");
+      jumped(
+        await riker.run(() => desk.jumpToProject(projectId)),
+        "That project is gone",
+      );
     } catch (err) {
       showToast(`Could not jump: ${errorMessage(err)}`, 4000, "error");
     }
@@ -477,7 +494,7 @@ export function useActions(dialogs: Dialogs) {
   async function nudge(taskId: number) {
     try {
       showToast(
-        (await desk.nudge(taskId))
+        (await riker.run(() => desk.nudge(taskId)))
           ? `${taskRef(taskId)}: nudged`
           : "Its window is gone; s starts it again",
       );
@@ -489,7 +506,7 @@ export function useActions(dialogs: Dialogs) {
   async function jumpTo(taskId: number) {
     try {
       jumped(
-        await desk.jumpToTask(taskId),
+        await riker.run(() => desk.jumpToTask(taskId)),
         "Its window is gone; s starts it again",
         "The Canvas shows the agent here",
       );
@@ -504,11 +521,11 @@ export function useActions(dialogs: Dialogs) {
     if (task.kind === Kind.home) {
       return;
     }
-    void startAgent(task.id);
+    riker.spawn("startAgent", () => startAgent(task.id));
   }
 
   function startAttach(task: TaskRow) {
-    void startAgent(task.id, { attach: true });
+    riker.spawn("startAgent", () => startAgent(task.id, { attach: true }));
   }
 
   function stop(task: TaskRow) {
@@ -516,12 +533,15 @@ export function useActions(dialogs: Dialogs) {
     if (live?.running) {
       terminals.close(live.id);
     }
-    void desk.stopAgent(task.id).then(
-      () =>
-        showToast(
-          `${taskRef(task.id)}: stopped; ${keyFor(Commands.START)} resumes it`,
-        ),
-      (err) => showToast(`Could not stop: ${errorMessage(err)}`, 4000, "error"),
+    riker.spawn("stopAgent", () =>
+      desk.stopAgent(task.id).then(
+        () =>
+          showToast(
+            `${taskRef(task.id)}: stopped; ${keyFor(Commands.START)} resumes it`,
+          ),
+        (err) =>
+          showToast(`Could not stop: ${errorMessage(err)}`, 4000, "error"),
+      ),
     );
   }
 
@@ -532,9 +552,11 @@ export function useActions(dialogs: Dialogs) {
     if (isClosed(task)) {
       return false;
     }
-    void desk.unmergedWork(task.id).then(
-      (open) => (open ? confirmDone(task, open.why) : closeDone(task)),
-      () => confirmDone(task, null),
+    riker.spawn("unmergedWork", () =>
+      desk.unmergedWork(task.id).then(
+        (open) => (open ? confirmDone(task, open.why) : closeDone(task)),
+        () => confirmDone(task, null),
+      ),
     );
   }
 
@@ -558,16 +580,18 @@ export function useActions(dialogs: Dialogs) {
       terminals.close(live.id);
     }
     advanceFrom(`t${task.id}`);
-    void desk.close(task.id).then(
-      (r) =>
-        showToast(
-          r.warnings.length
-            ? `${taskRef(task.id)} done; ${r.warnings.join("; ")}`
-            : `${taskRef(task.id)} done${r.archived ? ", project archived" : ""}`,
-          r.warnings.length ? 5000 : 2000,
-          r.warnings.length ? "error" : "info",
-        ),
-      (err) => showToast(`Closing: ${errorMessage(err)}`, 4000, "error"),
+    riker.spawn("close", () =>
+      desk.close(task.id).then(
+        (r) =>
+          showToast(
+            r.warnings.length
+              ? `${taskRef(task.id)} done; ${r.warnings.join("; ")}`
+              : `${taskRef(task.id)} done${r.archived ? ", project archived" : ""}`,
+            r.warnings.length ? 5000 : 2000,
+            r.warnings.length ? "error" : "info",
+          ),
+        (err) => showToast(`Closing: ${errorMessage(err)}`, 4000, "error"),
+      ),
     );
   }
 
@@ -654,7 +678,7 @@ export function useActions(dialogs: Dialogs) {
 
   function ignore(task: TaskRow) {
     advanceFrom(`t${task.id}`);
-    void desk.ignore(task.id);
+    riker.spawn("ignore", () => desk.ignore(task.id));
     showToast(`Ignored ${taskRef(task.id)} · ctrl+z undoes`, 4000);
   }
 
@@ -679,7 +703,7 @@ export function useActions(dialogs: Dialogs) {
     name: string,
     opts: { whole?: boolean } = {},
   ): void {
-    void launchAction(task, name, opts);
+    riker.spawn("launchAction", () => launchAction(task, name, opts));
   }
 
   async function launchAction(
@@ -694,7 +718,7 @@ export function useActions(dialogs: Dialogs) {
         `${taskRef(task.id)}: making its worktree${task.branch ? ` on ${task.branch}` : ""}... (${cancels})`,
       );
     }
-    const ready = await desk.launchAction(task.id, name, opts);
+    const ready = await riker.run(() => desk.launchAction(task.id, name, opts));
     if (ready.type === "failed") {
       showToast(ready.error, 5000, "error");
       return;
@@ -725,25 +749,31 @@ export function useActions(dialogs: Dialogs) {
       `${started.title}: running on ${taskRef(task.id)} (${cancels})`,
       3000,
     );
-    void started.done.then((r) => {
-      if (r.cancelled) {
-        showToast(r.text, 3000);
-        return;
-      }
-      showToast(r.text, r.ok ? 4000 : 6000, r.ok ? "info" : "error");
-      // A pane action: shown where the owner can answer it.
-      if (r.terminal) {
-        openActionTerminal(task, started.title, r.terminal);
-      } else if (r.pane) {
-        goToTask(task.id);
-        void attachViewer(task.id);
-      }
-      // Its answer is a turn in the chat; where the Canvas shows the agent
-      // instead (a coding task's live window), it opens over it.
-      else if (r.ok && started.turnId !== undefined && answerHidden(task.id)) {
-        readAnswer(task.id, started.turnId);
-      }
-    });
+    riker.spawn("action", () =>
+      started.done.then((r) => {
+        if (r.cancelled) {
+          showToast(r.text, 3000);
+          return;
+        }
+        showToast(r.text, r.ok ? 4000 : 6000, r.ok ? "info" : "error");
+        // A pane action: shown where the owner can answer it.
+        if (r.terminal) {
+          openActionTerminal(task, started.title, r.terminal);
+        } else if (r.pane) {
+          goToTask(task.id);
+          riker.spawn("attachViewer", () => attachViewer(task.id));
+        }
+        // Its answer is a turn in the chat; where the Canvas shows the agent
+        // instead (a coding task's live window), it opens over it.
+        else if (
+          r.ok &&
+          started.turnId !== undefined &&
+          answerHidden(task.id)
+        ) {
+          readAnswer(task.id, started.turnId);
+        }
+      }),
+    );
   }
 
   // Takes back what the action's setup made once it unwinds; the launch's
@@ -781,7 +811,7 @@ export function useActions(dialogs: Dialogs) {
 
   // The last guide's review, with its findings posted again: no model run.
   async function openGuideReview(task: TaskRow) {
-    const opened = await desk.guideReview(task.id);
+    const opened = await riker.run(() => desk.guideReview(task.id));
     if ("error" in opened) {
       showToast(opened.error, 5000, "error");
       return;
@@ -821,16 +851,19 @@ export function useActions(dialogs: Dialogs) {
       },
     });
     setTimeout(() => setActivePane("canvas"), 0);
-    if (run.comments) {
-      void postComments(run.comments.port, run.comments.list).then((r) => {
-        if ("error" in r) {
-          showToast(
-            `Review notes not posted to Plannotator: ${r.error}`,
-            6000,
-            "error",
-          );
-        }
-      });
+    const comments = run.comments;
+    if (comments) {
+      riker.spawn("postComments", () =>
+        postComments(comments.port, comments.list).then((r) => {
+          if ("error" in r) {
+            showToast(
+              `Review notes not posted to Plannotator: ${r.error}`,
+              6000,
+              "error",
+            );
+          }
+        }),
+      );
     }
   }
 
@@ -890,7 +923,9 @@ export function useActions(dialogs: Dialogs) {
           hint: w.status
             ? prChip(w.status).text.replace(/^#\d+ /, "")
             : "not read yet",
-          run: () => void togglePrDash(task, w.pr),
+          run: () => {
+            togglePrDash(task, w.pr);
+          },
         }))}
         onClose={dialogs.close}
       />
@@ -941,7 +976,10 @@ export function useActions(dialogs: Dialogs) {
                   {
                     label: OPEN_REVIEW_TITLE,
                     hint: "the last guide, no run",
-                    run: () => void openGuideReview(task),
+                    run: () =>
+                      riker.spawn("openGuideReview", () =>
+                        openGuideReview(task),
+                      ),
                   },
                 ]
               : [],
@@ -1129,7 +1167,7 @@ export function useActions(dialogs: Dialogs) {
   }
 
   function copyText(text: string) {
-    void copyToClipboard(text).then(copied);
+    riker.spawn("copyToClipboard", () => copyToClipboard(text).then(copied));
   }
 
   // m: a message triage did not make work becomes a task; an idea is
@@ -1173,14 +1211,14 @@ export function useActions(dialogs: Dialogs) {
     if (!task) {
       return false;
     }
-    void desk.ignore(task.id);
+    riker.spawn("ignore", () => desk.ignore(task.id));
     showToast(`Ignored ${taskRef(task.id)} · ctrl+z undoes`, 4000);
   }
 
   async function retriage(message: MessageRow) {
     showToast("Triaging it again…", 2000);
     try {
-      const result = await desk.retriage(message.id);
+      const result = await riker.run(() => desk.retriage(message.id));
       if (!result.ok) {
         showToast(result.why, 4000, "error");
       } else {
@@ -1307,7 +1345,9 @@ export function useActions(dialogs: Dialogs) {
               riker.setMode(ViewMode.chat);
               riker.selectTask(task.id);
               if (kind === Kind.general) {
-                void desk.startAgent(task.id, { note: title });
+                riker.spawn("startAgent", () =>
+                  desk.startAgent(task.id, { note: title }),
+                );
               }
             }}
             onClose={dialogs.close}
@@ -1744,11 +1784,14 @@ export function useActions(dialogs: Dialogs) {
       [Commands.JUMP]: () => {
         const item = get();
         if (item?.type === "project") {
-          return void jumpToProject(item.project.id);
+          riker.spawn("jumpToProject", () => jumpToProject(item.project.id));
+          return;
         }
-        return onTask((task) => void jumpTo(task.id))();
+        return onTask((task) => riker.spawn("jumpTo", () => jumpTo(task.id)))();
       },
-      [Commands.NUDGE]: onTask((task) => void nudge(task.id)),
+      [Commands.NUDGE]: onTask((task) =>
+        riker.spawn("nudge", () => nudge(task.id)),
+      ),
       [Commands.MOVE_TO_PROJECT]: onTask(moveToProject),
       [Commands.DONE]: onTask(done),
       [Commands.REOPEN]: onTask(reopen),

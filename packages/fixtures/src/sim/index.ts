@@ -19,7 +19,8 @@ import { DEFAULT_CONFIG, fixedConfig } from "@riker/core/config";
 import { markNoticesSeen } from "@riker/core/notices";
 import { openDb } from "@riker/core/db";
 import { ensureDocs } from "@riker/core/docs";
-import { Engine } from "@riker/core/engine";
+import type { Engine } from "@riker/core/engine";
+import type { EngineSetup } from "@riker/core/engine-layer";
 import { configureLog, logger } from "@riker/core/log";
 import {
   timedMux,
@@ -153,9 +154,11 @@ class SimMux extends TmuxMux {
   }
 }
 
-export function installSim(opts: SimOptions): {
-  engine: Engine;
-  started: () => void;
+// What the sim's engine is built from, and what to do once it runs: hear
+// the state file's writes now, and play the scenario.
+export function simSetup(opts: SimOptions): {
+  setup: EngineSetup;
+  started: (engine: Engine) => void;
 } {
   if (opts.scenario && !SCENARIOS[opts.scenario]) {
     throw new Error(
@@ -239,7 +242,7 @@ export function installSim(opts: SimOptions): {
     mine: simMyPrs(file),
     reviews: simReviews(file),
   });
-  const engine = new Engine({
+  const setup: EngineSetup = {
     config,
     seams,
     store,
@@ -252,25 +255,30 @@ export function installSim(opts: SimOptions): {
         : [...scriptArgv(fake, DEMO_AGENT_SUBCOMMAND), task.title];
       return { ...launch, cwd, argv };
     },
-  });
+  };
 
-  const started = () => {
+  const started = (engine: Engine) => {
     // A write to the state file is heard now, not on the next poll.
     let timer: ReturnType<typeof setTimeout> | null = null;
     watch(dirname(file), () => {
       if (timer) {
         clearTimeout(timer);
       }
-      timer = setTimeout(() => void github.connector.poll(true), 300);
+      timer = setTimeout(() => {
+        engine.spawn("sim poll", () => github.connector.poll(true));
+      }, 300);
     });
-    if (opts.scenario) {
-      void playScenario(opts.scenario, file, {
-        onApplied: (done) => {
-          log.info("scenario", { said: done.said });
-          linkOpened(store, loadState(file), done);
-        },
-      }).catch((err) => log.error("scenario failed", { err }));
+    const scenario = opts.scenario;
+    if (scenario) {
+      engine.spawn("scenario", () =>
+        playScenario(scenario, file, {
+          onApplied: (done) => {
+            log.info("scenario", { said: done.said });
+            linkOpened(store, loadState(file), done);
+          },
+        }),
+      );
     }
   };
-  return { engine, started };
+  return { setup, started };
 }

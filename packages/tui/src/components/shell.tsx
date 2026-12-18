@@ -103,7 +103,7 @@ export function useShell(opts: {
   };
   const pollNow = () => {
     showToast("Checking GitHub and Slack...");
-    void riker.engine.pollNow();
+    riker.spawn("pollNow", () => riker.engine.pollNow());
   };
   // A row found from the Board opens in Chat, where the Canvas is. A jump
   // lands on the rail, never attached: the row it picks may be another
@@ -130,18 +130,20 @@ export function useShell(opts: {
   // since, says so and leaves the stack, so ctrl+z again reaches the one
   // before it.
   const undo = () =>
-    void riker.desk.undo().then(
-      (r) => showToast(r.text, r.ok ? 3000 : 5000, r.ok ? "info" : "error"),
-      (err) =>
-        showToast(
-          `Could not undo: ${err instanceof Error ? err.message : String(err)}`,
-          5000,
-          "error",
-        ),
+    riker.spawn("undo", () =>
+      riker.desk.undo().then(
+        (r) => showToast(r.text, r.ok ? 3000 : 5000, r.ok ? "info" : "error"),
+        (err) =>
+          showToast(
+            `Could not undo: ${err instanceof Error ? err.message : String(err)}`,
+            5000,
+            "error",
+          ),
+      ),
     );
   const advisor = () => {
     showToast("The Advisor is reading your work...");
-    void riker.engine.advisorNow();
+    riker.spawn("advisorNow", () => riker.engine.advisorNow());
   };
 
   useScope(
@@ -154,7 +156,9 @@ export function useShell(opts: {
       [Commands.FOCUS_NEXT]: focus.cyclePane,
       [Commands.VIEW_TOGGLE]: unlessTyping(toggleView),
       [Commands.NEW_TASK]: unlessTyping(actions.newTask),
-      [Commands.REPOS]: unlessTyping(() => void actions.showRepos()),
+      [Commands.REPOS]: unlessTyping(() =>
+        riker.spawn("showRepos", () => actions.showRepos()),
+      ),
       [Commands.GOTO_RAIL]: unlessTyping(() => toPane("rail")),
       [Commands.GOTO_CANVAS]: unlessTyping(() => {
         // A live agent under the task's tabs comes back.

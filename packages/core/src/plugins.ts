@@ -101,8 +101,10 @@ export interface ConnectorContext {
   // Inserts what a poll read (a duplicate is refused) and wakes triage;
   // returns how many were new.
   ingest(messages: NewMessage[]): number;
-  // A timer the engine clears at stop.
-  every(ms: number, fn: () => void): void;
+  // `work` now and every `ms` after, each run the engine's work: its idle
+  // waits for a poll in flight, and its stop ends the clock and interrupts
+  // that poll. A rejection is logged and the clock goes on.
+  poll(ms: number, work: () => Promise<unknown>): void;
   // The owner's words into a task, and a wake for its agent.
   say(taskId: number, text: string, author: string): Promise<boolean>;
   wake(taskId: number, reason: string): void;

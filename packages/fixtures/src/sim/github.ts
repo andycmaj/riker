@@ -397,6 +397,14 @@ export function mergeState(p: SimPull, comments: SimComment[]): string {
     : "CLEAN";
 }
 
+// The sim keeps no commits of its own: a push moves headCommittedAt, so the
+// head's oid is made from it and moves with it.
+function simOid(p: SimPull): string {
+  return new Bun.CryptoHasher("sha1")
+    .update(`${p.number}@${p.headCommittedAt}`)
+    .digest("hex");
+}
+
 export function toGqlPr(
   p: SimPull,
   org: string,
@@ -408,6 +416,7 @@ export function toGqlPr(
   return {
     state: p.state,
     mergeStateStatus: mergeState(p, comments),
+    headRefOid: simOid(p),
     reviews: {
       nodes: p.reviews.slice(-10).map((r) => ({
         databaseId: r.id,

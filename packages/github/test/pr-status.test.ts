@@ -55,6 +55,13 @@ describe("reading gh pr view", () => {
     });
   });
 
+  test("the head's oid, which a push changes", () => {
+    expect(view({ state: "OPEN", headRefOid: "abc123" })).toMatchObject({
+      head_oid: "abc123",
+    });
+    expect(view({ state: "OPEN" }).head_oid).toBeNull();
+  });
+
   test("checks roll up: any failure fails, anything unfinished pends", () => {
     const run = (status: string, conclusion: string | null) => ({
       __typename: "CheckRun",

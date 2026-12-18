@@ -1135,6 +1135,46 @@ describe("review requests become coding tasks", () => {
     expect(out).toMatchObject({ verdict: "attached", taskId: first.taskId });
   });
 
+  test("a review waiting on its author: their reply or a re-request ends the wait and reaches the agent", async () => {
+    fakeBrain(() => verdict("task"));
+    const first = await triage(reviewAsk({ me: true, teams: [] }), {
+      config: config(),
+    });
+    const id = first.taskId!;
+    const wait = () =>
+      store.updateTask(id, {
+        waiting_on: "@erin",
+        agent_state: AgentState.idle,
+      });
+    wait();
+    const reply = store.insertMessage({
+      channel: "github",
+      externalId: "gh:c9",
+      threadKey: "github:acme/api#40",
+      author: "erin",
+      authorName: "erin",
+      title: "acme/api#40 PR: speed up export (comment)",
+      body: "Fixed the off-by-one, have another look.",
+      url: "https://github.com/acme/api/pull/40",
+      receivedAt: new Date(Date.UTC(2026, 10, 5, 12, 0)).toISOString(),
+      meta: {
+        repo: "acme/api",
+        number: 40,
+        type: "PullRequest",
+        reason: "comment",
+      },
+    })!;
+    for (const message of [reply, reviewAsk({ me: true, teams: [] }, 5)]) {
+      const out = await triage(message, { config: config() });
+      expect(out).toMatchObject({ verdict: "attached", taskId: id });
+      expect(out.effects).toEqual([
+        { type: "agent-message", taskId: id, messageId: message.id },
+      ]);
+      expect(store.getTask(id)!.waiting_on).toBeNull();
+      wait();
+    }
+  });
+
   test("a Slack tag about a reviewed PR brings its closed task back", async () => {
     fakeBrain(() =>
       verdict("task", { review_pr: "https://github.com/acme/api/pull/40" }),

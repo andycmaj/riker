@@ -85,6 +85,7 @@ import {
   type ActionResult,
 } from "./run-action";
 import { guideOffer, ReviewEnd, reviewExit } from "./guide-turn";
+import { awaitAuthor, awaitsAuthor, stopAwaiting } from "./review-wait";
 import {
   beginRun,
   cancelRuns,
@@ -969,11 +970,13 @@ export class Desk {
   }
 
   // A guide's review closed (`output` is what plannotator printed). A
-  // review posted to GitHub is the end of an asked-for review: the task
-  // closes. A bare Approve of your own work sends nothing, and says so on
-  // the task. Notes go to the agent; one whose session ended is resumed
-  // with them, since sending them is the owner's word to go on. Returns a
-  // line for the toast.
+  // review posted to GitHub as Approve or Comment is the end of an
+  // asked-for review: the task closes. Posted as Request Changes, the
+  // author answers next: the task stays open, its agent too, waiting on
+  // them (core/review-wait.ts). A bare Approve of your own work sends
+  // nothing, and says so on the task. Notes go to the agent; one whose
+  // session ended is resumed with them, since sending them is the owner's
+  // word to go on. Returns a line for the toast.
   async finishReview(
     taskId: number,
     posts: "github" | undefined,
@@ -988,7 +991,18 @@ export class Desk {
     }
     const ref = store.taskRef(taskId);
     const { end, notes, status } = reviewExit(posts, output);
-    if (end === ReviewEnd.posted) {
+    const pr = reviewedPr(task);
+    if (end === ReviewEnd.changes && pr) {
+      const who = awaitAuthor(task, pr);
+      store.addTurn({
+        taskId,
+        role: TurnRole.trigger,
+        body: `${status}. Waiting on ${who}: a push, a reply or a review asked again wakes the agent to continue the review.`,
+      });
+      return { text: `${ref}: ${status}; waiting on ${who}` };
+    }
+    if (end === ReviewEnd.posted || end === ReviewEnd.changes) {
+      stopAwaiting(taskId);
       const closed = await this.close(taskId);
       const warn = closed.warnings.length
         ? ` (${closed.warnings.join("; ")})`
@@ -1075,9 +1089,11 @@ export class Desk {
   }
 
   // A review task's agent ran Plannotator on the PR itself and it closed;
-  // `output` is what `plannotator review --json` printed. Only the owner's
-  // Post to GitHub ends the task, as from the guide's review; anything else
-  // already reached the agent, which ran it, so nothing is handed on.
+  // `output` is what `plannotator review --json` printed. The owner's Post
+  // to GitHub is read as from the guide's review: Approve or Comment ends
+  // the task, Request Changes leaves it and its agent waiting on the
+  // author. Anything else already reached the agent, which ran it, so
+  // nothing is handed on.
   async agentReviewClosed(
     taskId: number,
     output: string,
@@ -1094,7 +1110,17 @@ export class Desk {
         failed: true,
       };
     }
-    if (reviewExit("github", output).end === ReviewEnd.posted) {
+    const end = reviewExit("github", output).end;
+    if (end === ReviewEnd.changes) {
+      const said = await this.finishReview(taskId, "github", output);
+      const waiting = awaitsAuthor(taskId);
+      return waiting
+        ? {
+            text: `${said?.text ?? ref}. The task stays open, and so do you: you hear when ${waiting.author} pushes, replies or asks for a review again, and then continue the review from there.`,
+          }
+        : (said ?? { text: `${ref}: closed` });
+    }
+    if (end === ReviewEnd.posted) {
       const said = await this.finishReview(taskId, "github", output);
       return said ?? { text: `${ref}: closed` };
     }
@@ -2359,7 +2385,7 @@ export class Desk {
         continue;
       }
       if (effect.type === "timer") {
-        this.timerFired(task, effect.turnId, effect.reason);
+        this.wakeWithLine(task, effect.turnId, effect.reason);
         continue;
       }
       this.drivers
@@ -2373,11 +2399,27 @@ export class Desk {
     }
   }
 
-  // A follow-up or schedule came due (core/timers.ts): a chat agent runs a
-  // turn on it; a coding agent hears its line in its window, or resumes
-  // with it when it has a session to resume. One that never started keeps
-  // the line for the owner's Start. A plain task has no agent to wake.
-  private timerFired(task: TaskRow, turnId: number, reason: string): void {
+  // The author of a PR the owner requested changes on pushed to it
+  // (core/review-wait.ts): the review's agent hears it as it hears a timer.
+  authorPushed(taskId: number, line: string): void {
+    const task = store.getTask(taskId);
+    if (!task || task.status !== TaskStatus.open) {
+      return;
+    }
+    const turn = store.addTurn({
+      taskId,
+      role: TurnRole.trigger,
+      body: line,
+    });
+    this.wakeWithLine(task, turn.id, line);
+  }
+
+  // A line for the agent came due (a follow-up or schedule, core/timers.ts,
+  // or a push it waits for): a chat agent runs a turn on it; a coding agent
+  // hears it in its window, or resumes with it when it has a session to
+  // resume. One that never started keeps the line for the owner's Start. A
+  // plain task has no agent to wake.
+  private wakeWithLine(task: TaskRow, turnId: number, reason: string): void {
     const driver = this.drivers.for(task);
     if (!inTmux(task)) {
       if (task.kind === Kind.general || task.kind === Kind.reply) {
@@ -2406,7 +2448,7 @@ export class Desk {
           }
         })
         .catch((err: unknown) =>
-          log.warn("timer line not delivered", {
+          log.warn("line not delivered", {
             task: task.id,
             err: errorMessage(err),
           }),
@@ -2416,11 +2458,14 @@ export class Desk {
     void this.startOnce(task.id, () => driver.start(task)).then(
       (r) => {
         if (r.type === "failed") {
-          log.warn("timer resume failed", { task: task.id, err: r.error });
+          log.warn("resume with a line failed", {
+            task: task.id,
+            err: r.error,
+          });
         }
       },
       (err: unknown) =>
-        log.warn("timer resume failed", {
+        log.warn("resume with a line failed", {
           task: task.id,
           err: errorMessage(err),
         }),

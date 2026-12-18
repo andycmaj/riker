@@ -518,6 +518,8 @@ export interface PrStatusRow {
   // GitHub's mergeStateStatus, lowercased (clean, blocked, behind, dirty,
   // unstable, has_hooks, unknown); null until a read says it.
   merge_state?: string | null;
+  // The head commit's oid (headRefOid); null until a read says it.
+  head_oid?: string | null;
 }
 
 export interface KnowledgeRow {

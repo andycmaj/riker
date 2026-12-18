@@ -1034,7 +1034,7 @@ function reviewLines(task: TaskRow): string[] {
     "",
     "## The review",
     `This task reviews ${pr.url} for the owner. Do it with the ${RIKER_PLUGIN}:code-review skill: read the change, save your guide of it into Plannotator, open the review on the PR, and post your findings into it as comments through Plannotator's live annotation API. The owner edits them there, and Plannotator's Post to GitHub sends the review.`,
-    `When the review closes, hand Riker what it printed: ${toolsCommand("move", "review_closed", ref, "--file", "<file>")}. A Post to GitHub closes this task.`,
+    `When the review closes, hand Riker what it printed: ${toolsCommand("move", "review_closed", ref, "--file", "<file>")}. A Post to GitHub as Approve or Comment closes this task. As Request Changes, the task and you stay, waiting on the PR's author: when they push, reply or ask again, you hear it here, and continue the review from there.`,
     "Never post a review or comment to GitHub yourself, and never change the PR's code.",
     "This section and the skill are how this review is done: where the task below says to review another way (/plannotator-review, a guided review), do it this way instead.",
   ];

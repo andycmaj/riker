@@ -51,6 +51,7 @@ export interface GhPrView {
   mergeQueueEntry?: { position?: number; state?: string } | null;
   lastQueueEvent?: GhQueueEvent | null;
   headCommittedAt?: string | null;
+  headRefOid?: string | null;
   // Who opened it, who has reviewed it, and whom it asks now.
   author?: { login?: string } | null;
   latestReviews?: { nodes?: ({ author?: { login?: string } | null } | null)[] };
@@ -185,6 +186,7 @@ export function readPrView(
   | "mergeable"
   | "base"
   | "merge_state"
+  | "head_oid"
   | keyof QueueFields
 > {
   const state =
@@ -217,6 +219,7 @@ export function readPrView(
     mergeable,
     base: view.baseRefName || null,
     merge_state: view.mergeStateStatus?.toLowerCase() ?? null,
+    head_oid: view.headRefOid ?? null,
     ...(open ? readQueue(view) : NOT_QUEUED),
   };
 }
@@ -244,7 +247,7 @@ export const PR_BATCH = 10;
 export const PR_PARALLEL = 4;
 
 const PR_FRAGMENT = `fragment pr on PullRequest {
-  state isDraft reviewDecision mergeable mergeStateStatus baseRefName
+  state isDraft reviewDecision mergeable mergeStateStatus baseRefName headRefOid
   author { login }
   latestReviews(first: 20) { nodes { author { login } } }
   reviewRequests(first: 20) { nodes { requestedReviewer {

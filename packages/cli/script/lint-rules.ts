@@ -14,13 +14,22 @@
 // `.pipe(...)` chains included; the run* functions are how an Effect is run
 // from plain code, and no-floating-promises already guards runPromise.
 //
-// riker/no-raw-timer, no-raw-clock, no-raw-world: src reaches time and the
-// world through ports, so a test can hold them. A timer (`setTimeout`,
+// riker/no-detached-fiber: a fiber that outlives its call lives in a scope
+// (FiberSet.run, FiberMap.run, forkScoped, forkIn), so closing the scope
+// interrupts it. `forkDetach` is flagged everywhere, and Effect.runFork,
+// runPromise and runSync in packages/*/src outside the edges (RUN_EDGES):
+// the entry point, the TUI's runtime and the engine's layer.
+//
+// riker/no-raw-timer, no-raw-clock, no-raw-world, no-raw-void: src reaches
+// time and the world through ports, so a test can hold them. A timer (`setTimeout`,
 // `setInterval`, `setImmediate`, `Bun.sleep`) goes through the engine's
 // Runner (core/runner.ts); the time now (`Date.now()`, `new Date()`,
 // `performance.now()`) comes from the caller as `at` or from runner.now();
 // a process or the network (`Bun.spawn`, `fetch`, child_process) goes
-// through a one-door module (DOORS). They hold in packages/*/src, tests
+// through a one-door module (DOORS); and work nobody awaits (`void
+// promise`) goes through the runner's spawn, or the TUI's riker.spawn, so
+// the engine's idle counts it and its stop interrupts it (a door keeps its
+// own process's plumbing). They hold in packages/*/src, tests
 // aside. Each file may keep the raw sites raw-baseline.json counts for it
 // (`bun run lint:baseline` writes it); one more fails, and every site in
 // that file is named, since which one is new cannot be told.
@@ -302,11 +311,74 @@ export const noRawWorld = ratchet(
   }),
 );
 
+export const noRawVoid = ratchet(
+  "no-raw-void",
+  "Work nobody awaits runs off the engine's books: runner.spawn " +
+    "(core/runner.ts), engine.spawn, or riker.spawn in the TUI",
+  [RUNNER, ...DOORS],
+  (hit) => ({
+    UnaryExpression(node) {
+      if (node.operator === "void" && node.argument.type !== "Literal") {
+        hit(node);
+      }
+    },
+  }),
+);
+
+// Where Effect.run* may start a fiber from plain code.
+export const RUN_EDGES = [
+  "packages/core/src/engine-layer.ts",
+  "packages/tui/src/index.tsx",
+  "packages/tui/src/context/riker.tsx",
+];
+
+const RUNS = ["runFork", "runPromise", "runSync"];
+
+const DETACHED =
+  "A fiber that outlives its call goes in a scope: FiberSet.run, " +
+  "FiberMap.run, forkScoped or forkIn, never forkDetach";
+const RUN_AT_EDGE =
+  "Effect.run* starts a fiber outside any scope: run it at an edge " +
+  "(RUN_EDGES in lint-rules.ts) or yield it";
+
+export const noDetachedFiber: Rule = {
+  meta: {
+    type: "problem",
+    docs: { description: DETACHED },
+    schema: [],
+  },
+  create(context) {
+    const file = SRC.exec(context.filename)?.[1];
+    const held =
+      file !== undefined &&
+      !/\.test\.tsx?$/.test(file) &&
+      !RUN_EDGES.includes(file);
+    return {
+      MemberExpression(node) {
+        if (
+          !node.computed &&
+          node.property.type === "Identifier" &&
+          node.property.name === "forkDetach"
+        ) {
+          context.report({ node, message: DETACHED });
+        }
+      },
+      CallExpression(node: CallExpression) {
+        if (held && isMember(node.callee, "Effect", RUNS)) {
+          context.report({ node, message: RUN_AT_EDGE });
+        }
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "riker" },
   rules: {
     "no-wall-clock": noWallClock,
     "no-unyielded-effect": noUnyieldedEffect,
+    "no-detached-fiber": noDetachedFiber,
+    "no-raw-void": noRawVoid,
     "no-raw-timer": noRawTimer,
     "no-raw-clock": noRawClock,
     "no-raw-world": noRawWorld,

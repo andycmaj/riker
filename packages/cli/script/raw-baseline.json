@@ -28,6 +28,7 @@
   "packages/code-review-plannotator/src/guide.ts": {
     "no-raw-clock": 3,
     "no-raw-timer": 1,
+    "no-raw-void": 1,
     "no-raw-world": 6
   },
   "packages/core/src/adopt.ts": {
@@ -68,8 +69,7 @@
     "no-raw-clock": 3
   },
   "packages/core/src/engine.ts": {
-    "no-raw-clock": 6,
-    "no-raw-timer": 8
+    "no-raw-clock": 2
   },
   "packages/core/src/files.ts": {
     "no-raw-world": 1

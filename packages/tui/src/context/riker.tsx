@@ -42,6 +42,12 @@ import {
 } from "@riker/core/rail";
 import { lensSections, RailLens, withPrTasks } from "@riker/core/my-prs";
 import type { Store } from "@riker/core/store";
+import { Effect } from "effect";
+import {
+  Engine as EngineService,
+  runtimeOf,
+  type EngineRuntime,
+} from "@riker/core/engine-layer";
 import { NavHistory, type Place } from "@riker/core/nav-history";
 import { LinkTracker, motionOn, type Link } from "@riker/core/link-state";
 import { MotionContext } from "./motion";
@@ -62,6 +68,12 @@ export type ViewMode = (typeof ViewMode)[keyof typeof ViewMode];
 // riker.turns(id), riker.pendingAction(id).
 interface RikerContextValue extends ReadModel {
   engine: Engine;
+  // A desk call the owner's key made, run through the TUI's one runtime as
+  // the engine's work: idle waits for it and the runtime's dispose at exit
+  // interrupts it. Its rejection comes back as is.
+  run: <T>(work: () => Promise<T>) => Promise<T>;
+  // The same for work no one awaits: a rejection is logged.
+  spawn: (label: string, work: () => Promise<unknown> | null) => void;
   // The engine's store, for the few views that write through no desk move.
   store: Store;
   // The owner's moves: what the keys and the palette call.
@@ -178,9 +190,26 @@ const STILL_TICK_MS = 1000;
 const CONNECT_TIMEOUT_MS = 60_000;
 const NO_TIMEOUT = new Set(["advisor"]);
 
-export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
+export function RikerProvider(
+  props: ParentProps<{ engine: Engine; runtime?: EngineRuntime }>,
+) {
   const engine = props.engine;
   const store = engine.store;
+  // index.tsx builds the engine through its layer and hands that runtime
+  // down; a test's engine gets one over its own runner, disposed here.
+  const runtime = props.runtime ?? runtimeOf(engine);
+  if (!props.runtime) {
+    onCleanup(() => {
+      runtime.dispose().catch(() => undefined);
+    });
+  }
+  const run = <T,>(work: () => Promise<T>): Promise<T> =>
+    runtime.runPromise(EngineService.use((e) => e.track(work)));
+  const spawn = (label: string, work: () => Promise<unknown> | null) => {
+    runtime.runSync(
+      EngineService.use((e) => Effect.sync(() => e.spawn(label, work))),
+    );
+  };
   // One counter per table; a read subscribes to the ones it queries.
   const tableSignals = new Map<Table, [Accessor<number>, Setter<number>]>(
     TABLES.map((t) => [t, createSignal(0)]),
@@ -750,6 +779,8 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
       value={{
         ...reads,
         engine,
+        run,
+        spawn,
         store,
         desk: engine.desk,
         status,

@@ -147,6 +147,45 @@ describe("riker/no-unyielded-effect", () => {
 
 const inSrc = (i: number) => `packages/demo/src/case${i}.ts`;
 
+const RUN = "Effect.runPromise(Effect.sleep(1));";
+
+describe("riker/no-detached-fiber", () => {
+  test("flags forkDetach anywhere", () => {
+    const code = "const f = Effect.sleep(1).pipe(Effect.forkDetach);";
+    const call = "Effect.forkDetach(Effect.sleep(1));";
+    for (const [c, hits] of lint(
+      [code, call],
+      "no-detached-fiber",
+      IMPORTS,
+      (i) => `packages/tui/src/context/riker${i}.tsx`,
+    )) {
+      expect({ c, hits }).toEqual({ c, hits: 1 });
+    }
+  });
+
+  test("flags Effect.run* in src off the edges, not at one or in a test", () => {
+    const places = [
+      "packages/core/src/desk.ts",
+      "packages/core/src/engine-layer.ts",
+      "packages/tui/src/context/riker.tsx",
+      "packages/core/src/desk.test.ts",
+      "packages/demo/script/x.ts",
+    ];
+    const hits = lint(
+      places.map((_, i) => `${RUN} // ${i}`),
+      "no-detached-fiber",
+      IMPORTS,
+      (i) => places[i]!,
+    );
+    expect([...hits.values()]).toEqual([1, 0, 0, 0, 0]);
+  });
+
+  test("lint turns it on", () => {
+    const rc = readFileSync(join(ROOT, ".oxlintrc.json"), "utf8");
+    expect(rc).toContain('"riker/no-detached-fiber": "error"');
+  });
+});
+
 const RAW: Record<string, { flagged: string[]; allowed: string[] }> = {
   "no-raw-timer": {
     flagged: [
@@ -184,9 +223,22 @@ const RAW: Record<string, { flagged: string[]; allowed: string[] }> = {
     ],
     allowed: ["await mux().state();", "store.fetch(1);", "Bun.file(path);"],
   },
+  "no-raw-void": {
+    flagged: [
+      "void poll();",
+      "const tick = () => void poll();",
+      "function f() { return void poll(); }",
+      "void (async () => {})();",
+    ],
+    allowed: [
+      'runner.spawn("poll", () => poll());',
+      "const nothing = void 0;",
+      "type F = () => void;",
+    ],
+  },
 };
 
-describe("riker/no-raw-timer, no-raw-clock, no-raw-world", () => {
+describe("riker/no-raw-timer, no-raw-clock, no-raw-world, no-raw-void", () => {
   for (const [rule, { flagged, allowed }] of Object.entries(RAW)) {
     test(`${rule} flags a raw site in src`, () => {
       for (const [code, hits] of lint(flagged, rule, "", inSrc)) {
@@ -214,6 +266,16 @@ describe("riker/no-raw-timer, no-raw-clock, no-raw-world", () => {
       (i) => places[i]!,
     );
     expect([...hits.values()]).toEqual([0, 0, 0]);
+  });
+
+  test("a one-door module may drop its own process's promises", () => {
+    const hits = lint(
+      ["void proc.stdin.flush();"],
+      "no-raw-void",
+      "",
+      () => "packages/slack/src/claude-mcp.ts",
+    );
+    expect([...hits.values()]).toEqual([0]);
   });
 
   test("a one-door module may spawn", () => {

@@ -356,6 +356,11 @@ there every capability managers need (reads too):
   the reads above). Off unless you grant it. Deleting, moving, duplicating or
   restoring pages is never allowed; `notion-update-comment` may be added in
   `capabilities.tools["notion.write"]`.
+- `linear.read`: read Linear issues, their comments and documents
+  (`get_issue`, `list_issues`, `list_comments`, `get_document`), through
+  a Linear connector on server `claude_ai_Linear`. If your connector has
+  other names, set `capabilities.servers["linear.read"]` and
+  `capabilities.tools["linear.read"]`.
 
 So to let task agents make docs (an artifact linked to the task) and the
 Assistant read them:
@@ -530,10 +535,17 @@ nothing to install):
   `origin/main` when it is ahead of your `main`; lock files are left out,
   and a big change is reviewed in batches of related files (same commit,
   a test and its code, one naming what another defines), so every file's
-  diff is read. A review that just arrived offers it before any agent
-  starts (its task says so): running it makes the `pr:N` worktree first
-  (asking where the repo is when it is unmapped, as Start does), with no
-  agent. Its review opens on the pull request itself (`plannotator review
+  diff is read. Before the batches, the guide reads the tickets the
+  change is for, in one headless call on haiku. It finds them in the PR's
+  description, the branch name (`123-title`, `eng-42-title`) and the
+  task's links. It reads GitHub issues with `gh`, and Notion pages and
+  Linear issues only when `capabilities.grants.general` holds
+  `notion.read` or `linear.read`. What it copies out goes in every
+  batch's prompt. The guide names each ticket that it cannot read, and a
+  failed read never stops the review. A review that just arrived offers
+  it before any agent starts (its task says so): running it makes the
+  `pr:N` worktree first (asking where the repo is when it is unmapped, as
+  Start does), with no agent. Its review opens on the pull request itself (`plannotator review
   <PR URL>`, with the findings as comments), and Plannotator's Post to
   GitHub sends your review there (approve, comment or request changes, on
   the lines); nothing goes to the agent. Your own work's review opens on

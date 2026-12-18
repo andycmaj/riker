@@ -436,7 +436,12 @@ Tests live beside their package (`packages/<name>/test/`).
   opens over the Canvas and `.` reads it again (`ActionAnswerModal`); `pane` (the quiz) runs interactive claude in a split
   of the agent's window. `guide` saves its answer into Plannotator
   (`@riker/code-review-plannotator`; Riker's words for its turn are
-  `core/guide-turn.ts`). `.` opens the picker; the palette lists each one;
+  `core/guide-turn.ts`). Before its batches the guide reads the tickets
+  the change names (`core/tickets.ts`: PR description links, the branch
+  name, the task's Subjects) in one headless call with gh's reads and the
+  general role's connector reads, and adds them to every batch's prompt;
+  a ticket nothing grants is named as not read, and no read stops it.
+  `.` opens the picker; the palette lists each one;
   `actions.<name>.key` binds one at start, in the footer on the rows it
   applies to. What is offered (`actionsFor`, `whyNotOffered`) counts a
   worktree the task's repo can make; what runs (`whyNot`, and every

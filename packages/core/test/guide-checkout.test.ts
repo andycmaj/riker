@@ -459,6 +459,204 @@ describe("the guide on a PR asked of the owner reads the PR and what changed sin
   });
 });
 
+describe("the guide reads the tickets the change is for, beside the PR", () => {
+  const NOTION =
+    "https://www.notion.so/acme/Export-0123456789abcdef0123456789abcdef";
+  const TICKET = "## Export spec: Export under 5s for 10k rows";
+  let guideCalls: string[];
+  let readerCalls: { prompt: string; model?: string; allow?: string[] }[];
+
+  function asked(
+    over: { links?: string[]; branch?: string },
+    reader: () => BrainResult = () => ({
+      text: TICKET,
+      structured: null,
+      sessionId: null,
+      durationMs: 1,
+      isError: false,
+    }),
+  ) {
+    guideCalls = [];
+    readerCalls = [];
+    setBrain(async (req): Promise<BrainResult> => {
+      if (req.system?.includes("You read the tickets")) {
+        readerCalls.push({
+          prompt: req.prompt,
+          model: req.model,
+          allow: req.allow,
+        });
+        return reader();
+      }
+      guideCalls.push(req.prompt);
+      return {
+        text: `\`\`\`json\n${JSON.stringify(ANSWER)}\n\`\`\``,
+        structured: null,
+        sessionId: null,
+        durationMs: 1,
+        isError: false,
+      };
+    });
+    const engine = new Engine({
+      config: testConfig(),
+      plugins: [
+        {
+          name: "gh",
+          reviews: {
+            context: async () => ({
+              text: "PR words",
+              lastReviewed: null,
+              links: over.links ?? [],
+              ...(over.branch ? { branch: over.branch } : {}),
+              read: ["github:acme/api#12"],
+            }),
+          },
+        },
+      ],
+    });
+    const t = engine.desk.newTask("Review acme/api#40", Kind.coding);
+    store.updateTask(t.id, {
+      repo: "acme/api",
+      branch: "pr:40",
+      url: "https://github.com/acme/api/pull/40",
+    });
+    store.addEdge(
+      t.id,
+      EdgeKind.reviews,
+      "https://github.com/acme/api/pull/40",
+      "triage",
+    );
+    return { engine, task: store.getTask(t.id)! };
+  }
+
+  const grant = (general: string[]) =>
+    testConfig().update((c) => ({
+      ...c,
+      capabilities: { ...c.capabilities, grants: { general } },
+    }));
+
+  async function guide(engine: Engine, taskId: number) {
+    await engine.desk.prepareAction(taskId, "guide");
+    const started = engine.desk.runAction(taskId, "guide");
+    if ("error" in started) {
+      throw new Error(started.error);
+    }
+    await started.done;
+    return store
+      .turnsForTask(taskId)
+      .filter((t) => t.role === TurnRole.action)
+      .at(-1)!;
+  }
+
+  test("a granted Notion page in its description: read once, in every batch's prompt", async () => {
+    grant(["notion.read"]);
+    const { engine, task } = asked({ links: [NOTION] });
+    const turn = await guide(engine, task.id);
+    expect(readerCalls).toHaveLength(1);
+    expect(readerCalls[0]!.model).toBe("haiku");
+    expect(readerCalls[0]!.prompt).toContain(NOTION);
+    expect(readerCalls[0]!.allow).toContain(
+      "mcp__claude_ai_Notion__notion-fetch",
+    );
+    expect(readerCalls[0]!.allow!.some((r) => r.includes("create-pages"))).toBe(
+      false,
+    );
+    expect(guideCalls.length).toBeGreaterThan(0);
+    for (const prompt of guideCalls) {
+      expect(prompt).toContain("PR words");
+      expect(prompt).toContain(TICKET);
+    }
+    expect(turn.steps).toContain("tickets read");
+  });
+
+  test("its issue named in the branch and one the task links are read with gh, the closing one not again", async () => {
+    const { engine, task } = asked({ branch: "erin/77-export" });
+    store.addEdge(
+      task.id,
+      EdgeKind.refs,
+      "https://github.com/acme/api/issues/90",
+      "owner",
+    );
+    store.addEdge(
+      task.id,
+      EdgeKind.refs,
+      "https://github.com/acme/api/issues/12",
+      "owner",
+    );
+    await guide(engine, task.id);
+    expect(readerCalls).toHaveLength(1);
+    const prompt = readerCalls[0]!.prompt;
+    expect(prompt).toContain("https://github.com/acme/api/issues/77");
+    expect(prompt).toContain("https://github.com/acme/api/issues/90");
+    expect(prompt).not.toContain("issues/12");
+    expect(prompt).toContain("gh issue view");
+    expect(guideCalls[0]).toContain(TICKET);
+  });
+
+  test("a ticket no grant reads is named as not read, and nothing is asked", async () => {
+    grant([]);
+    const doc = "https://docs.google.com/document/d/abc";
+    const { engine, task } = asked({ links: [NOTION, doc] });
+    const turn = await guide(engine, task.id);
+    expect(readerCalls).toHaveLength(0);
+    expect(guideCalls[0]).toContain("Linked but not read");
+    expect(guideCalls[0]).toContain(`- ${NOTION}`);
+    expect(guideCalls[0]).toContain(`- ${doc}`);
+    expect(turn.steps).toContain(
+      "grant notion.read in capabilities.grants.general",
+    );
+  });
+
+  test("the reader failing never stops the review", async () => {
+    grant(["notion.read"]);
+    const { engine, task } = asked({ links: [NOTION] }, () => {
+      throw new Error("connector offline");
+    });
+    const turn = await guide(engine, task.id);
+    expect(readerCalls).toHaveLength(1);
+    expect(guideCalls.length).toBeGreaterThan(0);
+    expect(guideCalls[0]).toContain("PR words");
+    expect(guideCalls[0]).not.toContain(TICKET);
+    expect(turn.steps).toContain("tickets not read: connector offline");
+    expect(turn.status).toBe("done");
+  });
+
+  test("the owner's own work: its branch and its links, with no PR read", async () => {
+    grant(["linear.read"]);
+    asked({});
+    const engine = new Engine({ config: testConfig() });
+    const t = engine.desk.newTask("Speed up export", Kind.coding);
+    store.updateTask(t.id, {
+      repo: "acme/api",
+      branch: "andy/eng-42-export",
+      worktree: checkout,
+    });
+    store.addEdge(
+      t.id,
+      EdgeKind.refs,
+      "https://linear.app/acme/issue/ENG-7/spec",
+      "owner",
+    );
+    await guide(engine, t.id);
+    expect(readerCalls).toHaveLength(1);
+    expect(readerCalls[0]!.prompt).toContain("- ENG-42 (linear");
+    expect(readerCalls[0]!.prompt).toContain("a guess from a branch name");
+    expect(readerCalls[0]!.prompt).toContain(
+      "https://linear.app/acme/issue/ENG-7/spec",
+    );
+    expect(readerCalls[0]!.allow).toContain("mcp__claude_ai_Linear__get_issue");
+    expect(guideCalls[0]).toContain(TICKET);
+    expect(guideCalls[0]).not.toContain("PR words");
+  });
+
+  test("no ticket named: no reader call, the prompt as before", async () => {
+    const { engine, task } = asked({});
+    await guide(engine, task.id);
+    expect(readerCalls).toHaveLength(0);
+    expect(guideCalls[0]).not.toContain("ticket");
+    expect(guideCalls[0]).not.toContain("not read");
+  });
+});
+
 // What plannotator review --json prints, as 0.29.1 prints it (probed by
 // posting to its /api/feedback and /api/exit).
 const record = (decision: string, message: string) =>

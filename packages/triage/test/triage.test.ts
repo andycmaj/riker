@@ -11,6 +11,7 @@ import { PASS, TRIAGE_RULES, triage, type TriageRule } from "../src/triage";
 import { DocName, writeDoc } from "@riker/core/docs";
 import {
   AgentState,
+  Kind,
   SessionKind,
   TaskStatus,
   TurnRole,
@@ -153,6 +154,25 @@ describe("triage", () => {
     expect(task.agent_state).toBe(AgentState.queued);
     expect(task.repo).toBe("acme/api");
     expect(out.effects).toHaveLength(0);
+  });
+
+  test("a task that takes the thread during the model call gets the message", async () => {
+    let took = -1;
+    fakeBrain(() => {
+      took = store.createTask({
+        title: "Fix export",
+        kind: Kind.coding,
+        channel: "owner",
+      }).id;
+      store.addEdge(took, EdgeKind.follows, "github:acme/api#12", "you");
+      return verdict("coding", { repo: "acme/api" });
+    });
+    const out = await triage(store, ghComment(1, "@me the export drops"), {
+      seams: testSeams(),
+      config: config(),
+    });
+    expect(out.taskId).toBe(took);
+    expect(store.listTasks()).toHaveLength(1);
   });
 
   test("a GitHub thread attaches to its open task without a model call", async () => {

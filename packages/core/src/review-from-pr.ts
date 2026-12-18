@@ -83,19 +83,15 @@ export function reviewFromPr(
   if (had) {
     return { task: had, made: false, own };
   }
-  const holder = own ? null : store.holderOf(pr.key);
-  // Someone else's PR a task works on: the review takes it over, and that
-  // task keeps a link to it.
-  if (holder?.url && subjectKey(holder.url) === pr.key) {
-    return {
-      error: `${taskRef(holder.id)} works on ${name} as its own URL: unlink it there first`,
-    };
-  }
   const title = store.subject(pr.key)?.title ?? myTitle(store, pr.key);
-  const task = store.batch(() => {
-    if (holder) {
-      store.removeEdge(holder.id, EdgeKind.follows, pr.key);
-      store.addEdge(holder.id, EdgeKind.refs, pr.url, "owner");
+  return store.batch((): ReviewFromPr => {
+    // Someone else's PR a task works on: the review takes it over, and that
+    // task keeps a link to it.
+    const holder = own ? null : store.holderOf(pr.key);
+    if (holder?.url && subjectKey(holder.url) === pr.key) {
+      return {
+        error: `${taskRef(holder.id)} works on ${name} as its own URL: unlink it there first`,
+      };
     }
     const made = store.createTask({
       title: `Review ${name}${title ? `: ${title}` : ""}`.slice(0, 120),
@@ -117,12 +113,17 @@ export function reviewFromPr(
     if (own) {
       store.addSelfReview(made.id, pr.url, "owner");
     } else {
-      store.addEdge(made.id, EdgeKind.reviews, pr.url, "owner");
+      store.takeOver(
+        made.id,
+        EdgeKind.reviews,
+        pr.url,
+        holder?.id ?? null,
+        "owner",
+      );
     }
     holdForStart(store, made.id);
-    return made;
+    return { task: store.getTask(made.id) ?? made, made: true, own };
   });
-  return { task: store.getTask(task.id) ?? task, made: true, own };
 }
 
 function myTitle(store: Store, key: string): string | null {

@@ -11,7 +11,7 @@ import { TextBuffer } from "@opentui/core";
 import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
-import { type Store, taskRef } from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { frozenClock } from "@riker/core/test/support/clock";
 
 let store: Store;

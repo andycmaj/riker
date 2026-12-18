@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { NextStepAsker, nextSteps, YOURS_TO_CLOSE } from "../src/next-step";
-import { type Store, taskRef } from "../src/store";
+import type { Store } from "../src/store";
 import {
   AgentState,
   DigestBy,

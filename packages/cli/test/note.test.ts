@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb } from "@riker/core/db";
 import { paths } from "@riker/core/paths";
-import { makeStore, type Store } from "@riker/core/store";
+import { makeStore } from "@riker/core/store";
 
 const TOOLS = join(import.meta.dir, "../src/riker-tools.ts");
 

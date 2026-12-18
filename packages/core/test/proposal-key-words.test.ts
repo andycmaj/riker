@@ -8,7 +8,7 @@ import { DocName } from "../src/docs";
 import { Engine } from "../src/engine";
 import { onboardBrief } from "../src/onboard";
 import { propose, redraftProposals } from "../src/proposals";
-import { type Store, taskRef } from "../src/store";
+import type { Store } from "../src/store";
 import { Kind, ProposalSource } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { testSeams, useMux } from "./support/seams";

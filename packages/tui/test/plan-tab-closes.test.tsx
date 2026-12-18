@@ -15,7 +15,7 @@ import {
   STEPS_OPEN,
   writeStepFile,
 } from "@riker/core/plan";
-import { type Store, taskRef } from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { Kind } from "@riker/core/types";
 import { ProjectTab, setProjectTab } from "../src/components/plan-tab";
 import { pressKeys } from "./support/keys";

@@ -270,10 +270,13 @@ export function PlanTab(props: {
   const cursor = () => planCursor(props.projectId, props.reading.work.length);
 
   createEffect(
-    on(cursor, (i) =>
+    on(cursor, (i) => {
+      // Read now: the props come from a <Show> that can close before the
+      // timeout runs, and a read then throws outside any error boundary.
+      const id = stepId(props.projectId, i);
       // After layout, so the row has its place.
-      setTimeout(() => scroll?.scrollChildIntoView(stepId(props.projectId, i))),
-    ),
+      setTimeout(() => scroll?.scrollChildIntoView(id));
+    }),
   );
 
   const unplanned = () => props.reading.unplanned;

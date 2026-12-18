@@ -134,8 +134,9 @@ views read it, and making them async would buy nothing.
   `plan_versions` row it was drafted from) and undo (it refuses when the
   task changed since) already work this way. A task row's version does not
   guard a rule across rows: `addEdge`'s "a PR is held by one open task"
-  reads `holderOf()` over other tasks' edges, so it stays inside one
-  synchronous call until it gets a design of its own.
+  reads `holderOf()` over other tasks' edges. Triggers in the database
+  keep that rule for every writer, and a caller after an `await` names
+  the holder it saw (docs/pr-hold-design.md).
 - **The views.** The TUI reads through the read model inside Solid
   memos (`createMemo(() => reads.rail(...))` and about 30 more in
   `context/riker.tsx`), re-run synchronously when a tracked table's

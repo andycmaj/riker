@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { linkPr } from "@riker/core/feedback";
 import { prChip, prLine, prQueueWord } from "@riker/core/pr";
 import * as store from "@riker/core/store";
-import type { Tone } from "@riker/core/lanes";
+import { LANE_META, type Tone } from "@riker/core/lanes";
 import { Kind, type PrStatusRow } from "@riker/core/types";
 import { freshHome, prStatusOf } from "@riker/core/test/support/helpers";
 import { GithubGate, type GhRemaining } from "../src/gate";
@@ -542,7 +542,7 @@ describe("the merge status ladder, from GitHub's answer", () => {
     ReturnType<typeof check>[]?,
   ][] = [
     ["draft", { isDraft: true, reviewDecision: null }, "#219 draft", "muted"],
-    ["in review", {}, "#219 ● in review", "warning"],
+    ["in review", {}, "#219 ● in review", LANE_META.review.tone],
     [
       "changes requested",
       { reviewDecision: "CHANGES_REQUESTED" },

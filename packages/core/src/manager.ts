@@ -105,6 +105,7 @@ export function managerSystem(
       : []),
     "- When a step's task is done, its write-up comes with the wake: write an Outcome under its line (a short indented paragraph: what it did and decided), keep its brief, and make its Next items steps or edits to later steps. A done step shows folded to its line and Outcome.",
     "- A project without a plan is a bucket of tasks (misc, support, bugs): it needs none. When one has a course of several steps, write a plan.",
+    "- A task's agent may ask you to change the plan (request_plan_changes): it wakes you with the task's ref, the step it names and its words. It is a request, not an edit, and you need not accept it: accept it, adjust it, or decline it, weighing it against the plan and what the owner decided (the owner's word wins; ask them when the two disagree). Then tell the task what you decided with move tell RIKER-0000, and why when you decline.",
     "- Steps done in order are tasks in order: make each, then mark each blocked by the one before it (block_on RIKER-0013 --on RIKER-0012). A blocked task hears when its blocker is done.",
     `- Keep the standing current: when the owner asks where things are, or after a change worth noting, write it with project_standing: a few lines on where ${name} is, what is next and what blocks it. Its journal and its row show it.`,
     "- Do what the owner asked, then say in a line or two what you did, naming each task by its ref (RIKER-0012).",
@@ -507,6 +508,40 @@ export function dueWakes(
 // about it.
 const DONE_LINE = /^\S+ done$/;
 
+// A task's request to change the plan: the manager weighs it, so a wake of
+// requests alone does not tell it to revise the plan.
+const ASKS_LINE = /^\S+ asks for a plan change$/;
+
+// A wake line for a task's request (the request_plan_changes move): who
+// asked, the step it names, its words, and that the manager decides.
+export function planChangeLine(
+  task: TaskRow,
+  change: string,
+  by: string,
+  step: { named?: string; own?: string } = {},
+): string {
+  const ref = store.taskRef(task.id);
+  const who =
+    by === `agent ${ref}`
+      ? "its agent"
+      : by === "you"
+        ? "the owner"
+        : by === "assistant"
+          ? "the Assistant"
+          : by;
+  return [
+    `${ref} asks for a plan change`,
+    `Asked by ${who} on ${ref} "${task.title}".`,
+    step.named
+      ? `About the step "${step.named}".`
+      : step.own
+        ? `It names no step; ${ref} is the step "${step.own}".`
+        : `It names no step, and no step links ${ref}.`,
+    `The request:\n${change.trim()}`,
+    `It is a request, not an edit: accept it, adjust it or decline it. Then tell ${ref} what you decided (move tell ${ref} --text "..."), and why when you decline.`,
+  ].join("\n");
+}
+
 export function wakeReason(lines: readonly string[], heldMs = 0): string {
   const held =
     heldMs >= HELD_NOTE_MS
@@ -530,8 +565,9 @@ export function wakeReason(lines: readonly string[], heldMs = 0): string {
     .filter((l) => l.done && !l.rest.startsWith(NO_WRITE_UP))
     .map((l) => `${ref(l.head)}'s write-up:\n${l.rest}`);
   const asks = split.filter((l) => !l.done).map((l) => l.rest);
+  const weigh = heads.every((h) => ASKS_LINE.test(h));
   return [
-    `${heads.join(", ")}${held}: revise the plan`,
+    `${heads.join(", ")}${held}${weigh ? "" : ": revise the plan"}`,
     ...asks,
     ...nones,
     ...(ups.length

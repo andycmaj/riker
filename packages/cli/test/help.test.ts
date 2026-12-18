@@ -156,8 +156,9 @@ describe("help pages", () => {
 
   test("move alone lists every move with the first sentence of its help", () => {
     const text = renderHelp(pageOf("move", findCommand("move")));
+    const width = Math.max(...Object.keys(MOVES).map((verb) => verb.length));
     for (const [verb, spec] of Object.entries(MOVES)) {
-      expect(text).toContain(`  ${verb.padEnd(16)}  ${moveSummary(spec)}`);
+      expect(text).toContain(`  ${verb.padEnd(width)}  ${moveSummary(spec)}`);
     }
   });
 });

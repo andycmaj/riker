@@ -575,7 +575,10 @@ Tests live beside their package (`packages/<name>/test/`).
   a manager mid-turn or waiting for a slot gets no second, its events
   held in kv until that turn ends and the reason saying how long; and
   one the manager made itself (its asker in the event's detail) wakes
-  nothing. A done task whose agent never called done waits, up to
+  nothing. A task's agent asks it for a plan change with
+  `request_plan_changes` (`desk.requestPlanChange`): a queued wake naming
+  the task, its step and its words, which the manager may accept, adjust
+  or decline; the move never writes the plan. A done task whose agent never called done waits, up to
   `WRITE_UP_WAIT_MS`, for the watcher's say on the session its close
   ended (`noteWatched` in `core/digests.ts`: a digest, or why none), so
   the wake carries the write-up or says why there is none; a session

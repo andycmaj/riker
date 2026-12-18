@@ -1482,6 +1482,38 @@ export const MOVES: Record<string, MoveSpec> = {
       return `${project.name}'s plan is version ${n}'s text again (version ${put.version.n})`;
     },
   },
+  request_plan_changes: {
+    help: "Ask your project's manager to change its plan: a step is wrong, missing, or should be split. It wakes the manager with your task's ref and your words; the manager may accept, adjust or decline it, and tells your task what it decided. It never changes the plan itself. Fails when the task's project has no plan or no manager",
+    example:
+      'RIKER-0012 "split Poll issues: the webhook half needs its own PR" --step "Poll issues"',
+    task: true,
+    positional: "change",
+    args: {
+      change: {
+        help: "the change you ask for, and why",
+        required: true,
+      },
+      file: {
+        help: "or read the change from a file (- for stdin)",
+        fileInto: "change",
+      },
+      step: {
+        help: "the plan step it is about (its text, or how it begins); leave it out for a step the plan lacks",
+      },
+    },
+    run(desk, task, args, by) {
+      const asked = desk.requestPlanChange(
+        task!.id,
+        args.change,
+        by,
+        args.step,
+      );
+      if (!asked.ok) {
+        throw new MoveError(asked.why);
+      }
+      return `asked ${asked.project.name}'s manager (${ref(asked.manager)}); the plan is unchanged until it decides. Its answer comes to ${ref(task)}'s chat`;
+    },
+  },
   manager: {
     help: "Make a task its project's manager: an overview or overseer task becomes the agent the owner talks to on the project's row, its chat kept. Not while its agent runs",
     example: "RIKER-0012",
@@ -1650,7 +1682,8 @@ export const MOVES: Record<string, MoveSpec> = {
 
 // What a task's own agent may ask for: new tasks and projects, small edits
 // (and links, follow-ups) to its own task and to tasks it made (new --from
-// its task), docs on a project, and notes on any task for its agent.
+// its task), docs on a project, notes on any task for its agent, and a
+// change to its project's plan, asked of the manager, who decides.
 // Starting, stopping and closing work, schedules, archiving a project and
 // writing its plan stay the owner's, the Assistant's and its manager's.
 export const AGENT_MOVES: ReadonlySet<string> = new Set([
@@ -1671,6 +1704,7 @@ export const AGENT_MOVES: ReadonlySet<string> = new Set([
   "note",
   "unnote",
   "review_closed",
+  "request_plan_changes",
 ]);
 
 // Moves an agent may make only on its own task: a chat agent rewriting its
@@ -1721,6 +1755,8 @@ export const MANAGER_DENIED: ReadonlySet<string> = new Set([
   "manager",
   // A manager must not turn on its own autonomy.
   "auto",
+  // A task's request to the manager; the manager writes the plan itself.
+  "request_plan_changes",
 ]);
 
 // Why a manager may not make this move, or null. A move that names a
@@ -1736,6 +1772,9 @@ function managerRefuses(
   const project = store.getProject(manager.project_id ?? 0);
   if (!project) {
     return "this manager's project is gone";
+  }
+  if (verb === "request_plan_changes") {
+    return "you write the plan yourself: move plan";
   }
   if (MANAGER_DENIED.has(verb)) {
     return `${verb} is the owner's move: ask them to make it in Home`;

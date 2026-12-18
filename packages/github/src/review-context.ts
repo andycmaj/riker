@@ -1,9 +1,11 @@
 // What the guide reads beside a PR's diff when the owner was asked to review
 // it (core's ReviewSource): the PR's words, the issues it closes, the review
 // threads already open, and the commit the owner last reviewed. One GraphQL
-// read, only when the owner runs the guide.
+// read, only when the owner runs the guide. Links outside GitHub and the
+// head branch go back as data: core reads the tickets among them.
 
 import type { PrRef } from "@riker/core/pr";
+import { subjectKey } from "@riker/core/subjects";
 import type { PrHead, ReviewContext, ReviewSource } from "@riker/core/plugins";
 
 export interface ReviewContextData {
@@ -12,6 +14,8 @@ export interface ReviewContextData {
     pullRequest: {
       title: string;
       body: string;
+      // Left out by sources that do not know it (the sim).
+      headRefName?: string;
       author: { login: string } | null;
       closingIssuesReferences: {
         nodes: {
@@ -48,7 +52,7 @@ const QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   viewer { login }
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
-      title body author { login }
+      title body headRefName author { login }
       closingIssuesReferences(first: 10) { nodes { number title body repository { nameWithOwner } } }
       reviews(last: 50) { nodes { author { login } state submittedAt commit { oid } } }
       reviewThreads(first: 50) { nodes { isResolved isOutdated path line
@@ -89,8 +93,8 @@ const cut = (text: string, max: number) => {
 };
 const who = (a: { login: string } | null) => a?.login ?? "ghost";
 
-// Links in the body that are not GitHub's (Notion, Linear, Jira, docs): the
-// guide cannot read them, so it says which it did not.
+// Links in the body that are not GitHub's (Notion, Linear, Jira, docs): this
+// read does not follow them.
 function outsideLinks(body: string): string[] {
   const urls = body.match(/https?:\/\/[^\s)>\]]+/g) ?? [];
   return [
@@ -133,13 +137,6 @@ export function readReviewContext(
       ),
     );
   }
-  const outside = outsideLinks(node.body);
-  if (outside.length) {
-    lines.push(
-      "Linked from the description but not read (outside GitHub; nothing grants reading them here):",
-      ...outside.map((u) => `- ${u}`),
-    );
-  }
   const threads = node.reviewThreads.nodes.filter(
     (t) => t.comments.nodes.length,
   );
@@ -168,7 +165,18 @@ export function readReviewContext(
       `Reviews so far: ${verdicts.map((r) => `${who(r.author)} ${r.state.toLowerCase().replace("_", " ")}`).join(", ")}`,
     );
   }
-  return { text: lines.join("\n"), lastReviewed };
+  return {
+    text: lines.join("\n"),
+    lastReviewed,
+    ...(node.headRefName ? { branch: node.headRefName } : {}),
+    links: outsideLinks(node.body),
+    read: issues.flatMap((i) => {
+      const key = subjectKey(
+        `https://github.com/${i.repository.nameWithOwner}/issues/${i.number}`,
+      );
+      return key ? [key] : [];
+    }),
+  };
 }
 
 export type GraphqlRun = (

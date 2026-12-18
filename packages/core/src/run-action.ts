@@ -43,6 +43,7 @@ import { reviewedPr, type PrRef } from "./pr";
 import { contains, syncPrHead, type HeadInput, type HeadSync } from "./pr-head";
 import type { ReviewContext, ReviewSource } from "./plugins";
 import { toolsEnv, toolsRules, TOOLS_NAME } from "./self";
+import { ticketContext } from "./tickets";
 import * as store from "./store";
 import {
   ActionOutput,
@@ -466,7 +467,7 @@ async function run(
     if (shape.plan) {
       const fresh = await freshen(task, spec, shape, shape.plan, steps, turn);
       stopIfCancelled(shape.signal);
-      const { plan, context } = await reviewScope(
+      const { plan, context, read } = await reviewScope(
         task,
         spec,
         shape,
@@ -474,6 +475,19 @@ async function run(
         steps,
         turn,
       );
+      stopIfCancelled(shape.signal);
+      const tickets = await ticketContext({
+        config,
+        task,
+        read,
+        pr: shape.review?.pr ?? null,
+        cwd: shape.cwd,
+        signal: shape.signal,
+        say: (line) => {
+          steps.push(line);
+          store.updateTurn(turn.id, { steps: JSON.stringify(steps) });
+        },
+      });
       stopIfCancelled(shape.signal);
       return await runGuide(
         config,
@@ -485,7 +499,7 @@ async function run(
         plan,
         steps,
         timing,
-        context,
+        [context, tickets].filter(Boolean).join("\n\n") || undefined,
         fresh.synced,
       );
     }
@@ -615,7 +629,11 @@ async function reviewScope(
   plan: { patch: Patch; batches: BatchPlan },
   steps: string[],
   turn: TurnRow,
-): Promise<{ plan: { patch: Patch; batches: BatchPlan }; context?: string }> {
+): Promise<{
+  plan: { patch: Patch; batches: BatchPlan };
+  context?: string;
+  read?: ReviewContext;
+}> {
   const review = shape.review;
   if (!review) {
     return { plan };
@@ -638,7 +656,7 @@ async function reviewScope(
   say("pull request context read");
   const since = read.lastReviewed;
   if (review.whole || !since) {
-    return { plan, context: read.text };
+    return { plan, context: read.text, read };
   }
   const cwd = task.worktree ?? shape.cwd;
   const delta = patchFor(cwd, since);
@@ -646,7 +664,7 @@ async function reviewScope(
   const nothingNew = "error" in delta && delta.error.startsWith("no change");
   if (!nothingNew && ("error" in delta || delta.mergeBase !== since)) {
     say(`whole PR: your last review (${short}) is not under its head now`);
-    return { plan, context: read.text };
+    return { plan, context: read.text, read };
   }
   const next =
     "error" in delta
@@ -657,11 +675,12 @@ async function reviewScope(
         };
   if (!next || next.batches.batches.length === 0) {
     say(`whole PR: nothing to review since your last review (${short})`);
-    return { plan, context: read.text };
+    return { plan, context: read.text, read };
   }
   say(`since your last review (${short}): ${next.batches.all.length} files`);
   return {
     plan: next,
+    read,
     context: `${read.text}\n\nThis review covers only the commits since the owner's last review (${short}); their earlier comments are already on the pull request.`,
   };
 }

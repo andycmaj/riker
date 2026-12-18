@@ -94,6 +94,13 @@ export const CAPABILITIES: Record<string, CapabilitySpec> = {
     writes: [...NOTION_WRITES, "notion-update-comment"],
     about: "make and edit Notion pages and comment on them (and read them)",
   },
+  // Linear's own MCP server's names; a connector that names them otherwise
+  // takes capabilities.servers and capabilities.tools overrides.
+  "linear.read": {
+    server: "claude_ai_Linear",
+    tools: ["get_issue", "list_issues", "list_comments", "get_document"],
+    about: "read Linear issues, their comments and documents",
+  },
 };
 
 const DOCS_SERVER = "claude_ai_Claude_Docs";

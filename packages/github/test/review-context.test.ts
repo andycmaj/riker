@@ -91,6 +91,14 @@ function data(
 }
 
 describe("what the guide reads beside a PR asked of you", () => {
+  test("the head branch, when the read has it", () => {
+    const read = readReviewContext(
+      pr,
+      data({ headRefName: "erin/eng-42-export" }),
+    );
+    expect(read.branch).toBe("erin/eng-42-export");
+  });
+
   test("its words, the issues it closes, the threads on it, and where you last reviewed", () => {
     const read = readReviewContext(pr, data());
     // Your last submitted review, a comment-only one too; never a pending one.
@@ -100,9 +108,12 @@ describe("what the guide reads beside a PR asked of you", () => {
     expect(read.text).toContain(
       "- acme/api#12 Export is slow\nTakes 40s on big accounts.",
     );
-    expect(read.text).toContain("not read (outside GitHub");
-    expect(read.text).toContain("- https://www.notion.so/acme/Export-123");
-    expect(read.text).not.toContain("- https://github.com/acme/api/issues/9");
+    // Links outside GitHub, its branch and the issues it already holds go
+    // back as data, for core to read the tickets among them.
+    expect(read.links).toEqual(["https://www.notion.so/acme/Export-123"]);
+    expect(read.read).toEqual(["github:acme/api#12"]);
+    expect(read.branch).toBeUndefined();
+    expect(read.text).not.toContain("not read");
     expect(read.text).toContain(
       "- src/export.ts:42 (open)\n  carol: Stream this instead?\n  erin: Done.",
     );

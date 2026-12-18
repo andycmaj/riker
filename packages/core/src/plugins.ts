@@ -157,6 +157,13 @@ export type MoveGuard = (
 export interface ReviewContext {
   text: string;
   lastReviewed: string | null;
+  // The PR's head branch, whose name can carry a ticket's id.
+  branch?: string;
+  // Links in its description that `text` does not hold the words of: the
+  // guide reads the tickets among them (core/tickets.ts) and names the rest.
+  links?: string[];
+  // Subject keys of what `text` already holds (the issues it closes).
+  read?: string[];
 }
 
 // Where a PR's head is now: its commit and the branch it is on.

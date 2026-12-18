@@ -39,6 +39,16 @@ test("a guide in batches shows its stage on the rail and the Canvas", async () =
   const held = () => new Promise<void>((r) => waiting.push(r));
   const letGo = () => waiting.splice(0).forEach((r) => r());
   setBrain(async (call): Promise<BrainResult> => {
+    // The issue the task came from is read before the batches, unheld.
+    if (call.system?.includes("You read the tickets")) {
+      return {
+        text: "## The issue: CSV import fails on a BOM",
+        structured: null,
+        sessionId: null,
+        durationMs: 1,
+        isError: false,
+      };
+    }
     await held();
     const job = /job: (.*)$/m.exec(call.prompt)![1]!;
     const text = job.startsWith("notes")

@@ -341,12 +341,6 @@ export function prsByTask(): {
       chip: one?.status ?? null,
       rows,
       ...(review ? { review } : {}),
-      onPr: work.length > 0 || review !== undefined,
-      livePr: [...work, ...(review ? [review] : [])].some(
-        (pr) =>
-          pr.status?.state !== PrState.merged &&
-          pr.status?.state !== PrState.closed,
-      ),
     });
     const state =
       work.length > 0

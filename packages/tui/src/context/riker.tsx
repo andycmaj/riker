@@ -40,7 +40,7 @@ import {
   type RailItem,
   type RailSection,
 } from "@riker/core/rail";
-import { lensSections, RailLens, withPrTasks } from "@riker/core/my-prs";
+import { lensSections, RailLens } from "@riker/core/my-prs";
 import { onChange } from "@riker/core/store";
 import { NavHistory, type Place } from "@riker/core/nav-history";
 import { LinkTracker, motionOn, type Link } from "@riker/core/link-state";
@@ -90,9 +90,8 @@ interface RikerContextValue extends ReadModel {
   items: Accessor<RailItem[]>;
   // What the rail shows: in the tasks lens, the status filter applied and
   // folded projects' tasks left out (Code Reviews too); in the reviews
-  // lens, Code Reviews; in the PR lens, the owner's open PRs by repo. Both
-  // lenses then list the other tasks on a PR (withPrTasks). The cursor and
-  // the walk move over these.
+  // lens, Code Reviews alone; in the PR lens, the owner's open PRs by repo.
+  // The cursor and the walk move over these.
   shownRail: Accessor<RailSection[]>;
   shownItems: Accessor<RailItem[]>;
   // The selected task's key (`t<id>`, never a copy's row key): what the
@@ -343,9 +342,6 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
   const reviewCount = createMemo(() =>
     reviewRail().reduce((n, s) => n + s.count, 0),
   );
-  // The reviews lens as shown: the reviews, then the other tasks on a PR
-  // still open.
-  const reviewLens = createMemo(() => withPrTasks(reviewRail(), rail(), true));
   const startedTasks = createMemo(() =>
     startedRail(taskRail(), startedOnly() ? reads.startedTasks() : null),
   );
@@ -358,16 +354,15 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
   const prLens = createMemo((): RailSection[] =>
     lens() === RailLens.prs ? reads.prLens() : [],
   );
-  // Its PR rows only: the tasks on a PR under them are rail rows.
   const lensItems = createMemo(() => flattenRail(prLens()));
   // Every row the cursor can stand on, the ones an opened +N row shows
   // too: items() holds only the +N row, not what it opened.
   const rows = createMemo(() => flattenRail(expandRail(rail(), expanded())));
   const shownRail = createMemo(() =>
     lens() === RailLens.prs
-      ? expandRail(withPrTasks(prLens(), rail()), expanded())
+      ? prLens()
       : lens() === RailLens.reviews
-        ? expandRail(reviewLens(), expanded())
+        ? expandRail(reviewRail(), expanded())
         : foldRail(expandRail(filtered(), expanded()), folded()),
   );
   const shownItems = createMemo(() => flattenRail(shownRail()));
@@ -463,7 +458,7 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
     // Review gone to from the tasks, or a task from the reviews.
     const base = baseKey(key);
     const lensRail = (l: RailLens) =>
-      l === RailLens.reviews ? reviewLens() : taskRail();
+      l === RailLens.reviews ? reviewRail() : taskRail();
     const lists = (l: RailLens) =>
       flattenRail(lensRail(l)).some((i) => baseKey(i.key) === base);
     if (item?.type === "task" && lens() !== RailLens.prs && !lists(lens())) {

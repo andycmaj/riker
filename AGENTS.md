@@ -239,11 +239,7 @@ Tests live beside their package (`packages/<name>/test/`).
   the task's); any other is a `pr` row (`m/<PR key>`). Enter goes back to
   the tasks on the task's PR row, or offers a coding task on the PR
   (`desk.taskForPr`); `o,p` shows it in ghdash on the Canvas either way
-  (a PR no task has gets its own, `lensDashId`). Under its repos, and
-  under Code Reviews in `f,r`, `withPrTasks` lists every other task on
-  the rail that works on or reviews a PR (`RailPrs.onPr`) as Tasks on
-  PRs: its own row and nested rows, once; `f,r` only while one of those
-  PRs is not merged or closed (`RailPrs.livePr`). Another lens is one more
+  (a PR no task has gets its own, `lensDashId`). Another lens is one more
   `RailLens`: `f,r` is Code Reviews (`lensSections`), which the tasks
   lens leaves out, its filter bar counting them; going to a task the
   lens leaves out switches lens.

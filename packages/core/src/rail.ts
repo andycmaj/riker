@@ -114,12 +114,6 @@ export interface RailPrs {
   rows: RailPr[];
   // The PR it reviews, when it has one: a Code Review task wears it.
   review?: RailPr;
-  // It works on or reviews one not merged or closed, not only links it:
-  // the PR and review lenses list it.
-  onPr: boolean;
-  // One of those PRs is not merged or closed: the reviews lens lists only
-  // these.
-  livePr: boolean;
 }
 
 // A project as the rail shows it: what is open in it and what is running.
@@ -208,9 +202,6 @@ export const Section = {
   later: "later",
   // The PR lens: one heading per repo, its title the repo's name.
   mine: "mine",
-  // Under the PR and review lenses: the tasks on a PR the lens does not
-  // list already (prTaskSection).
-  onPrs: "onPrs",
 } as const;
 export type Section = (typeof Section)[keyof typeof Section];
 
@@ -223,19 +214,11 @@ export const SECTION_TITLES: Record<Section, string> = {
   reviews: "Code Reviews",
   later: "For later",
   mine: "My open PRs",
-  onPrs: "Tasks on PRs",
 };
 
 // The walk visits these in order; For later is never offered by Next, nor is
 // a project row.
-export const WALKED: Section[] = [
-  "due",
-  "wins",
-  "system",
-  "tasks",
-  "reviews",
-  "onPrs",
-];
+export const WALKED: Section[] = ["due", "wins", "system", "tasks", "reviews"];
 
 // A tag a row wears beside its mark: pinned as today's Win.
 export const Tag = { win: "win" } as const;
@@ -290,10 +273,6 @@ export type RailItem =
       // A row of the PR lens for a PR this task has (key
       // `t<id>@mine/<PR key>`, `pr` set too, so the PR's keys reach it).
       mine?: RailMinePr;
-      // The task works on or reviews a PR (RailPrs.onPr), one not merged
-      // or closed (RailPrs.livePr).
-      onPr?: boolean;
-      livePr?: boolean;
     }
   | ({ type: "project"; key: string; at: string } & RailProject)
   // A row of the PR lens for a PR no open task has (key `m/<PR key>`).
@@ -527,7 +506,6 @@ export function buildRail(input: RailInput): RailSection[] {
     reviews: [],
     later: [],
     mine: [],
-    onPrs: [],
   };
 
   if (input.home) {
@@ -592,8 +570,6 @@ export function buildRail(input: RailInput): RailSection[] {
       copy: false,
       tags: [],
       prStatus: input.prs?.get(task.id)?.chip ?? null,
-      ...(input.prs?.get(task.id)?.onPr ? { onPr: true } : {}),
-      ...(input.prs?.get(task.id)?.livePr ? { livePr: true } : {}),
       ...(lane === Lane.feedback
         ? { feedback: input.feedback?.get(task.id) }
         : {}),

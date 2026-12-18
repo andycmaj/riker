@@ -5,24 +5,13 @@ import {
   buildPrLens,
   lensKey,
   lensPrs,
-  lensSections,
   lensWords,
   myOpenPrs,
-  RailLens,
   setMyOpenPrs,
-  withPrTasks,
   type MyPr,
 } from "../src/my-prs";
-import { prsByTask } from "../src/pr";
 import { setMux } from "../src/mux";
-import {
-  baseKey,
-  buildRail,
-  Section,
-  type RailItem,
-  type RailMinePr,
-  type RailSection,
-} from "../src/rail";
+import { baseKey, Section, type RailMinePr } from "../src/rail";
 import * as store from "../src/store";
 import {
   Kind,
@@ -241,136 +230,5 @@ describe("a task made from a PR in the lens", () => {
     }
     expect(desk.taskForPr(mine("acme/shared", 1)).project_id).toBeNull();
     expect(desk.taskForPr(mine("acme/solo", 2)).project_id).toBeNull();
-  });
-});
-
-describe("tasks on a PR under the PR and reviews lenses", () => {
-  // A works on one of the owner's open PRs, B on a PR not in that list
-  // (and is a Win today), C reviews one, D only links one, E has none.
-  function day() {
-    const task = (title: string, kind: Kind = Kind.coding) =>
-      store.createTask({ title, kind, channel: "owner" });
-    const a = task("a");
-    const b = task("b");
-    const c = task("c");
-    const d = task("d", Kind.task);
-    task("e", Kind.task);
-    const web = mine("acme/web", 9);
-    store.addEdge(a.id, EdgeKind.worksOn, web.key, "riker");
-    store.addEdge(b.id, EdgeKind.worksOn, "github:acme/api#5", "riker");
-    store.addEdge(c.id, EdgeKind.reviews, "github:other/x#2", "riker");
-    store.addEdge(d.id, EdgeKind.refs, "github:acme/api#6", "you");
-    setMyOpenPrs([web], at(0));
-    const rail = buildRail({
-      tasks: store.listTasks(),
-      pendingActions: new Set(),
-      reviews: store.tasksFromReviewRequests(),
-      lastHeard: new Map(),
-      now: new Date(at(1)),
-      prs: prsByTask().prs,
-      wins: [b.id],
-    });
-    return { a, b, c, d, rail };
-  }
-  const keys = (s: RailSection | undefined) =>
-    (s?.items ?? []).map((i: RailItem) => i.key);
-
-  test("the PR lens lists, after its repos, the tasks on a PR it does not", () => {
-    const { a, b, c, rail } = day();
-    const sections = withPrTasks(buildPrLens(lensPrs()), rail);
-    expect(sections.map((s) => s.section)).toEqual([
-      Section.mine,
-      Section.onPrs,
-    ]);
-    expect(keys(sections[0])).toEqual([`t${a.id}@mine/github:acme/web#9`]);
-    // Each task once, at its own row with its PR under it; a Code Review
-    // wears its PR on its own row.
-    const onPrs = sections[1]!;
-    expect(keys(onPrs)).toEqual([
-      `t${b.id}`,
-      `t${b.id}/github:acme/api#5`,
-      `t${c.id}`,
-    ]);
-    expect(onPrs.count).toBe(2);
-  });
-
-  test("the reviews lens lists, after its reviews, the tasks working on a PR", () => {
-    const { a, b, c, rail } = day();
-    const sections = withPrTasks(lensSections(rail, RailLens.reviews), rail);
-    expect(sections.map((s) => s.section)).toEqual([
-      Section.reviews,
-      Section.onPrs,
-    ]);
-    expect(keys(sections[0])).toEqual([`t${c.id}`]);
-    expect(keys(sections[1]).sort()).toEqual(
-      [
-        `t${a.id}`,
-        `t${a.id}/github:acme/web#9`,
-        `t${b.id}`,
-        `t${b.id}/github:acme/api#5`,
-      ].sort(),
-    );
-  });
-
-  test("the reviews lens leaves out a task whose PRs all merged or closed", () => {
-    store.setPrStatus(status(mine("acme/web", 9), { state: PrState.merged }));
-    store.setPrStatus(status(mine("acme/api", 5), { state: PrState.closed }));
-    const { rail } = day();
-    const reviews = withPrTasks(
-      lensSections(rail, RailLens.reviews),
-      rail,
-      true,
-    );
-    expect(reviews.map((s) => s.section)).toEqual([Section.reviews]);
-  });
-
-  test("the PR lens still lists a task whose PRs merged or closed", () => {
-    store.setPrStatus(status(mine("acme/api", 5), { state: PrState.closed }));
-    const { b, rail } = day();
-    const onPrs = withPrTasks(buildPrLens(lensPrs()), rail).find(
-      (s) => s.section === Section.onPrs,
-    );
-    expect(keys(onPrs)).toContain(`t${b.id}`);
-  });
-
-  test("the reviews lens keeps a task while one of its PRs is open", () => {
-    store.setPrStatus(status(mine("acme/api", 5), { state: PrState.closed }));
-    const { b } = day();
-    store.addEdge(b.id, EdgeKind.worksOn, "github:acme/api#7", "riker");
-    store.setPrStatus(status(mine("acme/api", 7), { state: PrState.draft }));
-    const again = buildRail({
-      tasks: store.listTasks(),
-      pendingActions: new Set(),
-      reviews: store.tasksFromReviewRequests(),
-      lastHeard: new Map(),
-      now: new Date(at(1)),
-      prs: prsByTask().prs,
-    });
-    const onPrs = withPrTasks(
-      lensSections(again, RailLens.reviews),
-      again,
-      true,
-    ).find((s) => s.section === Section.onPrs);
-    expect(keys(onPrs)).toContain(`t${b.id}`);
-  });
-
-  test("adds nothing when every task on a PR is listed already", () => {
-    const web = mine("acme/web", 1);
-    const t = store.createTask({
-      title: "web",
-      kind: Kind.coding,
-      channel: "owner",
-    });
-    store.addEdge(t.id, EdgeKind.worksOn, web.key, "riker");
-    setMyOpenPrs([web], at(0));
-    const rail = buildRail({
-      tasks: store.listTasks(),
-      pendingActions: new Set(),
-      lastHeard: new Map(),
-      now: new Date(at(1)),
-      prs: prsByTask().prs,
-    });
-    const prs = buildPrLens(lensPrs());
-    expect(withPrTasks(prs, rail)).toEqual(prs);
   });
 });

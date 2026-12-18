@@ -156,19 +156,14 @@ test("o,p on a PR a task has opens that PR", async () => {
   expect(await dash()).toBe("https://github.com/northwind/ledger/pull/219");
 });
 
-test("the PR lens lists, under its repos, the other tasks on a PR", async () => {
+test("the PR lens lists only the owner's PRs, not the other tasks on a PR", async () => {
   const { rail, press } = await demo();
   await press("f,p");
   const lens = rail();
   expect(lens).toContain("My open PRs 4 in 3 repos");
-  expect(lens).toContain("Tasks on PRs (2)");
-  const under = lens.slice(lens.indexOf("Tasks on PRs"));
+  expect(lens).not.toContain("Tasks on PRs");
   // The pydantic bump works on ledger#215, not one of the owner's open
   // PRs; the Code Review reviews web#88.
-  expect(under).toContain("Bump pydantic to 2.9");
-  expect(under).toContain("ledger#215");
-  expect(under).toContain("web#88: Add dark mode");
-  // RIKER-0006 and RIKER-0012 are rows of their PRs already.
-  expect(under).not.toContain("CSV import");
-  expect(under).not.toContain("Retry webhook");
+  expect(lens).not.toContain("Bump pydantic to 2.9");
+  expect(lens).not.toContain("web#88");
 });

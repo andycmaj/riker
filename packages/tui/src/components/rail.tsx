@@ -591,10 +591,8 @@ function LensBar(props: { title: string; count: string; hint: string }) {
 function PrLensBar() {
   const riker = useRiker();
   const key = useKeyFor();
-  const mine = () =>
-    riker.shownRail().filter((s) => s.section === Section.mine);
-  const count = () => mine().reduce((n, s) => n + s.items.length, 0);
-  const repos = () => mine().length;
+  const count = () => riker.shownRail().reduce((n, s) => n + s.items.length, 0);
+  const repos = () => riker.shownRail().length;
   return (
     <LensBar
       title={SECTION_TITLES[Section.mine]}

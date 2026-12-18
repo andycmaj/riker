@@ -106,7 +106,7 @@ test("t,c on a PR no task has makes a review with no source", async () => {
   expect(rail()).toContain("Code Reviews (2)");
 });
 
-test("going to a Code Review from the tasks brings the reviews lens, and back from a task it does not list", async () => {
+test("going to a Code Review from the tasks brings the reviews lens, and back", async () => {
   const { rail, press } = await demo();
   const goTo = async (words: string) => {
     await press("/");
@@ -118,32 +118,20 @@ test("going to a Code Review from the tasks brings the reviews lens, and back fr
   await goTo("dark mode");
   expect(rail()).toContain("Code Reviews (1)");
   expect(rail()).toMatch(/▸.*web#88/);
-  // A task on an open PR is listed under the reviews: the lens stays.
+  // A task on an open PR is not a review: the lens goes back to the tasks.
   await goTo("retry webhook");
-  expect(rail()).toContain("Code Reviews (1)");
-  expect(rail()).toMatch(/▸.*Retry webhook/);
-  // One whose only PR merged is not.
-  await goTo("bump pydantic");
-  expect(rail()).toContain("Tasks (");
-  expect(rail()).toMatch(/▸.*Bump pydantic/);
-  await goTo("dark mode");
-  await goTo("rotate staging");
   expect(rail()).toContain("Tasks (");
   expect(rail()).not.toContain("Code Reviews (");
+  expect(rail()).toMatch(/▸.*Retry webhook/);
 });
 
-test("the reviews lens lists, under the reviews, the tasks working on a PR", async () => {
+test("the reviews lens lists only the reviews, not the tasks on a PR", async () => {
   const { rail, press } = await demo();
   await press("f,r");
   const lens = rail();
   expect(lens).toContain("Code Reviews (1)");
-  expect(lens).toContain("Tasks on PRs (2)");
-  const under = lens.slice(lens.indexOf("Tasks on PRs"));
-  expect(under).toContain("CSV import fails on a BOM");
-  expect(under).toContain("ledger#219");
-  expect(under).toContain("schemas#57");
-  expect(under).toContain("Retry webhook deliveries");
-  // Its only PR, ledger#215, merged.
-  expect(under).not.toContain("Bump pydantic to 2.9");
-  expect(under).not.toContain("web#88");
+  expect(lens).toContain("web#88");
+  expect(lens).not.toContain("Tasks on PRs");
+  expect(lens).not.toContain("CSV import fails on a BOM");
+  expect(lens).not.toContain("Retry webhook deliveries");
 });

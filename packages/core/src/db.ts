@@ -4,7 +4,7 @@
 
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
-import { EDGES_SCHEMA } from "./edges";
+import { EDGES_SCHEMA, EdgeKind, HOLDING } from "./edges";
 import { PEOPLE_SCHEMA } from "./identities";
 import { maybePr, parseSubject } from "./subjects";
 import { paths, ensureHome } from "./paths";
@@ -486,6 +486,7 @@ export function openDb(file = paths.db()): Database {
   stampSchema(db);
   recordEvents(db);
   trackTables(db);
+  holdOnePr(db);
   return db;
 }
 
@@ -1153,6 +1154,82 @@ function backfillTriage(db: Database): void {
 }
 
 // Another process can hold the write lock past busy_timeout.
+// A PR is held by at most one open task (`HOLDING` in core/edges.ts). The
+// store checks before it writes and answers with the holder; these triggers
+// refuse any write that gets past it, from any process, since a check that
+// a caller made before an await says nothing about the rows now.
+export const PR_HELD = "riker: PR held by another open task";
+
+const HELD_KINDS = HOLDING.map((k) => `'${k}'`).join(", ");
+const OPEN = "('open', 'later')";
+const TASK_ID = (col: string) => `CAST(substr(${col}, 6) AS INTEGER)`;
+
+const HOLD_TRIGGERS = `
+CREATE TRIGGER IF NOT EXISTS edges_hold_one BEFORE INSERT ON edges
+WHEN NEW.kind IN (${HELD_KINDS}) AND NEW.from_key LIKE 'task:%'
+  AND EXISTS (SELECT 1 FROM tasks
+    WHERE id = ${TASK_ID("NEW.from_key")} AND status IN ${OPEN})
+  AND EXISTS (SELECT 1 FROM edges e JOIN tasks t ON t.id = ${TASK_ID("e.from_key")}
+    WHERE e.to_key = NEW.to_key AND e.kind IN (${HELD_KINDS})
+      AND e.from_key LIKE 'task:%' AND e.from_key != NEW.from_key
+      AND t.status IN ${OPEN})
+BEGIN SELECT RAISE(ABORT, '${PR_HELD}'); END;
+CREATE TRIGGER IF NOT EXISTS tasks_hold_one BEFORE UPDATE OF status ON tasks
+WHEN NEW.status IN ${OPEN} AND OLD.status NOT IN ${OPEN}
+  AND EXISTS (SELECT 1 FROM edges m
+    JOIN edges e ON e.to_key = m.to_key
+    JOIN tasks t ON t.id = ${TASK_ID("e.from_key")}
+    WHERE m.from_key = 'task:' || NEW.id AND m.kind IN (${HELD_KINDS})
+      AND e.kind IN (${HELD_KINDS}) AND e.from_key LIKE 'task:%'
+      AND e.from_key != m.from_key AND t.status IN ${OPEN})
+BEGIN SELECT RAISE(ABORT, '${PR_HELD}'); END;
+`;
+
+// A file from before the triggers can hold a PR by two open tasks. The
+// newest one keeps it, as holderOf has always read it; each other one keeps
+// a link. Once the triggers exist no write can make another.
+function holdOnePr(db: Database): void {
+  db.transaction(() => {
+    const guarded = db
+      .query("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = ?")
+      .get("edges_hold_one");
+    if (!guarded) {
+      const extra = db
+        .query(
+          `SELECT e.from_key, e.kind, e.to_key, e.at FROM edges e
+           JOIN tasks t ON t.id = ${TASK_ID("e.from_key")}
+           WHERE e.kind IN (${HELD_KINDS}) AND e.from_key LIKE 'task:%'
+             AND t.status IN ${OPEN}
+             AND EXISTS (SELECT 1 FROM edges o
+               JOIN tasks ot ON ot.id = ${TASK_ID("o.from_key")}
+               WHERE o.to_key = e.to_key AND o.kind IN (${HELD_KINDS})
+                 AND o.from_key LIKE 'task:%' AND ot.status IN ${OPEN}
+                 AND ot.id > t.id)`,
+        )
+        .all() as {
+        from_key: string;
+        kind: string;
+        to_key: string;
+        at: string;
+      }[];
+      for (const e of extra) {
+        db.query(
+          `INSERT INTO edges (from_key, kind, to_key, by, at)
+           VALUES (?, '${EdgeKind.refs}', ?, 'riker', ?) ON CONFLICT DO NOTHING`,
+        ).run(e.from_key, e.to_key, e.at);
+        db.query(
+          "DELETE FROM edges WHERE from_key = ? AND kind = ? AND to_key = ?",
+        ).run(e.from_key, e.kind, e.to_key);
+      }
+    }
+    db.exec(HOLD_TRIGGERS);
+  })();
+}
+
+export function isPrHeld(err: unknown): boolean {
+  return err instanceof Error && err.message.includes(PR_HELD);
+}
+
 export function isBusy(err: unknown): boolean {
   return (
     err instanceof Error &&

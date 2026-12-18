@@ -181,7 +181,11 @@ Tests live beside their package (`packages/<name>/test/`).
   their `came_from`/`works_on` edge with the row. `addEdge()` is how a
   task takes a PR: `works_on`
   and `reviews` hold it for one open task, and another is refused with
-  the holder; `move link --as` reaches it. Briefs carry a
+  the holder; `move link --as` reaches it. Two triggers in `core/db.ts`
+  refuse a second open holder from any writer (docs/pr-hold-design.md):
+  a task whose own `url` is a held PR, or that comes back open beside a
+  new holder, links it instead, and a caller that decided before an
+  `await` uses `takeOver(..., sawHolder)`. Briefs carry a
   task's Subjects as one section (`lookup.subjectsBlock`), and
   `riker-tools subjects`/`related` (`store.related`, two edges either way)
   read the graph.

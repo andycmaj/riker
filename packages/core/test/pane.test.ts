@@ -56,10 +56,46 @@ test("a pane killed before its command finished counts as a failure", async () =
     zoom: false,
     wait: true,
     pollMs: 5,
+    aliveMs: 20,
   });
   await Bun.sleep(20);
   fake.livePanes.clear();
   expect((await running).exitCode).toBe(1);
+});
+
+test("waiting reads the exit file and asks tmux only every aliveMs", async () => {
+  const running = runInPane({
+    paneId: "%3",
+    cwd: "/repo",
+    argv: ["revdiff"],
+    zoom: false,
+    wait: true,
+    pollMs: 5,
+    aliveMs: 50,
+  });
+  await Bun.sleep(120);
+  writeFileSync(fake.splits[0]?.exitFile ?? "", "0\n");
+  expect((await running).exitCode).toBe(0);
+  // ~25 polls of the file, two or three of tmux.
+  expect(fake.aliveChecks).toBeGreaterThanOrEqual(1);
+  expect(fake.aliveChecks).toBeLessThanOrEqual(3);
+});
+
+test("an exit file still being written is not read as a code", async () => {
+  const running = runInPane({
+    paneId: "%3",
+    cwd: "/repo",
+    argv: ["revdiff"],
+    zoom: false,
+    wait: true,
+    pollMs: 5,
+  });
+  await Bun.sleep(20);
+  const file = fake.splits[0]?.exitFile ?? "";
+  writeFileSync(file, "");
+  await Bun.sleep(20);
+  writeFileSync(file, "3\n");
+  expect((await running).exitCode).toBe(3);
 });
 
 test("the pane's command line records the exit code before the pane closes", () => {

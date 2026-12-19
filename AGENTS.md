@@ -769,8 +769,11 @@ Tests live beside their package (`packages/<name>/test/`).
   passthrough holds the k and sends it on a timeout or a break. Only vim
   gets k,j raw: a terminal where vim or nvim has the keys (the editor, the
   vim claude opens with ctrl+g, annodiff's nvim split off the agent), so
-  its j and k never wait. The host asks while attached
-  (`core/vim-keys.ts`: vim in the tty's foreground group, by ps; an
+  its j and k never wait. The host asks while attached (`VimFocus` in
+  `core/vim-keys.ts`: a key asks when the last answer is 500 ms old and a
+  held k goes once the answer says vim; an idle terminal asks every 5 s,
+  every 500 ms while vim has the keys; vim in the tty's foreground group,
+  by ps; an
   agent's through `Mux.vimFocused` on its window's active pane), never
   tmux's `pane_current_command`, which names only the group's leader.
 - `[` goes back (closing a dialog with no text box, leaving the Canvas

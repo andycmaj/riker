@@ -44,8 +44,13 @@ export class FakeMux implements Mux {
 
   // tmux timing out: empty to most callers, an error to a strict one.
   stateFails: string | null = null;
+  // How often each was asked, for tests that hold how much tmux work a
+  // caller does (one call here is one tmux spawn in the real Mux).
+  stateCalls = 0;
+  aliveChecks = 0;
 
   async state(opts: { strict?: boolean } = {}): Promise<MuxState> {
+    this.stateCalls++;
     if (this.stateFails) {
       if (opts.strict) {
         throw new Error(this.stateFails);
@@ -157,6 +162,7 @@ export class FakeMux implements Mux {
   }
 
   async paneAlive(paneId: string): Promise<boolean> {
+    this.aliveChecks++;
     return this.livePanes.has(paneId);
   }
 

@@ -27,8 +27,10 @@ import {
 import { claudeBrain, type Brain as BrainFn } from "./brain";
 import type { ConfigSource } from "./config";
 import { isBusy, isPrHeld, openDb } from "./db";
+import { jobEffect } from "./engine-jobs";
 import { modelEmbedder, type LoadEmbedder } from "./embed";
 import { Engine as RikerEngine, type EngineOptions } from "./engine";
+import type { Jobs } from "./jobs";
 import { errorMessage, logger } from "./log";
 import { timedMux, TmuxMux, type Mux as MuxImpl } from "./mux";
 import type { Sender as SenderFn } from "./outbound";
@@ -183,7 +185,10 @@ const logged =
     });
 
 export const engineLayer = (
-  options: Omit<EngineOptions, "config" | "seams" | "store" | "runner"> = {},
+  options: Omit<
+    EngineOptions,
+    "config" | "seams" | "store" | "runner" | "jobs"
+  > = {},
 ): Layer.Layer<Engine, never, Config | Db | Seams> =>
   Layer.effect(
     Engine,
@@ -241,12 +246,21 @@ export const engineLayer = (
         },
         now: () => clock.currentTimeMillisUnsafe(),
       };
+      // A door job's failure is handled per tag (engine-jobs.ts), as the
+      // engine's work.
+      const jobs: Jobs = {
+        spawn(job, run) {
+          forkWork(jobEffect(job, run));
+        },
+        run: (job, run) => awaitWork(jobEffect(job, run)),
+      };
       const engine = new RikerEngine({
         ...options,
         config,
         seams,
         store,
         runner,
+        jobs,
       });
       // Released before the sets: the scope closes in reverse order.
       yield* Effect.acquireRelease(
@@ -262,9 +276,9 @@ export const engineLayer = (
     }),
   );
 
-// What an entry point builds an engine from: everything but the runner,
-// which the layer makes.
-export type EngineSetup = Omit<EngineOptions, "runner">;
+// What an entry point builds an engine from: everything but the runner and
+// the jobs, which the layer makes.
+export type EngineSetup = Omit<EngineOptions, "runner" | "jobs">;
 
 // The engine's layer over services that hold what `setup` names. The store
 // stays the caller's to close, after the layer's scope.

@@ -162,6 +162,7 @@ const RUNNER = "packages/core/src/runner.ts";
 export const DOORS = [
   "packages/core/src/mux.ts",
   "packages/core/src/brain.ts",
+  "packages/core/src/proc.ts",
   "packages/core/src/embed.ts",
   "packages/github/src/client.ts",
   "packages/slack/src/token.ts",

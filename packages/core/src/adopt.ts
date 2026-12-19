@@ -27,6 +27,7 @@ import { toolsArgv, shellQuote } from "./self";
 import type { Store } from "./store";
 import { Channel, Kind, SessionKind, TurnRole } from "./types";
 import type { Seams } from "./seams";
+import * as proc from "./proc";
 
 const log = logger("adopt");
 
@@ -40,14 +41,11 @@ export interface GitInfo {
 }
 
 function git(cwd: string, args: string[]): string | null {
-  const r = Bun.spawnSync(["git", "-C", cwd, ...args], {
-    stdout: "pipe",
-    stderr: "ignore",
-  });
-  if (r.exitCode !== 0) {
+  const r = proc.runSync(["git", "-C", cwd, ...args]);
+  if (r.code !== 0) {
     return null;
   }
-  return r.stdout.toString().trim() || null;
+  return r.stdout.trim() || null;
 }
 
 // owner/repo from a GitHub remote, in either URL form.

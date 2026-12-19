@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { setGuideTool } from "@riker/code-review-plannotator/guide";
 import { repo } from "@riker/code-review-plannotator/test/support/repo";
-import { BrainError, type BrainCall, type BrainResult } from "../src/brain";
+import { BrainStopped, type BrainCall, type BrainResult } from "../src/brain";
 import { Engine } from "../src/engine";
 import { isRunning } from "../src/action-runs";
 import { runMove } from "../src/moves";
@@ -53,7 +53,7 @@ function waitingBrain() {
       }
       call.signal?.addEventListener("abort", () => r());
     });
-    throw new BrainError("stopped");
+    throw new BrainStopped();
   });
 }
 

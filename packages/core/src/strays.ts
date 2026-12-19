@@ -31,6 +31,7 @@ import {
   type ProjectRow,
   type TaskRow,
 } from "./types";
+import * as proc from "./proc";
 
 const log = logger("strays");
 
@@ -108,12 +109,9 @@ function pidAlive(pid: number): boolean {
 }
 
 function parentMap(): Map<number, number> {
-  const r = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid="], {
-    stdout: "pipe",
-    stderr: "ignore",
-  });
+  const r = proc.runSync(["ps", "-A", "-o", "pid=,ppid="]);
   const parents = new Map<number, number>();
-  for (const line of r.stdout.toString().split("\n")) {
+  for (const line of r.stdout.split("\n")) {
     const [pid, ppid] = line.trim().split(/\s+/).map(Number);
     if (pid && ppid) {
       parents.set(pid, ppid);

@@ -3,11 +3,13 @@
 // channels, and new replies on threads Riker already tracks.
 
 import { mapLimit } from "@riker/core/concurrent";
-import { logger } from "@riker/core/log";
+import { errorMessage, logger } from "@riker/core/log";
 import type { NewMessage } from "@riker/core/store";
 import {
   plainText,
   rawToNewMessage,
+  SlackFailed,
+  SlackUnset,
   type PollContext,
   type SlackCursor,
   type SlackPollResult,
@@ -26,41 +28,58 @@ export type SlackApi = (
 const slackError = (json: Record<string, unknown>) =>
   typeof json.error === "string" ? json.error : undefined;
 
+// One Web API call: what Slack answered, or a SlackFailed for a network
+// failure, a body that is not JSON, or ok: false.
+async function call(
+  method: string,
+  request: () => Promise<Response>,
+  refused = (why: string | number) => `slack ${method}: ${why}`,
+): Promise<Record<string, unknown>> {
+  let res: Response;
+  let json: Record<string, unknown>;
+  try {
+    res = await request();
+    json = (await res.json()) as Record<string, unknown>;
+  } catch (cause) {
+    throw new SlackFailed({
+      method,
+      detail: `slack ${method}: ${errorMessage(cause)}`,
+      cause,
+    });
+  }
+  log.trace("api", { method, ok: json.ok === true, status: res.status });
+  if (!json.ok) {
+    throw new SlackFailed({
+      method,
+      detail: refused(slackError(json) ?? res.status),
+    });
+  }
+  return json;
+}
+
 export function slackApi(token: string): SlackApi {
-  return async (method, params) => {
-    const res = await fetch(
-      `https://slack.com/api/${method}?${new URLSearchParams(params).toString()}`,
-      {
-        headers: { Authorization: `Bearer ${token}` },
-      },
+  return (method, params) =>
+    call(method, () =>
+      fetch(
+        `https://slack.com/api/${method}?${new URLSearchParams(params).toString()}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      ),
     );
-    const json = (await res.json()) as Record<string, unknown>;
-    log.trace("api", { method, ok: json.ok === true, status: res.status });
-    if (!json.ok) {
-      throw new Error(`slack ${method}: ${slackError(json) ?? res.status}`);
-    }
-    return json;
-  };
 }
 
 // The same, as a JSON POST: for a write whose text is too long for a URL.
 export function slackPostApi(token: string): SlackApi {
-  return async (method, params) => {
-    const res = await fetch(`https://slack.com/api/${method}`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json; charset=utf-8",
-      },
-      body: JSON.stringify(params),
-    });
-    const json = (await res.json()) as Record<string, unknown>;
-    log.trace("api", { method, ok: json.ok === true, status: res.status });
-    if (!json.ok) {
-      throw new Error(`slack ${method}: ${slackError(json) ?? res.status}`);
-    }
-    return json;
-  };
+  return (method, params) =>
+    call(method, () =>
+      fetch(`https://slack.com/api/${method}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json; charset=utf-8",
+        },
+        body: JSON.stringify(params),
+      }),
+    );
 }
 
 export interface SlackMessage {
@@ -373,22 +392,23 @@ export async function slackPost(
   token: string,
   action: SlackReply,
 ): Promise<string> {
-  const res = await fetch("https://slack.com/api/chat.postMessage", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json; charset=utf-8",
-    },
-    body: JSON.stringify({
-      channel: action.channel,
-      text: action.text,
-      thread_ts: action.thread_ts,
-    }),
-  });
-  const json = (await res.json()) as { ok: boolean; error?: string };
-  if (!json.ok) {
-    throw new Error(`Slack refused: ${json.error ?? res.status}`);
-  }
+  await call(
+    "chat.postMessage",
+    () =>
+      fetch("https://slack.com/api/chat.postMessage", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json; charset=utf-8",
+        },
+        body: JSON.stringify({
+          channel: action.channel,
+          text: action.text,
+          thread_ts: action.thread_ts,
+        }),
+      }),
+    (why) => `Slack refused: ${why}`,
+  );
   return `posted to Slack${action.to ? ` for ${action.to}` : ""}`;
 }
 
@@ -415,7 +435,7 @@ export class TokenTransport implements SlackTransport {
 
   async poll(ctx: PollContext): Promise<SlackPollResult> {
     if (!this.token) {
-      throw new Error("no Slack token");
+      throw new SlackUnset({ detail: "no Slack token" });
     }
     const api = (this.api ??= slackApi(this.token));
     this.who ??= await whoAmI(api);
@@ -430,9 +450,9 @@ export class TokenTransport implements SlackTransport {
 
   send(action: SlackReply): Promise<string> {
     if (!this.token) {
-      throw new Error(
-        "no Slack token (set SLACK_TOKEN or slack.token in config)",
-      );
+      throw new SlackUnset({
+        detail: "no Slack token (set SLACK_TOKEN or slack.token in config)",
+      });
     }
     return slackPost(this.token, action);
   }

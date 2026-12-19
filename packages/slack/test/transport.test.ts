@@ -1,5 +1,5 @@
 import type { Store } from "@riker/core/store";
-import { beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { DEFAULT_CONFIG, mergeConfig } from "@riker/core/config";
 import {
   ClaudeMcpTransport,
@@ -11,8 +11,8 @@ import {
   type ProcLike,
 } from "../src/claude-mcp";
 import { McpTransport } from "../src/mcp";
-import { rawToNewMessage } from "../src/shared";
-import { TokenTransport } from "../src/token";
+import { rawToNewMessage, SlackFailed, SlackUnset } from "../src/shared";
+import { slackApi, slackPost, TokenTransport } from "../src/token";
 import { slackTransport } from "../src/transport";
 import { slackConfig } from "../src/config";
 import { fakeBrain, freshHome } from "@riker/core/test/support/helpers";
@@ -332,7 +332,7 @@ describe("claude-mcp transport", () => {
         trackedThreads: [],
         firstLookSeconds: 60,
       }),
-    ).rejects.toThrow("no Slack MCP");
+    ).rejects.toThrow(SlackUnset);
     expect(looks).toBe(3);
   });
 
@@ -386,7 +386,27 @@ describe("claude-mcp transport", () => {
     });
     await expect(
       transport.send({ type: "slack_reply", channel: "C0", text: "x" }),
-    ).rejects.toThrow("channel_not_found");
+    ).rejects.toThrow(
+      new SlackFailed({ method: "send", detail: "channel_not_found" }),
+    );
+  });
+
+  test("a send whose model call failed is a SlackFailed with that cause", async () => {
+    fakeBrain(() => {
+      throw new Error("claude exited 1: overloaded");
+    });
+    const transport = new ClaudeMcpTransport({
+      store,
+      seams: testSeams(),
+      model: "haiku",
+      listTools: async () => TOOLS,
+    });
+    const err = await transport
+      .send({ type: "slack_reply", channel: "C0", text: "x" })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SlackFailed);
+    expect((err as SlackFailed).method).toBe("send");
+    expect((err as SlackFailed).message).toContain("overloaded");
   });
 });
 
@@ -434,6 +454,14 @@ describe("transport selection", () => {
     const t = new McpTransport();
     expect(t.available().ok).toBe(false);
     await expect(t.poll()).rejects.toThrow("not built yet");
+    await expect(t.poll()).rejects.toBeInstanceOf(SlackUnset);
+  });
+
+  test("token with no token refuses as SlackUnset", async () => {
+    const t = new TokenTransport(undefined);
+    expect(() =>
+      t.send({ type: "slack_reply", channel: "C1", text: "x" }),
+    ).toThrow(SlackUnset);
   });
 });
 
@@ -485,5 +513,44 @@ describe("claude-mcp own lines", () => {
     expect(
       ownLineWanted(line({ channel: "C2", thread_ts: "999.0" }), ctx),
     ).toBe(false);
+  });
+});
+
+describe("how a Web API call fails", () => {
+  test("ok: false is SlackFailed naming the method and Slack's error", async () => {
+    const fetched = spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ ok: false, error: "not_authed" }))
+      .mockResolvedValueOnce(Response.json({ ok: false, error: "not_authed" }));
+    try {
+      const err = await slackApi("xoxp-test")("auth.test", {}).catch(
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(SlackFailed);
+      expect((err as SlackFailed).method).toBe("auth.test");
+      expect((err as SlackFailed).message).toBe("slack auth.test: not_authed");
+      const posted = await slackPost("xoxp-test", {
+        type: "slack_reply",
+        channel: "C1",
+        text: "x",
+      }).catch((e: unknown) => e);
+      expect((posted as SlackFailed).message).toBe("Slack refused: not_authed");
+    } finally {
+      fetched.mockRestore();
+    }
+  });
+
+  test("Slack out of reach is SlackFailed with the network's error as cause", async () => {
+    const down = new TypeError("fetch failed");
+    const fetched = spyOn(globalThis, "fetch").mockRejectedValue(down);
+    try {
+      const err = await slackApi("xoxp-test")(
+        "conversations.history",
+        {},
+      ).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(SlackFailed);
+      expect((err as SlackFailed).cause).toBe(down);
+    } finally {
+      fetched.mockRestore();
+    }
   });
 });

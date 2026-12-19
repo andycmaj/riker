@@ -285,8 +285,9 @@ Tests live beside their package (`packages/<name>/test/`).
   PR status, the guide's review context, Send, an agent's `riker-tools
   gh-get`): `gh api -i`, so GitHub's
   rate-limit headers are read on every answer, and a call into a paused
-  budget throws `GhThrottled` ("rate limited until 14:05") before gh runs.
-  Nothing there retries. Tests fake gh with `githubPlugin({ run })`; the
+  budget fails as `GhThrottled` ("rate limited until 14:05") before gh
+  runs; any other failure is a `GhFailed` or `GhEmpty`. Nothing there
+  retries. Tests fake gh with `githubPlugin({ run })`; the
   `api`/`prs` seams (sim, older tests) replace whole calls instead.
 - **When Riker may call GitHub is `@riker/github` `gate.ts`**: a spent
   budget (REST or GraphQL) pauses until its reset, kept in `kv` across
@@ -886,7 +887,8 @@ module's doc comments (`node_modules/effect/src/<Module>.ts`) carry "When
 to use" and "Gotchas"; read them, not your memory of v3.
 
 - **Plain ports inside, Effect at the layer.** Code below the layer
-  takes a plain TypeScript interface and never imports `effect`; the
+  takes a plain TypeScript interface and never imports `effect` (a door
+  module does, for its tagged errors and its Effect form); the
   layer implements it with fibers and Effect's `Clock`. The engine, the
   desk, the pool and the drivers stay plain this way, and a test still
   steps them on one virtual clock.
@@ -960,6 +962,29 @@ to use" and "Gotchas"; read them, not your memory of v3.
   on**: `Effect.catchCause` with the `logged(label)` helper, as a throw in
   a `setInterval` callback did. Tracked work's rejection goes back to its
   caller as it was thrown.
+- **A door fails with tagged errors.** Each door module defines its
+  failures as `Data.TaggedError` classes and exports their union:
+  `BrainError` (`BrainStopped | BrainExited | BrainFailed`, core/brain.ts),
+  `MuxError` (`MuxFailed`, core/mux.ts), `ProcError` (`ProcFailed`,
+  core/proc.ts), `GhError` (`GhThrottled | GhFailed | GhEmpty`,
+  @riker/github), `SlackError` (`SlackFailed | SlackUnset`,
+  @riker/slack). A door translates whatever its tool threw into one of
+  them, keeping the raw error as `cause`; its message is the tool's own
+  words, which callers show. They extend `Error`, so plain callers still
+  `await` and catch; read a failure by its `_tag` or class (`troubleOf` for
+  GitHub), never by matching its words. A door's Effect form puts the
+  union in the type: `Proc.run`/`Proc.checked`, `gh(() => client.x())`.
+  A run-to-end child process (git, gh, wt, ps) goes through core/proc.ts;
+  a long-lived one (claude's stream, the Slack session, a PTY) keeps its
+  own door.
+- **A job that reaches a door goes through `Jobs`** (core/jobs.ts):
+  `jobs.spawn(Job.x, work)` or `await jobs.run(Job.x, work)`, which never
+  rejects (`{ ok: false }`). Under the layer, core/engine-jobs.ts handles
+  each tag of the job's door by name with `Effect.catchTags`; a job's
+  Effect has no error left in its type, so a new tag does not type-check
+  until every job that reaches its door handles it. A throw that is no tag
+  of the door is a defect, logged. A new engine job that calls the brain or
+  tmux is one `Job` entry and one line in `JOBS`.
 - **A test of the engine runs on its layer under `TestClock`**
   (`test/support/effect.ts`):
 

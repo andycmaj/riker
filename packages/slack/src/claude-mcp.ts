@@ -14,13 +14,15 @@ import {
   tokenUsage,
   type StreamEvent as BrainEvent,
 } from "@riker/core/brain";
-import { logger } from "@riker/core/log";
+import { errorMessage, logger } from "@riker/core/log";
 import type { Seams } from "@riker/core/seams";
 import { claudeEnv } from "@riker/core/self";
 import { recordSpend } from "@riker/core/spend";
 import { SpendRole } from "@riker/core/types";
 import {
   rawToNewMessage,
+  SlackFailed,
+  SlackUnset,
   type PollContext,
   type SlackPollResult,
   type SlackReply,
@@ -175,7 +177,7 @@ export class PersistentClaude {
   private turns = 0;
   private waiting: {
     resolve: (r: TurnResult) => void;
-    reject: (e: Error) => void;
+    reject: (e: SlackFailed) => void;
   } | null = null;
   private queue: Promise<unknown> = Promise.resolve();
   init: StreamEvent | null = null;
@@ -281,7 +283,12 @@ export class PersistentClaude {
         if (this.proc === proc) {
           this.proc = null;
         }
-        this.waiting?.reject(new Error("the Slack session ended"));
+        this.waiting?.reject(
+          new SlackFailed({
+            method: "session",
+            detail: "the Slack session ended",
+          }),
+        );
       }
     })();
     return proc;
@@ -550,14 +557,24 @@ export class ClaudeMcpTransport implements SlackTransport {
       if (attempt > 0) {
         await new Promise((r) => setTimeout(r, this.options.retryMs ?? 2000));
       }
-      found = discoverSlackTools(await list(), this.options.server);
+      found = discoverSlackTools(
+        await list().catch((cause: unknown) => {
+          throw new SlackFailed({
+            method: "tools",
+            detail: `listing the Slack tools failed: ${errorMessage(cause)}`,
+            cause,
+          });
+        }),
+        this.options.server,
+      );
       log.debug("tool discovery", { attempt, found: found?.server ?? null });
     }
     if (!found || found.read.length === 0) {
       log.error("no Slack MCP found", { server: this.options.server ?? null });
-      throw new Error(
-        "no Slack MCP: add the Slack connector on claude.ai or set slack.mcpServer",
-      );
+      throw new SlackUnset({
+        detail:
+          "no Slack MCP: add the Slack connector on claude.ai or set slack.mcpServer",
+      });
     }
     this.tools = found;
     log.info("Slack MCP found", {
@@ -619,14 +636,20 @@ export class ClaudeMcpTransport implements SlackTransport {
     const turn = await this.session.ask(pollPrompt(ctx, since));
     if (turn.isError) {
       log.warn("poll turn failed", { text: turn.text.slice(0, 500) });
-      throw new Error(`the Slack session failed: ${turn.text.slice(0, 200)}`);
+      throw new SlackFailed({
+        method: "poll",
+        detail: `the Slack session failed: ${turn.text.slice(0, 200)}`,
+      });
     }
     const answer = turn.structured as {
       messages?: PolledMessage[];
       newest_ts?: string;
     } | null;
     if (!answer || !Array.isArray(answer.messages)) {
-      throw new Error("the Slack session returned no messages list");
+      throw new SlackFailed({
+        method: "poll",
+        detail: "the Slack session returned no messages list",
+      });
     }
     let newest = maxTs(since, answer.newest_ts || undefined);
     const messages = answer.messages
@@ -651,7 +674,9 @@ export class ClaudeMcpTransport implements SlackTransport {
 
   sendArgs(tools: SlackTools): { allow: string[]; disallow: string[] } {
     if (!tools.send) {
-      throw new Error(`the ${tools.server} MCP has no send tool`);
+      throw new SlackUnset({
+        detail: `the ${tools.server} MCP has no send tool`,
+      });
     }
     return {
       allow: [tools.send],
@@ -686,6 +711,12 @@ export class ClaudeMcpTransport implements SlackTransport {
       allow,
       disallow,
       spend: { role: SpendRole.slack },
+    }).catch((cause: unknown) => {
+      throw new SlackFailed({
+        method: "send",
+        detail: errorMessage(cause),
+        cause,
+      });
     });
     const answer = result.structured as {
       ok?: boolean;
@@ -698,11 +729,13 @@ export class ClaudeMcpTransport implements SlackTransport {
         error: answer?.error ?? null,
         text: result.text.slice(0, 500),
       });
-      throw new Error(
-        answer?.error ||
+      throw new SlackFailed({
+        method: "send",
+        detail:
+          answer?.error ||
           result.text.slice(0, 200) ||
           "Slack did not confirm the post",
-      );
+      });
     }
     log.info("sent", { channel: action.channel, via: tools.server });
     return { ts: answer.ts || null, server: tools.server };

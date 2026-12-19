@@ -202,6 +202,15 @@ shippable, and each stage ends with `bun test`, lint and typecheck green.
 3. **Errors at the edges.** `Brain`, `Mux`, gh, Slack transports and
    `Bun.spawn` calls return tagged errors. Catch sites that only log
    become `catchTag` at the loop that owns them.
+   Built: every door fails with a `Data.TaggedError` union and has an
+   Effect form; the run-to-end `Bun.spawn` sites go through core/proc.ts.
+   The doors stay Promise ports, since their callers (projects.ts, the
+   desk, the pool) are plain until stage 5. The engine's jobs that reach
+   the brain or tmux go through a plain `Jobs` port, which the layer
+   implements in core/engine-jobs.ts with `catchTags` per job, typed so
+   that a tag no job handles fails to compile. Core cannot name a
+   plugin's tags, so the GitHub and Slack polls read `_tag` in plain code
+   until stage 4.
 4. **Plugins as layers.** `RikerPlugin.connectors` and the GitHub gate
    move onto `Schedule`; a plugin brings a layer and gets core's services
    from context instead of importing core's module state.

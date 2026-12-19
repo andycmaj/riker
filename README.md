@@ -88,79 +88,100 @@ Each row says what the message became: a task, an FYI, or held for you. After
 
 ## Run it for real
 
-Requirements: [bun](https://bun.sh) (from a checkout only), the [`claude`](https://docs.claude.com/en/docs/claude-code) CLI (logged in),
-[`gh`](https://cli.github.com/) (logged in), [tmux](https://github.com/tmux/tmux)
-3.3a or newer (3.7 for live updates), and [worktrunk](https://worktrunk.dev) (`wt`) for coding tasks.
+You need these tools:
+
+- [bun](https://bun.sh), from a checkout only
+- the [`claude`](https://docs.claude.com/en/docs/claude-code) CLI, logged in
+- [`gh`](https://cli.github.com/), logged in
+- [tmux](https://github.com/tmux/tmux) 3.3a or newer (3.7 for live updates)
+- [worktrunk](https://worktrunk.dev) (`wt`), for coding tasks
 
 ```sh
 export SLACK_TOKEN=xoxp-...   # optional: a Slack *user* token
 riker                         # the release binary; from a checkout: bun dev
 ```
 
-- **GitHub** uses your `gh` login. The inbox is your participating
-  notifications: review requests, mentions, assignments, and comments on threads
-  you are part of. Riker never marks a notification read.
-- **Slack** has three transports, set with `slack.transport`:
-  - **`token`** (default) uses a Slack _user_ token in `SLACK_TOKEN`, so
-    replies go back as you. Scopes:
+- GitHub uses your `gh` login. The inbox is your participating
+  notifications: review requests, mentions, assignments, and comments on
+  threads that you are part of. Riker never marks a notification as read.
+- Slack has three transports (ways to reach Slack). `slack.transport` picks
+  one:
+  - `token` (the default) uses a Slack _user_ token in `SLACK_TOKEN`, so
+    replies go back as you. It needs these scopes:
     `im:read mpim:read im:history mpim:history channels:history groups:history users:read chat:write`,
     plus `search:read` for mentions outside DMs.
-    - **Get a token:**
-      1. At <https://api.slack.com/apps>: *Create New App*, *From a
-         manifest*, pick the workspace and paste
-         [`docs/slack-app-manifest.json`](docs/slack-app-manifest.json)
-         (the scopes above, and the remote's `im:write`, `groups:read`,
-         `channels:read`). Some workspaces need an admin to approve it.
-      2. *Install to Workspace*, then copy the *User OAuth Token*
+    - To get a token:
+      1. At <https://api.slack.com/apps>, click *Create New App*, then *From
+         a manifest*.
+      2. Pick the workspace and paste
+         [`docs/slack-app-manifest.json`](docs/slack-app-manifest.json).
+         The manifest holds the scopes above, and the Slack remote's
+         `im:write`, `groups:read` and `channels:read` (see below). Some
+         workspaces need an admin to approve the app.
+      3. Click *Install to Workspace*. Then copy the *User OAuth Token*
          (`xoxp-...`) from *OAuth & Permissions*.
-      3. Export it as `SLACK_TOKEN` where riker starts (your shell
-         profile). Riker keeps it out of every agent's environment;
-         `slack.token` in config.json works too, but agents can read that
-         file.
-    - **Coming from `claude-mcp`:**
-      1. `bun packages/slack/script/compare-transports.ts [--hours 6]`
-         polls both ways over the same window and lists any message only
-         one found, or that they read differently. It writes nothing.
-      2. Set `slack.transport` to `token` and remove the
-         `slack.pollSeconds` and `remote.pollSeconds` you set for
-         claude-mcp: a written value wins over the token defaults (60s and
-         15s), and a token poll costs nothing to make more often.
-      3. Restart riker.
-    - Polling costs no model calls. Under `claude-mcp` every poll and remote
-      read is one: about 1,900 haiku turns a day with the remote on.
-  - **`claude-mcp`** is for when you have no token. Riker runs a long-lived
-    `claude -p` with a Slack MCP, such as the Slack connector added on
-    claude.ai, and asks it each poll for new messages as JSON.
+      4. Export it as `SLACK_TOKEN` where riker starts, for example in your
+         shell profile. Riker keeps it out of every agent's environment.
+         `slack.token` in `config.json` also works, but agents can read
+         that file.
+    - To move from `claude-mcp` to `token`:
+      1. Run `bun packages/slack/script/compare-transports.ts [--hours 6]`.
+         It polls both ways over the same window. It lists each message
+         that only one way found, or that the two ways read differently. It
+         writes nothing.
+      2. Set `slack.transport` to `token`.
+      3. Remove the `slack.pollSeconds` and `remote.pollSeconds` values
+         that you set for claude-mcp. A value that you write wins over the
+         token defaults (60s and 15s). A more frequent token poll costs
+         nothing.
+      4. Restart riker.
+    - With `token`, polling costs no model calls. Under `claude-mcp`, every
+      poll and every remote read is one model call. That is about 1,900
+      haiku turns a day with the remote on.
+  - `claude-mcp` is for use without a token. Riker runs a long-lived
+    `claude -p` with a Slack MCP server, such as the Slack connector that
+    you added on claude.ai. At each poll, Riker asks it for new messages as
+    JSON.
     - That reading session gets the Slack _read_ tools only. Every write tool is
       denied, so text inside a message has nothing to post with.
     - Each Send is a separate one-shot call whose only tool is the send tool
       and whose only input is your approved words.
-    - Every poll is a model turn (haiku by default, `slack.model`; once `brain.slackModel`), so it
-      polls every 180s unless you set `slack.pollSeconds`.
-    - `slack.mcpServer` picks the server when its name doesn't say "slack".
-  - **`mcp`** (Riker as a direct MCP client to a local Slack MCP server) is
-    reserved and not built. Selecting it says so in the status line.
+    - Every poll is a model turn, on haiku by default. `slack.model` sets the
+      model. Riker also reads `brain.slackModel` from an older file. For
+      this reason, it polls every 180s. `slack.pollSeconds` changes that.
+    - If the server's name does not contain "slack", set `slack.mcpServer`
+      to pick it.
+  - `mcp` (Riker as a direct MCP client of a local Slack MCP server) is
+    reserved and not built. If you select it, the status line says so.
 
-State lives in `~/.riker` (`RIKER_HOME` overrides): `riker.db` (SQLite), `config.json`,
-`docs/`, and each general agent's scratch folder under `work/`.
+Riker keeps its state in `~/.riker` (`RIKER_HOME` overrides it): `riker.db`
+(SQLite), `config.json`, `docs/`, and each general agent's scratch folder
+under `work/`.
 
-`docs/` holds the brain docs, seeded from this repo's `packages/core/defaults/`:
+`docs/` holds the brain docs: the files that shape the prompts. Riker seeds
+them from this repo's `packages/core/defaults/`. There are three groups:
 
-- **Yours** (`PERSONA.md`: red lines and how Riker speaks to you; `JOB.md`;
-  `STYLE.md`): templates. A short interview with the Assistant drafts them
-  (offered once as a System task; ask the Assistant to onboard you any time).
-- **Shipped** (`TRIAGE.md`, `ASSISTANT.md`, `CODING.md`): updated with Riker
-  while you leave them alone. Once you edit one, Riker never writes it again; a
-  new shipped version becomes a System task (`y d` diff in revdiff, `y y` take it,
-  `y n` keep yours).
-- **`LEARNED.md`** writes itself (see below). Lessons that leave it go to
+- Your docs are `PERSONA.md` (red lines, and how Riker speaks to you),
+  `JOB.md` and `STYLE.md`. They start as templates. A short interview with
+  the Assistant drafts them. Riker offers the interview once, as a System
+  task (a task where Riker asks you to decide). You can ask the Assistant to
+  onboard you at any time.
+- The shipped docs are `TRIAGE.md`, `ASSISTANT.md` and `CODING.md`. Riker
+  updates them while you leave them alone. After you edit one, Riker never
+  writes it again. Instead, a new shipped version becomes a System task.
+  There, `y d` shows the diff in revdiff, `y y` takes it, and `y n` keeps
+  yours.
+- `LEARNED.md` writes itself (see below). Lessons that leave it go to
   `LEARNED.archive.md`, which no prompt reads.
 
-Nothing is merged and there is no history: before Riker writes over a doc, the
-old file is copied to `docs/.trash/` (kept 30 days). Each doc has a character
-budget (`r d` shows sizes; `docBudgets` in config overrides). Over it,
-the Advisor proposes a shorter one; past twice it, prompts cut it with a note.
-`docs/examples/` holds filled-in ones to copy from.
+Riker merges nothing and keeps no history. Before Riker writes over a doc, it
+copies the old file to `docs/.trash/` and keeps it there for 30 days. Each
+doc has a character budget. `r d` shows the sizes, and `docBudgets` in
+`config.json` overrides the budgets. If a doc is over its budget, the Advisor
+(a daily model pass over your work) proposes a shorter one. If a doc is over
+twice its budget, prompts cut it with a note.
+
+`docs/examples/` holds filled-in docs to copy from.
 
 ### Config
 

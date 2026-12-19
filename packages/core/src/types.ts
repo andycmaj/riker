@@ -393,6 +393,8 @@ export interface SessionRow {
   // as of its last Stop, and the transcript byte that count read up to.
   unwritten_commits: number;
   commits_read_to: number | null;
+  // When the scan of its work dirs for files the agent made last ran.
+  made_scanned_at: string | null;
 }
 
 export const NoteLabel = {

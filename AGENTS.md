@@ -380,14 +380,22 @@ Tests live beside their package (`packages/<name>/test/`).
   tests/tooling, never README/AGENTS.md or an edit); a connector by the URL
   its result names. `linkMadeArtifact` adds it as a `refs` edge once per
   Subject, so a rewrite links nothing new. A headless turn passes
-  `files: false` (its files are already What it made).
+  `files: false` (its files are already What it made). A file no hook
+  sees (a screenshot a browser tool saved, a test's log) is found by
+  `linkFoundDocuments` at each Stop and session end: `foundDocuments`
+  walks only the task's worktree and work folder for media, logs and
+  documents born since the session's `made_scanned_at`, drops what git
+  tracks (one `ls-files` per checkout) and repo asset folders, and links
+  at most `MAX_FOUND`. The cursor moves past what it linked, so a link
+  the owner took off stays off.
 - **Docs is the Board's tab 6** (`core/documents.ts`,
   `components/docs-tab.tsx`): every link and doc Riker holds (task links,
   project docs and journals, each task's thread and PR, files agents made,
   URLs in notes and messages filed on tasks, the brain docs), one row per
   address with all its owners, read from what is stored and never fetched.
   A link is an http(s) URL or a file on disk (`core/links.ts`): a web
-  address opens through the system opener, a file in $EDITOR, nothing
+  address, an image, a recording or a PDF (`opensInViewer`, a fixed list)
+  opens through the system opener, any other file in $EDITOR, nothing
   else opens. The Inbox, Wins and Docs tabs share one list
   (`components/expand-list.tsx`); a new list view uses it.
 - **The Inbox is the Board's tab 4** (`core/inbox.ts`,

@@ -33,7 +33,15 @@ import { readSlice } from "./digest-watcher";
 import { YOURS_TO_CLOSE } from "./next-step";
 import { storyFromDigest } from "./story";
 import { EdgeKind } from "./edges";
-import { MADE_TOOLS, madeLink, type MadeLink, type MadeOptions } from "./made";
+import {
+  foundDocuments,
+  MADE_TOOLS,
+  madeLink,
+  type FoundOptions,
+  type MadeLink,
+  type MadeOptions,
+} from "./made";
+import { paths } from "./paths";
 import * as store from "./store";
 import { AgentState, SessionKind, TurnRole } from "./types";
 
@@ -127,6 +135,7 @@ export function handleHook(
     case "stop":
       keepTranscript(env, payload);
       countCommits(env);
+      linkFoundDocuments(env);
       turnEnded(env, endedAsking(lastMessage(payload)));
       // A turn that left a build or a watcher running will wake on its own:
       // say so now, not at the next reconcile.
@@ -151,6 +160,7 @@ export function handleHook(
     }
     case "end":
       keepTranscript(env, payload);
+      linkFoundDocuments(env);
       if (SWITCHES.has(payload.reason ?? "")) {
         return;
       }
@@ -328,9 +338,10 @@ export function linkMadeArtifact(
   opts?: MadeOptions,
 ): boolean {
   const made = madeLink(payload, opts);
-  if (!made) {
-    return false;
-  }
+  return made ? linkMade(taskId, made) : false;
+}
+
+function linkMade(taskId: number, made: MadeLink): boolean {
   if (store.taskLink(taskId, made.url)) {
     return false;
   }
@@ -342,6 +353,38 @@ export function linkMadeArtifact(
     made.title,
   );
   return true;
+}
+
+// Files the agent made without a Write (a screenshot, a test's log), found
+// in its task's work dirs since the session's last scan. The cursor moves
+// past what it linked, so a link the owner took off stays off.
+export function linkFoundDocuments(
+  env: HookEnv,
+  opts?: FoundOptions,
+  now: Date = new Date(),
+): number {
+  const session = store.getSession(env.sessionId);
+  const task = store.getTask(env.taskId);
+  if (!session || !task) {
+    return 0;
+  }
+  const roots = [task.worktree, paths.work(task.id)].filter(
+    (r): r is string => !!r,
+  );
+  const since = Date.parse(session.made_scanned_at ?? session.started_at);
+  let linked = 0;
+  try {
+    for (const made of foundDocuments(roots, since, opts)) {
+      if (linkMade(env.taskId, made)) {
+        linked++;
+      }
+    }
+  } catch {
+    // a hook never fails the agent's turn; the next Stop looks again
+    return linked;
+  }
+  store.updateSession(session.id, { made_scanned_at: now.toISOString() });
+  return linked;
 }
 
 export interface DoneArgs {

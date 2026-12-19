@@ -1,6 +1,8 @@
 // What a link attached to a task or project may be, and how it opens. A web
-// address goes to the system opener; a file on disk goes to $EDITOR and
-// never to the opener, since `open` on a path runs whatever handles it.
+// address goes to the system opener; a file on disk goes to $EDITOR, but an
+// image, a recording or a PDF (`opensInViewer`), which the opener shows.
+// Nothing else reaches the opener, since `open` on a path runs whatever
+// handles it.
 // A file is an absolute path, ~/path or a file: URL; a relative path is
 // refused, since the engine that checks it runs in another directory.
 
@@ -67,6 +69,13 @@ export function checkLink(link: string): string | Error {
     return new Error(`${target.path} is not a file on disk`);
   }
   return clean;
+}
+
+// A fixed list: an extension here is one the desktop shows, never runs.
+const VIEWABLE = /\.(png|jpe?g|gif|webp|heic|bmp|tiff?|pdf|mp4|mov|m4v|webm)$/i;
+
+export function opensInViewer(path: string): boolean {
+  return VIEWABLE.test(path);
 }
 
 export function isFile(path: string): boolean {

@@ -14,8 +14,14 @@
 //   is prose (.md and kin) outside test and tooling folders: an edit to a
 //   README, or a new component.html, is a source change, while a new
 //   docs/design.md is the agent's write-up.
+//
+// A file made some other way (a screenshot a browser tool saved, a log a
+// test run wrote) fires no hook, so each Stop and session end also scans
+// the task's work dirs (its worktree and its work folder, never anywhere
+// else) for files born since the last scan: media, logs and the documents
+// above, but what git tracks (`foundDocuments`).
 
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, sep } from "node:path";
 import { paths } from "./paths";
@@ -95,9 +101,47 @@ const DOC_EXT = new Set([
   ".pptx",
 ]);
 
+// Screenshots, recordings and logs: evidence an agent leaves.
+const MEDIA_EXT = new Set([
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".gif",
+  ".webp",
+  ".heic",
+  ".bmp",
+  ".tif",
+  ".tiff",
+  ".mp4",
+  ".mov",
+  ".m4v",
+  ".webm",
+]);
+
+const LOG_EXT = new Set([".log"]);
+
 // Inside a checkout only prose counts, since a page or a table there is as
 // likely the code's own.
 const PROSE_EXT = new Set([".md", ".markdown", ".rst", ".adoc", ".org"]);
+
+// What the scan takes inside a checkout beside prose: media, a PDF and a
+// log the repo does not track are not the code's.
+const FOUND_EXT = new Set([...MEDIA_EXT, ...LOG_EXT, ".pdf"]);
+
+// Where a repo keeps its own images: a new one there is an asset.
+const REPO_ASSET_DIRS = new Set([
+  "src",
+  "lib",
+  "app",
+  "public",
+  "static",
+  "assets",
+  "images",
+  "img",
+  "icons",
+  "res",
+  "resources",
+]);
 
 const NOISE_DIRS = new Set([
   "node_modules",
@@ -164,12 +208,16 @@ function created(call: MadeCall): boolean {
   );
 }
 
+// `found`: the scan found it, born this session and untracked (git's word
+// is asked after), not a Write's own file.
 export function isDocument(
   path: string,
   createdNow: boolean,
   temp: string[] = tempRoots(),
+  found = false,
 ): boolean {
-  if (!DOC_EXT.has(extname(path).toLowerCase())) {
+  const ext = extname(path).toLowerCase();
+  if (!DOC_EXT.has(ext) && !MEDIA_EXT.has(ext) && !LOG_EXT.has(ext)) {
     return false;
   }
   // Riker's home first: a test's, or a fixture's, may sit in temp.
@@ -188,7 +236,8 @@ export function isDocument(
   if (!repo) {
     return true;
   }
-  if (!createdNow || !PROSE_EXT.has(extname(path).toLowerCase())) {
+  const prose = PROSE_EXT.has(ext);
+  if (!createdNow || !(prose || (found && FOUND_EXT.has(ext)))) {
     return false;
   }
   if (REPO_FILES.test(basename(path))) {
@@ -197,8 +246,152 @@ export function isDocument(
   const inside = path
     .slice(repo.length + 1)
     .split(sep)
-    .slice(0, -1);
-  return !inside.some((p) => REPO_NOISE_DIRS.has(p.toLowerCase()));
+    .slice(0, -1)
+    .map((p) => p.toLowerCase());
+  if (inside.some((p) => REPO_NOISE_DIRS.has(p))) {
+    return false;
+  }
+  return prose || !inside.some((p) => REPO_ASSET_DIRS.has(p));
+}
+
+// ---- the scan ----
+
+// A turn that saves a hundred screenshots links the first few; the rest
+// are a folder the agent can name.
+export const MAX_FOUND = 20;
+// Bounds on the walk, since it runs in a hook.
+const MAX_DEPTH = 8;
+const MAX_ENTRIES = 20_000;
+
+export interface FoundOptions {
+  tempRoots?: string[];
+  // git ls-files over the candidates; a test fakes it.
+  tracked?: (repo: string, files: string[]) => Set<string> | null;
+}
+
+// The documents under these roots born at or after `since` (ms), oldest
+// first, at most MAX_FOUND: each a file isDocument takes as found, that
+// git does not track. A file under no root is never looked at.
+export function foundDocuments(
+  roots: string[],
+  since: number,
+  opts: FoundOptions = {},
+): MadeLink[] {
+  const temp = opts.tempRoots ?? tempRoots();
+  const tracked = opts.tracked ?? gitTracked;
+  const born: { path: string; at: number }[] = [];
+  const seen = new Set<string>();
+  let entries = 0;
+  const walk = (dir: string, depth: number) => {
+    let list;
+    try {
+      list = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of list) {
+      if (++entries > MAX_ENTRIES) {
+        return;
+      }
+      const path = join(dir, e.name);
+      if (e.isDirectory()) {
+        if (
+          depth < MAX_DEPTH &&
+          !e.name.startsWith(".") &&
+          !NOISE_DIRS.has(e.name)
+        ) {
+          walk(path, depth + 1);
+        }
+        continue;
+      }
+      if (!e.isFile() || seen.has(path)) {
+        continue;
+      }
+      const at = bornAt(path);
+      if (at === null || at < since) {
+        continue;
+      }
+      seen.add(path);
+      if (isDocument(path, true, temp, true)) {
+        born.push({ path, at });
+      }
+    }
+  };
+  for (const root of new Set(roots.map(real))) {
+    walk(root, 0);
+  }
+  const keep = untracked(
+    born.map((b) => b.path),
+    tracked,
+  );
+  return born
+    .filter((b) => keep.has(b.path))
+    .sort((a, b) => a.at - b.at || a.path.localeCompare(b.path))
+    .slice(0, MAX_FOUND)
+    .map((b) => ({ url: b.path, title: basename(b.path) }));
+}
+
+// When the file came to be: its birth time where the disk keeps one, else
+// its last write (Linux without statx reports no birth).
+function bornAt(path: string): number | null {
+  try {
+    const st = statSync(path);
+    return st.birthtimeMs > 0 ? st.birthtimeMs : st.mtimeMs;
+  } catch {
+    return null;
+  }
+}
+
+// The paths no checkout tracks. One git call per checkout, only when there
+// is a candidate in it; when git cannot answer, the checkout's are dropped.
+function untracked(
+  paths: string[],
+  tracked: NonNullable<FoundOptions["tracked"]>,
+): Set<string> {
+  const byRepo = new Map<string, string[]>();
+  const keep = new Set<string>();
+  for (const p of paths) {
+    const repo = checkoutOf(p);
+    if (!repo) {
+      keep.add(p);
+      continue;
+    }
+    byRepo.set(repo, [...(byRepo.get(repo) ?? []), p]);
+  }
+  for (const [repo, files] of byRepo) {
+    const known = tracked(repo, files);
+    if (!known) {
+      continue;
+    }
+    for (const f of files) {
+      if (!known.has(f)) {
+        keep.add(f);
+      }
+    }
+  }
+  return keep;
+}
+
+function gitTracked(repo: string, files: string[]): Set<string> | null {
+  const rel = files.map((f) => f.slice(repo.length + 1));
+  const res = Bun.spawnSync(
+    ["git", "--literal-pathspecs", "-C", repo, "ls-files", "-z", "--", ...rel],
+    {
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "ignore",
+    },
+  );
+  if (res.exitCode !== 0) {
+    return null;
+  }
+  return new Set(
+    res.stdout
+      .toString()
+      .split("\0")
+      .filter(Boolean)
+      .map((r) => join(repo, r)),
+  );
 }
 
 // Claude's and Riker's own folders hold state, not deliverables, but for

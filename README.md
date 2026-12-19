@@ -719,60 +719,71 @@ The file rolls over to `riker.log.1` at 10 MB. Read it live with
 The loop: something arrives, triage gives it a verdict, the verdict decides who
 does the work, and whatever comes out waits for you.
 
-- **Triage** runs gates first: dedupe, your own message, greetings, bots and CI
-  noise, and threading (a GitHub issue or Slack thread attaches to its open
-  task). Then one `claude -p --json-schema` call reads `TRIAGE.md`, `PERSONA.md`,
-  `JOB.md` and `LEARNED.md` and returns `fyi`, `reply`, `general`, `coding`,
-  `task` or `watch`. Work becomes a task on its own only when
-  `triage.escalate` names the message (see [Config](#config)); other work is
-  held in the Inbox for you. If triage fails, the message is filed as FYI. It
-  is never assumed to be work.
-- **A general or reply task is one chat.** Each agent turn is a headless
+- Triage runs gates (fixed rules before the model) first: dedupe, your own
+  message, greetings, bots and CI noise, and threading. Threading attaches a
+  GitHub issue or Slack thread to its open task. Then one
+  `claude -p --json-schema` call reads `TRIAGE.md`, `PERSONA.md`, `JOB.md`
+  and `LEARNED.md`. It returns `fyi`, `reply`, `general`, `coding`, `task` or
+  `watch`.
+
+  Only a message that `triage.escalate` names becomes a task on its own (see
+  [Configuration](#configuration)). Riker holds other work in the Inbox for
+  you. If triage fails, Riker files the message as FYI. It never assumes that
+  a message is work.
+- A general or reply task is one chat. Each agent turn is a headless
   `claude -p` call, resumed by session id. Its tool steps stream onto the turn
-  live. It answers in three sections (_What this is about_, _What I did_,
-  _Next steps_), and when a reply is owed it sets one up for you to send. Its
-  tools are read-only look-ups plus writes in its own scratch folder; anything
-  else is denied without asking. Files it writes there show under **What it
-  made**: markdown rendered, CSV/TSV as a small table, anything else listed.
-- **A coding task runs interactive Claude Code in tmux**, in its own worktree,
-  in a window of its project's session (see [Projects](#projects)). The Canvas
-  embeds a view of that window. Hooks passed with `--settings`
-  (`riker-tools hook ...`) move it through the agent states. Its brief tells it
-  to finish with `riker-tools done`, leave handoff notes, use Knowledge, link the
-  PR it opens (`riker-tools pr`) and read what came back (`riker-tools feedback`).
-- **Nothing sends itself.** A draft (a Slack reply, or a GitHub comment with
-  merge, close or approve riding along) goes out only on `d y` plus a confirm.
-  Sending never closes a task. Mark done (`t d`) does.
-- **Correcting it teaches it.** A changed kind or priority, an edited draft
-  and a redraft are each recorded. _Ignore_ (`x i`) is not: it drops the task
-  (done, if an agent worked on it) and files its messages as FYI, and says
-  on the task who did it. ctrl+z takes it back, and `t o` on a done or dropped
-  task (from go-to or the Board's Wins) reopens it without starting its
-  agent. A small model call turns each
-  one into a line in `LEARNED.md`. New lines start at strength 2 under
-  _Watching_, where nothing reads them, and move into use at strength 3. A
+  live. It answers in three sections: _What this is about_, _What I did_ and
+  _Next steps_. If a reply is owed, it sets one up for you to send.
+
+  Its tools are read-only look-ups, plus writes in its own scratch folder.
+  Riker denies anything else without asking. Files that it writes there show
+  under _What it made_. Riker renders markdown, shows CSV/TSV as a small
+  table, and lists anything else.
+- A coding task runs interactive Claude Code in tmux. It works in its own
+  worktree, in a window of its project's session (see
+  [Projects](#projects)). The Canvas embeds a view of that window. Hooks
+  passed with `--settings` (`riker-tools hook ...`) move it through the agent
+  states. Its brief tells it to finish with `riker-tools done`, leave handoff
+  notes and use Knowledge (Riker's shared notes). It also tells the agent to
+  link the PR that it opens (`riker-tools pr`) and read what came back
+  (`riker-tools feedback`).
+- Nothing sends itself. A draft is a Slack reply, or a GitHub comment that
+  can carry a merge, close or approve. It goes out only after `d y` and your
+  yes in the dialog. Sending never closes a task. Mark done (`t d`) does.
+- Correcting it teaches it. Riker records a changed kind or priority, an
+  edited draft and a redraft. It does not record _Ignore_ (`x i`). Ignore
+  drops the task and files its messages as FYI. If an agent worked on the
+  task, Ignore marks it done instead. The task says who ignored it. ctrl+z
+  takes it back.
+
+  `t o` on a done or dropped task (from go-to or the Board's Wins) reopens it
+  without starting its agent. A small model call turns each recorded
+  correction into a line in `LEARNED.md`. New lines start at strength 2 under
+  _Watching_, where nothing reads them. They move into use at strength 3. A
   _Watching_ line not seen again in 30 days goes to the archive.
-- **The docs evolve by proposal.** Once a day the Advisor reads what went into
-  use and what you corrected, and may propose an edit to `PERSONA.md`,
-  `JOB.md` or `STYLE.md` (or a shorter `LEARNED.md`) as a System task. Notes
-  you leave in revdiff, or type on the task, redraft it; `y` writes it and
-  archives the lessons it absorbed. A lesson about how Riker itself should work
-  becomes an Advisor idea instead.
-- **The Advisor** reads your open work every few hours and leaves at most three
-  ideas on the rail. It also marks a thread _slipped_ when it has waited on
-  someone for too long.
-- **Home is the Assistant**, first on the rail; `g h` jumps there.
-  It is one long chat about all your work: `@` names a task or a project (it
-  offers matches as you type), and the Assistant reads it before answering. It runs Riker for
-  you through `riker-tools`: it looks up tasks and projects, makes tasks
-  (`move new`, a coding task in a named project with a brief), moves them,
-  starts and stops agents, and archives projects after you confirm. It never
-  sends.
-- **Moves go through the engine.** `riker-tools move <verb>` writes the move to
-  the `moves` table and waits. The running Riker makes it and prints one line
-  back, or why it could not ("no project X; projects: ..."). A task's own agent
-  may make tasks (`--from` its task, which then hears about it) and edit its
-  own task; starting, stopping and closing stay yours and the Assistant's.
+- The docs change by proposal. Once a day, the Advisor reads what went into
+  use and what you corrected. It can then propose an edit to `PERSONA.md`,
+  `JOB.md` or `STYLE.md`, or a shorter `LEARNED.md`, as a System task. Notes
+  that you leave in revdiff, or type on the task, redraft it. `y` writes it
+  and archives the lessons that it took in. A lesson about how Riker itself
+  works becomes an Advisor idea instead.
+- The Advisor reads your open work every few hours and leaves at most three
+  ideas on the rail. It also marks a thread _slipped_ after too long a wait on
+  someone.
+- Home is the Assistant, first on the rail. `g h` jumps there. It is one long
+  chat about all your work. `@` names a task or a project, and offers matches
+  as you type. The Assistant reads that task or project before it answers.
+
+  The Assistant runs Riker for you through `riker-tools`. It looks up tasks
+  and projects, and makes tasks (`move new`, a coding task in a named project
+  with a brief). It moves tasks, starts and stops agents, and archives
+  projects after you say yes. It never sends.
+- Moves go through the engine (the running Riker process).
+  `riker-tools move <verb>` writes the move to the `moves` table and waits.
+  The running Riker makes the move and prints one line back. If the move
+  fails, the line says why (`no project X; projects: ...`). A task's own agent
+  can make tasks (`--from` its task, which then hears about it) and edit its
+  own task. Starting, stopping and closing stay with you and the Assistant.
 
 ## Projects
 

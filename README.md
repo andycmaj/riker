@@ -185,9 +185,9 @@ twice its budget, prompts cut it with a note.
 
 ### Config
 
-`~/.riker/config.json`. Every key is optional. `github`, `slack` and
-`remote` belong to their plugins (`@riker/github`, `@riker/slack`), which
-read their own defaults under what you write:
+The configuration file is `~/.riker/config.json`. Every key is optional. The
+`github`, `slack` and `remote` keys belong to their plugins (`@riker/github`,
+`@riker/slack`). Each plugin reads its own defaults under what you write:
 
 ```json
 {
@@ -233,85 +233,105 @@ read their own defaults under what you write:
 }
 ```
 
-`repos` maps a repository to its local checkout (a file from before it
-moved is read from `github.repos`); a coding task gets a
-worktree of it (Riker asks for the path the first time a repo is unmapped).
-A pull request that requests a review of you, or of a team you watch, or tags
-you or one of those teams in a comment, always becomes a coding task on the
-PR's branch (`pr:N`) whose brief is a guided Plannotator review; other review
-asks the triage model finds are coding tasks too. The teams you watch are the
-ones GitHub says you are in, read once a run, and any in
-`triage.reviewTeams` (`org/team-slug`, or a bare slug for any org; once
-`github.reviewTeams`). `triage.ignoreTeams` leaves out teams you are in whose
-asks are not yours, such as an org-wide team every PR asks.
-`worktreeCommand` makes that worktree: `{repo_path}`, `{create}` (`-c` for a new
-branch) and `{branch}` are filled in, and it must print wt's JSON or a path on
-its last line. Swap in your own alias, or add `--no-hooks`. A worktree made only
-to be read (a review start, or the checkout an action like the guide makes) is
-made with `--no-hooks` added to a `wt ... switch` command, or with
-`RIKER_SKIP_HOOKS=1` for one of your own: installing deps is most of the
-minute a worktree can take. A coding start that later works in that worktree
-runs `wt hook pre-start` there first. `tmuxSocket` puts
-agents on a private tmux server (`-L`); unset means your default one. `slack.channels` are channels where every message is triaged.
-Anywhere else, only DMs and mentions of you are triaged. `opener` opens links
-and files the agent made: a command or an argv array, with the target appended.
-It defaults to `open` on macOS, `wslview` on WSL and `xdg-open` on Linux.
+`repos` maps a repository to its local checkout. Riker also reads
+`github.repos` from an older file. A coding task gets a worktree of that
+checkout. If a repo is not mapped, Riker asks for its path the first time.
 
-`spend` caps what Riker's own model calls cost in a day (triage, the
-Assistant, general agents, the Advisor, the Slack reader; coding agents in
-tmux are not counted). Once today's total reaches `dailyUsd`, chat turns Riker
-starts by itself wait with the reason on the task and the Advisor skips its
-run; a turn you start or type to still runs. `capEnabled: false` turns the cap
-off; spend is recorded either way. The sidebar's status line shows today's
-total, the Board's Cost tab (`6`) and `riker-tools spend` break it down by role,
-task and day.
+A pull request can ask for a review of you, or of a team that you watch. It
+can also tag you or one of those teams in a comment. Either way, it always
+becomes a coding task on the PR's branch (`pr:N`). The task's brief is a
+guided Plannotator review. Other review asks that the triage model finds also
+become coding tasks.
 
-`chat` bounds the sessions chat turns resume. The prompt cache lasts an hour,
-so a turn whose session last answered more than `idleMinutes` ago starts a new
-one that reads the conversation back, rather than paying to re-write the whole
-old one. Home also starts over once its context passes `homeMaxTokens`. `0`
-turns either off.
+The teams that you watch are the ones that GitHub says you are in, read once
+a run, plus any in `triage.reviewTeams`. An entry there is `org/team-slug`,
+or a bare slug for any org. Riker also reads `github.reviewTeams` from an
+older file. `triage.ignoreTeams` leaves out teams that you are in whose asks
+are not yours, such as an org-wide team that every PR asks.
 
-`inbox.expireDays` is how long a message or Advisor idea stays in the Inbox,
-counted from when it arrived, whatever it led to. Past it the row is
-archived: the Inbox's `archived` filter still shows it, and nothing is
-deleted, so a task keeps its thread and messages. Riker sweeps at start and
+`worktreeCommand` makes the worktree. Riker fills in `{repo_path}`,
+`{create}` (`-c` for a new branch) and `{branch}`. The command must print
+wt's JSON or a path on its last line. You can swap in your own alias, or add
+`--no-hooks`.
+
+Some worktrees are made only to be read: a review start, or the checkout that
+an action like the guide makes. For these, Riker adds `--no-hooks` to a
+`wt ... switch` command, or sets `RIKER_SKIP_HOOKS=1` for a command of your
+own. Installing dependencies is most of the minute that a worktree can take.
+If a coding start later works in that worktree, it runs `wt hook pre-start`
+there first.
+
+`tmuxSocket` puts agents on a private tmux server (`-L`). If it is unset,
+agents use your default server. `slack.channels` lists channels where Riker
+triages every message. Anywhere else, Riker triages only DMs and mentions of
+you.
+
+`opener` opens links and the files that an agent made. It is a command or an
+argv array, and Riker appends the target. It defaults to `open` on macOS,
+`wslview` on WSL and `xdg-open` on Linux.
+
+`spend` caps what Riker's own model calls cost in a day. That covers triage,
+the Assistant, general agents, the Advisor and the Slack reader. It does not
+count coding agents in tmux. After today's total reaches `dailyUsd`, chat
+turns that Riker starts by itself wait, with the reason on the task. The
+Advisor also skips its run. A turn that you start, or type to, still runs.
+
+`capEnabled: false` turns the cap off. Riker records spend either way. The
+sidebar's status line shows today's total. The Board's Cost tab (`6`) and
+`riker-tools spend` break it down by role, task and day.
+
+`chat` limits the sessions that chat turns resume. The prompt cache lasts an
+hour. If a session last answered more than `idleMinutes` ago, the next turn
+starts a new session that reads the conversation back. That costs less than
+writing the whole old session to the cache again. Home also starts over after
+its context passes `homeMaxTokens`. `0` turns either limit off.
+
+`inbox.expireDays` is how long a message or Advisor idea stays in the Inbox.
+Riker counts from its arrival, whatever it led to. After that, Riker archives
+the row, and the Inbox's `archived` filter still shows it. Riker deletes
+nothing, so a task keeps its thread and messages. Riker sweeps at start and
 every hour. `0` keeps everything in the Inbox.
 
-`brain.assistantSimpleModel` (haiku by default, `""` turns it off) answers a Home line that is one short move or lookup ("start RIKER-0012",
-"what is waiting?", "make a task called ...") on a cheaper model. A session
-keeps the model it started on, since the prompt cache is per model: the
-cheaper one only starts with a new session, and a line that needs
-`assistantModel` after it starts another.
+`brain.assistantSimpleModel` answers some Home lines on a cheaper model: a
+line that is one short move or lookup. Examples are "start RIKER-0012",
+"what is waiting?" and "make a task called ...". It is haiku by default, and
+`""` turns it off. A session keeps the model that it started on, because the
+prompt cache is per model. So the cheaper model starts only with a new
+session. After it, a line that needs `assistantModel` starts another session.
 
 `brain.assistantEffort` is claude's `--effort` (`low`, `medium`, `high`,
-`xhigh`, `max`) for Home turns on `assistantModel`; empty is claude's
-default. Lower answers sooner, thinking less before each step. Thinking
-settings are part of the cached prefix, so a change costs one cache miss on
-the session it reaches.
+`xhigh`, `max`) for Home turns on `assistantModel`. Empty means claude's
+default. A lower effort answers sooner, because it thinks less before each
+step. The effort level is part of the cached prefix. A change costs one cache
+miss on the session that it reaches.
 
-`brain.projectManagerModel` is what a project's manager runs on (unset, it
-is `assistantModel`). A manager's session keeps its model too: changing it
-starts each manager on a new session at its next turn.
+`brain.projectManagerModel` is the model that a project's manager (an agent
+that oversees one project) runs on. If it is unset, the manager uses
+`assistantModel`. A manager's session also keeps its model. If you change it,
+each manager starts a new session at its next turn.
 
-`triage.escalate` says what else may become a task without you. On GitHub
-that is the notification reasons listed (by default: assigned to you, a
-mention of you, a review requested of you). A review requested only of a
-team, or an `@org/team` tag, counts only for a team you watch.
-On Slack it is a DM to you or a message that mentions you. Anything else the model calls work is
-held in the Inbox as "needs you", and `i m` there makes the task its verdict
-describes.
+`triage.escalate` says what else can become a task without you. On GitHub,
+that is the listed notification reasons (by default, assigned to you, a
+mention of you, and a review requested of you). A review requested only of a
+team, or an `@org/team` tag, counts only for a team that you watch. On Slack,
+it is a DM to you or a message that mentions you. Riker holds any other work
+that the model finds in the Inbox as "needs you". There, `i m` makes the task
+that the model's verdict describes.
 
-Riker keeps who it sees: each GitHub login, team and Slack user a message or
-a PR names is an account, and one person can have several. Your own are you
-from the start (your gh login and Slack user). A Slack and a GitHub account
-with the same email are linked by themselves: that needs the Slack token's
-`users:read.email` scope, and without it nothing is read for it. The same name
-on both only asks you, on a System task ("Same person? ...": `y y` links them,
-`y n` keeps them apart for good). No model and no agent links anyone. `@jane`
-in search finds what any of Jane's accounts wrote on, and briefs name the
+Riker keeps a record of the people that it sees. Each GitHub login, team and
+Slack user that a message or a PR names is an account. One person can have
+several accounts. Your own accounts (your gh login and Slack user) are you
+from the start.
+
+Riker links a Slack account and a GitHub account with the same email by
+itself. That needs the Slack token's `users:read.email` scope. Without that
+scope, Riker reads no emails. If two accounts only share a name, Riker asks
+you on a System task ("Same person? ..."). There, `y y` links them, and
+`y n` keeps them apart for good. No model and no agent links anyone.
+
+`@jane` in search finds what any of Jane's accounts wrote on. Briefs name the
 people on a task's PRs and threads. `riker-tools people` and
-`riker-tools person <who>` show them. It all stays in `riker.db`.
+`riker-tools person <who>` show them. All of it stays in `riker.db`.
 
 ### Talk to the Assistant from Slack
 

@@ -483,7 +483,7 @@ export class Engine {
         });
       }
       // A PR read may show a push a review waits for.
-      for (const pushed of authorPushes()) {
+      for (const pushed of authorPushes(this.store)) {
         log.info("author pushed", { task: pushed.taskId });
         this.desk.authorPushed(pushed.taskId, pushed.line);
       }

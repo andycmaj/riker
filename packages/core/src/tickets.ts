@@ -22,7 +22,8 @@ import { EdgeKind } from "./edges";
 import { errorMessage, logger } from "./log";
 import type { ReviewContext } from "./plugins";
 import type { PrRef } from "./pr";
-import * as store from "./store";
+import type { Seams } from "./seams";
+import type { Store } from "./store";
 import {
   githubItem,
   parseSubject,
@@ -151,7 +152,7 @@ export function branchTickets(
 
 // The tickets among a task's Subjects: what it came from or links, never a
 // PR it works on or reviews.
-function taskTickets(taskId: number): Ticket[] {
+function taskTickets(store: Store, taskId: number): Ticket[] {
   const holds: EdgeKind[] = [
     EdgeKind.worksOn,
     EdgeKind.reviews,
@@ -280,6 +281,8 @@ const cut = (text: string) =>
   text.length > TICKETS_MAX ? `${text.slice(0, TICKETS_MAX)}…` : text;
 
 export interface TicketScope {
+  store: Store;
+  seams: Pick<Seams, "brain">;
   config: RikerConfig;
   task: TaskRow;
   // The PR's own read, when the guide reviews a PR asked of the owner.
@@ -301,7 +304,7 @@ export async function ticketContext(scope: TicketScope): Promise<string> {
     links: read?.links ?? [],
     branch: read?.branch ?? task.branch,
     repo: pr?.repo ?? task.repo,
-    task: taskTickets(task.id),
+    task: taskTickets(scope.store, task.id),
     known: [...(read?.read ?? []), ...(prKey ? [prKey] : [])],
   });
   const reads = new Map<TicketKind, string[]>(
@@ -351,7 +354,7 @@ async function readTickets(
   const names = tickets.map((t) => t.ref).join(", ");
   scope.say(`reading tickets: ${names}`);
   try {
-    const result = await think({
+    const result = await think(scope.store, scope.seams, {
       prompt: readerPrompt(tickets),
       system: READER_SYSTEM,
       model: TICKET_MODEL,

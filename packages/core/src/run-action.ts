@@ -509,6 +509,8 @@ async function run(
       );
       stopIfCancelled(shape.signal);
       const tickets = await ticketContext({
+        store,
+        seams: shape.seams,
         config,
         task,
         read,

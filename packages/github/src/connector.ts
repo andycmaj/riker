@@ -9,6 +9,7 @@ import type {
 } from "@riker/core/plugins";
 import { now } from "@riker/core/db";
 import { writeMembership } from "@riker/core/identities";
+import type { Store } from "@riker/core/store";
 import {
   claimGithubLogin,
   githubToProfile,
@@ -104,7 +105,7 @@ interface Notified {
 
 // A message on this thread came from the notifications feed, so the owner
 // takes part in it and GitHub will notify them of what comes next.
-function notifiedThread(threadKey: string): boolean {
+function notifiedThread(store: Store, threadKey: string): boolean {
   return store.messagesForThread(threadKey).some((m) => {
     const meta = messageMeta(m);
     return meta.channel === "github" && meta.reason !== WATCHED;
@@ -307,7 +308,8 @@ export class GithubConnector implements Connector {
     for (const repo of repos) {
       const key = `github.watch.since.${repo}`;
       const since =
-        store.kvGet(key) ?? new Date(Date.now() - 86400000).toISOString();
+        this.ctx.store.kvGet(key) ??
+        new Date(Date.now() - 86400000).toISOString();
       try {
         const read = await pollWatchedRepo(
           repo,
@@ -315,10 +317,10 @@ export class GithubConnector implements Connector {
           startedAt,
           api,
           me,
-          notifiedThread,
+          (threadKey) => notifiedThread(this.ctx.store, threadKey),
         );
         fresh += this.ctx.ingest(read.messages);
-        store.kvSet(key, read.cursor);
+        this.ctx.store.kvSet(key, read.cursor);
       } catch (err) {
         const message = errorMessage(err);
         if (ghTrouble(message) === GhTrouble.rateLimit) {

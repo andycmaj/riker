@@ -136,9 +136,10 @@ describe("what escalates", () => {
 
   test("GitHub: a watched repo's issue only when triage.escalate.github lists it", () => {
     const watched = gh({ reason: "watched", type: "Issue" });
-    expect(escalation(watched, rules(), none)).toBeNull();
+    expect(escalation(store, watched, rules(), none)).toBeNull();
     expect(
       escalation(
+        store,
         watched,
         rules({
           github: [...DEFAULT_CONFIG.triage.escalate.github, "watched"],
@@ -202,7 +203,8 @@ describe("work no rule names is held for you", () => {
 
   test("a watched repo's issue says how to make such issues tasks", async () => {
     work();
-    const out = await triage(gh({ reason: "watched", type: "Issue" }), {
+    const out = await triage(store, gh({ reason: "watched", type: "Issue" }), {
+      seams: testSeams(),
       config: config(),
     });
     expect(out).toMatchObject({ verdict: "held", taskId: null });

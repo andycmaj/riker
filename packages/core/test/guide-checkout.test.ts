@@ -495,7 +495,7 @@ describe("the guide reads the tickets the change is for, beside the PR", () => {
   ) {
     guideCalls = [];
     readerCalls = [];
-    setBrain(async (req): Promise<BrainResult> => {
+    useBrain(async (req): Promise<BrainResult> => {
       if (req.system?.includes("You read the tickets")) {
         readerCalls.push({
           prompt: req.prompt,
@@ -514,6 +514,8 @@ describe("the guide reads the tickets the change is for, beside the PR", () => {
       };
     });
     const engine = new Engine({
+      store,
+      seams: testSeams(),
       config: testConfig(),
       plugins: [
         {
@@ -640,7 +642,11 @@ describe("the guide reads the tickets the change is for, beside the PR", () => {
   test("the owner's own work: its branch and its links, with no PR read", async () => {
     grant(["linear.read"]);
     asked({});
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+    });
     const t = engine.desk.newTask("Speed up export", Kind.coding);
     store.updateTask(t.id, {
       repo: "acme/api",
@@ -803,7 +809,7 @@ describe("when the review closes", () => {
       ),
     );
     expect(said!.text).toBe(
-      `${store.taskRef(task.id)}: Changes requested on GitHub: https://github.com/acme/api/pull/40; waiting on the PR's author`,
+      `${taskRef(task.id)}: Changes requested on GitHub: https://github.com/acme/api/pull/40; waiting on the PR's author`,
     );
     const after = store.getTask(task.id)!;
     expect(after.status).toBe("open");

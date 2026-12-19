@@ -1031,10 +1031,10 @@ export class Desk {
     }
     const ref = taskRef(taskId);
     const { end, notes, status } = reviewExit(posts, output);
-    const pr = reviewedPr(task);
+    const pr = reviewedPr(this.store, task);
     if (end === ReviewEnd.changes && pr) {
-      const who = awaitAuthor(task, pr);
-      store.addTurn({
+      const who = awaitAuthor(this.store, task, pr);
+      this.store.addTurn({
         taskId,
         role: TurnRole.trigger,
         body: `${status}. Waiting on ${who}: a push, a reply or a review asked again wakes the agent to continue the review.`,
@@ -1042,7 +1042,7 @@ export class Desk {
       return { text: `${ref}: ${status}; waiting on ${who}` };
     }
     if (end === ReviewEnd.posted || end === ReviewEnd.changes) {
-      stopAwaiting(taskId);
+      stopAwaiting(this.store, taskId);
       const closed = await this.close(taskId);
       const warn = closed.warnings.length
         ? ` (${closed.warnings.join("; ")})`
@@ -1153,7 +1153,7 @@ export class Desk {
     const end = reviewExit("github", output).end;
     if (end === ReviewEnd.changes) {
       const said = await this.finishReview(taskId, "github", output);
-      const waiting = awaitsAuthor(taskId);
+      const waiting = awaitsAuthor(this.store, taskId);
       return waiting
         ? {
             text: `${said?.text ?? ref}. The task stays open, and so do you: you hear when ${waiting.author} pushes, replies or asks for a review again, and then continue the review from there.`,
@@ -2545,11 +2545,11 @@ export class Desk {
   // The author of a PR the owner requested changes on pushed to it
   // (core/review-wait.ts): the review's agent hears it as it hears a timer.
   authorPushed(taskId: number, line: string): void {
-    const task = store.getTask(taskId);
+    const task = this.store.getTask(taskId);
     if (!task || task.status !== TaskStatus.open) {
       return;
     }
-    const turn = store.addTurn({
+    const turn = this.store.addTurn({
       taskId,
       role: TurnRole.trigger,
       body: line,

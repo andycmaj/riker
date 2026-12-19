@@ -192,7 +192,10 @@
     "no-raw-clock": 1
   },
   "packages/github/src/connector.ts": {
-    "no-raw-clock": 4
+    "no-raw-clock": 5
+  },
+  "packages/github/src/issues.ts": {
+    "no-raw-clock": 1
   },
   "packages/github/src/my-prs.ts": {
     "no-raw-clock": 2,

@@ -1306,7 +1306,8 @@ describe("review requests become coding tasks", () => {
 
   test("a review waiting on its author: their reply or a re-request ends the wait and reaches the agent", async () => {
     fakeBrain(() => verdict("task"));
-    const first = await triage(reviewAsk({ me: true, teams: [] }), {
+    const first = await triage(store, reviewAsk({ me: true, teams: [] }), {
+      seams: testSeams(),
       config: config(),
     });
     const id = first.taskId!;
@@ -1334,7 +1335,10 @@ describe("review requests become coding tasks", () => {
       },
     })!;
     for (const message of [reply, reviewAsk({ me: true, teams: [] }, 5)]) {
-      const out = await triage(message, { config: config() });
+      const out = await triage(store, message, {
+        seams: testSeams(),
+        config: config(),
+      });
       expect(out).toMatchObject({ verdict: "attached", taskId: id });
       expect(out.effects).toEqual([
         { type: "agent-message", taskId: id, messageId: message.id },

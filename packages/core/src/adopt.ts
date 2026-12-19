@@ -21,6 +21,7 @@ import {
 } from "./hooks";
 import { claudeDir } from "./capabilities";
 import { logger } from "./log";
+import { conversationSwitched } from "./lifecycle";
 import { mux } from "./mux";
 import { CMD, envName, LEGACY, legacyOption, option } from "./brand";
 import { ensureHome, homeAliases, paths } from "./paths";
@@ -151,6 +152,19 @@ export async function adoptHook(
   if (!store.getSession(sessionId)) {
     if (!STARTS.has(event)) {
       return null;
+    }
+    // /clear or /resume in a window Riker already follows: the same claude
+    // under a new session id.
+    const left = store
+      .sessionsForTask(taskId)
+      .find((s) => !s.ended_at && s.tmux_window === pane.windowId);
+    if (
+      left &&
+      conversationSwitched({ taskId, sessionId: left.id }, sessionId)
+    ) {
+      const env = { taskId, sessionId };
+      handleHook(event, payload, env);
+      return env;
     }
     store.createSession({
       id: sessionId,

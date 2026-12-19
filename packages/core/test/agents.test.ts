@@ -10,6 +10,8 @@ import {
   endedAsking,
   handleDone,
   handleHook,
+  paneSession,
+  type HookPayload,
 } from "../src/hooks";
 import { applyLesson } from "../src/learn";
 import {
@@ -29,7 +31,7 @@ import {
   TurnRole,
 } from "../src/types";
 import { fakeBrain, freshHome, withLimit, config } from "./support/helpers";
-import { frozenClock } from "./support/clock";
+import { advanceClock, frozenClock } from "./support/clock";
 
 const NOW = frozenClock();
 
@@ -180,6 +182,7 @@ describe("coding agent", () => {
       "PostToolUse",
       "Notification",
       "Stop",
+      "SessionStart",
       "SessionEnd",
     ]);
   });
@@ -345,6 +348,151 @@ describe("turn signals", () => {
     handleHook("end", { reason: "prompt_input_exit" }, env);
     expect(store.getTask(env.taskId)!.agent_state).toBe(AgentState.stopped);
     expect(store.getSession("s1")!.end_reason).toBe("claude exited");
+  });
+});
+
+// The hooks claude 2.1.322 fires in a pane Riker launched as session s1,
+// whose env keeps s1: /clear ends s1 with reason "clear" and starts s2;
+// /resume ends with reason "resume" and starts the one it picked; /compact
+// starts the same session again and ends nothing.
+describe("/clear, /resume and /compact in a live pane", () => {
+  beforeEach(() => freshHome());
+
+  function launched(): number {
+    const t = store.createTask({
+      title: "x",
+      kind: Kind.coding,
+      channel: "owner",
+    });
+    store.createSession({
+      id: "s1",
+      taskId: t.id,
+      kind: SessionKind.tmux,
+      cwd: "/src/x",
+      startedBy: "owner",
+      tmuxWindow: "@3",
+    });
+    return t.id;
+  }
+
+  // As `riker-tools hook` routes one: env names s1, the payload the
+  // session claude is on.
+  function fire(taskId: number, event: string, payload: HookPayload): void {
+    const sessionId = paneSession(taskId, "s1", payload.session_id);
+    handleHook(event, payload, { taskId, sessionId });
+  }
+
+  const live = (taskId: number) => {
+    const latest = store.latestSession(taskId);
+    return latest && !latest.ended_at ? latest.id : null;
+  };
+
+  test("/clear keeps the agent live and follows the new conversation", () => {
+    const taskId = launched();
+    fire(taskId, "prompt", { session_id: "s1" });
+    fire(taskId, "stop", { session_id: "s1", last_assistant_message: "ok" });
+    fire(taskId, "end", { session_id: "s1", reason: "clear" });
+    expect(live(taskId)).toBe("s1");
+    expect(store.getTask(taskId)!.agent_state).toBe(AgentState.idle);
+
+    fire(taskId, "start", {
+      session_id: "s2",
+      source: "clear",
+      transcript_path: "/c/s2.jsonl",
+    });
+    expect(live(taskId)).toBe("s2");
+    expect(store.getSession("s2")).toMatchObject({
+      tmux_window: "@3",
+      cwd: "/src/x",
+      started_by: "owner",
+      state: AgentState.idle,
+      transcript_path: "/c/s2.jsonl",
+    });
+    expect(store.getSession("s1")!.end_reason).toBe(
+      "claude moved to another conversation",
+    );
+    expect(store.getTask(taskId)!.agent_state).toBe(AgentState.idle);
+
+    fire(taskId, "prompt", { session_id: "s2" });
+    expect(store.getSession("s2")!.state).toBe(AgentState.working);
+    expect(store.getSession("s1")!.state).toBe(AgentState.stopped);
+    expect(store.getTask(taskId)!.agent_state).toBe(AgentState.working);
+
+    // Tools the agent runs (done, feedback) carry no payload: env's s1.
+    expect(paneSession(taskId, "s1")).toBe("s2");
+
+    fire(taskId, "end", { session_id: "s2", reason: "prompt_input_exit" });
+    expect(live(taskId)).toBeNull();
+    expect(store.getTask(taskId)!.agent_state).toBe(AgentState.stopped);
+  });
+
+  test("/resume back to an earlier conversation picks that one up again", () => {
+    const taskId = launched();
+    fire(taskId, "end", { session_id: "s1", reason: "clear" });
+    fire(taskId, "start", { session_id: "s2", source: "clear" });
+    advanceClock(60_000);
+    fire(taskId, "end", { session_id: "s2", reason: "resume" });
+    expect(live(taskId)).toBe("s2");
+    fire(taskId, "start", { session_id: "s1", source: "resume" });
+    expect(live(taskId)).toBe("s1");
+    expect(store.getSession("s1")!.end_reason).toBeNull();
+    expect(store.getSession("s2")!.ended_at).not.toBeNull();
+    fire(taskId, "prompt", { session_id: "s1" });
+    expect(store.getSession("s1")!.state).toBe(AgentState.working);
+  });
+
+  test("/compact starts the same session again and changes nothing", () => {
+    const taskId = launched();
+    fire(taskId, "prompt", { session_id: "s1" });
+    fire(taskId, "start", { session_id: "s1", source: "compact" });
+    expect(live(taskId)).toBe("s1");
+    expect(store.sessionsForTask(taskId)).toHaveLength(1);
+    expect(store.getTask(taskId)!.agent_state).toBe(AgentState.working);
+  });
+
+  test("an agent that said done stays ready through /clear", () => {
+    const taskId = launched();
+    handleDone({ taskId, sessionId: "s1" }, { summary: "Fixed" });
+    fire(taskId, "end", { session_id: "s1", reason: "clear" });
+    fire(taskId, "start", { session_id: "s2", source: "clear" });
+    expect(live(taskId)).toBe("s2");
+    expect(store.getTask(taskId)!.agent_state).toBe(AgentState.ready);
+    expect(store.getSession("s1")!.state).toBe(AgentState.ready);
+  });
+
+  test("a session another task holds is never taken over", () => {
+    const taskId = launched();
+    const other = store.createTask({
+      title: "y",
+      kind: Kind.coding,
+      channel: "owner",
+    });
+    store.createSession({
+      id: "s9",
+      taskId: other.id,
+      kind: SessionKind.tmux,
+      cwd: "/src/y",
+      startedBy: "owner",
+    });
+    fire(taskId, "start", { session_id: "s9", source: "resume" });
+    expect(live(taskId)).toBe("s1");
+    expect(store.getSession("s9")!.task_id).toBe(other.id);
+  });
+
+  test("a late end from a pane killed earlier never ends the live session", () => {
+    const taskId = launched();
+    fire(taskId, "start", { session_id: "s2", source: "clear" });
+    fire(taskId, "end", { session_id: "s1", reason: "other" });
+    expect(live(taskId)).toBe("s2");
+    expect(store.getSession("s1")!.end_reason).toBe("its window closed");
+  });
+
+  test("a pane killed after /clear ends the conversation it was on", () => {
+    const taskId = launched();
+    fire(taskId, "start", { session_id: "s2", source: "clear" });
+    fire(taskId, "end", { session_id: "s2", reason: "other" });
+    expect(live(taskId)).toBeNull();
+    expect(store.getSession("s2")!.end_reason).toBe("its window closed");
   });
 });
 

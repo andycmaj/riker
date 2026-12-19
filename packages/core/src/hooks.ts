@@ -14,6 +14,7 @@ import {
 import type { TurnAnswer } from "./agents";
 import { Drafts } from "./outbound";
 import {
+  conversationSwitched,
   EndReason,
   sessionActivity,
   sessionEnded,
@@ -34,7 +35,7 @@ import { storyFromDigest } from "./story";
 import { EdgeKind } from "./edges";
 import { MADE_TOOLS, madeLink, type MadeLink, type MadeOptions } from "./made";
 import * as store from "./store";
-import { AgentState, TurnRole } from "./types";
+import { AgentState, SessionKind, TurnRole } from "./types";
 
 export interface HookPayload {
   session_id?: string;
@@ -42,7 +43,9 @@ export interface HookPayload {
   tool_name?: string;
   tool_input?: Record<string, unknown>;
   message?: string;
+  // SessionEnd says why it ended, SessionStart how it began.
   reason?: string;
+  source?: string;
   // UserPromptSubmit carries what was typed; every event carries the cwd.
   prompt?: string;
   cwd?: string;
@@ -56,6 +59,33 @@ export interface HookPayload {
 }
 
 export type HookEnv = AgentRef;
+
+// The session a pane's hooks and tools act on. A riker-launched pane keeps
+// the id it started with in env, but /clear and /resume move claude to
+// another session id in the same pane: the id claude names when Riker knows
+// it for this task (a late SessionEnd from a killed pane names its own),
+// else the task's live session, else the one in env.
+export function paneSession(
+  taskId: number,
+  launchId: string,
+  claudeId?: string,
+): string {
+  if (claudeId && store.getSession(claudeId)?.task_id === taskId) {
+    return claudeId;
+  }
+  return liveSession(taskId) ?? launchId;
+}
+
+function liveSession(taskId: number): string | null {
+  const latest = store.latestSession(taskId);
+  return latest?.kind === SessionKind.tmux && !latest.ended_at
+    ? latest.id
+    : null;
+}
+
+// SessionEnd's reasons when claude keeps running and moves the pane to
+// another conversation; the SessionStart that follows names it.
+const SWITCHES = new Set(["clear", "resume"]);
 
 export function handleHook(
   event: string,
@@ -106,8 +136,24 @@ export function handleHook(
         // the reconcile clock checks again
       }
       return;
+    case "start": {
+      // Only a running claude starts a session, so it moves from the one
+      // live in its pane, which /resume may name as the session to go to.
+      const to = payload.session_id;
+      const from = liveSession(env.taskId) ?? env.sessionId;
+      if (!to || to === from) {
+        return;
+      }
+      if (conversationSwitched({ taskId: env.taskId, sessionId: from }, to)) {
+        keepTranscript({ ...env, sessionId: to }, payload);
+      }
+      return;
+    }
     case "end":
       keepTranscript(env, payload);
+      if (SWITCHES.has(payload.reason ?? "")) {
+        return;
+      }
       sessionEnded(env, endReason(payload.reason));
       return;
     case "made":
@@ -176,7 +222,8 @@ function isIdleNotice(payload: HookPayload): boolean {
   return /waiting for your input/i.test(payload.message ?? "");
 }
 
-// SessionEnd's reason: "clear", "logout", "prompt_input_exit", "other".
+// SessionEnd's reason when claude ends: "logout", "prompt_input_exit",
+// "other" (its pane was killed).
 function endReason(reason: string | undefined): string {
   return reason === "other" || !reason ? EndReason.window : EndReason.exited;
 }

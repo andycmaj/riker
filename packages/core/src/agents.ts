@@ -888,6 +888,8 @@ export function hookSettings(): Record<string, unknown> {
       PostToolUse: [{ matcher: ARTIFACT_TOOLS, hooks: hook("made")[0].hooks }],
       Notification: hook("notification"),
       Stop: hook("stop"),
+      // /clear and /resume: the conversation the pane moved to.
+      SessionStart: hook("start"),
       SessionEnd: hook("end"),
     },
   };

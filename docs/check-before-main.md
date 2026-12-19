@@ -182,4 +182,9 @@ it.
 - A pass record is a plain file, so anyone can create one.
 - The tree hash covers only the files that git tracks. A change to
   `node_modules` or to the bun version does not invalidate a pass.
+- A test that reads the repo's own git history can pass on a branch and
+  fail on main. The squash merge makes a new commit, so main's history is
+  not the branch's history. The sim builds its PRs from the last commits
+  of the repo, for example. A test like that must not depend on which
+  commits are there.
 - An admin can choose to bypass the rules on a pull request merge.

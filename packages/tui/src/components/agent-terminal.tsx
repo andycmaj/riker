@@ -26,14 +26,10 @@ import {
 import { Commands } from "../commands";
 import { useTerminals } from "../context/terminals";
 import { LinkPhase, type Link } from "@riker/core/link-state";
+import { VimFocus } from "@riker/core/vim-keys";
 import { encodeKey } from "../terminal/key-encode";
 import { LinkMark } from "./link-mark";
 import { useKeyFor } from "./ui";
-
-// Often enough that vim opened while you watch (claude's ctrl+g, a diff
-// viewer split off the agent) takes j and k before you type in it; a tmux
-// call and a ps each.
-const VIM_POLL_MS = 500;
 
 // Just the screen: adopts the session's renderable while mounted. The Canvas
 // keeps one mounted as you move between live tasks, so it follows the id;
@@ -116,14 +112,15 @@ export function TerminalHost(props: {
       terminals.write(props.id, bytes);
     }
   };
-  let vim = false;
+  // The passthrough reads escapes() on every key, which keeps it fresh.
+  let vim: VimFocus | null = null;
   const passthrough = useKeyPassthrough(
     "terminal",
     (event) => write(encodeKey(event)),
     {
       target: props.pane,
       enabled: () => running() && props.attached(),
-      escapes: () => !vim,
+      escapes: () => !(vim?.read() ?? false),
     },
   );
   createEffect(() => {
@@ -132,37 +129,13 @@ export function TerminalHost(props: {
     if (!running() || !props.attached()) {
       return;
     }
-    let asking = false;
-    // An answer that lands after detach is for a session no longer typed in.
-    let live = true;
-    const check = () => {
-      if (asking) {
-        return;
-      }
-      asking = true;
-      ask()
-        .then((focused) => {
-          if (!live) {
-            return;
-          }
-          vim = focused;
-          if (focused) {
-            passthrough.flush();
-          }
-        })
-        .catch(() => {
-          vim = false;
-        })
-        .finally(() => {
-          asking = false;
-        });
-    };
-    check();
-    const timer = setInterval(check, VIM_POLL_MS);
+    const focus = new VimFocus(ask, () => passthrough.flush());
+    vim = focus;
     onCleanup(() => {
-      live = false;
-      clearInterval(timer);
-      vim = false;
+      focus.stop();
+      if (vim === focus) {
+        vim = null;
+      }
     });
   });
 

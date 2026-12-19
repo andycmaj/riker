@@ -469,7 +469,8 @@ export function socketFromEnv(tmux = process.env.TMUX): TmuxSocket | null {
 export class TmuxMux implements Mux {
   private server: Server;
   private socket: TmuxSocket;
-  // An attached agent terminal asks vimFocused twice a second. While
+  // An attached agent terminal asks vimFocused on the keys typed into it,
+  // and every few seconds (twice a second while vim has the keys). While
   // watch's control client is attached, tmux announces every change of a
   // window's active pane (window-pane-changed reaches it for windows in any
   // session), so the active pane's tty holds until one comes for its window.

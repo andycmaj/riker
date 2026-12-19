@@ -33,7 +33,10 @@ const agent = (log: string, bin = "sh") => [
   `stty -icanon -echo min 1; echo agent-up; while true; do dd bs=1 count=1 2>/dev/null | od -An -c | tr -d ' \\n' >> ${log}; echo >> ${log}; done`,
 ];
 
-async function boot(keys?: KeysConfig, vim?: { focused: boolean }) {
+async function boot(
+  keys?: KeysConfig,
+  vim?: { focused: boolean; asks?: number },
+) {
   home = mkdtempSync(join(tmpdir(), "riker-chord-"));
   process.env.RIKER_HOME = home;
   const log = join(home, "agent-bytes");
@@ -45,7 +48,12 @@ async function boot(keys?: KeysConfig, vim?: { focused: boolean }) {
   const isLive = engine.desk.isLive.bind(engine.desk);
   engine.desk.isLive = (t) => t.id === csv.id || isLive(t);
   engine.desk.viewer = async () => ({ argv: agent(log) });
-  engine.desk.vimFocused = async () => vim?.focused ?? false;
+  engine.desk.vimFocused = async () => {
+    if (vim) {
+      vim.asks = (vim.asks ?? 0) + 1;
+    }
+    return vim?.focused ?? false;
+  };
   if (keys) {
     const config = engine.desk.config.bind(engine.desk);
     engine.desk.config = () => ({ ...config(), keys });
@@ -259,6 +267,18 @@ test("once vim goes, k,j detaches from the agent again", async () => {
   expect(s.onRail()).toBe(true);
   await Bun.sleep(300);
   expect(s.bytes()).toEqual([]);
+});
+
+// Each ask is a ps and a tmux call: an idle attached agent asks at attach
+// and then only every few seconds, and the keys typed ask for themselves.
+test("an attached agent nobody types in rarely asks whether vim has the keys", async () => {
+  const vim = { focused: false, asks: 0 };
+  const s = await boot(undefined, vim);
+  await s.attach();
+  await Bun.sleep(1200);
+  expect(vim.asks).toBe(1);
+  await s.type("x");
+  expect(vim.asks).toBe(2);
 });
 
 test("k,j on the Canvas (no agent attached) goes to the rail", async () => {

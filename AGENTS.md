@@ -818,10 +818,37 @@ Tests live beside their package (`packages/<name>/test/`).
   `packages/tui/test/site.test.ts` fails on anything that reads like a
   token, a home path, an email or a Slack id.
 
+## The check before main
+
+There is no CI. `bun run check` (`packages/cli/script/check.ts`) is the
+one check: `bun run typecheck`, `bun run lint`, then `bun test`, about
+four minutes. Main takes a PR only when its head commit carries the
+`riker/check` status, and only when it is up to date with main
+(`.github/rulesets/main.json`).
+
+- Push with `bun run push [git push args]`, for example
+  `bun run push -u origin HEAD`. It runs the check, pushes, then posts
+  `riker/check` on HEAD. Give it a 10-minute timeout: the tests outlast
+  the Bash tool's default 2 minutes.
+- After a rebase onto main, push again the same way. A new commit has no
+  status until its check passes.
+- `bun install` points git at `.githooks` (the `prepare` script, which
+  sets `core.hooksPath` for every worktree of the clone). `pre-commit`
+  runs the type check and lint. `pre-push` refuses a branch whose tree
+  has not passed the full check, and runs the check when the branch is
+  HEAD of a clean worktree.
+- A pass is kept per tree under the shared git dir (`riker-check/`), so
+  `bun run push` after `bun run check` does not run it twice. Only a
+  clean worktree records a pass.
+- If you pushed with plain `git push`, run `bun run check --sign`. It
+  posts the status, and it reuses the pass that the hook recorded.
+- Never push with `--no-verify`, and never post `riker/check` by hand.
+  Nothing on GitHub can tell such a status from a real one.
+
 ## TypeScript
 
 - `bun run lint` is oxlint then `oxfmt --check`; show it passing beside
-  `bun run typecheck`. oxlint (`.oxlintrc.json`) runs its correctness
+  `bun run typecheck` (`bun run check` runs both, then the tests). oxlint (`.oxlintrc.json`) runs its correctness
   rules (no unused imports or variables, among them; `no-control-regex` is
   off, since terminal code matches escapes), wants every `if`, `else`,
   `for` and `while` body braced, nested ones too, and runs type-aware rules

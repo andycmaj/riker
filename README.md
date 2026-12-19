@@ -787,74 +787,87 @@ does the work, and whatever comes out waits for you.
 
 ## Projects
 
-A project is one tmux session; each coding task in it is one window, one
-worktree and one claude. tmux owns the claudes, so they outlive Riker and you can
+A project is one tmux session. Each coding task in it is one window, one
+worktree and one claude. tmux owns the claudes, so they outlive Riker. You can
 work with them from any tmux client.
 
-- **Make or adopt.** The Board makes a project or adopts a session you
-  already have (`p A` on Columns). Riker tags the session with `@riker_project` and each window
-  with `@riker_task`; names are only names, so rename freely. A coding task
-  started outside a project gets a project of its own.
-- **Start.** `a s` asks for the branch (a new one, an existing one, or `pr:N`),
-  runs `worktreeCommand`, and opens the window. Esc on the checkout question
-  works in a scratch folder instead.
-- **Watch and jump.** The Canvas shows the window through a grouped tmux session
-  of Riker's own, so it never moves your real client. `g a` moves your real client
-  there; on the Board, `enter` on a project jumps to its session.
-- **Finish.** `a S` closes the window and keeps the worktree, so `a s` resumes the
-  same claude. `t d` closes the window and runs `wt remove`; a dirty worktree is
-  kept and Riker says so. A project made for one task is archived when that task
-  is done. `x a` archives a project; `t m` moves a task (its window
-  moves with it).
-- **Brief, goals and docs.** `p e` on a project opens
-  one Markdown file in `$EDITOR`: the brief (what the project is for), its
-  goals as a checklist (`[x]` met, `[-]` dropped; a line without a `G3` ref is
-  a new goal) and its docs (a Notion page, a spec: one URL a line). Every
-  task in the project reads all three in its agent's brief. A task names the
-  goal it works toward (`move new --goal G3`, `move goal AUG-0012 G3`), and
-  the Board shows each goal with its tasks and how many are done; a goal is
-  met when you say so. The Assistant writes them too (`move project_brief`,
-  `goal_new`, `goal_set`, `project_link`), and `riker-tools project <name>`
-  prints the whole project.
-- **On the rail.** Each active project is a row in Tasks with its tasks under
-  it (open and working counts, repos); tasks in no project come after. `space`
-  folds a project's tasks away (a folded row still shows what they ask of
-  you) and unfolds them; Next skips folded tasks and project rows. `enter`
-  selects a project (its open tasks with their lanes). `g a` jumps to
-  its session, `x a` archives it, `t i` shows everything.
-- **PRs.** A PR whose head branch is a task's branch belongs to that task, so
-  its reviews and CI land there. `a u` types one line into the agent's window
-  telling it to run `riker-tools feedback`. Nothing else is pasted or sent.
-- **Claudes you start by hand.** `riker install hooks` adds hooks to
-  `~/.claude/settings.json` (backed up once to `settings.json.before-riker`).
-  A small `sh` guard exits at once unless the claude is in a project's session
-  and is not one Riker started. Then its first prompt makes it a task in that
-  project. `riker uninstall hooks` removes them.
+- To make or adopt a project, use the Board. It makes a project, or adopts a
+  session that you already have (`p A` on Columns). Riker tags the session
+  with `@riker_project` and each window with `@riker_task`. Names are only
+  names, so you can rename freely. A coding task started outside a project
+  gets a project of its own.
+- To start a task, press `a s`. It asks for the branch (a new one, an
+  existing one, or `pr:N`), runs `worktreeCommand`, and opens the window. Esc
+  on the checkout question works in a scratch folder instead.
+- To watch and jump, use the Canvas and `g a`. The Canvas shows the window
+  through a grouped tmux session of Riker's own, so it never moves your real
+  client. `g a` moves your real client to the window. On the Board, `enter`
+  on a project jumps to its session.
+- To stop, press `a S`. It closes the window and keeps the worktree, so `a s`
+  resumes the same claude. `t d` closes the window and runs `wt remove`.
+  Riker keeps a dirty worktree and says so. After its one task is done, a
+  project made for that task is archived. `x a` archives a project, and `t m`
+  moves a task (its window moves with it).
+- For the brief, goals and docs, press `p e` on a project. It opens one
+  Markdown file in `$EDITOR`, with three parts:
+  - the brief: what the project is for
+  - its goals, as a checklist: `[x]` is met and `[-]` is dropped. A line
+    without a `G3` ref is a new goal.
+  - its docs, one URL a line, such as a Notion page or a spec
+
+  Every task in the project reads all three in its agent's brief. A task
+  names the goal that it works toward (`move new --goal G3`,
+  `move goal AUG-0012 G3`). The Board shows each goal with its tasks and how
+  many are done. A goal is met only after you say so. The Assistant also
+  writes them (`move project_brief`, `goal_new`, `goal_set`, `project_link`).
+  `riker-tools project <name>` prints the whole project.
+- On the rail, each active project is a row in Tasks, with its tasks under
+  it. The row shows open and working counts, and repos. Tasks in no project
+  come after. `space` folds a project's tasks away, and unfolds them. A folded
+  row still shows what its tasks ask of you. Next skips folded tasks and
+  project rows.
+
+  `enter` selects a project and shows its open tasks with their lanes. `g a`
+  jumps to its session, `x a` archives it, and `t i` shows everything.
+- A PR whose head branch is a task's branch belongs to that task, so its
+  reviews and CI land there. `a u` types one line into the agent's window,
+  which tells it to run `riker-tools feedback`. Nothing else is pasted or
+  sent.
+- For claudes that you start by hand, `riker install hooks` adds hooks to
+  `~/.claude/settings.json`. Riker backs that file up once, to
+  `settings.json.before-riker`. A small `sh` guard exits at once, unless the
+  claude is in a project's session and Riker did not start it. Then the
+  claude's first prompt makes it a task in that project.
+  `riker uninstall hooks` removes the hooks.
 
 ### Setting up a machine
 
-`riker install` sets up everything Riker adds to your other tools, and is safe to
-run again; `riker install <name>` does one, `riker install --check` says what is
-in, and `riker uninstall [name]` takes it back out. Each touches only what it
-marked as its own and moves anything of yours aside first.
+`riker install` sets up everything that Riker adds to your other tools. It is
+safe to run again. `riker install <name>` does one, and
+`riker install --check` says what is in. `riker uninstall [name]` takes it
+back out. Each touches only what it marked as its own, and first moves
+anything of yours aside.
 
 - `hooks`: the hand-started claude hooks above.
 - `statusline`: the task (`AUG-0059 <title>`, plus its priority) in Claude
   Code's status line. A `[custom.riker_task]` block in `starship.toml` (or
   `$STARSHIP_CONFIG`), put in front of your `claude-code` profile, runs
-  `riker-tools statusline`. Claude's `statusLine` is set to
-  `starship statusline claude-code` only when you have none. Needs starship.
-- `revdiff`: the revdiff plugin's user-layer launcher, so a review an agent
-  opens shows in a split of its own window in Riker's viewer. Needs the plugin.
+  `riker-tools statusline`. If you have no `statusLine` in Claude, Riker sets
+  it to `starship statusline claude-code`. It needs starship.
+- `revdiff`: the revdiff plugin's user-layer launcher, so a review that an
+  agent opens shows in a split of its own window in Riker's viewer. It needs
+  the plugin.
 
-When Riker starts it rewrites any of these that no longer match it (a moved
-checkout, a new hook), and only ones installed for its own `RIKER_HOME`.
+When Riker starts, it rewrites any of these that no longer match it, such as
+after a moved checkout or a new hook. It rewrites only the ones installed for
+its own `RIKER_HOME`.
 
 ### Env contract
 
-Every command Riker runs for a task (the worktree command, the tmux window, the
-claude in it) gets these, so your own wt and tmux hooks can skip what Riker
-already does with `[ -n "$RIKER" ] && exit 0`:
+Every command that Riker runs for a task gets these variables. That covers the
+worktree command, the tmux window and the claude in it. With them, your own
+wt and tmux hooks can skip what Riker already does, with
+`[ -n "$RIKER" ] && exit 0`:
 
 | Variable         | Value                               |
 | ---------------- | ----------------------------------- |
@@ -867,7 +880,7 @@ already does with `[ -n "$RIKER" ] && exit 0`:
 | `RIKER_SKIP_HOOKS` | `1` on a worktree made only to be read |
 
 If one of your hooks opens a tmux window for every new worktree, guard it with
-`$RIKER`, or riker-made worktrees get two windows.
+`$RIKER`. If you do not, riker-made worktrees get two windows.
 
 ## Keys
 

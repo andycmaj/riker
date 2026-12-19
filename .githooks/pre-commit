@@ -1,0 +1,8 @@
+#!/bin/sh
+# Type check and lint before each commit; the tests wait for the push.
+# packages/cli/script/check.ts says what each hook runs.
+if ! command -v bun >/dev/null 2>&1; then
+  echo "pre-commit: bun is not on PATH, so the check cannot run." >&2
+  exit 1
+fi
+exec bun packages/cli/script/check.ts --fast

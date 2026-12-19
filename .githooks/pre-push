@@ -1,0 +1,8 @@
+#!/bin/sh
+# Every branch pushed must be a tree that passed the full check (type check,
+# lint, tests). packages/cli/script/check.ts says how.
+if ! command -v bun >/dev/null 2>&1; then
+  echo "pre-push: bun is not on PATH, so the check cannot run." >&2
+  exit 1
+fi
+exec bun packages/cli/script/check.ts pre-push "$@"

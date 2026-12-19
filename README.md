@@ -884,11 +884,12 @@ If one of your hooks opens a tmux window for every new worktree, guard it with
 
 ## Keys
 
-Every command has one key, the same wherever it works. Movement is single
-keys; everything else is a short sequence under a group, and pausing after
-the group key pops up what can follow. The footer shows what works where you
-are, `?` lists it all, and [docs/keyboard.html](https://andycmaj.github.io/riker/keyboard.html)
-has every binding, by place and by scope, and the old keys beside the new.
+Every command has one key, the same in every place where it works. Movement
+uses single keys. Everything else is a short sequence under a group. If you
+pause after the group key, a popup shows what can follow. The footer shows
+what works where you are, and `?` lists it all.
+[docs/keyboard.html](https://andycmaj.github.io/riker/keyboard.html) has
+every binding, by place and by scope, with the old keys beside the new.
 
 | Kind                | Keys                                                                                                                                  |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
@@ -897,18 +898,19 @@ has every binding, by place and by scope, and the old keys beside the new.
 | `t` task            | `t d` done · `t o` reopen · `t r` remind me · `t w` Win · `t p` priority · `t k` kind · `t m` move to a project · `t W` waiting on someone · `t e` brief · `t i` info · `t s` story on/off · `t n` new task |
 | `a` agent           | `a s` start/continue · `a S` stop · `a u` nudge · `a i` type · `a a` actions                                                          |
 | `d` draft, `o` open | `d y` send (asks first) · `d e` edit · `d r` redraft · `o o` link · `o f` a file the agent made · `o p` PR in ghdash · `o s` story · `o j` journal |
-| `l` links           | on the rail and the Canvas: `l 1` to `l 9`, then `l 0`, open the task's or project's links in the order they were added (the popup names each by its title) · `l m` picks from all of them past ten |
+| `l` links           | `l 1` to `l 9`, then `l 0`, open the task's or project's links in the order they were added. The popup names each by its title. `l m` picks from all of them past ten. These keys work on the rail and the Canvas. |
 | others              | `x i` ignore · `x a` archive a project · `p` project · `y` a System task's proposal · `f` rail filter · `i` Inbox · `w` Wins · `D` Docs tab · `r` Riker (`r p` check now, `r c` connections, `r d` brain docs, `r r` repos) |
 | Chords              | `^\` detach from a terminal · `^e` rail on/off (attached too) · `^z` undo · `^g` the box in `$EDITOR` · `^c` quit                       |
 | Typed fast          | `k j` from the chat box or an attached agent: back to the rail                                                                        |
 
-Config moves any of them: `keys.bind` maps a command id (keyboard.html lists
-them) to a key, `"g,r"` for a sequence, `null` to unbind.
+The configuration can move any of them. `keys.bind` maps a command id to a
+key (keyboard.html lists the ids). Use `"g,r"` for a sequence, and `null` to
+unbind.
 
-Attached to a terminal (an agent, `$EDITOR`, ghdash), every key goes to it
-but `^\` and `^e`. `keys.terminal` changes that, key by key: `"riker"` keeps
-a key for what it does outside a terminal, `"pass"` hands one of those two
-to the terminal.
+While you are attached to a terminal (an agent, `$EDITOR`, ghdash), every key
+goes to it except `^\` and `^e`. `keys.terminal` changes that, key by key.
+`"riker"` keeps a key for what it does outside a terminal. `"pass"` hands one
+of those two keys to the terminal.
 
 ```json
 "keys": { "terminal": { "ctrl+z": "riker", "ctrl+e": "pass" } }
@@ -916,18 +918,18 @@ to the terminal.
 
 ## What changed for a terminal
 
-What a web app would do, and what Riker does instead:
+What a web app does, and what Riker does instead:
 
 | On the web                                     | Riker (TUI)                                                                                                                                                                                              |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Chat / Board switch                            | `g v` toggles Chat and Board.                                                                                                                                                                             |
-| One-press **Send** button                      | `d y` opens a confirm that shows the exact words; a stray key never sends.                                                                                                                               |
+| One-press Send button                          | `d y` opens a dialog that shows the exact words. A stray key never sends.                                                                                                                                |
 | Draft edited in place                          | `d e` opens the draft in `$EDITOR` inside an embedded terminal. Saving updates it and teaches voice.                                                                                                     |
-| Live terminal on the task page                 | The agent runs in tmux; Riker embeds a view of its window ([ghostty-opentui](https://www.npmjs.com/package/ghostty-opentui)): attach by focusing it, `^\` to detach, `g a` to jump there in your own tmux; `prefix L` comes back. Outside tmux it toasts the `tmux attach` line instead. |
+| Live terminal on the task page                 | The agent runs in tmux. Riker embeds a view of its window ([ghostty-opentui](https://www.npmjs.com/package/ghostty-opentui)). Focus it to attach, and press `^\` to detach. `g a` jumps there in your own tmux, and `prefix L` comes back. Outside tmux, Riker shows the `tmux attach` line in a toast instead. |
 | Docs page with an editor                       | `r d` picks a doc, which opens in `$EDITOR`.                                                                                                                                                             |
 | Rail click opens the task                      | The cursor moves freely, `enter` selects the row (marked `▸`), `n`/`N` walk the selection.                                                                                     |
 | Chat pill in the corner                        | `g h` opens the Assistant. Its conversation survives the view switch.                                                                                                                         |
-| File previews (workbooks, images)              | **What it made** renders markdown and CSV/TSV inline. `o o` opens any file with your opener (`open`, `wslview`, ...), and `o f` opens it in `$EDITOR`. No Slack attachments yet.                           |
+| File previews (workbooks, images)              | _What it made_ renders markdown and CSV/TSV inline. `o o` opens any file with your opener (`open`, `wslview`, ...), and `o f` opens it in `$EDITOR`. No Slack attachments yet.                           |
 
 ## Develop
 

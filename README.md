@@ -183,7 +183,7 @@ twice its budget, prompts cut it with a note.
 
 `docs/examples/` holds filled-in docs to copy from.
 
-### Config
+### Configuration
 
 The configuration file is `~/.riker/config.json`. Every key is optional. The
 `github`, `slack` and `remote` keys belong to their plugins (`@riker/github`,
@@ -401,9 +401,10 @@ The design and its limits are in [`docs/slack-remote.md`](docs/slack-remote.md).
 
 ### Capabilities
 
-Agents and the Home assistant get no connector tools unless you grant them.
-`capabilities.grants` lists, per role (`general` for agents, `assistant` for
-Home, `manager` for a project's manager), the capabilities that role may use.
+Agents and the Home assistant get no connector tools (tools from claude.ai
+connectors) unless you grant them. `capabilities.grants` lists, per role
+(`general` for agents, `assistant` for Home, `manager` for a project's
+manager), the capabilities that the role can use.
 No role inherits another's: a manager gets only what `manager` lists, so list
 there every capability managers need (reads too):
 
@@ -412,15 +413,15 @@ there every capability managers need (reads too):
 - `docs.read`: read, export and query Claude Docs (`read`, `query`,
   `export`, `guide`)
 - `docs.write`: make and edit Claude Docs (`batch`, `create`, `update`, plus
-  the reads above). Off unless you grant it. `delete` is left out; to allow
+  the reads above). Off unless you grant it. `delete` is left out. To allow
   it, list it in `capabilities.tools["docs.write"]` with the other tools.
 - `notion.read`: fetch and search Notion pages and read their comments, through
   the claude.ai Notion connector
 - `notion.write`: make and edit Notion pages and comment on them
   (`notion-create-pages`, `notion-update-page`, `notion-create-comment`, plus
-  the reads above). Off unless you grant it. Deleting, moving, duplicating or
-  restoring pages is never allowed; `notion-update-comment` may be added in
-  `capabilities.tools["notion.write"]`.
+  the reads above). Off unless you grant it. Riker never allows deleting,
+  moving, duplicating or restoring pages. You can add `notion-update-comment`
+  in `capabilities.tools["notion.write"]`.
 - `linear.read`: read Linear issues, their comments and documents
   (`get_issue`, `list_issues`, `list_comments`, `get_document`), through
   a Linear connector on server `claude_ai_Linear`. If your connector has
@@ -448,33 +449,46 @@ one else (`notion.write` brings the Notion reads with it):
 }
 ```
 
-The change applies on the next turn, no restart. With `docs.write`, an agent
-makes the doc's skeleton first, fills its sections, and the doc is linked to
-the task by itself (the Assistant links one with `move link`). A doc's
+The change applies on the next turn, with no restart. With `docs.write`, an
+agent makes the doc's skeleton first, then fills its sections. Riker links the
+doc to the task by itself. The Assistant links one with `move link`. A doc's
 contents stay in the doc and the task's thread.
 
-Sessions run with `--permission-mode dontAsk`, so any tool that isn't granted is
-denied without a prompt. A denied connector call shows under the turn with the
-grant that would allow it (`to allow mcp__claude_ai_Claude_Docs__batch: add
-"docs.write" to capabilities.grants.general in ~/.riker/config.json`), and every
-agent is told where grants live, so asking it how to enable one gets this
-answer. `docs.write` and `notion.write` are the only write capabilities:
-there is none for sending, drafting, scheduling or reacting in Slack, or for
-deleting or moving Notion pages. A send is only ever your press. `capabilities.servers` (capability to MCP server name, e.g. `"slack.read": "slack"`) and
-`capabilities.tools` (capability to bare tool names) override the built-in
-mapping, for example to point at a different Slack server. These overrides
-still fail closed: an unknown capability grants nothing, and a tool name that
-looks like a write (send, post, update, delete, add, …) or isn't a plain name
-(a glob, say) is dropped with a warning in the log. The exceptions are
-`docs.write`'s own Docs writes, only on the Claude Docs connector (an
-override can narrow them or add `delete`), and `notion.write`'s own page and
-comment writes, only on the Notion connector (an override can narrow them or
-add `notion-update-comment`); neither can add another write. The mapping
-lives in `packages/core/src/capabilities.ts`.
+Sessions run with `--permission-mode dontAsk`, so Riker denies any tool that
+is not granted, without a prompt. A denied connector call shows under the
+turn, with the grant that allows it:
+
+```
+to allow mcp__claude_ai_Claude_Docs__batch: add "docs.write" to capabilities.grants.general in ~/.riker/config.json
+```
+
+Riker tells every agent where grants live, so an agent that you ask how to
+enable one gives this answer.
+
+`docs.write` and `notion.write` are the only write capabilities. No
+capability sends, drafts, schedules or reacts in Slack, and none deletes or
+moves Notion pages. A send is only ever your press.
+
+`capabilities.servers` maps a capability to an MCP server name, for example
+`"slack.read": "slack"`. `capabilities.tools` maps a capability to bare tool
+names. Both override the built-in mapping, for example to point at a
+different Slack server. These overrides still fail closed: they deny what is
+not clear. An unknown capability grants nothing. Riker drops a tool name that
+looks like a write (send, post, update, delete, add, …). It also drops a name
+that is not a plain name, such as a glob. Each drop puts a warning in the
+log.
+
+There are two exceptions. `docs.write` keeps its own Docs writes, only on the
+Claude Docs connector, and an override can narrow them or add `delete`.
+`notion.write` keeps its own page and comment writes, only on the Notion
+connector, and an override can narrow them or add `notion-update-comment`.
+Neither can add another write. The mapping lives in
+`packages/core/src/capabilities.ts`.
 
 A capability can also be a Claude Code plugin, which gives a headless role
-that plugin's skills. Coding agents load your own settings, so they already
-have every plugin you enabled. `capabilities.plugins` names a capability and
+(one that runs `claude -p`, with no terminal) that plugin's skills. Coding
+agents load your own Claude Code configuration, so they already have every
+plugin you enabled. `capabilities.plugins` names a capability and
 the plugin it loads: `name@marketplace`, a bare plugin name, or an absolute
 folder. Then you grant that capability to roles in `capabilities.grants`, as
 with a connector. So to give the Assistant and task agents the skills of the
@@ -532,8 +546,9 @@ any role. Its `capability` field names it (see Task actions below):
 ```
 
 `capabilities.styles` gives a role a writing style. Coding agents load your
-own Claude Code settings, so they already use your `outputStyle`. Headless
-agents skip those settings, and a plugin loaded there runs no hooks. A style
+own Claude Code configuration, so they already use your `outputStyle`.
+Headless agents skip that configuration, and a plugin loaded there runs no
+hooks. A style
 names a Claude Code output style: `plugin:style`, an absolute path to a `.md`
 file, or a bare plugin name. A bare name works only for a plugin with one
 style. Riker reads that file and puts its text at the end of the role's

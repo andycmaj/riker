@@ -15,56 +15,76 @@ mise use -g github:andycmaj/riker   # the binary from the latest release
 riker --demo        # a fictional morning: no network, no AI, nothing sends
 ```
 
-From a checkout: `bun install`, then `bun run demo`.
+From a checkout, run `bun install`, then `bun run demo`.
 
-The demo runs the real interface on seeded GitHub and Slack work. The brain
-answers from canned lines, Send says it is the demo, and a coding agent is a
-small fake that fires the same hooks real Claude Code does. Each run starts from
-a fresh scratch home.
+The demo runs the real interface on sample GitHub and Slack work. The brain
+(the model that Riker asks) answers with canned lines. Send says that it is
+the demo. A coding agent is a small fake that fires the same hooks as real
+Claude Code. Each run starts from a new scratch home.
 
 ## What it looks like
 
-All of these are the demo's fictional morning (`bun run demo`).
+All of these screenshots show the demo's fictional morning (`bun run demo`).
+
+### Home
 
 ![Riker's Home: the rail of tasks grouped as Home, Wins and Tasks on the left, the Assistant's chat box on the right](docs/screenshots/home.png)
 
-**Home.** The rail on the left is everything waiting on you, grouped by what it
-needs; Home is the Assistant, which you can ask about any work or tell to make,
-move, start or close things.
+Home is the Assistant. The rail on the left holds everything that waits on
+you, grouped by what it needs. You can ask the Assistant about any work. You
+can also tell it to make, move, start or close things.
+
+### A task
 
 ![A coding task on the Canvas: its source GitHub issue, the PR's failing checks, the coding agent's report and a drafted close-out comment](docs/screenshots/task.png)
 
-**A task.** The selected row opens on the Canvas: where it came from, its PR's
-checks and reviews, and the reply Riker drafted, over three tabs (`1`-`3`):
-its brief, its notes (what its agent posted on the handoff board, and what
-other agents left for it) and its updates (what came in and what the agent
-did). `o s` reads its story and every link it holds; `t i` lists its fields.
+The selected row opens on the Canvas. The Canvas is the main pane. It shows
+where the task came from, its PR's checks and reviews, and the reply that
+Riker drafted. It has three tabs (`1` to `3`):
 
-![The send confirmation dialog, showing the exact comment that will be posted to the GitHub issue](docs/screenshots/send.png)
+- The brief tab holds the task's brief.
+- The notes tab holds what its agent posted on the handoff board, and what
+  other agents left for it.
+- The updates tab holds what came in and what the agent did.
 
-**Nothing goes out until you approve it.** `d y` shows the exact words and where
-they go; `n` or `esc` cancels.
+`o s` reads the task's story and every link that it holds. `t i` lists its
+fields.
+
+### Send
+
+![The send dialog: it shows the exact comment that Riker posts to the GitHub issue](docs/screenshots/send.png)
+
+Nothing goes out until you approve it. `d y` shows the exact words and where
+they go. `n` or `esc` cancels.
+
+### A review request
 
 ![A pull request review task: the brief for a guided Plannotator review and the review request it came from](docs/screenshots/review.png)
 
-**A review request.** A PR that asks for your review becomes a coding task whose
-brief is a guided Plannotator review, held until you press Start.
+A PR that asks for your review becomes a coding task. Its brief is a guided
+Plannotator review. Riker holds the task until you press Start.
+
+### A project
 
 ![A project on the Canvas: its repo, its tmux session and its two open tasks](docs/screenshots/project.png)
 
-**A project.** Tasks on one repo sit under their project, which carries a brief,
-goals and its own tmux session for the agents.
+Tasks on one repo sit under their project. The project carries a brief, goals
+and its own tmux session for the agents.
+
+### The Board
 
 ![The Board's Columns tab: tasks sorted into agent working, waiting on you, agent idle, not running and ready for review](docs/screenshots/board-columns.png)
 
-**The Board.** `g v` switches to the Board; Columns sorts every task by what its
-agent is doing.
+`g v` switches to the Board, Riker's second view. Its Columns tab sorts every
+task by what its agent is doing.
+
+### The Inbox
 
 ![The Board's Inbox tab: every GitHub and Slack message triage saw and every Advisor idea, with what each became](docs/screenshots/board-inbox.png)
 
-**The Inbox.** Every message triage saw, newest first, with what it became: a
-task, an FYI, or held for you. After `inbox.expireDays` a row moves to the
-archived filter.
+The Inbox lists every message that triage saw. The newest message is first.
+Each row says what the message became: a task, an FYI, or held for you. After
+`inbox.expireDays`, a row moves to the archived filter.
 
 ## Run it for real
 

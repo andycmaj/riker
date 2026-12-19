@@ -824,7 +824,8 @@ There is no CI. `bun run check` (`packages/cli/script/check.ts`) is the
 one check: `bun run typecheck`, `bun run lint`, then `bun test`, about
 four minutes. Main takes a PR only when its head commit carries the
 `riker/check` status, and only when it is up to date with main
-(`.github/rulesets/main.json`).
+(`.github/rulesets/main.json`). `docs/check-before-main.md` explains how
+the parts work together.
 
 - Push with `bun run push [git push args]`, for example
   `bun run push -u origin HEAD`. It runs the check, pushes, then posts

@@ -12,7 +12,7 @@ import {
   expect,
   test,
 } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Engine } from "@riker/core/engine";
@@ -440,4 +440,36 @@ describe("a reviewer's PR", () => {
     expect(read.text).toContain("Review threads already on it");
     expect(read.text).toContain("Reviews so far: carol changes requested");
   });
+});
+
+test("a PR's files include the ones it deletes, which take no line comments", () => {
+  const dir = mkdtempSync(join(tmpdir(), "riker-sim-diff-"));
+  try {
+    const git = (...args: string[]) =>
+      Bun.spawnSync(
+        [
+          "git",
+          "-c",
+          "user.name=t",
+          "-c",
+          "user.email=t@example.invalid",
+          ...args,
+        ],
+        { cwd: dir },
+      );
+    git("init", "-q", "-b", "main");
+    writeFileSync(join(dir, "kept.txt"), "one\n");
+    writeFileSync(join(dir, "gone.txt"), "two\n");
+    git("add", ".");
+    git("commit", "-q", "-m", "base");
+    writeFileSync(join(dir, "kept.txt"), "one\nmore\n");
+    rmSync(join(dir, "gone.txt"));
+    git("checkout", "-q", "-b", "pr");
+    git("commit", "-q", "-am", "change");
+    const diff = diffLines(dir, "main", "pr");
+    expect(diff.files.sort()).toEqual(["gone.txt", "kept.txt"]);
+    expect(diff.lines).toEqual([{ path: "kept.txt", line: 2 }]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

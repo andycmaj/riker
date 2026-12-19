@@ -156,7 +156,9 @@ export interface DiffLines {
   lines: { path: string; line: number }[];
 }
 
-// The new side of each hunk: where a line comment can sit.
+// Every file the diff touches, a deleted one too (GitHub lists it as
+// removed), and the new side of each hunk: where a line comment can sit. A
+// deleted file has no new side, so only its `--- a/` line names it.
 export function diffLines(
   checkout: string,
   base: string,
@@ -166,11 +168,17 @@ export function diffLines(
   const files: string[] = [];
   const lines: DiffLines["lines"] = [];
   let path: string | null = null;
+  let oldPath: string | null = null;
   for (const row of out.split("\n")) {
+    if (row.startsWith("--- ")) {
+      oldPath = row === "--- /dev/null" ? null : row.slice(6);
+      continue;
+    }
     if (row.startsWith("+++ ")) {
       path = row === "+++ /dev/null" ? null : row.slice(6);
-      if (path) {
-        files.push(path);
+      const named = path ?? oldPath;
+      if (named) {
+        files.push(named);
       }
       continue;
     }

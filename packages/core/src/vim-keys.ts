@@ -5,6 +5,8 @@
 // group's leader: the editor claude opens with ctrl+g runs in claude's group,
 // so tmux says claude.
 
+import * as proc from "./proc";
+
 const VIM_NAMES = new Set([
   "vi",
   "vim",
@@ -32,13 +34,7 @@ export function vimInForeground(table: string): boolean {
 
 async function ps(args: string[]): Promise<string | null> {
   try {
-    const proc = Bun.spawn(["ps", ...args], {
-      stdout: "pipe",
-      stderr: "ignore",
-    });
-    const out = await new Response(proc.stdout).text();
-    await proc.exited;
-    return out;
+    return (await proc.run(["ps", ...args])).stdout;
   } catch {
     return null;
   }

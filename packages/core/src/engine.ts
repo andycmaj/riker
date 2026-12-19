@@ -46,6 +46,7 @@ import { settleStaleTurns } from "./turn-check";
 import { checkBackground } from "./background";
 import { fireDue } from "./timers";
 import { plainRunner, type Runner } from "./runner";
+import { Job, plainJobs, type Jobs } from "./jobs";
 import { expireInbox } from "./inbox";
 import {
   offStatus,
@@ -54,7 +55,6 @@ import {
   type ConnectorStatus,
   type RikerPlugin,
   type Triage,
-  type Triaged,
   type TriageEffect,
 } from "./plugins";
 import {
@@ -97,6 +97,10 @@ export interface EngineOptions {
   // and says what time it is (core/runner.ts). Plain timers unless engine-layer.ts
   // hands in fibers.
   runner?: Runner;
+  // What a job that reaches a door does when its call fails
+  // (core/jobs.ts): logged by name unless engine-layer.ts hands in its
+  // per-tag handlers.
+  jobs?: Jobs;
 }
 
 const EVENTS_CURSOR = "actions.events";
@@ -133,6 +137,7 @@ export class Engine {
   readonly drivers: Drivers;
   readonly desk: Desk;
   private readonly runner: Runner;
+  private readonly jobs: Jobs;
   private statusListeners = new Set<(s: EngineStatus) => void>();
   status: EngineStatus = {
     advisor: off("not started"),
@@ -154,6 +159,7 @@ export class Engine {
   constructor(private options: EngineOptions) {
     const { config } = options;
     this.runner = options.runner ?? plainRunner();
+    this.jobs = options.jobs ?? plainJobs(this.runner);
     const judges = (options.plugins ?? []).flatMap((p) =>
       p.triage ? [p.triage] : [],
     );
@@ -323,7 +329,7 @@ export class Engine {
       this.fireEventActions();
       this.spawn("journals", () => this.writeJournals());
       for (const id of this.turnEnds()) {
-        this.spawn("turn-end merge", () => this.recheckMerge(id));
+        this.jobs.spawn(Job.merges, () => this.recheckMerge(id));
       }
     });
     if (this.options.offline) {
@@ -473,28 +479,32 @@ export class Engine {
     }
     this.merging = true;
     try {
-      // First, so a review whose PR merged is closed, not marked merged.
-      const reviews = await settleMergedReviews(this.store, (task) =>
-        this.drivers.for(task).close(task),
-      );
-      if (reviews.length) {
-        log.info("merged reviews", {
-          closed: reviews.filter((r) => r.act === ReviewMergeAct.close).length,
-          unlinked: reviews.filter((r) => r.act === ReviewMergeAct.unlink)
-            .length,
-        });
-      }
-      // A PR read may show a push a review waits for.
-      for (const pushed of authorPushes(this.store)) {
-        log.info("author pushed", { task: pushed.taskId });
-        this.desk.authorPushed(pushed.taskId, pushed.line);
-      }
-      const changed = await checkMerges(this.store, this.options.config.get());
-      if (changed) {
-        log.info("merge check", { changed });
-      }
-    } catch (err) {
-      log.warn("merge check failed", { err: errorMessage(err) });
+      await this.jobs.run(Job.merges, async () => {
+        // First, so a review whose PR merged is closed, not marked merged.
+        const reviews = await settleMergedReviews(this.store, (task) =>
+          this.drivers.for(task).close(task),
+        );
+        if (reviews.length) {
+          log.info("merged reviews", {
+            closed: reviews.filter((r) => r.act === ReviewMergeAct.close)
+              .length,
+            unlinked: reviews.filter((r) => r.act === ReviewMergeAct.unlink)
+              .length,
+          });
+        }
+        // A PR read may show a push a review waits for.
+        for (const pushed of authorPushes(this.store)) {
+          log.info("author pushed", { task: pushed.taskId });
+          this.desk.authorPushed(pushed.taskId, pushed.line);
+        }
+        const changed = await checkMerges(
+          this.store,
+          this.options.config.get(),
+        );
+        if (changed) {
+          log.info("merge check", { changed });
+        }
+      });
     } finally {
       this.merging = false;
     }
@@ -842,33 +852,23 @@ export class Engine {
   // their own cursor. A watcher call may take a while; ticks meanwhile
   // pass.
   async writeJournals(): Promise<number> {
-    try {
-      return await journalTick(
-        this.store,
-        this.options.seams,
-        this.options.config.get(),
-      );
-    } catch (err) {
-      log.error("journal tick failed", {
-        err: err instanceof Error ? err.name : "error",
-      });
-      return 0;
-    }
+    const tick = await this.jobs.run(Job.journals, () =>
+      journalTick(this.store, this.options.seams, this.options.config.get()),
+    );
+    return tick.ok ? tick.value : 0;
   }
 
   // The next step of a task whose write-up, notes and last turn name none.
   private nextStepAsker = new NextStepAsker();
   async askNextSteps(): Promise<number> {
-    try {
-      return await this.nextStepAsker.tick(
+    const tick = await this.jobs.run(Job.nextSteps, () =>
+      this.nextStepAsker.tick(
         this.store,
         this.options.seams,
         this.options.config.get(),
-      );
-    } catch (err) {
-      log.error("next steps failed", { err: errorMessage(err) });
-      return 0;
-    }
+      ),
+    );
+    return tick.ok ? tick.value : 0;
   }
 
   async drainMoves(): Promise<number> {
@@ -933,21 +933,19 @@ export class Engine {
       do {
         this.triageAgain = false;
         for (;;) {
-          let done: Triaged | null;
-          try {
-            done = await judge.next(
+          const next = await this.jobs.run(Job.triage, () =>
+            judge.next(
               this.store,
               this.options.seams,
               this.options.config.get(),
-            );
-          } catch (err) {
-            // Its messages wait for their retry; the next tick goes on.
-            log.error("triage failed", { err: errorMessage(err) });
+            ),
+          );
+          // A failed one's messages wait for their retry; the next tick
+          // goes on.
+          if (!next.ok || !next.value) {
             break;
           }
-          if (!done) {
-            break;
-          }
+          const done = next.value;
           ran++;
           log.debug("triaged", {
             messages: done.messages.join(","),
@@ -1038,17 +1036,15 @@ export class Engine {
       log.warn("knowledge index failed", { error: errorMessage(err) }),
     );
     // The daily doc pass rides the same clock; it gates itself.
-    try {
-      await runDocPass(
+    await this.jobs.run(Job.docPass, () =>
+      runDocPass(
         this.store,
         this.options.seams,
         this.options.config.get(),
         new Date(this.runner.now()),
         force,
-      );
-    } catch (err) {
-      log.error("doc pass failed", { error: errorMessage(err) });
-    }
+      ),
+    );
   }
 
   advisorNow(): Promise<void> {
@@ -1080,6 +1076,13 @@ export class Engine {
           this.watching = null;
         }
       });
+  }
+
+  private async copyLegacyTags(): Promise<void> {
+    const tagged = await projects.copyLegacyTags(this.options.seams);
+    if (tagged) {
+      log.info("copied aug's tmux tags", { tagged });
+    }
   }
 
   private reconciling: Promise<void> | null = null;
@@ -1117,26 +1120,19 @@ export class Engine {
   }
 
   private async reconcileOnce(by: string): Promise<void> {
+    // Before the first read, which knows windows by Riker's tags only.
     if (by === "start") {
-      try {
-        const tagged = await projects.copyLegacyTags(this.options.seams);
-        if (tagged) {
-          log.info("copied aug's tmux tags", { tagged });
-        }
-      } catch (err) {
-        log.warn("copying aug's tmux tags failed", { err: errorMessage(err) });
-      }
+      await this.jobs.run(Job.tmuxTags, () => this.copyLegacyTags());
     }
     if (this.tmuxDue(by)) {
       const done = perfStart("engine.reconcile", { by });
-      try {
-        await projects.reconcile(this.store, this.options.seams);
+      const read = await this.jobs.run(Job.reconcile, () =>
+        projects.reconcile(this.store, this.options.seams),
+      );
+      if (read.ok) {
         this.tmuxCheckedAt = this.runner.now();
-        done();
-      } catch (err) {
-        done({ ok: false });
-        log.warn("reconcile failed", { err: errorMessage(err) });
       }
+      done(read.ok ? undefined : { ok: false });
     }
     try {
       const settled = settleStaleTurns(this.store);

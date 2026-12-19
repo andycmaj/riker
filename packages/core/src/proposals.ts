@@ -54,6 +54,7 @@ import {
   type DocProposalRow,
   type TaskRow,
 } from "./types";
+import * as proc from "./proc";
 
 const DOC_NAMES = new Set<string>(Object.values(DocName));
 
@@ -236,11 +237,11 @@ export function mergeText(
     for (const [name, text] of Object.entries(files)) {
       writeFileSync(join(dir, name), text);
     }
-    const run = Bun.spawnSync(
+    const run = proc.runSync(
       ["git", "merge-file", "-p", "--quiet", "ours", "base", "theirs"],
-      { cwd: dir, stdout: "pipe", stderr: "pipe" },
+      { cwd: dir },
     );
-    return run.exitCode === 0 ? run.stdout.toString() : null;
+    return run.code === 0 ? run.stdout : null;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -456,7 +457,7 @@ function fileDiff(
 ): string {
   writeFileSync(join(dir, "yours", name), yours);
   writeFileSync(join(dir, "proposed", name), proposed);
-  const run = Bun.spawnSync(
+  const run = proc.runSync(
     [
       "git",
       "diff",
@@ -465,10 +466,9 @@ function fileDiff(
       join("yours", name),
       join("proposed", name),
     ],
-    { cwd: dir, stdout: "pipe", stderr: "pipe" },
+    { cwd: dir },
   );
   return run.stdout
-    .toString()
     .replaceAll(`a/yours/${name}`, `a/${name}`)
     .replaceAll(`b/proposed/${name}`, `b/${name}`);
 }

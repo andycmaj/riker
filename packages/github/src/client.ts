@@ -3,15 +3,19 @@
 // word on its budgets is read in one place: `gh api -i` prints the status
 // and headers, success or not. A call into a paused budget is refused
 // before it reaches gh; a call that comes back rate limited pauses its
-// budget (gate.ts) and is thrown as GhThrottled, whose message says until
-// when. Nothing here retries: the connector's clock is the only retry.
+// budget (gate.ts) and fails as GhThrottled, whose message says until
+// when. Every other failure is a GhFailed (gh could not start, exited, or
+// GitHub answered 4xx/5xx) or a GhEmpty (a GraphQL answer with no body).
+// Nothing here retries: the connector's clock is the only retry.
 
+import { Data, Effect } from "effect";
 import type { Store } from "@riker/core/store";
 import { errorMessage, logger } from "@riker/core/log";
+import * as proc from "@riker/core/proc";
 import {
-  clockTime,
   GhBudget,
   ghTrouble,
+  GhThrottled,
   GhTrouble,
   GithubGate,
   PauseWhy,
@@ -33,15 +37,36 @@ export interface GhRaw {
 // Runs gh with these arguments. The real one spawns it; tests hand a fake.
 export type GhRun = (args: string[]) => Promise<GhRaw>;
 
-export async function spawnGh(args: string[]): Promise<GhRaw> {
-  const proc = Bun.spawn(["gh", ...args], { stdout: "pipe", stderr: "pipe" });
-  const [stdout, stderr, code] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ]);
-  return { code, stdout, stderr };
+export function spawnGh(args: string[]): Promise<GhRaw> {
+  return proc.run(["gh", ...args]);
 }
+
+// gh failed: it could not start (code null), or GitHub said no. stderr is
+// gh's words, which callers show and ghTrouble reads.
+export class GhFailed extends Data.TaggedError("GhFailed")<{
+  readonly command: string;
+  readonly code: number | null;
+  readonly status: number | null;
+  readonly stderr: string;
+  readonly cause?: unknown;
+}> {
+  override get message(): string {
+    return this.stderr.trim() || `gh ${this.command} exited ${this.code}`;
+  }
+}
+
+// A GraphQL query that ran past GitHub's timeout comes back empty.
+export class GhEmpty extends Data.TaggedError("GhEmpty")<{
+  readonly status: number | null;
+}> {
+  override get message(): string {
+    return `GitHub GraphQL answered empty (HTTP ${this.status ?? "?"}, likely a timeout)`;
+  }
+}
+
+export type GhError = GhThrottled | GhFailed | GhEmpty;
+
+export { GhThrottled, throttledWords } from "./gate";
 
 // What an agent may GET: a REST path, never GraphQL (a query can mutate)
 // and never anything gh would read as a flag. Null when it is fine, else
@@ -194,28 +219,6 @@ export function readLimit(res: GhResponse, budget: GhBudget): GhLimit | null {
   return { kind: "primary", budget: on, resetAt: null };
 }
 
-export function throttledWords(p: Pause): string {
-  const at = clockTime(p.until);
-  if (p.why === PauseWhy.secondary) {
-    return `GitHub secondary rate limit, waiting until ${at}`;
-  }
-  if (p.why === PauseWhy.reserve) {
-    return `GitHub rate limit budget low, saving it until ${at}`;
-  }
-  return `GitHub rate limited until ${at}`;
-}
-
-// A call refused for a rate limit, now or before it was made. Its message
-// reads as a rate limit to ghTrouble, so every caller's limit path takes it.
-export class GhThrottled extends Error {
-  constructor(
-    readonly budget: GhBudget,
-    readonly pause: Pause,
-  ) {
-    super(throttledWords(pause));
-  }
-}
-
 export interface CallOptions {
   // The owner's own press (Send, a guide): it may spend into the reserve,
   // never past a rate limit.
@@ -230,6 +233,26 @@ export interface GithubClientOptions {
 }
 
 const PAUSE_KEY = (budget: GhBudget) => `github.pause.${budget}`;
+
+const commandOf = (args: string[]) => `${args[0]} ${args[1] ?? ""}`.trim();
+
+// A call through the client for Effect code: its failure is a GhError in
+// the type; anything else (a JSON answer that does not parse) is a defect.
+export function gh<T>(call: () => Promise<T>): Effect.Effect<T, GhError> {
+  return Effect.tryPromise({
+    try: call,
+    catch: (cause) => {
+      if (
+        cause instanceof GhThrottled ||
+        cause instanceof GhFailed ||
+        cause instanceof GhEmpty
+      ) {
+        return cause;
+      }
+      throw cause;
+    },
+  });
+}
 
 export class GithubClient {
   private theGate: GithubGate | null = null;
@@ -341,12 +364,9 @@ export class GithubClient {
       args.push(typeof v === "number" ? "-F" : "-f", `${k}=${v}`);
     }
     const res = await this.call(GhBudget.graphql, args, options);
-    // A query that ran past GitHub's timeout has come back empty: say so,
-    // where JSON.parse would say only "Unexpected EOF".
+    // Said as such, where JSON.parse would say only "Unexpected EOF".
     if (!res.body.trim()) {
-      throw new Error(
-        `GitHub GraphQL answered empty (HTTP ${res.status ?? "?"}, likely a timeout)`,
-      );
+      throw new GhEmpty({ status: res.status });
     }
     return JSON.parse(res.body) as unknown;
   }
@@ -367,16 +387,19 @@ export class GithubClient {
     const gate = this.gate();
     const held = gate.pause(budget);
     if (held && !(options.owner && held.why === PauseWhy.reserve)) {
-      throw new GhThrottled(budget, held);
+      throw new GhThrottled({ budget, pause: held });
     }
-    const res = parseIncluded(await this.run(args));
+    const res = parseIncluded(await this.spawn(args));
     const limit = readLimit(res, budget);
     if (limit) {
       const settled =
         limit.kind === "primary" && limit.resetAt === null
           ? await this.settle(limit.budget)
           : limit;
-      throw new GhThrottled(settled.budget, this.limited(settled));
+      throw new GhThrottled({
+        budget: settled.budget,
+        pause: this.limited(settled),
+      });
     }
     const h = rateHeaders(res.headers);
     if (h.budget && h.remaining !== null && h.resetAt !== null) {
@@ -392,12 +415,29 @@ export class GithubClient {
     // A 2xx is an answer even when gh exits 1 (a GraphQL answer with errors).
     const ok = res.status === null ? res.code === 0 : res.status < 300;
     if (!ok) {
-      const said = res.stderr.trim();
-      throw new Error(
-        said || `gh ${args[0]} ${args[1] ?? ""} exited ${res.code}`.trim(),
-      );
+      throw new GhFailed({
+        command: commandOf(args),
+        code: res.code,
+        status: res.status,
+        stderr: res.stderr,
+      });
     }
     return res;
+  }
+
+  // gh that could not start is a GhFailed too.
+  private async spawn(args: string[]): Promise<GhRaw> {
+    try {
+      return await this.run(args);
+    } catch (cause) {
+      throw new GhFailed({
+        command: commandOf(args),
+        code: null,
+        status: null,
+        stderr: errorMessage(cause),
+        cause,
+      });
+    }
   }
 
   // Asked past any pause, for a limit gh said in words only: whether the
@@ -417,7 +457,7 @@ export class GithubClient {
           ]
         : ["api", "-i", "rate_limit"];
     try {
-      const res = parseIncluded(await this.run(args));
+      const res = parseIncluded(await this.spawn(args));
       const h = rateHeaders(res.headers);
       let remaining = h.budget === budget ? h.remaining : null;
       let resetAt = h.budget === budget ? h.resetAt : null;

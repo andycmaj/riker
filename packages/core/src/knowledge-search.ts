@@ -10,13 +10,11 @@
 
 import { createHash } from "node:crypto";
 import { dot, modelEmbedder, type Embedder } from "./embed";
-import { logger } from "./log";
 import { toolsArgv } from "./self";
 import type { Seams } from "./seams";
 import type { Store } from "./store";
 import type { KnowledgeRow } from "./types";
-
-const log = logger("knowledge");
+import * as proc from "./proc";
 
 // Cosine floors, set on bge-small over the live store (RIKER-0906): queries
 // with no answer top out near 0.50; a real answer is 0.58 and up.
@@ -312,15 +310,5 @@ export async function indexInBackground(
   if (seams.embedder !== modelEmbedder) {
     return;
   }
-  const proc = Bun.spawn([...toolsArgv(), "knowledge", "index"], {
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const code = await proc.exited;
-  if (code !== 0) {
-    log.warn("knowledge index failed", {
-      code,
-      stderr: (await new Response(proc.stderr).text()).slice(-500),
-    });
-  }
+  await proc.checked([...toolsArgv(), "knowledge", "index"]);
 }

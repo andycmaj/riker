@@ -10,7 +10,6 @@ import { setGuideTool } from "@riker/code-review-plannotator/guide";
 import { repo } from "@riker/code-review-plannotator/test/support/repo";
 import { codingLaunch } from "../src/agents";
 import { type BrainResult } from "../src/brain";
-import { db } from "../src/db";
 import { EdgeKind } from "../src/edges";
 import { Engine } from "../src/engine";
 import { guideOffer } from "../src/guide-turn";
@@ -316,7 +315,7 @@ describe("review_closed with Request Changes", () => {
   function started() {
     const r = reviewTask();
     writePrPeople(
-      db(),
+      store.db,
       KEY,
       {
         author: "alice",
@@ -337,14 +336,14 @@ describe("review_closed with Request Changes", () => {
     const r = await closed(engine, task.id, CHANGES);
     expect(r.ok).toBe(true);
     expect(r.result).toContain(
-      `${store.taskRef(task.id)}: Changes requested on GitHub: ${PR}; waiting on @alice`,
+      `${taskRef(task.id)}: Changes requested on GitHub: ${PR}; waiting on @alice`,
     );
     expect(r.result).toContain("continue the review from there");
     const after = store.getTask(task.id)!;
     expect(after.status).toBe("open");
     expect(after.waiting_on).toBe("@alice");
     expect(mux.windows).toHaveLength(1);
-    expect(awaitsAuthor(task.id)).toMatchObject({ author: "@alice" });
+    expect(awaitsAuthor(store, task.id)).toMatchObject({ author: "@alice" });
   });
 
   test("an author Riker has not read is waited on in words", async () => {
@@ -368,7 +367,7 @@ describe("review_closed with Request Changes", () => {
     await closed(engine, task.id, CHANGES);
     await closed(engine, task.id, APPROVED_ON_GITHUB);
     expect(store.getTask(task.id)!.status).toBe("done");
-    expect(awaitsAuthor(task.id)).toBeNull();
+    expect(awaitsAuthor(store, task.id)).toBeNull();
   });
 
   test("a push wakes the agent to continue the review, once", async () => {
@@ -377,33 +376,33 @@ describe("review_closed with Request Changes", () => {
     await closed(engine, task.id, CHANGES);
     // A read with the head unchanged is no push.
     read("a".repeat(40));
-    expect(authorPushes()).toEqual([]);
+    expect(authorPushes(store)).toEqual([]);
     read("b".repeat(40));
     await engine.checkMerges();
     const after = store.getTask(task.id)!;
     expect(after.waiting_on).toBeNull();
-    expect(awaitsAuthor(task.id)).toBeNull();
+    expect(awaitsAuthor(store, task.id)).toBeNull();
     const line = store
       .turnsForTask(task.id)
       .filter((t) => t.role === TurnRole.trigger)
       .at(-1)!.body;
     expect(line).toContain("@alice pushed to acme/api#40");
     expect(line).toContain("Continue the review from there");
-    await Bun.sleep(0);
+    await engine.idle();
     expect(mux.sent.map((x) => x.text).join("\n")).toContain(
       "@alice pushed to acme/api#40",
     );
     read("c".repeat(40));
-    expect(authorPushes()).toEqual([]);
+    expect(authorPushes(store)).toEqual([]);
   });
 
   test("a head no read had when changes were asked is the one waited past", async () => {
     const { engine, task } = reviewTask();
     await closed(engine, task.id, CHANGES);
     read("a".repeat(40));
-    expect(authorPushes()).toEqual([]);
+    expect(authorPushes(store)).toEqual([]);
     read("b".repeat(40));
-    expect(authorPushes().map((p) => p.taskId)).toEqual([task.id]);
+    expect(authorPushes(store).map((p) => p.taskId)).toEqual([task.id]);
   });
 
   test("a closed review stops waiting", async () => {
@@ -411,7 +410,7 @@ describe("review_closed with Request Changes", () => {
     await closed(engine, task.id, CHANGES);
     await engine.desk.close(task.id);
     read("b".repeat(40));
-    expect(authorPushes()).toEqual([]);
-    expect(awaitsAuthor(task.id)).toBeNull();
+    expect(authorPushes(store)).toEqual([]);
+    expect(awaitsAuthor(store, task.id)).toBeNull();
   });
 });

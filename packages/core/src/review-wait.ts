@@ -8,7 +8,7 @@
 // until it is asked again, or until the task no longer reviews the PR.
 
 import { prKey, type PrRef, reviewedPr } from "./pr";
-import * as store from "./store";
+import type { Store } from "./store";
 import { TaskStatus, type TaskRow } from "./types";
 
 const KEY = "review-awaits";
@@ -23,7 +23,7 @@ interface Awaiting {
   head: string | null;
 }
 
-function records(): Record<string, Awaiting> {
+function records(store: Store): Record<string, Awaiting> {
   try {
     const raw = store.kvGet(KEY);
     return raw ? (JSON.parse(raw) as Record<string, Awaiting>) : {};
@@ -32,7 +32,7 @@ function records(): Record<string, Awaiting> {
   }
 }
 
-function save(all: Record<string, Awaiting>): void {
+function save(store: Store, all: Record<string, Awaiting>): void {
   if (Object.keys(all).length) {
     store.kvSet(KEY, JSON.stringify(all));
   } else {
@@ -41,7 +41,7 @@ function save(all: Record<string, Awaiting>): void {
 }
 
 // Who opened the PR, as waiting_on names them: their login, else words.
-function authorOf(pr: PrRef): string {
+function authorOf(store: Store, pr: PrRef): string {
   for (const key of store.prAuthors(prKey(pr))) {
     const login = key.match(/^github:(@[^/]+)$/)?.[1];
     if (login) {
@@ -52,10 +52,10 @@ function authorOf(pr: PrRef): string {
 }
 
 // The task now waits on the PR's author; returns whom.
-export function awaitAuthor(task: TaskRow, pr: PrRef): string {
+export function awaitAuthor(store: Store, task: TaskRow, pr: PrRef): string {
   const key = prKey(pr);
-  const author = authorOf(pr);
-  const all = records();
+  const author = authorOf(store, pr);
+  const all = records(store);
   all[String(task.id)] = {
     pr: key,
     name: `${pr.repo}#${pr.number}`,
@@ -64,21 +64,21 @@ export function awaitAuthor(task: TaskRow, pr: PrRef): string {
   };
   store.batch(() => {
     store.updateTask(task.id, { waiting_on: author });
-    save(all);
+    save(store, all);
   });
   return author;
 }
 
-export function awaitsAuthor(taskId: number): Awaiting | null {
-  return records()[String(taskId)] ?? null;
+export function awaitsAuthor(store: Store, taskId: number): Awaiting | null {
+  return records(store)[String(taskId)] ?? null;
 }
 
 // The review ended another way (posted again, and closed).
-export function stopAwaiting(taskId: number): void {
-  const all = records();
+export function stopAwaiting(store: Store, taskId: number): void {
+  const all = records(store);
   if (all[String(taskId)]) {
     delete all[String(taskId)];
-    save(all);
+    save(store, all);
   }
 }
 
@@ -94,14 +94,14 @@ export interface AuthorPushed {
 // taken from the first read after, as the one to wait past. A task put
 // away for later keeps waiting; a closed one, or one that no longer
 // reviews that PR, stops.
-export function authorPushes(): AuthorPushed[] {
-  const all = records();
+export function authorPushes(store: Store): AuthorPushed[] {
+  const all = records(store);
   const out: AuthorPushed[] = [];
   const clear: number[] = [];
   let changed = false;
   for (const [id, r] of Object.entries(all)) {
     const task = store.getTask(Number(id));
-    const pr = task ? reviewedPr(task) : null;
+    const pr = task ? reviewedPr(store, task) : null;
     const live =
       task?.status === TaskStatus.open || task?.status === TaskStatus.later;
     if (!task || !live || !pr || prKey(pr) !== r.pr) {
@@ -129,7 +129,7 @@ export function authorPushes(): AuthorPushed[] {
   }
   if (changed) {
     store.batch(() => {
-      save(all);
+      save(store, all);
       for (const taskId of clear) {
         store.updateTask(taskId, { waiting_on: null });
       }

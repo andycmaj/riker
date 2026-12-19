@@ -591,52 +591,64 @@ roles write in the simple-english style:
 
 ### Task actions
 
-An action is a skill Riker runs on one task, at your word: `a a` on a row picks
-one, the palette lists them, and `riker-tools move action AUG-0012 summarize`
-runs one (the Assistant can too; from Slack it waits for your yes). Its
-answer is an entry of its own in the task's chat, never the agent's. On a
-coding task whose agent is live (its terminal on the Canvas, not the chat)
-the answer opens over it when done, and `a a` lists `Read: <action>` to read
-each one's last answer again with no run. Three ship
-with Riker, as skills in Riker's own plugin (written under `~/.riker/plugin`, so
-nothing to install):
+An action is a skill that Riker runs on one task, at your request. `a a` on a
+row picks one, and the palette lists them. `riker-tools move action AUG-0012
+summarize` runs one. The Assistant can run one too. From Slack, it waits for
+your yes. The answer is an entry of its own in the task's chat, never the
+agent's.
+
+A coding task's agent can be live, with its terminal on the Canvas instead of
+the chat. Then the answer opens over the terminal after the action finishes.
+`a a` also lists `Read: <action>`, which shows each action's last answer
+again with no run.
+
+Three actions ship with Riker, as skills in Riker's own plugin. Riker writes
+the plugin under `~/.riker/plugin`, so you install nothing:
 
 - `summarize`: the work so far (goal, done, decisions, left, blocked), on a
   copy of the agent's session, so the agent is not disturbed.
 - `guide` (coding, with a checkout or a repo to make one): a guided review
-  of the branch in chapters, with review findings, saved into Plannotator
-  and opened in
-  `plannotator review` with each finding as a comment on its lines (from
-  "Riker guide"). The comments you keep, and yours, go to the agent when you
-  send feedback. Needs `plannotator` on your PATH. The findings are kept
-  with the guide, so **Open the guide's review** (in `a a` and the palette,
-  once a task has a guide) opens that review again with no model run, each
-  finding refit to the change as it is now. The change is taken against
-  `origin/main` when it is ahead of your `main`; lock files are left out,
-  and a big change is reviewed in batches of related files (same commit,
-  a test and its code, one naming what another defines), so every file's
-  diff is read. Before the batches, the guide reads the tickets the
-  change is for, in one headless call on haiku. It finds them in the PR's
-  description, the branch name (`123-title`, `eng-42-title`) and the
-  task's links. It reads GitHub issues with `gh`, and Notion pages and
-  Linear issues only when `capabilities.grants.general` holds
-  `notion.read` or `linear.read`. What it copies out goes in every
-  batch's prompt. The guide names each ticket that it cannot read, and a
-  failed read never stops the review. A review that just arrived offers
-  it before any agent starts (its task says so): running it makes the
-  `pr:N` worktree first (asking where the repo is when it is unmapped, as
-  Start does), with no agent. Its review opens on the pull request itself (`plannotator review
-  <PR URL>`, with the findings as comments), and Plannotator's Post to
-  GitHub sends your review there (approve, comment or request changes, on
-  the lines); nothing goes to the agent. Your own work's review opens on
-  its worktree, and what you send goes to its agent, never GitHub. A
-  branch that does not exist yet has nothing to review: start the agent
-  first.
-- `quiz` (coding, with a checkout): quizzes you on the change, one question
-  at a time, in interactive claude beside the agent (or on the Canvas when
-  it has no window).
+  of the branch in chapters, with review findings. Riker saves it into
+  Plannotator and opens it in `plannotator review`. Each finding is a comment
+  on its lines, from "Riker guide". After you send feedback, the comments
+  that you keep, and your own, go to the agent. It needs `plannotator` on
+  your PATH.
 
-`actions` in config changes one field by field, turns one off, or adds one:
+  Riker keeps the findings with the guide. After a task has a guide,
+  _Open the guide's review_ shows in `a a` and the palette. It opens that
+  review again with no model run, and fits each finding to the change as it
+  is now.
+
+  If `origin/main` is ahead of your `main`, the change is taken against
+  `origin/main`. Lock files are left out. A big change is reviewed in batches
+  of related files, so the guide reads every file's diff. Related files share
+  a commit, are a test and its code, or one names what another defines.
+
+  Before the batches, the guide reads the tickets that the change is for, in
+  one headless call on haiku. It finds them in the PR's description, the
+  branch name (`123-title`, `eng-42-title`) and the task's links. It reads
+  GitHub issues with `gh`. To read Notion pages or Linear issues, it needs
+  `notion.read` or `linear.read` in `capabilities.grants.general`. What it
+  copies out goes in every batch's prompt. The guide names each ticket that
+  it cannot read, and a failed read never stops the review.
+
+  A review that just arrived offers the guide before any agent starts, and
+  its task says so. Running the guide makes the `pr:N` worktree first, with
+  no agent. If the repo is not mapped, it asks where the repo is, as Start
+  does. That review opens on the pull request itself
+  (`plannotator review <PR URL>`), with the findings as comments.
+  Plannotator's Post to GitHub sends your review there: approve, comment or
+  request changes, on the lines. Nothing goes to the agent.
+
+  A review of your own work opens on its worktree. What you send goes to its
+  agent, never to GitHub. A branch that does not exist yet has nothing to
+  review, so start the agent first.
+- `quiz` (coding, with a checkout): quizzes you on the change, one question
+  at a time, in interactive claude beside the agent. If the agent has no
+  window, the quiz runs on the Canvas.
+
+`actions` in `config.json` changes an action field by field, turns one off,
+or adds one:
 
 ```json
 "actions": {
@@ -651,44 +663,52 @@ nothing to install):
 | ------------ | ------------------------------------------------------------------------------------------------ |
 | `skill`      | `plugin:name` (Riker's own are `riker:summarize`, `riker:guide`, `riker:quiz`) or a skill of yours in `~/.claude/skills` |
 | `args`       | text after the skill, with `{ref}` `{title}` `{worktree}` `{branch}` `{base}` `{pr}` filled in |
-| `via`        | `fork` (a copy of the agent's session; headless when it has none), `headless`, `agent` (typed to the agent) or `pane` (interactive, beside the agent) |
+| `via`        | `fork` (a copy of the agent's session, else headless), `headless`, `agent` (typed to the agent) or `pane` (interactive, beside the agent) |
 | `output`     | `turn`, `file` (also under What it made), `none`, or `guide`                                     |
 | `kinds`, `needs` | the rows it applies to: kinds of task, and `worktree`, `session` or `pr`                     |
-| `capability` | a capability loaded for this run only, e.g. a plugin that holds the skill                       |
-| `key`        | a key of its own on the rail and the Canvas, read at start and listed in the footer on rows it applies to; one Riker already uses is refused |
+| `capability` | a capability loaded for this run only, for example a plugin that holds the skill                |
+| `key`        | a key of its own on the rail and the Canvas, read at start. The footer lists it on rows that it applies to. Riker refuses a key that it already uses. |
 | `model`, `title` | the model (default `brain.agentModel`) and the picker's label                                |
 | `on`         | events that run it by itself, once per task (below)                                             |
 
-`on` lists events, each with plain rules that must all match: `triaged`
-(triage made a task or added a message to one), `ready` (the agent said its
-work is done), `merged`, `done`; rules `kind`, `channel`, `githubReason`,
-`author`, `title`, `body` (case-blind regexes, as in `triage.noise`) and
-`project`. Runs it starts wait for each other, stop at the day's spend cap,
-and never open anything: a guide is saved for you to open with **Open the
-guide's review**, and its turn says so. Nor do they make a worktree: a
-review that just arrived has none, so its guide waits for you.
+`on` lists events. Each event has plain rules, and all of them must match.
+The events are:
+
+- `triaged`: triage made a task or added a message to one
+- `ready`: the agent said that its work is done
+- `merged`
+- `done`
+
+The rules are `kind`, `channel`, `githubReason`, `author`, `title`, `body`
+(case-blind regexes, as in `triage.noise`) and `project`.
+
+Runs that `on` starts wait for each other and stop at the day's spend cap.
+They never open anything. Riker saves a guide for you to open with
+_Open the guide's review_, and its turn says so. They also make no worktree.
+A review that just arrived has none, so its guide waits for you.
 
 ```json
 "guide": { "on": [{ "event": "ready" }] },
 "summarize": { "on": [{ "event": "ready" }] }
 ```
 
-A skill of yours runs headless only if its `allowed-tools` stay within
-read-only tools and what its `capability` grants; otherwise the run is
-refused with the tools it asked for. In a pane, interactive claude loads
-your skills as usual. Changes apply on the next run, keys on the next start.
+For a skill of yours to run headless, its `allowed-tools` must stay within
+read-only tools and what its `capability` grants. If they do not, Riker
+refuses the run and names the tools that it asked for. In a pane, interactive
+claude loads your skills as usual. Changes apply on the next run, and keys on
+the next start.
 The design is [`docs/task-actions-design.md`](docs/task-actions-design.md).
 
 ### Logging
 
-Riker can write a file log to `~/.riker/riker.log`: connector status changes (Slack,
-GitHub, the Advisor), errors, a trace of every model call, agent turns, sends,
-and timings for polls and calls. It is off unless one of these turns it on,
-first match wins:
+Riker can write a log file to `~/.riker/riker.log`. It holds connector status
+changes (Slack, GitHub, the Advisor), errors, a trace of every model call,
+agent turns, sends, and timings for polls and calls. It is off unless one of
+these turns it on. The first match wins:
 
 - `RIKER_LOG=trace|debug|info|warn|error` (or `on`, which means debug, or `off`)
-- `"log": { "enabled": true, "level": "info" }` in config (`log.file` and
-  `log.maxBytes` are optional)
+- `"log": { "enabled": true, "level": "info" }` in `config.json` (`log.file`
+  and `log.maxBytes` are optional)
 - dev mode: `bun run dev` sets `RIKER_DEV=1`, which logs at debug
 
 The file rolls over to `riker.log.1` at 10 MB. Read it live with

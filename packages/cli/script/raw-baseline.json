@@ -151,6 +151,8 @@
     "no-raw-clock": 1
   },
   "packages/core/src/vim-keys.ts": {
+    "no-raw-clock": 2,
+    "no-raw-timer": 1,
     "no-raw-world": 1
   },
   "packages/fixtures/src/demo.ts": {
@@ -226,9 +228,6 @@
   },
   "packages/tui/src/components/actions.tsx": {
     "no-raw-clock": 2,
-    "no-raw-timer": 1
-  },
-  "packages/tui/src/components/agent-terminal.tsx": {
     "no-raw-timer": 1
   },
   "packages/tui/src/components/canvas.tsx": {

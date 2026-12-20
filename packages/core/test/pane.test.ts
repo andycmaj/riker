@@ -65,7 +65,7 @@ test("a pane killed before its command finished counts as a failure", async () =
 });
 
 test("waiting reads the exit file and asks tmux only every aliveMs", async () => {
-  const running = runInPane({
+  const running = runInPane(testSeams(), {
     paneId: "%3",
     cwd: "/repo",
     argv: ["revdiff"],
@@ -83,7 +83,7 @@ test("waiting reads the exit file and asks tmux only every aliveMs", async () =>
 });
 
 test("an exit file still being written is not read as a code", async () => {
-  const running = runInPane({
+  const running = runInPane(testSeams(), {
     paneId: "%3",
     cwd: "/repo",
     argv: ["revdiff"],

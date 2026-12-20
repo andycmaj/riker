@@ -9,7 +9,7 @@ import { LINK_COMMANDS, linkDigit, linkLabel, rowLinks } from "../link-keys";
 import { createSignal, type Accessor, type JSX } from "solid-js";
 import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
-import { isFile, linkTarget, opensInViewer } from "@riker/core/links";
+import { isFile, isHtml, linkTarget, opensInViewer } from "@riker/core/links";
 import { subjectKey } from "@riker/core/subjects";
 import { copyToClipboard, useFocus } from "@andycmaj/opentui-app";
 import { useToast } from "../context/toast";
@@ -101,6 +101,7 @@ import { dayClock, useKeyFor } from "./ui";
 import { actionTermId, type TaskActions } from "./task-actions";
 import { useAgentStart } from "./use-agent-start";
 import { useEditor } from "./use-editor";
+import { BROWSER_INSTALL, useBrowser } from "./use-browser";
 import { ProjectTab, projectTab, setProjectTab } from "./plan-tab";
 import { useDocReview } from "./use-doc-review";
 import { prDashId, usePrDash } from "./use-pr-dash";
@@ -139,6 +140,7 @@ export function useActions(dialogs: Dialogs) {
   const { setActivePane } = useFocus();
   const desk = riker.desk;
   const editor = useEditor();
+  const browser = useBrowser();
   const { attachViewer } = useViewer();
   const { togglePrDash, toggleLensDash } = usePrDash();
   const { reviewDocs } = useDocReview();
@@ -1365,9 +1367,9 @@ export function useActions(dialogs: Dialogs) {
     return out;
   }
 
-  // A link: a web address, an image or a PDF through the system opener,
-  // another file in $EDITOR on the Canvas, anything else nowhere
-  // (core/links.ts).
+  // A link: a web address, an image or a PDF through the system opener, an
+  // HTML file in terminal-browser (else the system opener), another file in
+  // $EDITOR on the Canvas, anything else nowhere (core/links.ts).
   function open(link: string) {
     const to = linkTarget(link);
     if (!to) {
@@ -1384,6 +1386,16 @@ export function useActions(dialogs: Dialogs) {
     }
     if (opensInViewer(to.path)) {
       openWith(to.path);
+      return;
+    }
+    if (isHtml(to.path)) {
+      if (!browser.openBrowser(to.path, basename(to.path))) {
+        showToast(
+          `terminal-browser is not installed (${BROWSER_INSTALL}): opened outside Riker`,
+          6000,
+        );
+        openWith(to.path);
+      }
       return;
     }
     editor.openEditor(to.path, basename(to.path));

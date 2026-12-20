@@ -69,7 +69,8 @@ import { inTmux } from "@riker/core/driver";
 import { overseerCandidates } from "@riker/core/manager";
 import type { PlanReading } from "@riker/core/plan";
 import { timerLine } from "@riker/core/timers";
-import { TerminalHost } from "./agent-terminal";
+import { FullScreenHost, TerminalHost } from "./agent-terminal";
+import { BROWSER_ID } from "./use-browser";
 import {
   closedLine,
   goToTab,
@@ -246,14 +247,17 @@ export function Canvas(props: {
       Boolean(dash() ?? lensDash() ?? (id && terminals.get(id)?.running))
     );
   };
+  // The editor or the browser: over the Canvas, whatever is selected.
   const editor = () => terminals.get("editor");
+  const browser = () => (editor() ? undefined : terminals.get(BROWSER_ID));
+  const over = () => editor() ?? browser();
   const tabbed = () => {
     const t = task();
     return Boolean(t && showsTabs(terminals, t, live()));
   };
   const showTab = (tab: TaskTab) => {
     const t = task();
-    if (!t || !tabbed() || editor()) {
+    if (!t || !tabbed() || over()) {
       return false;
     }
     goToTab(t.id, tab);
@@ -261,7 +265,7 @@ export function Canvas(props: {
   // The selected project's plan while its Plan tab shows.
   const shownPlan = () => {
     const i = item();
-    if (i?.type !== "project" || editor()) {
+    if (i?.type !== "project" || over()) {
       return null;
     }
     const reading = riker.plan(i.project.id);
@@ -386,14 +390,23 @@ export function Canvas(props: {
           </>
         )}
       </Show>
+      <Show when={browser()}>
+        {(b: Accessor<TermState>) => (
+          <FullScreenHost
+            id={b().id}
+            attached={() => isPaneFocused("canvas")}
+            onDetach={leave}
+          />
+        )}
+      </Show>
       <Switch
         fallback={
-          <Show when={!editor()}>
+          <Show when={!over()}>
             <Opening />
           </Show>
         }
       >
-        <Match when={editor()}>{null}</Match>
+        <Match when={over()}>{null}</Match>
         <Match when={task()}>
           {(t: Accessor<TaskRow>) => (
             <>

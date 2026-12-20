@@ -1,5 +1,7 @@
 // Every embedded terminal: coding agents (one per session), one-off editors
-// ($EDITOR on a draft or a doc) and ghdash on a task's PR. Sessions live
+// ($EDITOR on a draft or a doc), ghdash on a task's PR and terminal-browser
+// on an HTML file. A full-screen one (the browser) is never drawn here: it
+// gets the real terminal while attached (terminal/handoff.ts). Sessions live
 // here, not in a pane, so they survive a pane remounting or the view
 // switching; a host box adopts the renderable while it is mounted.
 
@@ -17,6 +19,7 @@ import { TerminalModes, type Click } from "../terminal/modes";
 import { readClipboard } from "../terminal/clipboard";
 import { terminalReplies } from "../terminal/replies";
 import { ViewportTerminalRenderable } from "../terminal/viewport-terminal";
+import { Handoff } from "../terminal/handoff";
 import { LinkTracker, type Link } from "@riker/core/link-state";
 import { ttyOf, vimOnTty } from "@riker/core/vim-keys";
 
@@ -31,9 +34,12 @@ export const TERM_CONNECT_MS = 15_000;
 export interface TermRequest {
   id: string;
   title: string;
-  kind: "agent" | "editor" | "ghdash" | "review";
+  kind: "agent" | "editor" | "ghdash" | "review" | "browser";
   taskId?: number;
   argv: string[];
+  // Shown on the real terminal, whole, while attached (handOff), never in
+  // the emulator: for output it cannot draw, such as kitty graphics.
+  fullScreen?: boolean;
   cwd?: string;
   env?: Record<string, string>;
   onExit?: (code: number | null) => void;
@@ -63,6 +69,7 @@ interface Term {
   size: { cols: number; rows: number };
   // The session's own tty, once asked (undefined until then).
   tty?: string | null;
+  handoff?: Handoff;
 }
 
 interface TerminalsValue {
@@ -89,6 +96,9 @@ interface TerminalsValue {
   // Greys a terminal's screen out while it is shown but not attached, so it
   // is plain that typing does not go to it.
   veil: (id: string, on: boolean) => void;
+  // A full-screen session takes the real terminal until its detach key,
+  // when onDetach runs. Returns what hands the terminal back early.
+  handOff: (id: string, onDetach: () => void) => () => void;
 }
 
 const [TerminalsContext, useTerminals] =
@@ -165,8 +175,12 @@ export function TerminalsProvider(props: ParentProps) {
     }
     // Start near the size it will be shown at so the program does not draw
     // for 80x24 and then reflow; the host refits on adopt.
-    const cols = Math.max(40, dims().width - 50);
-    const rows = Math.max(10, dims().height - 10);
+    const cols = request.fullScreen
+      ? dims().width
+      : Math.max(40, dims().width - 50);
+    const rows = request.fullScreen
+      ? dims().height
+      : Math.max(10, dims().height - 10);
     const view = new ViewportTerminalRenderable(renderer, {
       cols,
       rows,
@@ -197,6 +211,11 @@ export function TerminalsProvider(props: ParentProps) {
         if (term.link.link.phase !== "connected") {
           term.link.connected();
         }
+        // The real terminal answers its queries.
+        if (term.handoff) {
+          term.handoff.output(data);
+          return;
+        }
         view.feed(data);
         const text = decoder.decode(data, { stream: true });
         modes.feed(text);
@@ -211,6 +230,7 @@ export function TerminalsProvider(props: ParentProps) {
         }
       },
       onExit: (code) => {
+        term.handoff?.end();
         if (term.link.link.phase !== "connected") {
           term.link.failed(`exited ${code ?? "?"} before any output`);
         }
@@ -268,6 +288,33 @@ export function TerminalsProvider(props: ParentProps) {
         term.session.write(bytes);
       }
     };
+    if (request.fullScreen) {
+      term.handoff = new Handoff(
+        {
+          suspend: () => renderer.suspend(),
+          resume: () => renderer.resume(),
+          input: process.stdin,
+          write: (data) => process.stdout.write(data),
+          size: () => ({
+            cols: process.stdout.columns || dims().width,
+            rows: process.stdout.rows || dims().height,
+          }),
+          onResize: (fn) => {
+            process.stdout.on("resize", fn);
+            return () => process.stdout.off("resize", fn);
+          },
+          tmux: Boolean(process.env.TMUX),
+        },
+        {
+          write: (data) => term.session.write(data),
+          resize: (c, r) => {
+            term.size = { cols: c, rows: r };
+            term.session.resize(c, r);
+          },
+          size: () => term.size,
+        },
+      );
+    }
     terms.set(request.id, term);
     publish();
   }
@@ -277,6 +324,7 @@ export function TerminalsProvider(props: ParentProps) {
     if (!term) {
       return;
     }
+    term.handoff?.end();
     term.session.kill();
     term.link.dispose();
     if (term.host) {
@@ -383,6 +431,13 @@ export function TerminalsProvider(props: ParentProps) {
           const color = RGBA.fromHex(bg);
           color.a = VEIL_ALPHA;
           term.view.setVeil(on ? color : null);
+        },
+        handOff: (id, onDetach) => {
+          const term = terms.get(id);
+          if (!term?.handoff || !term.session.running) {
+            return () => {};
+          }
+          return term.handoff.start(onDetach);
         },
       }}
     >

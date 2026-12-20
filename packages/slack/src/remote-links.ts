@@ -5,7 +5,7 @@ import type { Store } from "@riker/core/store";
 import type { RikerConfig } from "@riker/core/config";
 import type { Seams } from "@riker/core/seams";
 import { slackConfig, slackToken } from "./config";
-import { logger } from "@riker/core/log";
+import type { Logger } from "@riker/core/log";
 import {
   ClaudeMcpTransport,
   PersistentClaude,
@@ -24,8 +24,6 @@ import {
   type SlackApi,
   type SlackMessage,
 } from "./token";
-
-const log = logger("slack.remote");
 
 // ── a user token ─────────────────────────────────────────────────────────
 
@@ -253,6 +251,7 @@ export class ClaudeMcpRemoteLink implements RemoteLink {
         maxTurns: this.opts.maxTurns ?? 30,
         spawn: this.opts.spawn,
         model: this.transport.model,
+        log: this.transport.log,
       },
     );
     const turn = await this.session.ask(remotePrompt(channel, query));
@@ -308,6 +307,7 @@ export function remoteLink(
   store: Store,
   config: RikerConfig,
   seams: Pick<Seams, "brain">,
+  log?: Logger,
 ): RemoteLink | { error: string } {
   if (slackConfig.of(config).transport === "claude-mcp") {
     return new ClaudeMcpRemoteLink(
@@ -316,6 +316,7 @@ export function remoteLink(
         store,
         model: slackConfig.of(config).model,
         server: slackConfig.of(config).mcpServer,
+        log,
       }),
     );
   }
@@ -324,8 +325,8 @@ export function remoteLink(
   }
   const token = slackToken(config);
   if (!token) {
-    log.warn("no token for the remote");
+    log?.warn("no token for the remote");
     return { error: "no SLACK_TOKEN (or set slack.transport to claude-mcp)" };
   }
-  return new TokenRemoteLink(slackApi(token), slackPostApi(token));
+  return new TokenRemoteLink(slackApi(token, log), slackPostApi(token, log));
 }

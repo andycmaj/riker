@@ -1,6 +1,7 @@
 // Which way Riker talks to Slack, from slack.transport in config.
 
 import type { RikerConfig } from "@riker/core/config";
+import type { Logger } from "@riker/core/log";
 import type { Seams } from "@riker/core/seams";
 import type { Store } from "@riker/core/store";
 import { slackConfig, slackToken } from "./config";
@@ -13,6 +14,7 @@ export function slackTransport(
   store: Store,
   config: RikerConfig,
   seams: Pick<Seams, "brain">,
+  log?: Logger,
 ): SlackTransport {
   switch (slackConfig.of(config).transport) {
     case "claude-mcp":
@@ -21,11 +23,12 @@ export function slackTransport(
         store,
         model: slackConfig.of(config).model,
         server: slackConfig.of(config).mcpServer,
+        log,
       });
     case "mcp":
       return new McpTransport();
     default:
-      return new TokenTransport(slackToken(config));
+      return new TokenTransport(slackToken(config), null, log);
   }
 }
 

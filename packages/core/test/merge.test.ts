@@ -6,7 +6,7 @@ import { Lane, laneOf } from "../src/lanes";
 import { Engine } from "../src/engine";
 import { checkMerges, unmergedWork } from "../src/merge";
 import { TmuxMux } from "../src/mux";
-import type { Connector } from "../src/plugins";
+import { type Connector, pluginOf } from "../src/plugins";
 import { EdgeKind } from "../src/edges";
 import type { Store } from "../src/store";
 import {
@@ -153,7 +153,7 @@ describe("a turn's end", () => {
       seams: testSeams(),
       config: testConfig(),
       offline: true,
-      plugins: [{ name: "p", connectors: [c] }],
+      plugins: [pluginOf("p", { connectors: [c] })],
     });
   }
 

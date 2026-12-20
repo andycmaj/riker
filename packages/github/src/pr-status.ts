@@ -3,7 +3,7 @@
 // The rail's words for it are core's (core/pr.ts).
 
 import { writePrPeople, type PrPeople } from "@riker/core/identities";
-import { errorMessage, logger } from "@riker/core/log";
+import { errorMessage, type Logger } from "@riker/core/log";
 import { prKey, reviewedPr, taskPr, taskPrs, type PrRef } from "@riker/core/pr";
 import { myIdentities } from "@riker/core/people";
 import {
@@ -31,8 +31,6 @@ import {
   type GhRemaining,
   type GithubGate,
 } from "./gate";
-
-const log = logger("pr");
 
 // A PR as GitHub's GraphQL describes it, statusCheckRollup flattened to
 // its contexts (what `gh pr view --json` calls it), and its last merge
@@ -578,6 +576,8 @@ export interface PrRefresh {
 }
 
 export interface PrRefreshOptions {
+  // Where a PR that could not be read is said; none says nothing.
+  log?: Logger;
   fetch: PrFetch;
   gate?: GithubGate;
   reserve?: number;
@@ -596,10 +596,11 @@ function readBatch(
   gate: GithubGate | undefined,
   watched: Set<string>,
   watch: ReviewWatch,
+  log: Logger | undefined,
 ): void {
   if (answer.status === "rejected") {
     const message = errorMessage(answer.reason);
-    log.warn("pr status failed", { prs: chunk.length, error: message });
+    log?.warn("pr status failed", { prs: chunk.length, error: message });
     if (troubleOf(answer.reason) === GhTrouble.rateLimit) {
       out.limited = message;
       out.skipped += chunk.length;
@@ -624,7 +625,7 @@ function readBatch(
   for (const pr of chunk) {
     const got = batch.views.get(pr.url) ?? new Error("not in the answer");
     if (got instanceof Error) {
-      log.warn("pr status failed", { pr: pr.url, error: got.message });
+      log?.warn("pr status failed", { pr: pr.url, error: got.message });
       out.failed++;
       out.error = got.message;
       gate?.prFailed(pr.url);
@@ -693,7 +694,16 @@ export async function refreshPrStatuses(
     }
     const answers = await Promise.allSettled(wave.map((chunk) => fetch(chunk)));
     answers.forEach((answer, j) => {
-      readBatch(store, out, wave[j]!, answer, gate, watched, watch);
+      readBatch(
+        store,
+        out,
+        wave[j]!,
+        answer,
+        gate,
+        watched,
+        watch,
+        options.log,
+      );
     });
   }
   return out;

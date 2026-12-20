@@ -3,7 +3,7 @@
 // channels, and new replies on threads Riker already tracks.
 
 import { mapLimit } from "@riker/core/concurrent";
-import { errorMessage, logger } from "@riker/core/log";
+import { errorMessage, type Logger } from "@riker/core/log";
 import type { NewMessage } from "@riker/core/store";
 import {
   plainText,
@@ -18,8 +18,6 @@ import {
   type SlackTransport,
 } from "./shared";
 
-const log = logger("slack.token");
-
 export type SlackApi = (
   method: string,
   params: Record<string, string>,
@@ -32,6 +30,7 @@ const slackError = (json: Record<string, unknown>) =>
 // failure, a body that is not JSON, or ok: false.
 async function call(
   method: string,
+  log: Logger | undefined,
   request: () => Promise<Response>,
   refused = (why: string | number) => `slack ${method}: ${why}`,
 ): Promise<Record<string, unknown>> {
@@ -47,7 +46,7 @@ async function call(
       cause,
     });
   }
-  log.trace("api", { method, ok: json.ok === true, status: res.status });
+  log?.trace("api", { method, ok: json.ok === true, status: res.status });
   if (!json.ok) {
     throw new SlackFailed({
       method,
@@ -57,9 +56,9 @@ async function call(
   return json;
 }
 
-export function slackApi(token: string): SlackApi {
+export function slackApi(token: string, log?: Logger): SlackApi {
   return (method, params) =>
-    call(method, () =>
+    call(method, log, () =>
       fetch(
         `https://slack.com/api/${method}?${new URLSearchParams(params).toString()}`,
         { headers: { Authorization: `Bearer ${token}` } },
@@ -68,9 +67,9 @@ export function slackApi(token: string): SlackApi {
 }
 
 // The same, as a JSON POST: for a write whose text is too long for a URL.
-export function slackPostApi(token: string): SlackApi {
+export function slackPostApi(token: string, log?: Logger): SlackApi {
   return (method, params) =>
-    call(method, () =>
+    call(method, log, () =>
       fetch(`https://slack.com/api/${method}`, {
         method: "POST",
         headers: {
@@ -120,6 +119,8 @@ export interface SlackPollInput {
   maxDms: number;
   who?: SlackWho;
   names?: Map<string, string>;
+  // The plugin's logger; none logs nothing.
+  log?: Logger;
 }
 
 // History and reply reads in flight at once: a quiet poll is one read per
@@ -245,7 +246,7 @@ export async function pollSlack(
         })) as { messages?: SlackMessage[] };
         return { conv, messages: history.messages ?? [] };
       } catch (err) {
-        log.warn("history skipped", { channel: conv.id, err });
+        input.log?.warn("history skipped", { channel: conv.id, err });
         return null;
       }
     });
@@ -264,7 +265,7 @@ export async function pollSlack(
       return found.messages?.matches ?? [];
     } catch (err) {
       // no search scope
-      log.debug("mention search skipped", { err });
+      input.log?.debug("mention search skipped", { err });
       return null;
     }
   };
@@ -295,7 +296,7 @@ export async function pollSlack(
           messages: replies.messages ?? [],
         };
       } catch (err) {
-        log.warn("thread skipped", { thread: tracked, err });
+        input.log?.warn("thread skipped", { thread: tracked, err });
         return null;
       }
     });
@@ -391,9 +392,11 @@ export async function pollSlack(
 export async function slackPost(
   token: string,
   action: SlackReply,
+  log?: Logger,
 ): Promise<string> {
   await call(
     "chat.postMessage",
+    log,
     () =>
       fetch("https://slack.com/api/chat.postMessage", {
         method: "POST",
@@ -422,6 +425,7 @@ export class TokenTransport implements SlackTransport {
   constructor(
     private token: string | undefined,
     private api: SlackApi | null = null,
+    private log?: Logger,
   ) {}
 
   available(): { ok: boolean; detail: string } {
@@ -437,10 +441,11 @@ export class TokenTransport implements SlackTransport {
     if (!this.token) {
       throw new SlackUnset({ detail: "no Slack token" });
     }
-    const api = (this.api ??= slackApi(this.token));
+    const api = (this.api ??= slackApi(this.token, this.log));
     this.who ??= await whoAmI(api);
     return pollSlack({
       ...ctx,
+      log: this.log,
       api,
       maxDms: 25,
       who: this.who,
@@ -454,7 +459,7 @@ export class TokenTransport implements SlackTransport {
         detail: "no Slack token (set SLACK_TOKEN or slack.token in config)",
       });
     }
-    return slackPost(this.token, action);
+    return slackPost(this.token, action, this.log);
   }
 
   stop(): void {}

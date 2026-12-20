@@ -12,7 +12,7 @@ import {
 } from "@riker/code-review-plannotator/test/support/repo";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ReviewSource } from "../src/plugins";
+import { type ReviewSource, pluginOf } from "../src/plugins";
 import { type BrainResult } from "../src/brain";
 import { Engine } from "../src/engine";
 import { guideOffer, reviewExit } from "../src/guide-turn";
@@ -369,7 +369,7 @@ describe("the guide on a PR asked of the owner reads the PR and what changed sin
       store,
       seams: testSeams(),
       config: testConfig(),
-      plugins: [{ name: "gh", reviews: source }],
+      plugins: [pluginOf("gh", { reviews: source })],
     });
     const t = engine.desk.newTask("Review acme/api#40", Kind.coding);
     store.updateTask(t.id, {
@@ -518,8 +518,7 @@ describe("the guide reads the tickets the change is for, beside the PR", () => {
       seams: testSeams(),
       config: testConfig(),
       plugins: [
-        {
-          name: "gh",
+        pluginOf("gh", {
           reviews: {
             context: async () => ({
               text: "PR words",
@@ -529,7 +528,7 @@ describe("the guide reads the tickets the change is for, beside the PR", () => {
               read: ["github:acme/api#12"],
             }),
           },
-        },
+        }),
       ],
     });
     const t = engine.desk.newTask("Review acme/api#40", Kind.coding);

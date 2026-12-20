@@ -18,7 +18,10 @@
 // (FiberSet.run, FiberMap.run, forkScoped, forkIn), so closing the scope
 // interrupts it. `forkDetach` is flagged everywhere, and Effect.runFork,
 // runPromise and runSync in packages/*/src outside the edges (RUN_EDGES):
-// the entry point, the TUI's runtime and the engine's layer.
+// the entry point, the TUI's runtime, the engine's layer, and two that run
+// only synchronous Effects to their end: a Schedule stepped by hand
+// (core/schedule.ts) and plugins' layers built for code with no engine
+// layer (core/plugins.ts).
 //
 // riker/no-raw-timer, no-raw-clock, no-raw-world, no-raw-void: src reaches
 // time and the world through ports, so a test can hold them. A timer (`setTimeout`,
@@ -329,6 +332,8 @@ export const noRawVoid = ratchet(
 // Where Effect.run* may start a fiber from plain code.
 export const RUN_EDGES = [
   "packages/core/src/engine-layer.ts",
+  "packages/core/src/plugins.ts",
+  "packages/core/src/schedule.ts",
   "packages/tui/src/index.tsx",
   "packages/tui/src/context/riker.tsx",
 ];

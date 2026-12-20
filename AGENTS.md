@@ -24,7 +24,10 @@ other way (a new package gets a line in its `ALLOWED`).
   import (`@riker/core/test/support/helpers`: `freshHome()`, `fakeBrain()`;
   `seams`: `useMux()` and the other seams; `fake-mux`).
 - **Plugins** (`core/plugins.ts`): what another package adds to Riker. A
-  `RikerPlugin` brings a `Triage` (at most one), `connectors` (each a
+  `RikerPlugin` is a name, its `config` sections and a `layer` that
+  provides `Plugin` (its parts) and requires core's services (`Config`,
+  `Db`, `Brain`, `Mux`; `Log` has a default; `core/services.ts`), read
+  with `pluginEnv`. Its parts are a `Triage` (at most one), `connectors` (each a
   status line, attached at construction, started off the fixture day),
   `drafts` (each a `DraftKind`: it builds a draft from a task's last
   message, words it, rewrites its text and sends it; core holds them in
@@ -39,7 +42,10 @@ other way (a new package gets a line in its `ALLOWED`).
   the engine its list (`rikerPlugins()` in `tui/src/plugins.ts`, which
   `index.tsx` and riker-tools both read; the fixture day and the sim have
   their own); core imports none of them. A test picks only what it drives: `githubPlugin({ api,
-  prs, clock })`, `slackPlugin({ transport, remoteLink })`.
+  prs, clock })`, `slackPlugin({ transport, remoteLink })`. A plugin
+  made in a test's own words is `pluginOf(name, parts)`;
+  `githubPlugin().connector` and `slackPlugin().poller` reach what its
+  layer built.
 - **`@riker/triage`**: the chain of rules (`src/triage.ts`) and the inbox's
   worker (`src/worker.ts`); `triagePlugin()`.
 - **`@riker/github`**: notifications in (`ingest.ts`), the issues of the
@@ -295,7 +301,7 @@ Tests live beside their package (`packages/<name>/test/`).
   doubles while it recurs; under `REST_RESERVE`/`GRAPHQL_RESERVE` a budget
   waits for the reset (the owner's Send still goes); a failed poll backs
   off (doubling, jittered, capped); a PR that keeps failing backs off
-  alone. The engine's GitHub status line says each of these.
+  alone. Each backoff is a `Schedule` it steps per failure. The engine's GitHub status line says each of these.
 - **Claudes started outside Riker are `core/strays.ts`**: found through Claude
   Code's own `~/.claude/sessions/<pid>.json` (pid, session id, cwd, tmux
   pane). The `adopt` move and `A` on the Board's Columns make one a coding task: one in
@@ -353,8 +359,8 @@ Tests live beside their package (`packages/<name>/test/`).
   `state` (`new | triaging | done | failed`), `attempts` and `next_at`.
   Pollers only insert and then save their cursor; the engine's one worker
   (`triageInbox`, calling the plugin's `Triage.next`) claims due rows oldest first, resets stale claims at
-  start, retries a failed model call with backoff up to
-  `TRIAGE_MAX_ATTEMPTS`, then leaves it on the Inbox tab. A burst on one
+  start, retries a failed model call on `TRIAGE_RETRY` (a `Schedule`) up
+  to `TRIAGE_MAX_ATTEMPTS`, then leaves it on the Inbox tab. A burst on one
   thread (rows within `BATCH_WINDOW_MS`) is one chain run on the latest,
   carrying all their text; the earlier rows follow it (rule `batch`).
   Ask a row's state, never its `reason` string.
@@ -919,12 +925,14 @@ to use" and "Gotchas"; read them, not your memory of v3.
 
 - **Plain ports inside, Effect at the layer.** Code below the layer
   takes a plain TypeScript interface and never imports `effect` (a door
-  module does, for its tagged errors and its Effect form); the
+  module does, for its tagged errors and its Effect form, and a retry
+  policy is a `Schedule` value); the
   layer implements it with fibers and Effect's `Clock`. The engine, the
   desk, the pool and the drivers stay plain this way, and a test still
   steps them on one virtual clock.
 - **What the engine does not await goes through its `Runner`**
-  (`core/runner.ts`): `every(label, ms, fn)` for a loop, `after(ms, fn)`
+  (`core/runner.ts`): `every(label, ms, fn)` for a loop, `repeat(label,
+  schedule, fn)` for one on a `Schedule`, `after(ms, fn)`
   for a timeout (it returns the cancel), `spawn(label, () => promise)`
   for work fired and forgotten, `track(() => promise)` for work a caller
   awaits that the engine still answers for, `idle()` for when no spawned
@@ -933,8 +941,8 @@ to use" and "Gotchas"; read them, not your memory of v3.
   `() => { this.fireTimers(); }`, not `() => this.fireTimers()`. A body
   that returns a Promise, an Effect or a value is a type error, because a
   returned Promise or Effect would be dropped unrun. A repeating Effect
-  never goes through `core/runner.ts`, which imports no `effect`: run it
-  in the layer (`Effect.repeat`, `FiberSet.run`). The engine hands its
+  never goes through `core/runner.ts`, which runs no Effect but steps a
+  `Schedule` by hand: run it in the layer (`Effect.repeat`, `FiberSet.run`). The engine hands its
   runner to the pool, the desk and the drivers; code they reach takes
   `this.runner` (the desk's `spawn` for a move), never `setInterval`,
   `setTimeout` or `void promise`. `plainRunner()` is for an engine built
@@ -942,9 +950,25 @@ to use" and "Gotchas"; read them, not your memory of v3.
   timeout into one `FiberSet` and each spawned or tracked work into
   another, every loop on `Schedule.spaced`. Closing the layer's scope is
   the engine's stop: its loops end and the work left is interrupted.
-- **A connector's clock is `ctx.poll(ms, () => this.poll())`**: the poll
-  now and every `ms` after, each run the engine's work, so `idle` waits
-  for a poll in flight and stop interrupts it.
+- **A connector's clock is `ctx.every(schedule, () => this.poll())`**:
+  the poll now and again after each wait the `Schedule` gives
+  (`Schedule.spaced(ms)` for a steady one), each run the engine's work,
+  so `idle` waits for a poll in flight and stop interrupts it.
+- **A plugin is a layer.** Its `layer` makes its parts from core's
+  services (`yield* pluginEnv`: the store, config, the brain and mux,
+  the logger) and hands them to its constructors; nothing in a plugin
+  package imports core's `logger` (`boundaries.test.ts`) or reaches for a
+  store. What it holds open (a Slack session) closes in a finalizer
+  (`Effect.addFinalizer`), which runs when the engine stops. The engine's
+  layer builds each plugin's layer in its own scope (`buildPlugins`); an
+  `Engine` made without it, and riker-tools, build them now with
+  `pluginsNow`. A plugin never builds a runtime of its own.
+- **A retry or backoff is a `Schedule`** (`core/schedule.ts`): the
+  GitHub gate's `failureBackoff` and `SECONDARY_BACKOFF`, triage's
+  `TRIAGE_RETRY`. Inside a fiber, `Effect.retry`/`Effect.repeat` runs
+  one. Where the count lives between polls or in the database, the
+  caller steps it by hand (`stepper`, `delayAt`), with Random pinned in a
+  test. A test steps a policy or runs it under `TestClock`.
 - **Work nobody awaits is a ratchet too.** `riker/no-raw-void` flags
   `void promise` in `packages/*/src` but `core/runner.ts` and the
   one-door modules, which keep their own process's plumbing;
@@ -964,7 +988,7 @@ to use" and "Gotchas"; read them, not your memory of v3.
 - **A seam is a service.** `class Brain extends Context.Service<Brain,
   BrainFn>()("riker/Brain")`, with a `live` layer that is the real one
   and a `layer(impl)` for a stand-in. The services are Brain, Mux,
-  Sender, Embedder and StraySource (`Seams` in `core/engine-layer.ts`);
+  Sender, Embedder and StraySource (`Seams` in `core/services.ts`);
   `engineLayer` requires every one and gathers them into the plain
   `Seams` object (`core/seams.ts`) it hands the engine, so a layer that
   leaves one out does not type-check.
@@ -976,7 +1000,7 @@ to use" and "Gotchas"; read them, not your memory of v3.
   (`freshHome()` returns the test's), and a plain entry point (the TUI,
   riker-tools, a script, the fixture day, the sim) makes one at start.
   The engine hands it to its pool, drivers, desk, plugins
-  (`ConnectorContext.store`, the `Triage` calls, move guards) and the
+  (their layer's `Db`, the `Triage` calls, move guards) and the
   read model; the TUI context has `riker.store`. A class reads
   `this.store`; a free function that reads the store takes it first
   (`inTmux(store, task)`), so one that forgets it does not type-check.

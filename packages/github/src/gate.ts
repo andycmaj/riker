@@ -3,10 +3,19 @@
 // until GitHub says it is back, and Riker stops short of draining it
 // (GRAPHQL_RESERVE). A 5xx or a dropped connection backs off, doubling each
 // time it happens again, until a call works; one PR that keeps failing backs
-// off on its own without holding up the rest.
+// off on its own without holding up the rest. Each backoff is a Schedule
+// (failureBackoff, SECONDARY_BACKOFF), stepped once per failure in a
+// streak: the gate answers between polls, so no fiber holds the count.
 
-import { Data } from "effect";
+import { Data, Schedule } from "effect";
 import { errorMessage } from "@riker/core/log";
+import {
+  addedJitter,
+  capped,
+  equalJitter,
+  stepper,
+  type Step,
+} from "@riker/core/schedule";
 
 // The two budgets Riker spends: REST (notifications) and GraphQL (PR status).
 export const GhBudget = { rest: "core", graphql: "graphql" } as const;
@@ -67,6 +76,20 @@ export interface Pause {
   why: PauseWhy;
 }
 
+// A failed poll, or one PR that keeps failing: doubling from twice the
+// poll interval, capped, with equal jitter so a restart of several clients
+// does not line up on the same second.
+export const failureBackoff = (pollMs: number) =>
+  Schedule.exponential(pollMs * 2).pipe(capped(BACKOFF_CAP_MS), equalJitter);
+
+// A secondary limit struck again before a call in its budget works: a
+// minute, doubling, capped. Jitter only adds, since GitHub asks for at
+// least the step.
+export const SECONDARY_BACKOFF = Schedule.exponential(SECONDARY_FIRST_MS).pipe(
+  capped(BACKOFF_CAP_MS),
+  addedJitter,
+);
+
 export interface GateClock {
   now(): number;
   random(): number;
@@ -88,11 +111,12 @@ export type GhLimit =
 
 export class GithubGate {
   private paused = new Map<GhBudget, Pause>();
-  private failures = 0;
+  // Each backoff's steps while its streak lasts; a call that works ends it.
+  private failures: Step | null = null;
   private backoffUntil = 0;
   private lastError: string | null = null;
-  private prs = new Map<string, { n: number; until: number }>();
-  private strikes = new Map<GhBudget, number>();
+  private prs = new Map<string, { step: Step; until: number }>();
+  private strikes = new Map<GhBudget, Step>();
 
   // baseMs is the poll interval: the first backoff is about two of them.
   constructor(
@@ -131,13 +155,15 @@ export class GithubGate {
       const until = Math.max(limit.resetAt ?? 0, now + 60_000);
       this.hold(limit.budget, until, PauseWhy.rateLimit);
     } else {
-      const n = (this.strikes.get(limit.budget) ?? 0) + 1;
-      this.strikes.set(limit.budget, n);
-      // Jitter only adds: GitHub asks for at least the step.
-      const step = Math.min(SECONDARY_FIRST_MS * 2 ** (n - 1), BACKOFF_CAP_MS);
-      const backoff = step + (this.clock.random() * step) / 4;
+      let strike = this.strikes.get(limit.budget);
+      const first = !strike;
+      if (!strike) {
+        strike = this.steps(SECONDARY_BACKOFF);
+        this.strikes.set(limit.budget, strike);
+      }
+      const backoff = strike(now) ?? BACKOFF_CAP_MS;
       const asked = limit.retryAfterMs ?? 0;
-      const wait = n === 1 && asked ? asked : Math.max(asked, backoff);
+      const wait = first && asked ? asked : Math.max(asked, backoff);
       this.hold(limit.budget, now + wait, PauseWhy.secondary);
     }
     return this.pause(limit.budget)!;
@@ -164,14 +190,15 @@ export class GithubGate {
   }
 
   failed(error: string): number {
-    this.failures++;
+    this.failures ??= this.steps(failureBackoff(this.baseMs()));
     this.lastError = error;
-    this.backoffUntil = this.clock.now() + this.delay(this.failures);
+    const now = this.clock.now();
+    this.backoffUntil = now + (this.failures(now) ?? BACKOFF_CAP_MS);
     return this.backoffUntil;
   }
 
   succeeded(): void {
-    this.failures = 0;
+    this.failures = null;
     this.backoffUntil = 0;
     this.lastError = null;
   }
@@ -182,19 +209,18 @@ export class GithubGate {
   }
 
   prFailed(url: string): void {
-    const n = (this.prs.get(url)?.n ?? 0) + 1;
-    this.prs.set(url, { n, until: this.clock.now() + this.delay(n) });
+    const step =
+      this.prs.get(url)?.step ?? this.steps(failureBackoff(this.baseMs()));
+    const now = this.clock.now();
+    this.prs.set(url, { step, until: now + (step(now) ?? BACKOFF_CAP_MS) });
   }
 
   prSucceeded(url: string): void {
     this.prs.delete(url);
   }
 
-  // Doubling from twice the poll interval, capped, with equal jitter so a
-  // restart of several clients does not line up on the same second.
-  private delay(n: number): number {
-    const full = Math.min(this.baseMs() * 2 ** n, BACKOFF_CAP_MS);
-    return full / 2 + (this.clock.random() * full) / 2;
+  private steps(policy: Schedule.Schedule<unknown>): Step {
+    return stepper(policy, () => this.clock.random());
   }
 }
 

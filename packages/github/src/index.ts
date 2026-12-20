@@ -1,7 +1,13 @@
 // GitHub as a plugin: its connector (notifications and PR status) and its
 // way out (comments, approvals, merges). Core knows neither.
 
-import type { ReviewSource, RikerPlugin } from "@riker/core/plugins";
+import { Effect, Layer } from "effect";
+import {
+  Plugin,
+  pluginEnv,
+  type ReviewSource,
+  type RikerPlugin,
+} from "@riker/core/plugins";
 import { GithubClient, type GhRun } from "./client";
 import { GithubConnector, type GithubOptions } from "./connector";
 import { githubConfig, type GithubConfig } from "./config";
@@ -9,6 +15,7 @@ import { githubComment, type GithubComment } from "./draft";
 import { githubReviews, type GraphqlRun } from "./review-context";
 
 export {
+  GITHUB_LINES,
   GithubClient,
   GithubConnector,
   githubConfig,
@@ -24,6 +31,8 @@ const GITHUB_LINES = [
   "Look up issues, PRs and runs with gh's read commands: gh pr view|list|diff|checks|status, gh issue view|list|status, gh search, gh run view|list, gh repo view. Nothing that writes (no comments, no gh api).",
 ];
 
+// The connector and client are made when the layer is built, over core's
+// services; `connector` and `client` reach the last ones built (a test's).
 export function githubPlugin(
   // `reviews` stands in for the GitHub read (the sim's PRs are not there).
   options: GithubOptions & {
@@ -31,24 +40,53 @@ export function githubPlugin(
     reviews?: ReviewSource;
     run?: GhRun;
   } = {},
-): RikerPlugin & { connector: GithubConnector; client: GithubClient } {
-  // One client, so one gate: the poll, a Send and the guide's reads all
-  // wait out the same rate limit.
-  const client = new GithubClient({ run: options.run, clock: options.clock });
-  const connector = new GithubConnector(options, client);
+): RikerPlugin & {
+  readonly connector: GithubConnector;
+  readonly client: GithubClient;
+} {
+  let built: { connector: GithubConnector; client: GithubClient } | null = null;
+  const layer = Layer.effect(
+    Plugin,
+    Effect.map(pluginEnv, (env) => {
+      // One client, so one gate: the poll, a Send and the guide's reads all
+      // wait out the same rate limit.
+      const client = new GithubClient({
+        run: options.run,
+        clock: options.clock,
+        store: env.store,
+        log: env.log("github"),
+        baseMs: () => githubConfig.of(env.config.get()).pollSeconds * 1000,
+      });
+      const connector = new GithubConnector(env, options, client);
+      built = { connector, client };
+      return Plugin.of({
+        connectors: [connector],
+        drafts: [githubComment(client)],
+        reviews:
+          options.reviews ??
+          githubReviews(
+            options.graphql ??
+              ((query, vars) => client.graphql(query, vars, { owner: true })),
+          ),
+        assistant: () => GITHUB_LINES,
+      });
+    }),
+  );
+  const made = () => {
+    if (!built) {
+      throw new Error("the github plugin's layer is not built");
+    }
+    return built;
+  };
   return {
     name: "github",
-    connector,
-    client,
-    connectors: [connector],
-    drafts: [githubComment(client)],
     config: [githubConfig],
-    reviews:
-      options.reviews ??
-      githubReviews(
-        options.graphql ??
-          ((query, vars) => client.graphql(query, vars, { owner: true })),
-      ),
-    assistant: () => GITHUB_LINES,
+    layer,
+    get connector() {
+      return made().connector;
+    },
+    get client() {
+      return made().client;
+    },
   };
 }

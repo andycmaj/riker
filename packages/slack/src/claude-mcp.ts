@@ -14,7 +14,7 @@ import {
   tokenUsage,
   type StreamEvent as BrainEvent,
 } from "@riker/core/brain";
-import { errorMessage, logger } from "@riker/core/log";
+import { errorMessage, type Logger } from "@riker/core/log";
 import type { Seams } from "@riker/core/seams";
 import { claudeEnv } from "@riker/core/self";
 import { recordSpend } from "@riker/core/spend";
@@ -28,8 +28,6 @@ import {
   type SlackReply,
   type SlackTransport,
 } from "./shared";
-
-const log = logger("slack.claude-mcp");
 
 // ── tool discovery ───────────────────────────────────────────────────────
 
@@ -194,6 +192,7 @@ export class PersistentClaude {
       maxTurns: number;
       spawn?: SpawnFn;
       model?: string;
+      log?: Logger;
     },
   ) {}
 
@@ -235,7 +234,7 @@ export class PersistentClaude {
     this.turns = 0;
     this.costSoFar = 0;
     this.spawns++;
-    log.info("session spawn", { spawns: this.spawns });
+    this.opts.log?.info("session spawn", { spawns: this.spawns });
     void (async () => {
       let calls = 0;
       try {
@@ -248,7 +247,9 @@ export class PersistentClaude {
           }
           if (event.type === "system" && event.subtype === "init") {
             this.init = event;
-            log.debug("session init", { tools: event.tools?.length ?? 0 });
+            this.opts.log?.debug("session init", {
+              tools: event.tools?.length ?? 0,
+            });
           }
           if (event.type === "assistant") {
             calls += (event.message?.content ?? []).filter(
@@ -259,7 +260,7 @@ export class PersistentClaude {
             if (this.proc === proc) {
               this.record(event);
             }
-            log.trace("turn result", {
+            this.opts.log?.trace("turn result", {
               isError: event.is_error === true,
               text: (event.result ?? "").slice(0, 500),
             });
@@ -274,9 +275,9 @@ export class PersistentClaude {
           }
         }
       } catch (err) {
-        log.error("session read failed", { err });
+        this.opts.log?.error("session read failed", { err });
       } finally {
-        log.info("session ended", {
+        this.opts.log?.info("session ended", {
           turns: this.turns,
           midTurn: !!this.waiting,
         });
@@ -522,6 +523,8 @@ export interface ClaudeMcpOptions {
   maxTurns?: number;
   spawn?: SpawnFn;
   listTools?: () => Promise<string[]>;
+  // The plugin's logger, from its layer; none logs nothing.
+  log?: Logger;
 }
 
 export class ClaudeMcpTransport implements SlackTransport {
@@ -537,6 +540,10 @@ export class ClaudeMcpTransport implements SlackTransport {
 
   get model(): string {
     return this.options.model;
+  }
+
+  get log(): Logger | undefined {
+    return this.options.log;
   }
 
   available(): { ok: boolean; detail: string } {
@@ -567,17 +574,22 @@ export class ClaudeMcpTransport implements SlackTransport {
         }),
         this.options.server,
       );
-      log.debug("tool discovery", { attempt, found: found?.server ?? null });
+      this.options.log?.debug("tool discovery", {
+        attempt,
+        found: found?.server ?? null,
+      });
     }
     if (!found || found.read.length === 0) {
-      log.error("no Slack MCP found", { server: this.options.server ?? null });
+      this.options.log?.error("no Slack MCP found", {
+        server: this.options.server ?? null,
+      });
       throw new SlackUnset({
         detail:
           "no Slack MCP: add the Slack connector on claude.ai or set slack.mcpServer",
       });
     }
     this.tools = found;
-    log.info("Slack MCP found", {
+    this.options.log?.info("Slack MCP found", {
       server: found.server,
       read: found.read.length,
       write: found.write.length,
@@ -629,13 +641,16 @@ export class ClaudeMcpTransport implements SlackTransport {
       maxTurns: this.options.maxTurns ?? 30,
       spawn: this.options.spawn,
       model: this.options.model,
+      log: this.options.log,
     });
     const since =
       ctx.cursor.since ??
       String(Math.floor(Date.now() / 1000 - ctx.firstLookSeconds));
     const turn = await this.session.ask(pollPrompt(ctx, since));
     if (turn.isError) {
-      log.warn("poll turn failed", { text: turn.text.slice(0, 500) });
+      this.options.log?.warn("poll turn failed", {
+        text: turn.text.slice(0, 500),
+      });
       throw new SlackFailed({
         method: "poll",
         detail: `the Slack session failed: ${turn.text.slice(0, 200)}`,
@@ -724,7 +739,7 @@ export class ClaudeMcpTransport implements SlackTransport {
       error?: string;
     } | null;
     if (!answer?.ok) {
-      log.error("send failed", {
+      this.options.log?.error("send failed", {
         channel: action.channel,
         error: answer?.error ?? null,
         text: result.text.slice(0, 500),
@@ -737,7 +752,10 @@ export class ClaudeMcpTransport implements SlackTransport {
           "Slack did not confirm the post",
       });
     }
-    log.info("sent", { channel: action.channel, via: tools.server });
+    this.options.log?.info("sent", {
+      channel: action.channel,
+      via: tools.server,
+    });
     return { ts: answer.ts || null, server: tools.server };
   }
 

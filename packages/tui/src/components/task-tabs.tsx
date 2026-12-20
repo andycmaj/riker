@@ -85,6 +85,13 @@ export function showAgent(taskId: number): void {
   });
 }
 
+// Back to no tab picked and no tab over an agent. Tests share one process,
+// so one that leaves a tab picked would change what the next one sees.
+export function resetTaskTabs(): void {
+  setPicked(new Map<number, TaskTab>());
+  setOverAgent(new Set<number>());
+}
+
 export function tabsOverAgent(taskId: number): boolean {
   return overAgent().has(taskId);
 }

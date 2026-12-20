@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
+import { resetTaskTabs } from "../src/components/task-tabs";
 import { installFixture } from "@riker/fixtures/demo";
 import type { StartResult } from "@riker/core/driver";
 import * as store from "@riker/core/store";
@@ -18,6 +19,7 @@ let destroy: (() => void) | undefined;
 let home: string | undefined;
 afterEach(() => {
   destroy?.();
+  resetTaskTabs();
   if (home) {
     rmSync(home, { recursive: true, force: true });
   }

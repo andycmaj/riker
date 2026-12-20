@@ -11,7 +11,6 @@ import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import { EdgeKind } from "@riker/core/edges";
-import * as store from "@riker/core/store";
 import { PROBE_ID } from "../src/terminal/graphics";
 
 let destroy: (() => void) | undefined;
@@ -30,6 +29,7 @@ async function boot(file: string) {
   home = mkdtempSync(join(tmpdir(), "riker-browse-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  const store = engine.store;
   const setup = await testRender(() => <App engine={engine} />, {
     width: 160,
     height: 45,

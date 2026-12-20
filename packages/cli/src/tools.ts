@@ -130,7 +130,7 @@ async function env(): Promise<HookEnv> {
   const taskId = Number(envVar("TASK_ID"));
   const sessionId = envVar("SESSION_ID") ?? "";
   if (taskId && sessionId) {
-    return { taskId, sessionId: paneSession(taskId, sessionId) };
+    return { taskId, sessionId: paneSession(store, taskId, sessionId) };
   }
   const pane = process.env.TMUX_PANE;
   if (pane) {
@@ -191,7 +191,7 @@ const hook = tool({
     if (!taskId || !launchId) {
       return;
     }
-    const sessionId = paneSession(taskId, launchId, payload.session_id);
+    const sessionId = paneSession(store, taskId, launchId, payload.session_id);
     logger("hook").trace(String(args.event), {
       task: taskId,
       session: sessionId,

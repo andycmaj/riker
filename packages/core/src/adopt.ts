@@ -160,10 +160,10 @@ export async function adoptHook(
       .find((s) => !s.ended_at && s.tmux_window === pane.windowId);
     if (
       left &&
-      conversationSwitched({ taskId, sessionId: left.id }, sessionId)
+      conversationSwitched(store, { taskId, sessionId: left.id }, sessionId)
     ) {
       const env = { taskId, sessionId };
-      handleHook(event, payload, env);
+      handleHook(store, event, payload, env);
       return env;
     }
     store.createSession({

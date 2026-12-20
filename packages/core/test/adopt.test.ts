@@ -165,19 +165,30 @@ describe("adoptHook", () => {
   test("/clear in an adopted window moves its live session to the new id", async () => {
     const { windowId } = await projectWindow();
     const first = await adoptHook(
+      store,
+      testSeams(),
       "prompt",
       { session_id: "s1" },
       windowId,
       probe,
     );
     await adoptHook(
+      store,
+      testSeams(),
       "end",
       { session_id: "s1", reason: "clear" },
       windowId,
       probe,
     );
     expect(store.getSession("s1")!.ended_at).toBeNull();
-    await adoptHook("prompt", { session_id: "s2" }, windowId, probe);
+    await adoptHook(
+      store,
+      testSeams(),
+      "prompt",
+      { session_id: "s2" },
+      windowId,
+      probe,
+    );
     expect(store.getSession("s1")!.ended_at).not.toBeNull();
     expect(store.latestSession(first!.taskId)).toMatchObject({
       id: "s2",

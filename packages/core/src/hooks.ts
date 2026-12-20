@@ -41,6 +41,7 @@ import {
   type MadeLink,
   type MadeOptions,
 } from "./made";
+import { now } from "./db";
 import { paths } from "./paths";
 import { type Store, taskRef } from "./store";
 import { AgentState, SessionKind, TurnRole } from "./types";
@@ -378,7 +379,7 @@ export function linkFoundDocuments(
   store: Store,
   env: HookEnv,
   opts?: FoundOptions,
-  now: Date = new Date(),
+  scannedAt: Date = new Date(now()),
 ): number {
   const session = store.getSession(env.sessionId);
   const task = store.getTask(env.taskId);
@@ -400,7 +401,9 @@ export function linkFoundDocuments(
     // a hook never fails the agent's turn; the next Stop looks again
     return linked;
   }
-  store.updateSession(session.id, { made_scanned_at: now.toISOString() });
+  store.updateSession(session.id, {
+    made_scanned_at: scannedAt.toISOString(),
+  });
   return linked;
 }
 

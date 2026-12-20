@@ -388,7 +388,9 @@ describe("turn signals", () => {
 // /resume ends with reason "resume" and starts the one it picked; /compact
 // starts the same session again and ends nothing.
 describe("/clear, /resume and /compact in a live pane", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   function launched(): number {
     const t = store.createTask({
@@ -410,8 +412,8 @@ describe("/clear, /resume and /compact in a live pane", () => {
   // As `riker-tools hook` routes one: env names s1, the payload the
   // session claude is on.
   function fire(taskId: number, event: string, payload: HookPayload): void {
-    const sessionId = paneSession(taskId, "s1", payload.session_id);
-    handleHook(event, payload, { taskId, sessionId });
+    const sessionId = paneSession(store, taskId, "s1", payload.session_id);
+    handleHook(store, event, payload, { taskId, sessionId });
   }
 
   const live = (taskId: number) => {
@@ -451,7 +453,7 @@ describe("/clear, /resume and /compact in a live pane", () => {
     expect(store.getTask(taskId)!.agent_state).toBe(AgentState.working);
 
     // Tools the agent runs (done, feedback) carry no payload: env's s1.
-    expect(paneSession(taskId, "s1")).toBe("s2");
+    expect(paneSession(store, taskId, "s1")).toBe("s2");
 
     fire(taskId, "end", { session_id: "s2", reason: "prompt_input_exit" });
     expect(live(taskId)).toBeNull();
@@ -484,7 +486,7 @@ describe("/clear, /resume and /compact in a live pane", () => {
 
   test("an agent that said done stays ready through /clear", () => {
     const taskId = launched();
-    handleDone({ taskId, sessionId: "s1" }, { summary: "Fixed" });
+    handleDone(store, { taskId, sessionId: "s1" }, { summary: "Fixed" });
     fire(taskId, "end", { session_id: "s1", reason: "clear" });
     fire(taskId, "start", { session_id: "s2", source: "clear" });
     expect(live(taskId)).toBe("s2");

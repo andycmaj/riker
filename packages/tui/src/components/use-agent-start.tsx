@@ -13,6 +13,7 @@ import { taskRef } from "@riker/core/rows";
 import { type TaskRow } from "@riker/core/types";
 import type { Dialogs } from "./actions";
 import { ChoiceModal, PromptModal } from "./modals";
+import { showAgent } from "./task-tabs";
 import { useRepos } from "./use-repos";
 
 // attach rides the dialogs' restarts with the rest of the options, and so
@@ -33,9 +34,14 @@ export function useAgentStart(
 
   // A focused Canvas with a live terminal is attached, so a plain start
   // leaves the keys with the rail and only start+attach focuses the Canvas.
+  // Start+attach also takes a tab off the agent: attached means the agent
+  // shows, whichever tab the Canvas was on.
   function showTask(taskId: number, attach: boolean) {
     if (riker.mode() === ViewMode.chat) {
       riker.selectTask(taskId);
+      if (attach) {
+        showAgent(taskId);
+      }
       setActivePane(attach ? "canvas" : "rail");
     }
   }

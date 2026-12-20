@@ -187,6 +187,19 @@ const PLACES: {
     ctx: { ...coding, live: false, canvasTabs: true },
   },
   {
+    id: "canvas-project",
+    title: "Canvas · a project",
+    where:
+      "Chat, a project with a link selected, its manager's chat (p i), focus on the Canvas",
+    scopes: ["canvas", "app"],
+    ctx: {
+      ...quiet,
+      item: "project",
+      inProject: true,
+      linkTitles: ["Roadmap"],
+    },
+  },
+  {
     id: "canvas-plan",
     title: "Canvas · a project's Plan",
     where:

@@ -326,6 +326,8 @@ const isWork = (c: HelpCtx) =>
   isTask(c) && c.kind !== "home" && c.kind !== "system";
 const inProject = (c: HelpCtx) => Boolean(c.inProject);
 const isSystem = (c: HelpCtx) => isTask(c) && c.kind === "system";
+// The rows whose Canvas has Brief, Notes and Updates (`hasTabs`): work.
+const hasTaskTabs = isWork;
 const onColumns = (c: HelpCtx) => c.board === BoardTab.columns;
 const onInbox = (c: HelpCtx) => c.board === BoardTab.inbox;
 const onWins = (c: HelpCtx) => c.board === BoardTab.wins;
@@ -529,6 +531,8 @@ const taskActions: BindingSpec<HelpCtx>[] = [
     cmd: Commands.OPEN_URL,
     help: "open",
     desc: "open the link, or pick: its PRs and threads, a URL on the task, a file the agent made",
+    // A project's links are l and a digit; o,o finds none on one.
+    relevant: (c) => c.item === "task" || c.item === "pr",
   },
   {
     key: "o,f",
@@ -715,18 +719,21 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       cmd: Commands.CANVAS_TAB_1,
       help: "brief",
       desc: "go to the task's brief (over its agent while one runs)",
+      relevant: hasTaskTabs,
     },
     {
       key: "g,n",
       cmd: Commands.CANVAS_TAB_2,
       help: "notes",
       desc: "go to the task's notes (over its agent while one runs)",
+      relevant: hasTaskTabs,
     },
     {
       key: "g,u",
       cmd: Commands.CANVAS_TAB_3,
       help: "updates",
       desc: "go to the task's updates (over its agent while one runs)",
+      relevant: hasTaskTabs,
     },
     {
       key: "g,w",

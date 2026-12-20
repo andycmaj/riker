@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { handleHook, linkFoundDocuments } from "../src/hooks";
 import { foundDocuments, MAX_FOUND } from "../src/made";
 import { paths } from "../src/paths";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import { Kind, SessionKind } from "../src/types";
 import { TEST_NOW } from "./support/clock";
 import { freshHome } from "./support/helpers";
@@ -124,7 +124,10 @@ describe("files found in a work dir", () => {
 });
 
 describe("the Stop scan links found files to the task", () => {
-  beforeEach(() => freshHome());
+  let store: Store;
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   function started(worktree: string, at: number) {
     const task = store.createTask({
@@ -162,11 +165,11 @@ describe("the Stop scan links found files to the task", () => {
     const last = put(join(elsewhere, "not-mine.png"));
     const scanned = new Date(bornAt(last) + 1);
 
-    expect(linkFoundDocuments(env, NO_TEMP, scanned)).toBe(2);
+    expect(linkFoundDocuments(store, env, NO_TEMP, scanned)).toBe(2);
     expect(store.getSession("s1")?.made_scanned_at).toBe(scanned.toISOString());
     // The file again, as a rewrite or an overlapping scan finds it.
     store.updateSession("s1", { made_scanned_at: null });
-    expect(linkFoundDocuments(env, NO_TEMP, scanned)).toBe(0);
+    expect(linkFoundDocuments(store, env, NO_TEMP, scanned)).toBe(0);
     expect(linked(env.taskId)).toEqual(["e2e.log", "header-fixed.png"]);
   });
 
@@ -175,9 +178,9 @@ describe("the Stop scan links found files to the task", () => {
     const marker = put(join(worktree, "marker.txt"));
     const env = started(worktree, after(marker));
     const shot = put(join(worktree, "shot.png"));
-    linkFoundDocuments(env, NO_TEMP, new Date(bornAt(shot) + 1));
+    linkFoundDocuments(store, env, NO_TEMP, new Date(bornAt(shot) + 1));
     store.unlinkSubject(env.taskId, shot);
-    linkFoundDocuments(env, NO_TEMP, TEST_NOW);
+    linkFoundDocuments(store, env, NO_TEMP, TEST_NOW);
     expect(linked(env.taskId)).toEqual([]);
   });
 
@@ -201,6 +204,7 @@ describe("the Stop scan links found files to the task", () => {
     });
     put(join(folder, "summary.pdf"));
     handleHook(
+      store,
       "end",
       { reason: "prompt_input_exit" },
       { taskId: task.id, sessionId: "s2" },

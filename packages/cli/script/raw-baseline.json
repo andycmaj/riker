@@ -89,6 +89,9 @@
   "packages/core/src/lookup.ts": {
     "no-raw-clock": 1
   },
+  "packages/core/src/made.ts": {
+    "no-raw-world": 1
+  },
   "packages/core/src/manager.ts": {
     "no-raw-clock": 1
   },
@@ -208,7 +211,8 @@
   },
   "packages/tui/src/components/actions.tsx": {
     "no-raw-clock": 2,
-    "no-raw-timer": 1
+    "no-raw-timer": 1,
+    "no-raw-void": 1
   },
   "packages/tui/src/components/canvas.tsx": {
     "no-raw-timer": 1
@@ -230,6 +234,9 @@
   },
   "packages/tui/src/components/ui.tsx": {
     "no-raw-clock": 2
+  },
+  "packages/tui/src/components/use-browser.tsx": {
+    "no-raw-timer": 1
   },
   "packages/tui/src/components/use-doc-review.tsx": {
     "no-raw-timer": 1
@@ -255,6 +262,12 @@
   },
   "packages/tui/src/index.tsx": {
     "no-raw-clock": 1
+  },
+  "packages/tui/src/terminal/graphics.ts": {
+    "no-raw-timer": 1
+  },
+  "packages/tui/src/terminal/handoff.ts": {
+    "no-raw-timer": 1
   },
   "packages/tui/src/terminal/pty-session.ts": {
     "no-raw-clock": 2,

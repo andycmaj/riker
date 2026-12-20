@@ -210,7 +210,11 @@ export function sessionEnded(
 // it left ends; the one it moved to is the task's live session, in the same
 // window, at its prompt. A task ready for review stays so. Refused (false)
 // when either session belongs to another task.
-export function conversationSwitched(from: AgentRef, toId: string): boolean {
+export function conversationSwitched(
+  store: Store,
+  from: AgentRef,
+  toId: string,
+): boolean {
   const old = store.getSession(from.sessionId);
   const task = store.getTask(from.taskId);
   const there = store.getSession(toId);

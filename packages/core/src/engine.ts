@@ -1100,7 +1100,7 @@ export class Engine {
       const next = this.reconcileNext;
       this.reconcileNext = null;
       if (next) {
-        void this.reconcile(next);
+        this.spawn("reconcile", () => this.reconcile(next));
       }
     });
     return this.reconciling;
@@ -1112,7 +1112,7 @@ export class Engine {
     return (
       by !== "tick" ||
       !this.watching ||
-      Date.now() - this.tmuxCheckedAt >= RECONCILE_SAFETY_MS
+      this.runner.now() - this.tmuxCheckedAt >= RECONCILE_SAFETY_MS
     );
   }
 
@@ -1131,7 +1131,7 @@ export class Engine {
       const done = perfStart("engine.reconcile", { by });
       try {
         await projects.reconcile(this.store, this.options.seams);
-        this.tmuxCheckedAt = Date.now();
+        this.tmuxCheckedAt = this.runner.now();
         done();
       } catch (err) {
         done({ ok: false });

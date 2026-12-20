@@ -1,6 +1,7 @@
 // A task's tab (g,b g,n g,u) shows over its live agent instead of attaching
-// to it, and g,a brings the agent back, attached. Pressed through the real
-// App with a stand-in agent.
+// to it, and g,a brings the agent back, attached. a,S also ends on the
+// agent, attached, from any tab; a,s leaves the tab where it is. Pressed
+// through the real App with a stand-in agent.
 
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -8,7 +9,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
+import { resetTaskTabs } from "../src/components/task-tabs";
 import { installFixture } from "@riker/fixtures/demo";
+import type { StartResult } from "@riker/core/driver";
 import * as store from "@riker/core/store";
 import { pressKeys } from "./support/keys";
 
@@ -16,6 +19,7 @@ let destroy: (() => void) | undefined;
 let home: string | undefined;
 afterEach(() => {
   destroy?.();
+  resetTaskTabs();
   if (home) {
     rmSync(home, { recursive: true, force: true });
   }
@@ -30,14 +34,20 @@ const agent = (log: string) => [
   `stty -icanon -echo min 1; echo agent-up; while true; do dd bs=1 count=1 2>/dev/null | od -An -c | tr -d ' \\n' >> ${log}; echo >> ${log}; done`,
 ];
 
-async function boot() {
+// running: false starts with the agent stopped; its start brings it up.
+async function boot({ running = true } = {}) {
   home = mkdtempSync(join(tmpdir(), "riker-tabs-agent-"));
   process.env.RIKER_HOME = home;
   const log = join(home, "agent-bytes");
   const engine = installFixture("demo");
   const csv = store.listTasks().find((t) => t.title === CSV)!;
   const isLive = engine.desk.isLive.bind(engine.desk);
-  engine.desk.isLive = (t) => t.id === csv.id || isLive(t);
+  let up = running;
+  engine.desk.isLive = (t) => (up && t.id === csv.id) || isLive(t);
+  engine.drivers.for(csv).start = async (): Promise<StartResult> => {
+    up = true;
+    return { type: "started", project: null };
+  };
   engine.desk.viewer = async () => ({ argv: agent(log) });
   engine.desk.vimFocused = async () => false;
 
@@ -52,8 +62,8 @@ async function boot() {
   };
   await settle();
   const frame = () => setup.captureCharFrame();
-  const press = async (key: string) => {
-    pressKeys(setup.mockInput, key);
+  const press = async (key: string, modifiers?: Record<string, boolean>) => {
+    pressKeys(setup.mockInput, key, modifiers);
     await settle();
   };
   const until = async (ok: () => boolean) => {
@@ -102,4 +112,59 @@ test("g,b shows the Brief over a live agent; g,a brings the agent back attached"
   expect(frame()).not.toContain("ga Agent");
   // None of the keys reached the agent.
   expect(bytes()).toEqual([]);
+});
+
+test("a,S from the Brief over a live agent shows the agent, attached", async () => {
+  const { frame, press, until, bytes, goTo } = await boot();
+  await goTo("CSV import");
+  expect(await until(() => frame().includes("agent-up"))).toBe(true);
+
+  await press("g,b");
+  expect(await until(() => frame().includes("ga Agent"))).toBe(true);
+
+  await press("a,S");
+  expect(await until(() => frame().includes("[attached]"))).toBe(true);
+  expect(frame()).toContain("agent-up");
+  expect(frame()).not.toContain("ga Agent");
+  expect(bytes()).toEqual([]);
+});
+
+test("a,S from the agent itself stays on the agent, attached", async () => {
+  const { frame, press, until, bytes, goTo } = await boot();
+  await goTo("CSV import");
+  expect(await until(() => frame().includes("agent-up"))).toBe(true);
+
+  await press("\\", { ctrl: true });
+  expect(await until(() => !frame().includes("[attached]"))).toBe(true);
+  await press("a,S");
+  expect(await until(() => frame().includes("[attached]"))).toBe(true);
+  expect(frame()).toContain("agent-up");
+  expect(frame()).not.toContain("ga Agent");
+  expect(bytes()).toEqual([]);
+});
+
+test("a,S on a stopped agent from the Brief starts it and shows it, attached", async () => {
+  const { frame, press, until, bytes, goTo } = await boot({ running: false });
+  await goTo("CSV import");
+  await press("g,b");
+  expect(await until(() => frame().includes("gb Brief"))).toBe(true);
+  expect(frame()).not.toContain("agent-up");
+
+  await press("a,S");
+  expect(await until(() => frame().includes("[attached]"))).toBe(true);
+  expect(frame()).toContain("agent-up");
+  expect(frame()).not.toContain("ga Agent");
+  expect(bytes()).toEqual([]);
+});
+
+test("a,s on a stopped agent from the Brief starts it and keeps the Brief", async () => {
+  const { frame, press, until, goTo } = await boot({ running: false });
+  await goTo("CSV import");
+  await press("g,b");
+  expect(await until(() => frame().includes("gb Brief"))).toBe(true);
+
+  await press("a,s");
+  expect(await until(() => frame().includes("ga Agent"))).toBe(true);
+  expect(frame()).not.toContain("agent-up");
+  expect(frame()).not.toContain("[attached]");
 });

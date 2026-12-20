@@ -394,10 +394,12 @@ Tests live beside their package (`packages/<name>/test/`).
   URLs in notes and messages filed on tasks, the brain docs), one row per
   address with all its owners, read from what is stored and never fetched.
   A link is an http(s) URL or a file on disk (`core/links.ts`): a web
-  address, an image, a recording or a PDF (`opensInViewer`, a fixed list)
-  opens through the system opener, an HTML file in terminal-browser
-  (`use-browser.tsx`; without it, the opener), any other file in $EDITOR,
-  nothing else opens. The Inbox, Wins and Docs tabs share one list
+  address opens through the system opener; a file a browser shows
+  (`opensInBrowser`: pages, most images, PDFs, web video) asks whether
+  terminal-browser (`use-browser.tsx`) or the opener takes it, and goes
+  to the opener when terminal-browser is not on PATH; another image or
+  recording (`opensInViewer`, a fixed list) opens through the opener, any
+  other file in $EDITOR, nothing else opens. The Inbox, Wins and Docs tabs share one list
   (`components/expand-list.tsx`); a new list view uses it.
 - **The Inbox is the Board's tab 4** (`core/inbox.ts`,
   `components/inbox-tab.tsx`): every message triage saw and every Advisor

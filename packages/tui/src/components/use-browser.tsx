@@ -1,4 +1,5 @@
-// terminal-browser (Chromium drawn with kitty graphics) on an HTML file. One
+// terminal-browser (Chromium drawn with kitty graphics) on a file a browser
+// shows (core/links.ts opensInBrowser), when you pick it over the opener. One
 // runs at a time, over the Canvas like the editor. The emulator cannot draw
 // its graphics, so while attached it has the whole real terminal
 // (terminal/handoff.ts); ctrl+\ gives Riker the screen back and leaves it
@@ -11,18 +12,19 @@ import { useTerminals } from "../context/terminals";
 
 export const BROWSER_ID = "browser";
 
-export const BROWSER_INSTALL = "brew install terminal-browser";
-
 export function useBrowser() {
   const riker = useRiker();
   const terminals = useTerminals();
   const { setActivePane } = useFocus();
   const { showToast } = useToast();
 
+  // Bun.which reads the PATH the process started with unless handed one.
+  const which = () =>
+    Bun.which("terminal-browser", { PATH: process.env.PATH ?? "" });
+
   // False when terminal-browser is not on PATH.
   function openBrowser(target: string, title: string): boolean {
-    // Bun.which reads the PATH the process started with unless handed one.
-    const bin = Bun.which("terminal-browser", { PATH: process.env.PATH ?? "" });
+    const bin = which();
     if (!bin) {
       return false;
     }
@@ -54,5 +56,5 @@ export function useBrowser() {
     return true;
   }
 
-  return { openBrowser };
+  return { openBrowser, available: () => Boolean(which()) };
 }

@@ -3,6 +3,7 @@
 // read (the Web API with a token, or Claude through a Slack MCP), it lands
 // as the same NewMessage, so dedupe and triage never know the difference.
 
+import { Data } from "effect";
 import type { NewMessage } from "@riker/core/store";
 import type { SlackReply } from "./draft";
 
@@ -47,12 +48,41 @@ export interface SlackProfile {
   email: string | null;
 }
 
+// How a transport fails. Failed: Slack, or the Slack session, said no or
+// could not be reached (method is the API method or the MCP step). Unset:
+// nothing to call it with (no token, no Slack connector or send tool, a
+// transport not built). The message is what the status line shows.
+export class SlackFailed extends Data.TaggedError("SlackFailed")<{
+  readonly method: string;
+  readonly detail: string;
+  readonly cause?: unknown;
+}> {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
+export class SlackUnset extends Data.TaggedError("SlackUnset")<{
+  readonly detail: string;
+}> {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
+export type SlackError = SlackFailed | SlackUnset;
+
+export function isSlackError(err: unknown): err is SlackError {
+  return err instanceof SlackFailed || err instanceof SlackUnset;
+}
+
 export interface SlackTransport {
   readonly kind: "token" | "claude-mcp" | "mcp";
   // Whether polling can start at all, and why not.
   available(): { ok: boolean; detail: string };
+  // Both reject with a SlackError.
   poll(ctx: PollContext): Promise<SlackPollResult>;
-  // Posts the owner's approved reply; returns a receipt or throws.
+  // Posts the owner's approved reply and answers a receipt.
   send(action: SlackReply): Promise<string>;
   stop(): void;
 }

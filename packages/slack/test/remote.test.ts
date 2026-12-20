@@ -14,6 +14,7 @@ import {
   notification,
   REPLY_MARK,
   Remote,
+  RemoteNotPrivate,
   toSlack,
   type NotifyWhen,
   type RemoteLink,
@@ -23,6 +24,7 @@ import {
 import { remoteLink, TokenRemoteLink } from "../src/remote-links";
 import { confirmGuard, slackPlugin } from "../src/index";
 import { remoteConfig } from "../src/config";
+import { SlackFailed, SlackUnset } from "../src/shared";
 import { type Store, taskRef } from "@riker/core/store";
 import {
   AgentState,
@@ -211,6 +213,7 @@ describe("the Slack remote", () => {
     link.members = [ME, "U_OTHER"];
     link.messages = [owner("stop RIKER-0003")];
     await expect(remote.tick()).rejects.toThrow("other member");
+    await expect(remote.tick()).rejects.toBeInstanceOf(RemoteNotPrivate);
     expect(calls).toHaveLength(0);
     // Turned private again, the line is still there to hear.
     link.members = [ME];
@@ -352,9 +355,22 @@ describe("config and links", () => {
     if ("error" in link) {
       throw new Error(link.error);
     }
-    await expect(link.read({ since: "1", threads: [] })).rejects.toThrow(
-      "remote.channel",
-    );
+    const read = link.read({ since: "1", threads: [] });
+    await expect(read).rejects.toThrow("remote.channel");
+    await expect(read).rejects.toBeInstanceOf(SlackUnset);
+  });
+
+  test("a conversation Slack does not know is a SlackFailed naming the call", async () => {
+    const api = async (method: string) =>
+      method === "auth.test" ? { ok: true, user_id: ME } : { ok: true };
+    const link = new TokenRemoteLink(api);
+    const read = link.read({ channel: "C_GONE", since: "1.0", threads: [] });
+    await expect(read).rejects.toThrow("no conversation C_GONE");
+    await expect(read).rejects.toMatchObject({
+      _tag: "SlackFailed",
+      method: "conversations.info",
+    });
+    await expect(read).rejects.toBeInstanceOf(SlackFailed);
   });
 
   test("an agent's environment never carries the Slack token", () => {

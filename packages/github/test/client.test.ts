@@ -6,7 +6,11 @@ import type { Store } from "@riker/core/store";
 import { Kind } from "@riker/core/types";
 import { FakeMux } from "@riker/core/test/support/fake-mux";
 import { freshHome, testConfig } from "@riker/core/test/support/helpers";
+import { Effect } from "effect";
 import {
+  gh,
+  GhEmpty,
+  GhFailed,
   GhThrottled,
   GithubClient,
   parseIncluded,
@@ -15,9 +19,11 @@ import {
 } from "../src/client";
 import {
   GhBudget,
+  GhTrouble,
   PauseWhy,
   REST_RESERVE,
   SECONDARY_FIRST_MS,
+  troubleOf,
   UNKNOWN_RESET_PAUSE_MS,
 } from "../src/gate";
 import { githubPlugin } from "../src/index";
@@ -598,5 +604,89 @@ describe("an agent's read (gh-get)", () => {
     expect(whyNotGettable("graphql")).toMatch(/GraphQL/);
     expect(whyNotGettable("/graphql")).toMatch(/GraphQL/);
     expect(whyNotGettable("repos/a/graphql-tools")).toBeNull();
+  });
+});
+
+describe("how a gh call fails", () => {
+  const failure = (p: Promise<unknown>) =>
+    p.then(
+      () => {
+        throw new Error("did not fail");
+      },
+      (err: unknown) => err,
+    );
+
+  test("GitHub saying no is GhFailed, in gh's words, with the status", async () => {
+    const fake = fakeGh(() =>
+      http(
+        404,
+        core(4000),
+        { message: "Not Found" },
+        "gh: Not Found (HTTP 404)",
+      ),
+    );
+    const client = new GithubClient({ run: fake.run, clock: clock() });
+    const err = await failure(client.api("repos/a/b/pulls/9"));
+    expect(err).toBeInstanceOf(GhFailed);
+    expect((err as GhFailed).status).toBe(404);
+    expect((err as GhFailed).command).toBe("api -i");
+    expect((err as GhFailed).message).toBe("gh: Not Found (HTTP 404)");
+  });
+
+  test("gh that cannot start is GhFailed with no code", async () => {
+    const client = new GithubClient({
+      run: () => Promise.reject(new Error("spawn gh ENOENT")),
+      clock: clock(),
+    });
+    const err = await failure(client.api("user"));
+    expect(err).toBeInstanceOf(GhFailed);
+    expect((err as GhFailed).code).toBeNull();
+    expect((err as GhFailed).message).toContain("ENOENT");
+  });
+
+  test("an empty GraphQL answer is GhEmpty", async () => {
+    const fake = fakeGh(() => http(200, graphql(4000), ""));
+    const client = new GithubClient({ run: fake.run, clock: clock() });
+    const err = await failure(client.graphql("{ viewer { login } }"));
+    expect(err).toBeInstanceOf(GhEmpty);
+    expect((err as GhEmpty).message).toContain("likely a timeout");
+  });
+
+  test("a rate limit is GhThrottled by its tag, whatever its words", async () => {
+    const fake = fakeGh(() => http(403, core(0), { message: "x" }));
+    const client = new GithubClient({ run: fake.run, clock: clock() });
+    const err = await failure(client.api("user"));
+    expect(err).toBeInstanceOf(GhThrottled);
+    expect((err as GhThrottled)._tag).toBe("GhThrottled");
+    expect(troubleOf(err)).toBe(GhTrouble.rateLimit);
+    expect(
+      troubleOf(
+        new GhFailed({
+          command: "api",
+          code: 1,
+          status: 502,
+          stderr: "HTTP 502",
+        }),
+      ),
+    ).toBe(GhTrouble.transient);
+    expect(troubleOf(new Error("API rate limit exceeded"))).toBe(
+      GhTrouble.rateLimit,
+    );
+  });
+
+  test("its Effect form puts the failure in the type, for catchTag", async () => {
+    const fake = fakeGh(() => http(403, core(0), {}));
+    const client = new GithubClient({ run: fake.run, clock: clock() });
+    const said = await Effect.runPromise(
+      gh(() => client.api("user")).pipe(
+        Effect.as("answered"),
+        Effect.catchTags({
+          GhThrottled: (e) => Effect.succeed(`throttled ${e.budget}`),
+          GhFailed: () => Effect.succeed("failed"),
+          GhEmpty: () => Effect.succeed("empty"),
+        }),
+      ),
+    );
+    expect(said).toBe("throttled core");
   });
 });

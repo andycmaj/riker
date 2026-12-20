@@ -31,9 +31,6 @@
     "no-raw-void": 1,
     "no-raw-world": 6
   },
-  "packages/core/src/adopt.ts": {
-    "no-raw-world": 1
-  },
   "packages/core/src/advisor.ts": {
     "no-raw-clock": 1
   },
@@ -42,9 +39,6 @@
   },
   "packages/core/src/assistant.ts": {
     "no-raw-clock": 1
-  },
-  "packages/core/src/background.ts": {
-    "no-raw-world": 1
   },
   "packages/core/src/brain.ts": {
     "no-raw-clock": 7
@@ -80,12 +74,8 @@
   "packages/core/src/info.ts": {
     "no-raw-clock": 1
   },
-  "packages/core/src/knowledge-search.ts": {
-    "no-raw-world": 1
-  },
   "packages/core/src/knowledge.ts": {
-    "no-raw-clock": 1,
-    "no-raw-world": 1
+    "no-raw-clock": 1
   },
   "packages/core/src/learn.ts": {
     "no-raw-clock": 1
@@ -123,14 +113,8 @@
   "packages/core/src/plan.ts": {
     "no-raw-clock": 1
   },
-  "packages/core/src/pr-head.ts": {
-    "no-raw-world": 1
-  },
   "packages/core/src/projects.ts": {
     "no-raw-timer": 1
-  },
-  "packages/core/src/proposals.ts": {
-    "no-raw-world": 2
   },
   "packages/core/src/read-model.ts": {
     "no-raw-clock": 3
@@ -141,9 +125,6 @@
   "packages/core/src/spend.ts": {
     "no-raw-clock": 5
   },
-  "packages/core/src/strays.ts": {
-    "no-raw-world": 1
-  },
   "packages/core/src/timers.ts": {
     "no-raw-clock": 2
   },
@@ -152,8 +133,7 @@
   },
   "packages/core/src/vim-keys.ts": {
     "no-raw-clock": 2,
-    "no-raw-timer": 1,
-    "no-raw-world": 1
+    "no-raw-timer": 1
   },
   "packages/fixtures/src/demo.ts": {
     "no-raw-clock": 6,

@@ -5,6 +5,9 @@
 // time it happens again, until a call works; one PR that keeps failing backs
 // off on its own without holding up the rest.
 
+import { Data } from "effect";
+import { errorMessage } from "@riker/core/log";
+
 // The two budgets Riker spends: REST (notifications) and GraphQL (PR status).
 export const GhBudget = { rest: "core", graphql: "graphql" } as const;
 export type GhBudget = (typeof GhBudget)[keyof typeof GhBudget];
@@ -222,4 +225,36 @@ export function limitedUntil(
 export function clockTime(ms: number): string {
   const d = new Date(ms);
   return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+export function throttledWords(p: Pause): string {
+  const at = clockTime(p.until);
+  if (p.why === PauseWhy.secondary) {
+    return `GitHub secondary rate limit, waiting until ${at}`;
+  }
+  if (p.why === PauseWhy.reserve) {
+    return `GitHub rate limit budget low, saving it until ${at}`;
+  }
+  return `GitHub rate limited until ${at}`;
+}
+
+// A call refused for a rate limit, now or before it was made. Its message
+// says until when, in words ghTrouble reads as a rate limit.
+export class GhThrottled extends Data.TaggedError("GhThrottled")<{
+  readonly budget: GhBudget;
+  readonly pause: Pause;
+}> {
+  override get message(): string {
+    return throttledWords(this.pause);
+  }
+}
+
+// What kind of trouble a failed GitHub call is: a GhThrottled by its tag;
+// anything else (gh's own failure, or a stand-in's plain Error) by its
+// words.
+export function troubleOf(err: unknown): GhTrouble {
+  if (err instanceof GhThrottled) {
+    return GhTrouble.rateLimit;
+  }
+  return ghTrouble(errorMessage(err));
 }

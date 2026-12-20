@@ -3,7 +3,7 @@
 // assignments, and comments on threads you are part of. Read-only: Riker never
 // marks a notification read.
 
-import { ghTrouble, GhTrouble } from "./gate";
+import { GhTrouble, troubleOf } from "./gate";
 import { mapLimit } from "@riker/core/concurrent";
 import type { ReviewRequested } from "@riker/core/meta";
 import type { NewMessage } from "@riker/core/store";
@@ -11,8 +11,7 @@ import type { NewMessage } from "@riker/core/store";
 // A detail that cannot be read is left out; a rate limit stops the poll,
 // since every call after it fails too and spends what is left.
 function unlessLimited(err: unknown): null {
-  const message = err instanceof Error ? err.message : String(err);
-  if (ghTrouble(message) === GhTrouble.rateLimit) {
+  if (troubleOf(err) === GhTrouble.rateLimit) {
     throw err;
   }
   return null;

@@ -11,6 +11,7 @@ import {
   PersistentClaude,
   type SpawnFn,
 } from "./claude-mcp";
+import { SlackFailed, SlackUnset } from "./shared";
 import type {
   RemoteLink,
   RemoteMessage,
@@ -78,7 +79,10 @@ export class TokenRemoteLink implements RemoteLink {
     };
     const id = opened.channel?.id;
     if (!id) {
-      throw new Error("Slack did not give your self-DM");
+      throw new SlackFailed({
+        method: "conversations.open",
+        detail: "Slack did not give your self-DM",
+      });
     }
     this.selfDm = id;
     return id;
@@ -90,7 +94,10 @@ export class TokenRemoteLink implements RemoteLink {
     };
     const conv = info.channel;
     if (!conv) {
-      throw new Error(`no conversation ${channel}`);
+      throw new SlackFailed({
+        method: "conversations.info",
+        detail: `no conversation ${channel}`,
+      });
     }
     if (conv.is_im) {
       return [conv.user ?? ""];
@@ -229,9 +236,10 @@ export class ClaudeMcpRemoteLink implements RemoteLink {
   async read(query: RemoteQuery): Promise<RemoteRead> {
     const channel = query.channel;
     if (!channel) {
-      throw new Error(
-        "set remote.channel to your self-DM or private channel id (claude-mcp cannot find it)",
-      );
+      throw new SlackUnset({
+        detail:
+          "set remote.channel to your self-DM or private channel id (claude-mcp cannot find it)",
+      });
     }
     const tools = await this.transport.slackTools();
     this.session ??= new PersistentClaude(
@@ -249,11 +257,17 @@ export class ClaudeMcpRemoteLink implements RemoteLink {
     );
     const turn = await this.session.ask(remotePrompt(channel, query));
     if (turn.isError) {
-      throw new Error(`the Slack session failed: ${turn.text.slice(0, 200)}`);
+      throw new SlackFailed({
+        method: "session",
+        detail: `the Slack session failed: ${turn.text.slice(0, 200)}`,
+      });
     }
     const answer = turn.structured as McpRemoteAnswer | null;
     if (!answer || !Array.isArray(answer.messages)) {
-      throw new Error("the Slack session returned no messages list");
+      throw new SlackFailed({
+        method: "session",
+        detail: "the Slack session returned no messages list",
+      });
     }
     return {
       channel,

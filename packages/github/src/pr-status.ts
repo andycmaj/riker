@@ -25,7 +25,7 @@ import {
   type TaskRow,
 } from "@riker/core/types";
 import {
-  ghTrouble,
+  troubleOf,
   GhTrouble,
   GRAPHQL_RESERVE,
   type GhRemaining,
@@ -600,7 +600,7 @@ function readBatch(
   if (answer.status === "rejected") {
     const message = errorMessage(answer.reason);
     log.warn("pr status failed", { prs: chunk.length, error: message });
-    if (ghTrouble(message) === GhTrouble.rateLimit) {
+    if (troubleOf(answer.reason) === GhTrouble.rateLimit) {
       out.limited = message;
       out.skipped += chunk.length;
       return;

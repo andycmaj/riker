@@ -7,7 +7,7 @@ import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import { setGuideTool } from "@riker/code-review-plannotator/guide";
 import { bigRepo } from "@riker/code-review-plannotator/test/support/repo";
-import { BrainError, type Brain, type BrainResult } from "@riker/core/brain";
+import { BrainStopped, type Brain, type BrainResult } from "@riker/core/brain";
 import { isRunning } from "@riker/core/action-runs";
 import type { Store } from "@riker/core/store";
 import { TurnRole } from "@riker/core/types";
@@ -38,7 +38,7 @@ test("a,x on a task cancels the guide running there", async () => {
     await new Promise<void>((r) =>
       call.signal?.addEventListener("abort", () => r()),
     );
-    throw new BrainError("stopped");
+    throw new BrainStopped();
   };
   const engine = installFixture("demo", { brain });
   store = engine.store;

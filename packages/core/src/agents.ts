@@ -21,7 +21,7 @@ import {
   pictureKey,
   projectPicture,
 } from "./manager";
-import { think, BrainError, type BrainCall } from "./brain";
+import { think, type BrainCall } from "./brain";
 import {
   capabilityAllow,
   capabilityGrant,
@@ -811,10 +811,7 @@ export class AgentPool {
         log.error("turn failed", { task: taskId, session: sessionId, err });
       }
       recordFiles();
-      const message =
-        err instanceof BrainError || err instanceof Error
-          ? err.message
-          : String(err);
+      const message = err instanceof Error ? err.message : String(err);
       try {
         await writeWhenFree(() =>
           this.store.batch(() => {

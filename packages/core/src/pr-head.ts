@@ -11,6 +11,7 @@ import { patchFor } from "@riker/code-review-plannotator/guide";
 import { errorMessage, logger } from "./log";
 import type { PrRef } from "./pr";
 import type { PrHead, ReviewSource } from "./plugins";
+import * as proc from "./proc";
 
 const log = logger("pr-head");
 
@@ -238,19 +239,13 @@ type Git = (...args: string[]) => Promise<{ ok: boolean; out: string }>;
 
 function gitIn(cwd: string): Git {
   return async (...args) => {
-    const proc = Bun.spawn(["git", "-C", cwd, ...args], {
-      stdout: "pipe",
-      stderr: "pipe",
-      stdin: "ignore",
-      timeout: FETCH_TIMEOUT_MS,
+    const run = await proc.run(["git", "-C", cwd, ...args], {
+      timeoutMs: FETCH_TIMEOUT_MS,
       // Never wait on a prompt for credentials nobody is there to type.
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+      env: { GIT_TERMINAL_PROMPT: "0" },
     });
-    const [out, err, code] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ]);
-    return code === 0 ? { ok: true, out } : { ok: false, out: err.trim() };
+    return run.code === 0
+      ? { ok: true, out: run.stdout }
+      : { ok: false, out: run.stderr.trim() };
   };
 }

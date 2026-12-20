@@ -1,22 +1,23 @@
 import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { Engine, RECONCILE_SAFETY_MS } from "../src/engine";
-import { setMux } from "../src/mux";
 import { startTask } from "../src/projects";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import { AgentState, Kind } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome, testConfig } from "./support/helpers";
+import { testSeams, useMux } from "./support/seams";
 
 // How much tmux the engine's reconcile asks for. Each state() is one tmux
 // spawn in the real Mux, so these counts are what the poll costs.
 
+let store: Store;
 let fake: FakeMux;
 let engine: Engine | null = null;
 
 beforeEach(async () => {
-  freshHome({ repos: { "acme/api": "/src/api" } });
+  store = freshHome({ repos: { "acme/api": "/src/api" } });
   fake = new FakeMux();
-  setMux(fake);
+  useMux(fake);
   for (const title of ["One", "Two", "Three"]) {
     const t = store.createTask({
       title,
@@ -24,7 +25,7 @@ beforeEach(async () => {
       channel: "github",
       repo: "acme/api",
     });
-    await startTask(config(), t.id);
+    await startTask(store, testSeams(), config(), t.id);
   }
   fake.stateCalls = 0;
 });
@@ -36,7 +37,12 @@ afterEach(() => {
 });
 
 async function started(): Promise<Engine> {
-  const e = new Engine({ config: testConfig(), offline: true });
+  const e = new Engine({
+    store,
+    seams: testSeams(),
+    config: testConfig(),
+    offline: true,
+  });
   engine = e;
   e.start();
   await Bun.sleep(5);
@@ -46,14 +52,24 @@ async function started(): Promise<Engine> {
 
 test("a reconcile reads tmux once, however many sessions are live", async () => {
   expect(store.liveSessions()).toHaveLength(3);
-  const e = new Engine({ config: testConfig(), offline: true });
+  const e = new Engine({
+    store,
+    seams: testSeams(),
+    config: testConfig(),
+    offline: true,
+  });
   await e.reconcile("tick");
   expect(fake.stateCalls).toBe(1);
   expect(fake.aliveChecks).toBe(0);
 });
 
 test("without a watch, every poll reads tmux", async () => {
-  const e = new Engine({ config: testConfig(), offline: true });
+  const e = new Engine({
+    store,
+    seams: testSeams(),
+    config: testConfig(),
+    offline: true,
+  });
   for (let i = 0; i < 4; i++) {
     await e.reconcile("tick");
   }
@@ -92,7 +108,12 @@ test("a burst of tmux events is one reconcile, and still sees a window go", asyn
 });
 
 test("calls made while one runs fold into one more run", async () => {
-  const e = new Engine({ config: testConfig(), offline: true });
+  const e = new Engine({
+    store,
+    seams: testSeams(),
+    config: testConfig(),
+    offline: true,
+  });
   await Promise.all(Array.from({ length: 5 }, () => e.reconcile("tmux")));
   await Bun.sleep(5);
   expect(fake.stateCalls).toBe(2);

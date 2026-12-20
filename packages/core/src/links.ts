@@ -1,6 +1,8 @@
 // What a link attached to a task or project may be, and how it opens. A web
 // address goes to the system opener; a file on disk goes to $EDITOR, but an
-// image, a recording or a PDF (`opensInViewer`), which the opener shows.
+// image, a recording or a PDF (`opensInViewer`), which the opener shows. A
+// file a browser shows (`opensInBrowser`: pages, most images, PDFs, web
+// video) can go to terminal-browser instead.
 // Nothing else reaches the opener, since `open` on a path runs whatever
 // handles it.
 // A file is an absolute path, ~/path or a file: URL; a relative path is
@@ -76,6 +78,14 @@ const VIEWABLE = /\.(png|jpe?g|gif|webp|heic|bmp|tiff?|pdf|mp4|mov|m4v|webm)$/i;
 
 export function opensInViewer(path: string): boolean {
   return VIEWABLE.test(path);
+}
+
+// What Chromium shows, so terminal-browser as well as the opener: not HEIC,
+// TIFF or QuickTime, which only the desktop opens.
+const BROWSABLE = /\.(html?|svg|png|jpe?g|gif|webp|bmp|pdf|mp4|m4v|webm)$/i;
+
+export function opensInBrowser(path: string): boolean {
+  return BROWSABLE.test(path);
 }
 
 export function isFile(path: string): boolean {

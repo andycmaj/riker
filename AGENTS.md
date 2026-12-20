@@ -394,9 +394,12 @@ Tests live beside their package (`packages/<name>/test/`).
   URLs in notes and messages filed on tasks, the brain docs), one row per
   address with all its owners, read from what is stored and never fetched.
   A link is an http(s) URL or a file on disk (`core/links.ts`): a web
-  address, an image, a recording or a PDF (`opensInViewer`, a fixed list)
-  opens through the system opener, any other file in $EDITOR, nothing
-  else opens. The Inbox, Wins and Docs tabs share one list
+  address opens through the system opener; a file a browser shows
+  (`opensInBrowser`: pages, most images, PDFs, web video) asks whether
+  terminal-browser (`use-browser.tsx`) or the opener takes it, and goes
+  to the opener when terminal-browser is not on PATH; another image or
+  recording (`opensInViewer`, a fixed list) opens through the opener, any
+  other file in $EDITOR, nothing else opens. The Inbox, Wins and Docs tabs share one list
   (`components/expand-list.tsx`); a new list view uses it.
 - **The Inbox is the Board's tab 4** (`core/inbox.ts`,
   `components/inbox-tab.tsx`): every message triage saw and every Advisor
@@ -769,6 +772,12 @@ Tests live beside their package (`packages/<name>/test/`).
   `keymap.ts`) keeps more keys for Riker (`"ctrl+z": "riker"`, a binding
   there naming the command the key runs on the app or Canvas) or sends a
   default on (`"ctrl+e": "pass"`); the last detach key never passes.
+- A full-screen terminal (`fullScreen`, terminal-browser) is never drawn
+  by the emulator, which drops kitty graphics: attached, it gets the real
+  terminal (`terminal/handoff.ts`). Riker suspends its renderer, copies
+  stdin and stdout raw to the PTY and keeps only ctrl+\ (fixed: no
+  keymap reads raw bytes); output while detached is dropped, and the
+  modes the program set are put back on attach and undone on detach.
 - k,j typed fast (an escape sequence, `escape: true` in the `input`,
   `canvas`, `board` and `terminal` scopes) goes back to the rail from
   everywhere but vim. The engine never sees it: the box types the k and

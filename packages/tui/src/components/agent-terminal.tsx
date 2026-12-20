@@ -250,3 +250,39 @@ export function TerminalHost(props: {
     </box>
   );
 }
+
+// A full-screen session (terminal-browser): never drawn on the Canvas.
+// While attached it has the whole terminal; detached, the Canvas says what
+// runs and how to get it back.
+export function FullScreenHost(props: {
+  id: string;
+  attached: () => boolean;
+  onDetach: () => void;
+}) {
+  const terminals = useTerminals();
+  const theme = useTheme();
+  const key = useKeyFor();
+  const state = () => terminals.get(props.id);
+  const running = () => state()?.running ?? false;
+
+  createEffect(() => {
+    const id = props.id;
+    if (!running() || !props.attached()) {
+      return;
+    }
+    onCleanup(terminals.handOff(id, () => props.onDetach()));
+  });
+
+  return (
+    <box flexDirection="column" paddingLeft={2} paddingTop={1} flexGrow={1}>
+      <text fg={theme.primary} attributes={1}>
+        {state()?.title ?? "terminal-browser"}
+      </text>
+      <text fg={theme.textMuted}>
+        {props.attached()
+          ? "full screen"
+          : `running full screen · enter shows it · ${key(Commands.TERMINAL_DETACH)} comes back · ctrl+q in it closes it`}
+      </text>
+    </box>
+  );
+}

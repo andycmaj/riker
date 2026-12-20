@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileLink, opensInViewer } from "../src/links";
+import { fileLink, opensInBrowser, opensInViewer } from "../src/links";
 import { paths } from "../src/paths";
 import { freshHome } from "./support/helpers";
 
@@ -40,6 +40,27 @@ describe("opensInViewer", () => {
     }
     for (const p of ["/w/run.log", "/w/notes.md", "/w/x.command", "/w/a.app"]) {
       expect(opensInViewer(p)).toBe(false);
+    }
+  });
+});
+
+describe("opensInBrowser", () => {
+  test("pages, most images, PDFs and web video are what Chromium shows", () => {
+    for (const p of [
+      "/w/architecture.HTML",
+      "/w/index.htm",
+      "/w/diagram.svg",
+      "/w/shot.png",
+      "/w/report.pdf",
+      "/w/demo.webm",
+    ]) {
+      expect(opensInBrowser(p)).toBe(true);
+    }
+  });
+
+  test("HEIC, TIFF, QuickTime and anything else are not", () => {
+    for (const p of ["/w/a.heic", "/w/b.tiff", "/w/c.mov", "/w/notes.md"]) {
+      expect(opensInBrowser(p)).toBe(false);
     }
   });
 });

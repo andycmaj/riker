@@ -9,7 +9,12 @@ import { LINK_COMMANDS, linkDigit, linkLabel, rowLinks } from "../link-keys";
 import { createSignal, type Accessor, type JSX } from "solid-js";
 import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
-import { isFile, linkTarget, opensInViewer } from "@riker/core/links";
+import {
+  isFile,
+  linkTarget,
+  opensInBrowser,
+  opensInViewer,
+} from "@riker/core/links";
 import { subjectKey } from "@riker/core/subjects";
 import { copyToClipboard, useFocus } from "@andycmaj/opentui-app";
 import { useToast } from "../context/toast";
@@ -101,6 +106,7 @@ import { dayClock, useKeyFor } from "./ui";
 import { actionTermId, type TaskActions } from "./task-actions";
 import { useAgentStart } from "./use-agent-start";
 import { useEditor } from "./use-editor";
+import { useBrowser } from "./use-browser";
 import { ProjectTab, projectTab, setProjectTab } from "./plan-tab";
 import { useDocReview } from "./use-doc-review";
 import { prDashId, usePrDash } from "./use-pr-dash";
@@ -139,6 +145,7 @@ export function useActions(dialogs: Dialogs) {
   const { setActivePane } = useFocus();
   const desk = riker.desk;
   const editor = useEditor();
+  const browser = useBrowser();
   const { attachViewer } = useViewer();
   const { togglePrDash, toggleLensDash } = usePrDash();
   const { reviewDocs } = useDocReview();
@@ -1365,9 +1372,10 @@ export function useActions(dialogs: Dialogs) {
     return out;
   }
 
-  // A link: a web address, an image or a PDF through the system opener,
-  // another file in $EDITOR on the Canvas, anything else nowhere
-  // (core/links.ts).
+  // A link: a web address through the system opener; a file a browser shows
+  // in terminal-browser or the opener, as you pick; another image or a
+  // recording through the opener; another file in $EDITOR on the Canvas;
+  // anything else nowhere (core/links.ts).
   function open(link: string) {
     const to = linkTarget(link);
     if (!to) {
@@ -1382,11 +1390,44 @@ export function useActions(dialogs: Dialogs) {
       showToast(`${basename(to.path)} is gone`, 5000, "error");
       return;
     }
+    if (opensInBrowser(to.path)) {
+      browse(to.path);
+      return;
+    }
     if (opensInViewer(to.path)) {
       openWith(to.path);
       return;
     }
     editor.openEditor(to.path, basename(to.path));
+  }
+
+  // A file a browser shows: terminal-browser here, full screen, or the
+  // system opener. Without terminal-browser there is nothing to pick.
+  function browse(path: string) {
+    if (!browser.available()) {
+      openWith(path);
+      return;
+    }
+    const name = basename(path);
+    const opener = openerArgv("…", desk.config().opener).slice(0, -1);
+    dialogs.show(() => (
+      <ChoiceModal
+        title={`Open ${name}`}
+        choices={[
+          {
+            label: "terminal-browser",
+            hint: `here, full screen · ${keyFor(Commands.TERMINAL_DETACH)} back`,
+            run: () => browser.openBrowser(path, name),
+          },
+          {
+            label: "System browser",
+            hint: opener.join(" "),
+            run: () => openWith(path),
+          },
+        ]}
+        onClose={dialogs.close}
+      />
+    ));
   }
 
   // A file the agent made, as the desktop opens it (an image, a PDF).
@@ -1439,7 +1480,7 @@ export function useActions(dialogs: Dialogs) {
       ...madeFiles(item).map((f) => ({
         label: f.name,
         hint: formatBytes(f.bytes),
-        run: () => openWith(f.path),
+        run: () => (opensInBrowser(f.path) ? browse(f.path) : openWith(f.path)),
       })),
     ];
     if (choices.length === 0) {

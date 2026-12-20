@@ -167,6 +167,7 @@ export const EndReason = {
   restart: "Riker restarted",
   cancelled: "start taken back",
   adopted: "running outside Riker",
+  switched: "claude moved to another conversation",
 } as const;
 
 // A task whose agent had already finished keeps ready: the result still
@@ -188,6 +189,66 @@ export function sessionEnded(ref: AgentRef, reason: string): void {
       agent_says: null,
     });
   });
+}
+
+// Claude cleared its conversation or resumed another one in the same pane
+// (/clear, /resume): claude still runs, under another session id. The one
+// it left ends; the one it moved to is the task's live session, in the same
+// window, at its prompt. A task ready for review stays so. Refused (false)
+// when either session belongs to another task.
+export function conversationSwitched(from: AgentRef, toId: string): boolean {
+  const old = store.getSession(from.sessionId);
+  const task = store.getTask(from.taskId);
+  const there = store.getSession(toId);
+  if (
+    !old ||
+    !task ||
+    old.task_id !== task.id ||
+    (there && there.task_id !== task.id) ||
+    old.id === toId
+  ) {
+    return false;
+  }
+  const finished = task.agent_state === AgentState.ready;
+  store.batch(() => {
+    const at = now();
+    if (!old.ended_at) {
+      store.updateSession(old.id, {
+        state: finished ? AgentState.ready : AgentState.stopped,
+        ended_at: at,
+        end_reason: EndReason.switched,
+      });
+    }
+    if (!there) {
+      store.createSession({
+        id: toId,
+        taskId: task.id,
+        kind: old.kind,
+        cwd: old.cwd,
+        startedBy: old.started_by,
+        tmuxWindow: old.tmux_window,
+      });
+    }
+    // started_at too: the task's latest session is the one claude is on.
+    store.updateSession(toId, {
+      state: AgentState.idle,
+      says: null,
+      ended_at: null,
+      end_reason: null,
+      kind: old.kind,
+      cwd: old.cwd,
+      tmux_window: old.tmux_window,
+      started_at: at,
+    });
+    if (finished || task.status === TaskStatus.done) {
+      return;
+    }
+    store.updateTask(task.id, {
+      agent_state: AgentState.idle,
+      agent_says: null,
+    });
+  });
+  return true;
 }
 
 // A chat turn came back: the agent's answer is ready for review, or it is

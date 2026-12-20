@@ -498,7 +498,7 @@ $ bun run eval:review report evals/runs/&lt;name&gt;</pre>
     <div class="tbl ftree"><table><tbody id="ftree"></tbody></table></div>
   </section>
 
-  <footer class="stamp">Checked against andycmaj/riker at 6dfda8c. Published to GitHub Pages by <code>bun run docs:site</code>.</footer>
+  <footer class="stamp">Checked against andycmaj/riker at 7605324. Published to GitHub Pages by <code>bun run docs:site</code>.</footer>
 </div>
 
 <script>
@@ -554,7 +554,7 @@ const N = {
     d:"Every owner move, once: say, startAgent, stopAgent, close, send, editDraft, redraft, dismissDraft, remind, followup, schedule, win, ignore, reopen, setPriority, setKind, moveTask, runAction, guideReview, afterTriage and more. TUI keys, the palette, the moves bus and tests all come here.",
     rules:["Changes the store, teaches LEARNED.md from corrections, hands agent work to the task's driver.","A method that changes a task wraps itself in onTask for ctrl+z; one with outside effects in cannot.","Runs nothing on a clock; the engine does."] },
   lifecycle: { c:2, r:3, layer:"core", t:"Lifecycle", s:"lifecycle.ts", files:["core/lifecycle.ts","core/lanes.ts"],
-    d:"Every change to a task's agent_state or a session's state is one named transition: holdForStart, queued, sessionStarted, sessionActivity, turnEnded, sessionEnded, turnFinished, workFinished, taskClosed, taskDropped, taskReopened, workMerged and a few more.",
+    d:"Every change to a task's agent_state or a session's state is one named transition: holdForStart, queued, sessionStarted, sessionActivity, turnEnded, sessionEnded, conversationSwitched, turnFinished, workFinished, taskClosed, taskDropped, taskReopened, workMerged and a few more.",
     rules:["Nothing else writes those columns.","A finished (ready) agent stays ready while it winds down.","Closing or dropping a task tells the tasks it blocked."] },
   actions: { c:2, r:4, layer:"core", t:"Task actions", s:"task-actions · run-action", files:["core/task-actions.ts","core/run-action.ts","core/action-runs.ts","core/guide-turn.ts","core/pr-head.ts","core/tickets.ts","packages/core/plugin/"],
     d:"Skills Riker runs on one task: summarize, guide, quiz built in, more from config actions. desk.runAction runs one headless, on a fork of the agent's session, through the agent, or in a pane; its answer is a turn of its own.",
@@ -588,7 +588,7 @@ const N = {
     rules:["Tests use packages/core/test/support/fake-mux.ts.","Real tmux checks use a private -L server, never the default one.","Reads also take aug's @aug_* options (optionFormat), so windows tagged before the rename keep their identity."] },
   tmux: { c:4, r:4, layer:"out", t:"tmux · claude", s:"one window per task", files:["core/install.ts","packages/tui/src/terminal/"],
     d:"tmux owns every coding agent's claude, so it outlives Riker and any client can reach it. Each agent is interactive Claude Code with your settings and plugins; hooks call riker-tools hook <event>.",
-    rules:["Hook events: prompt, tool, notification, stop, end, made.","The Canvas embeds a grouped viewer session in a PTY (packages/tui/src/terminal, from kube-tui).","Claudes started outside Riker are found through ~/.claude/sessions and can be adopted (core/strays.ts)."] },
+    rules:["Hook events: prompt, tool, notification, stop, start, end, made. A hook acts on the session claude names (paneSession): /clear and /resume move claude to another session id in the same pane, and env keeps the first.","The Canvas embeds a grouped viewer session in a PTY (packages/tui/src/terminal, from kube-tui).","Claudes started outside Riker are found through ~/.claude/sessions and can be adopted (core/strays.ts)."] },
   store: { x:20, y:550, w:1050, h:46, layer:"store", t:"Store", s:"bun:sqlite · ~/.riker/riker.db", files:["core/store.ts","core/db.ts","core/types.ts","core/read-model.ts"],
     d:"Thirty-one tables: the work (tasks, turns, sessions, threads, links, events, blockers), Subjects, edges and people, the inbox and its triage runs, projects and their plan versions, the Board's notes, Knowledge and ideas, moves, actions, spend, Wins, table_versions and kv.",
     rules:["Row shapes mirror the tables one to one.","Triggers bump table_versions per table; a read in core/read-model.ts names the tables it queries and re-runs only when one changes.","A change from another process shows up as PRAGMA data_version."] },
@@ -986,7 +986,7 @@ const TR = [
   { a:"queued", b:"stopped", fn:"startCancelled", ft:"Start taken back", why:"Taken back before it ran: nothing to continue, nothing lost." },
   { a:"working", b:"waiting", fn:"sessionActivity · turnFinished", ft:"hooks · tool / notification · chat turn", why:"AskUserQuestion, a permission notification, or a chat turn that asked you something.", bend:-22 },
   { a:"waiting", b:"working", fn:"sessionActivity", ft:"hooks · prompt / tool", why:"You answered; the agent is moving again.", bend:-22 },
-  { a:"working", b:"idle", fn:"turnEnded", ft:"hooks · stop", why:"A coding agent's turn ended without asking: it rests at its prompt.", bend:-22 },
+  { a:"working", b:"idle", fn:"turnEnded · conversationSwitched", ft:"hooks · stop · start", why:"A coding agent's turn ended without asking: it rests at its prompt. /clear or /resume ends the session claude left and follows the one it moved to, at its prompt, in the same window.", bend:-22 },
   { a:"idle", b:"working", fn:"sessionActivity", ft:"hooks · prompt / tool", why:"You typed to it, or it picked up again.", bend:-22 },
   { a:"working", b:"ready", fn:"turnFinished · workFinished", ft:"chat turn · riker-tools done", why:"A chat turn came back not asking, or a coding agent said it is done." },
   { a:"idle", b:"ready", fn:"workFinished", ft:"riker-tools done", why:"Done while it rested at its prompt." },

@@ -37,6 +37,7 @@ import {
 import {
   handleDone,
   handleHook,
+  paneSession,
   type HookEnv,
   type HookPayload,
 } from "@riker/core/hooks";
@@ -102,7 +103,7 @@ function tool<T extends ArgsDef>(
 const CLOSES = ["issue", "merge", "approve"] as const;
 
 const HOOK_EVENT =
-  "the Claude Code hook that fired: prompt, tool, made, notification, stop or end (its JSON payload comes on stdin)";
+  "the Claude Code hook that fired: prompt, tool, made, notification, stop, start or end (its JSON payload comes on stdin)";
 
 // Inside a pane, talk to the tmux server the pane lives on; without $TMUX,
 // the one config names.
@@ -116,7 +117,7 @@ async function env(): Promise<HookEnv> {
   const taskId = Number(envVar("TASK_ID"));
   const sessionId = envVar("SESSION_ID") ?? "";
   if (taskId && sessionId) {
-    return { taskId, sessionId };
+    return { taskId, sessionId: paneSession(taskId, sessionId) };
   }
   const pane = process.env.TMUX_PANE;
   if (pane) {
@@ -174,11 +175,12 @@ const hook = tool({
   async run({ args }) {
     const payload = await readPayload();
     const taskId = Number(envVar("TASK_ID"));
-    const sessionId = envVar("SESSION_ID");
+    const launchId = envVar("SESSION_ID");
     // A hook must never break the agent's session: no task, nothing to do.
-    if (!taskId || !sessionId) {
+    if (!taskId || !launchId) {
       return;
     }
+    const sessionId = paneSession(taskId, launchId, payload.session_id);
     logger("hook").trace(String(args.event), {
       task: taskId,
       session: sessionId,

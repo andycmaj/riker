@@ -8,6 +8,7 @@
 // bot's, an app's, a join notice or its own answers. What it hears is the
 // owner talking to the Assistant, with the Assistant's limits, nothing more.
 
+import { Data } from "effect";
 import { CMD, LEGACY, SELF } from "@riker/core/brand";
 import type { ConfigSource } from "@riker/core/config";
 import { remoteConfig } from "./config";
@@ -171,6 +172,16 @@ export function remoteChannel(
 const nowSeconds = () => (Date.now() / 1000).toFixed(6);
 const newer = (a: string, b: string) => Number(a) > Number(b);
 
+// The remote refuses a conversation that is not the owner's alone: someone
+// else could type a move into it.
+export class RemoteNotPrivate extends Data.TaggedError("RemoteNotPrivate")<{
+  readonly detail: string;
+}> {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
 // Why the conversation is not the owner's alone, or null when it is.
 export function notPrivate(read: RemoteRead): string | null {
   if (!read.me) {
@@ -323,7 +334,7 @@ export class Remote {
       });
       const refused = notPrivate(read);
       if (refused) {
-        throw new Error(refused);
+        throw new RemoteNotPrivate({ detail: refused });
       }
       state.channel = read.channel;
       const heard = await this.hear(state, read);

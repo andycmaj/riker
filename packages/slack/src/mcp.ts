@@ -3,7 +3,12 @@
 // line instead of failing quietly. Config keys reserved: slack.mcp.command,
 // slack.mcp.url.
 
-import type { SlackPollResult, SlackReply, SlackTransport } from "./shared";
+import {
+  SlackUnset,
+  type SlackPollResult,
+  type SlackReply,
+  type SlackTransport,
+} from "./shared";
 
 export const MCP_NOT_BUILT =
   "slack.transport 'mcp' is not built yet (use token or claude-mcp)";
@@ -16,11 +21,11 @@ export class McpTransport implements SlackTransport {
   }
 
   poll(): Promise<SlackPollResult> {
-    return Promise.reject(new Error(MCP_NOT_BUILT));
+    return Promise.reject(new SlackUnset({ detail: MCP_NOT_BUILT }));
   }
 
   send(_action: SlackReply): Promise<string> {
-    return Promise.reject(new Error(MCP_NOT_BUILT));
+    return Promise.reject(new SlackUnset({ detail: MCP_NOT_BUILT }));
   }
 
   stop(): void {}

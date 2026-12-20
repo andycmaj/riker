@@ -33,7 +33,10 @@ const clockAt = (at: Date) =>
 export function engineTest(
   store: Store,
   mux: MuxImpl,
-  options: Omit<EngineOptions, "config" | "seams" | "store" | "runner"> = {
+  options: Omit<
+    EngineOptions,
+    "config" | "seams" | "store" | "runner" | "jobs"
+  > = {
     offline: true,
   },
   at: Date = TEST_NOW,

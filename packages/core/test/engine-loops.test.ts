@@ -48,40 +48,47 @@ class HeldConnector implements Connector {
 }
 
 describe("the engine's loops on its layer", () => {
-  test("triage, journals and merges each come round on their own clock", () =>
-    runEngine(
-      engineTest(store, fake, {}),
-      Effect.gen(function* () {
-        const { engine, idle } = yield* EngineService;
-        yield* idle;
-        const triage = spyOn(engine, "triageInbox");
-        const journals = spyOn(engine, "writeJournals");
-        const merges = spyOn(engine, "checkMerges");
+  // Two minutes of the layer's clock run every loop in it, 60 of the 2 s
+  // events loop among them: about 4 s of real time, past bun's default
+  // 5 s under a loaded full suite.
+  test(
+    "triage, journals and merges each come round on their own clock",
+    () =>
+      runEngine(
+        engineTest(store, fake, {}),
+        Effect.gen(function* () {
+          const { engine, idle } = yield* EngineService;
+          yield* idle;
+          const triage = spyOn(engine, "triageInbox");
+          const journals = spyOn(engine, "writeJournals");
+          const merges = spyOn(engine, "checkMerges");
 
-        yield* TestClock.adjust("1999 millis");
-        yield* idle;
-        expect(journals).toHaveBeenCalledTimes(0);
-        yield* TestClock.adjust("1 millis");
-        yield* idle;
-        expect(journals).toHaveBeenCalledTimes(1);
+          yield* TestClock.adjust("1999 millis");
+          yield* idle;
+          expect(journals).toHaveBeenCalledTimes(0);
+          yield* TestClock.adjust("1 millis");
+          yield* idle;
+          expect(journals).toHaveBeenCalledTimes(1);
 
-        yield* TestClock.adjust("12999 millis");
-        yield* idle;
-        expect(triage).toHaveBeenCalledTimes(0);
-        yield* TestClock.adjust("1 millis");
-        yield* idle;
-        expect(triage).toHaveBeenCalledTimes(1);
+          yield* TestClock.adjust("12999 millis");
+          yield* idle;
+          expect(triage).toHaveBeenCalledTimes(0);
+          yield* TestClock.adjust("1 millis");
+          yield* idle;
+          expect(triage).toHaveBeenCalledTimes(1);
 
-        yield* TestClock.adjust("104999 millis");
-        yield* idle;
-        expect(merges).toHaveBeenCalledTimes(0);
-        yield* TestClock.adjust("1 millis");
-        yield* idle;
-        expect(merges).toHaveBeenCalledTimes(1);
-        expect(journals).toHaveBeenCalledTimes(60);
-        expect(triage).toHaveBeenCalledTimes(8);
-      }),
-    ));
+          yield* TestClock.adjust("104999 millis");
+          yield* idle;
+          expect(merges).toHaveBeenCalledTimes(0);
+          yield* TestClock.adjust("1 millis");
+          yield* idle;
+          expect(merges).toHaveBeenCalledTimes(1);
+          expect(journals).toHaveBeenCalledTimes(60);
+          expect(triage).toHaveBeenCalledTimes(8);
+        }),
+      ),
+    20_000,
+  );
 
   test("the inbox expiry looks every hour, at the time the layer's clock says", () =>
     runEngine(

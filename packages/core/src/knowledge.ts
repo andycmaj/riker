@@ -12,6 +12,7 @@ import type { RikerConfig } from "./config";
 import { expandHome, repoPath } from "./repos";
 import { type Store, taskRef } from "./store";
 import { TaskStatus, type DocProposalRow, type KnowledgeRow } from "./types";
+import * as proc from "./proc";
 
 // The `doc` of a Knowledge proposal in doc_proposals: no brain doc has it.
 export const KNOWLEDGE_DOC = "Knowledge";
@@ -111,16 +112,12 @@ export function gitFiles(): RepoFiles {
   const seen = new Map<string, Set<string> | null>();
   return (path) => {
     if (!seen.has(path)) {
-      const run = Bun.spawnSync(["git", "-C", path, "ls-files"], {
-        stdout: "pipe",
-        stderr: "pipe",
-      });
+      const run = proc.runSync(["git", "-C", path, "ls-files"]);
       seen.set(
         path,
-        run.exitCode === 0
+        run.code === 0
           ? new Set(
               run.stdout
-                .toString()
                 .split("\n")
                 .filter(Boolean)
                 .map((f) => basename(f)),

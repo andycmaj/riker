@@ -25,7 +25,7 @@ import { GithubClient } from "./client";
 import {
   clockTime,
   GhBudget,
-  ghTrouble,
+  troubleOf,
   GhTrouble,
   GRAPHQL_RESERVE,
   limitedUntil,
@@ -72,7 +72,7 @@ interface GhUser {
 }
 
 function unlessRateLimited(err: unknown): void {
-  if (ghTrouble(errorMessage(err)) === GhTrouble.rateLimit) {
+  if (troubleOf(err) === GhTrouble.rateLimit) {
     throw err;
   }
 }
@@ -207,7 +207,7 @@ export class GithubConnector implements Connector {
       }
     } catch (err) {
       const message = errorMessage(err);
-      if (ghTrouble(message) === GhTrouble.rateLimit) {
+      if (troubleOf(err) === GhTrouble.rateLimit) {
         await this.githubLimited(GhBudget.graphql);
         return rest();
       }
@@ -323,7 +323,7 @@ export class GithubConnector implements Connector {
         this.ctx.store.kvSet(key, read.cursor);
       } catch (err) {
         const message = errorMessage(err);
-        if (ghTrouble(message) === GhTrouble.rateLimit) {
+        if (troubleOf(err) === GhTrouble.rateLimit) {
           throw err;
         }
         log.warn("watched repo failed", { repo, error: message });
@@ -432,7 +432,7 @@ export class GithubConnector implements Connector {
     } catch (err) {
       done({ ok: false, err });
       const message = errorMessage(err);
-      if (ghTrouble(message) === GhTrouble.rateLimit) {
+      if (troubleOf(err) === GhTrouble.rateLimit) {
         await this.githubLimited(GhBudget.rest);
         const p = gate.pause(GhBudget.rest);
         this.ctx.setStatus({
@@ -464,7 +464,7 @@ export class GithubConnector implements Connector {
     } catch (err) {
       const message = errorMessage(err);
       log.warn("my open PRs failed", { error: message });
-      if (ghTrouble(message) === GhTrouble.rateLimit) {
+      if (troubleOf(err) === GhTrouble.rateLimit) {
         return {
           asked: 0,
           ok: 0,

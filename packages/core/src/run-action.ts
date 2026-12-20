@@ -21,7 +21,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { BrainError, think } from "./brain";
+import { BrainFailed, think } from "./brain";
 import {
   capabilityGrant,
   DENIED_STEP,
@@ -571,7 +571,7 @@ async function run(
     }
     stopIfCancelled(shape.signal);
     if (result.isError) {
-      throw new BrainError(result.text || "claude failed");
+      throw new BrainFailed({ text: result.text });
     }
     const text = result.text.trim();
     const files =
@@ -778,7 +778,7 @@ async function runGuide(
       }
       stopIfCancelled(shape.signal);
       if (result.isError) {
-        throw new BrainError(result.text || "claude failed");
+        throw new BrainFailed({ text: result.text });
       }
       return { text: result.text, denied: result.denied ?? [] };
     },

@@ -6,6 +6,7 @@
 // styles would leak into what triage and drafts read back. Auth still comes
 // from the logged-in CLI.
 
+import { Data } from "effect";
 import type { Store } from "./store";
 import { logger } from "./log";
 import { learnMcpTools, unusedMcpTools } from "./mcp-tools";
@@ -191,7 +192,53 @@ function kept(
   return id ? { id, total: result.costUsd } : undefined;
 }
 
-export class BrainError extends Error {}
+// How a model call fails. Stopped: its signal aborted. Exited: claude
+// could not start (code null) or ended with no result line, stderr's last
+// lines its reason. Failed: claude answered, marked as an error (a caller
+// that needs a good answer throws it; think() itself returns it).
+export class BrainStopped extends Data.TaggedError("BrainStopped") {
+  override get message(): string {
+    return "stopped";
+  }
+}
+
+export class BrainExited extends Data.TaggedError("BrainExited")<{
+  readonly code: number | null;
+  readonly stderr: string;
+  readonly cause?: unknown;
+}> {
+  override get message(): string {
+    const said = this.stderr.split("\n").slice(-3).join(" ") || "no result";
+    return this.code === null
+      ? `claude could not start: ${said}`
+      : `claude exited ${this.code}: ${said}`;
+  }
+}
+
+export class BrainFailed extends Data.TaggedError("BrainFailed")<{
+  readonly text: string;
+}> {
+  override get message(): string {
+    return this.text || "claude failed";
+  }
+}
+
+export type BrainError = BrainStopped | BrainExited | BrainFailed;
+
+const BRAIN_TAGS: ReadonlySet<string> = new Set([
+  "BrainStopped",
+  "BrainExited",
+  "BrainFailed",
+]);
+
+export function isBrainError(err: unknown): err is BrainError {
+  return (
+    err instanceof Error &&
+    "_tag" in err &&
+    typeof err._tag === "string" &&
+    BRAIN_TAGS.has(err._tag)
+  );
+}
 
 export function wantsMcp(call: BrainCall): boolean {
   return call.allow?.some((rule) => rule.startsWith("mcp__")) ?? false;
@@ -474,13 +521,22 @@ export async function claudeBrain(
       ? { ...call, disallow: [...(call.disallow ?? []), ...hidden] }
       : call,
   );
-  const proc = Bun.spawn(["claude", ...args], {
-    cwd: call.cwd,
-    stdin: "pipe",
-    stdout: "pipe",
-    stderr: "pipe",
-    env: claudeEnv(brainEnv(call)),
-  });
+  let proc: Bun.Subprocess<"pipe", "pipe", "pipe">;
+  try {
+    proc = Bun.spawn(["claude", ...args], {
+      cwd: call.cwd,
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+      env: claudeEnv(brainEnv(call)),
+    });
+  } catch (cause) {
+    throw new BrainExited({
+      code: null,
+      stderr: cause instanceof Error ? cause.message : String(cause),
+      cause,
+    });
+  }
   const abort = () => proc.kill();
   call.signal?.addEventListener("abort", abort);
   await proc.stdin.write(call.prompt);
@@ -503,12 +559,11 @@ export async function claudeBrain(
   call.signal?.removeEventListener("abort", abort);
 
   if (!acc.result) {
+    if (call.signal?.aborted) {
+      throw new BrainStopped();
+    }
     const stderr = (await new Response(proc.stderr).text()).trim();
-    throw new BrainError(
-      call.signal?.aborted
-        ? "stopped"
-        : `claude exited ${code}: ${stderr.split("\n").slice(-3).join(" ") || "no result"}`,
-    );
+    throw new BrainExited({ code, stderr });
   }
   if (wantsMcp(call) && acc.tools) {
     try {

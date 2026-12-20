@@ -830,6 +830,8 @@ const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
     ddl: "INTEGER NOT NULL DEFAULT 0",
   },
   { table: "sessions", column: "commits_read_to", ddl: "INTEGER" },
+  // Up to when the scan for files the agent made has looked (core/made.ts).
+  { table: "sessions", column: "made_scanned_at", ddl: "TEXT" },
 ];
 
 // Agent states renamed or merged (docs/rail-status-design.md): blocked is

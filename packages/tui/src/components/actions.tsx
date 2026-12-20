@@ -9,7 +9,7 @@ import { LINK_COMMANDS, linkDigit, linkLabel, rowLinks } from "../link-keys";
 import { createSignal, type Accessor, type JSX } from "solid-js";
 import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
-import { isFile, linkTarget } from "@riker/core/links";
+import { isFile, linkTarget, opensInViewer } from "@riker/core/links";
 import { subjectKey } from "@riker/core/subjects";
 import { copyToClipboard, useFocus } from "@andycmaj/opentui-app";
 import { useToast } from "../context/toast";
@@ -1365,8 +1365,9 @@ export function useActions(dialogs: Dialogs) {
     return out;
   }
 
-  // A link: a web address through the system opener, a file in $EDITOR on
-  // the Canvas, anything else nowhere (core/links.ts).
+  // A link: a web address, an image or a PDF through the system opener,
+  // another file in $EDITOR on the Canvas, anything else nowhere
+  // (core/links.ts).
   function open(link: string) {
     const to = linkTarget(link);
     if (!to) {
@@ -1379,6 +1380,10 @@ export function useActions(dialogs: Dialogs) {
     }
     if (!isFile(to.path)) {
       showToast(`${basename(to.path)} is gone`, 5000, "error");
+      return;
+    }
+    if (opensInViewer(to.path)) {
+      openWith(to.path);
       return;
     }
     editor.openEditor(to.path, basename(to.path));

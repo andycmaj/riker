@@ -72,6 +72,10 @@ export class SlackUnset extends Data.TaggedError("SlackUnset")<{
 
 export type SlackError = SlackFailed | SlackUnset;
 
+export function isSlackError(err: unknown): err is SlackError {
+  return err instanceof SlackFailed || err instanceof SlackUnset;
+}
+
 export interface SlackTransport {
   readonly kind: "token" | "claude-mcp" | "mcp";
   // Whether polling can start at all, and why not.

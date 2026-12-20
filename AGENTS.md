@@ -1003,7 +1003,7 @@ to use" and "Gotchas"; read them, not your memory of v3.
   them, keeping the raw error as `cause`; its message is the tool's own
   words, which callers show. They extend `Error`, so plain callers still
   `await` and catch; read a failure by its `_tag` or class (`troubleOf` for
-  GitHub), never by matching its words. A door's Effect form puts the
+  GitHub, `isSlackError` for Slack), never by matching its words. A door's Effect form puts the
   union in the type: `Proc.run`/`Proc.checked`, `gh(() => client.x())`.
   A run-to-end child process (git, gh, wt, ps) goes through core/proc.ts;
   a long-lived one (claude's stream, the Slack session, a PTY) keeps its

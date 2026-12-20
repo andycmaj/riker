@@ -13,13 +13,20 @@ doors stay Promise ports, because their callers (`projects.ts`, the desk,
 the pool) stay plain until stage 5. Core cannot name a plugin's tags, so
 the GitHub and Slack polls read `_tag` in plain code until stage 4.
 
+The Slack polls (the triage poll and the remote) set the same error
+status as before. A failure with no Slack tag is a bug, and they log it
+too. The GitHub poll stays as it was: its test seams and the sim stand in
+for gh with plain errors, so an untagged failure there is not always a
+bug.
+
 | Door | Error union |
 |---|---|
 | `core/brain.ts` | `BrainStopped \| BrainExited \| BrainFailed` |
 | `core/mux.ts` | `MuxFailed` (a tool's `ProcFailed` as its cause) |
 | `core/proc.ts` (new) | `ProcFailed`: command, exit code, stderr's last 20 lines |
 | `@riker/github` `client.ts`, `gate.ts` | `GhThrottled \| GhFailed \| GhEmpty` |
-| `@riker/slack` `shared.ts` (token, claude-mcp, mcp) | `SlackFailed \| SlackUnset` |
+| `@riker/slack` `shared.ts` (token, claude-mcp, mcp, remote-links) | `SlackFailed \| SlackUnset` |
+| `@riker/slack` `remote.ts` | `RemoteNotPrivate`: the conversation is not the owner's alone |
 
 ## Counts
 
@@ -38,13 +45,13 @@ core: `adopt.ts`, `background.ts`, `strays.ts`, `knowledge.ts`,
 
 - `bun run typecheck`: no errors.
 - `bun run lint`: clean.
-- `bun test`: 2327 pass, 0 fail, 9 skip (2336 tests in 235 files).
+- `bun test`: 2329 pass, 0 fail, 9 skip (2338 tests in 235 files).
 - `docs/architecture.html` in headless Chrome (`--dump-dom`): no empty
   section, and no console error from the page.
 
 ## Mutations
 
-Each one-line mutation was run against the new tests. Every one was
+Each one-line mutation was run against the new tests. All 13 were
 caught. The first two are caught by the compiler, which is the point of
 typing each job's error channel.
 
@@ -59,6 +66,10 @@ typing each job's error channel.
 | A plain engine's job rejects | a plain engine logs any failure and never rejects |
 | A worktree failure loses its `ProcFailed` cause | a failing worktree command keeps `ProcFailed` as its cause |
 | gh's 4xx is a plain `Error`, not `GhFailed` | GitHub saying no is a `GhFailed` with the status |
+| The Slack poll logs every failure | a failed poll is an error; only one that is not Slack's is logged |
+| The Slack poll logs no failure | the same test |
+| The remote link's unknown conversation is a plain `Error` | a conversation Slack does not know is a SlackFailed naming the call |
+| The remote's refusal is a plain `Error` | refuses a conversation with anyone else in it |
 
 ## One test's timeout
 

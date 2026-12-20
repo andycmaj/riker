@@ -6,17 +6,27 @@
 import { now } from "@riker/core/db";
 import { errorMessage, logger } from "@riker/core/log";
 import { paths } from "@riker/core/paths";
-import type { Connector, ConnectorContext } from "@riker/core/plugins";
+import type {
+  Connector,
+  ConnectorContext,
+  ConnectorStatus,
+} from "@riker/core/plugins";
 import { claimSlackSelf, runRules, seeSlackProfile } from "@riker/core/people";
 import type { Store } from "@riker/core/store";
 import { isSlackUser } from "@riker/core/subjects";
 import { TaskStatus } from "@riker/core/types";
 import { SendError } from "@riker/core/outbound";
 import { remoteConfig, slackConfig } from "./config";
-import { Remote, remoteChannel, type RemoteLink } from "./remote";
+import {
+  Remote,
+  remoteChannel,
+  RemoteNotPrivate,
+  type RemoteLink,
+} from "./remote";
 import { remoteLink } from "./remote-links";
 import {
   EMPTY_CURSOR,
+  isSlackError,
   type SlackCursor,
   type SlackPollResult,
   type SlackReply,
@@ -27,6 +37,16 @@ import { slackTransport } from "./transport";
 const log = logger("slack");
 
 const off = (detail: string) => ({ state: "off" as const, detail, at: null });
+
+// A failed poll is an error on the status line, and the next tick tries
+// again. Read by its tag: Slack's own failure (or the remote's refusal) is
+// expected; anything else is a bug, and is logged as well.
+function pollFailed(what: string, err: unknown): ConnectorStatus {
+  if (!isSlackError(err) && !(err instanceof RemoteNotPrivate)) {
+    log.error(`${what} failed`, { error: errorMessage(err) });
+  }
+  return { state: "error", detail: errorMessage(err), at: now() };
+}
 
 export class SlackConnector implements Connector {
   readonly name = "slack";
@@ -134,11 +154,7 @@ export class SlackConnector implements Connector {
       });
     } catch (err) {
       done({ ok: false, err });
-      this.ctx.setStatus({
-        state: "error",
-        detail: errorMessage(err),
-        at: now(),
-      });
+      this.ctx.setStatus(pollFailed("slack poll", err));
     } finally {
       this.polling = false;
     }
@@ -250,13 +266,8 @@ export class RemoteConnector implements Connector {
         at: now(),
       });
     } catch (err) {
-      // Slack unreachable, or the conversation is not the owner's alone:
-      // nothing is heard or lost, and the next tick tries again.
-      this.ctx.setStatus({
-        state: "error",
-        detail: errorMessage(err),
-        at: now(),
-      });
+      // Nothing is heard or lost.
+      this.ctx.setStatus(pollFailed("slack remote", err));
     }
   }
 }

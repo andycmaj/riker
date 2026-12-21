@@ -14,7 +14,7 @@ import { ANSWER, sh } from "@riker/code-review-plannotator/test/support/repo";
 import { type BrainResult } from "../src/brain";
 import { Engine } from "../src/engine";
 import { paths } from "../src/paths";
-import type { PrHead, ReviewSource } from "../src/plugins";
+import { type PrHead, type ReviewSource, pluginOf } from "../src/plugins";
 import { syncPrHead, type HeadInput } from "../src/pr-head";
 import { EdgeKind } from "../src/edges";
 import type { Store } from "../src/store";
@@ -314,7 +314,7 @@ describe("the guide on a PR pushed to since its worktree was made", () => {
       store,
       seams: testSeams(),
       config: testConfig(),
-      plugins: [{ name: "gh", reviews: source }],
+      plugins: [pluginOf("gh", { reviews: source })],
     });
     const t = engine.desk.newTask("Review acme/api#40", Kind.coding);
     store.updateTask(t.id, {

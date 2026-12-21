@@ -2,7 +2,13 @@
 // Assistant, replies out through the poller's transport, and the hold on
 // moves the Assistant asks for while answering Slack. Core knows none of it.
 
-import type { MoveGuard, RikerPlugin } from "@riker/core/plugins";
+import { Effect, Layer } from "effect";
+import {
+  type MoveGuard,
+  Plugin,
+  pluginEnv,
+  type RikerPlugin,
+} from "@riker/core/plugins";
 import {
   CONFIRM_MINUTES,
   CONFIRM_MOVES,
@@ -36,22 +42,57 @@ export const confirmGuard: MoveGuard = (store, verb, args, by) =>
     ? holdForYes(store, verb, args)
     : null;
 
-export function slackPlugin(
-  options: SlackOptions = {},
-): RikerPlugin & { poller: SlackConnector; remote: RemoteConnector } {
-  const poller = new SlackConnector(options.transport);
-  const remote = new RemoteConnector(options.remoteLink);
+// Built in its layer over core's services, which closes the poller's
+// transport and the remote's link as it ends. `poller` and `remote` reach
+// the last ones built (a test's).
+export function slackPlugin(options: SlackOptions = {}): RikerPlugin & {
+  readonly poller: SlackConnector;
+  readonly remote: RemoteConnector;
+} {
+  let built: { poller: SlackConnector; remote: RemoteConnector } | null = null;
+  const layer = Layer.effect(
+    Plugin,
+    Effect.gen(function* () {
+      const env = yield* pluginEnv;
+      const poller = new SlackConnector(env, options.transport);
+      const remote = new RemoteConnector(env, options.remoteLink);
+      built = { poller, remote };
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          poller.close();
+          remote.close();
+        }),
+      );
+      return Plugin.of({
+        connectors: [poller, remote],
+        drafts: [slackReply((action) => poller.send(action))],
+        guards: [confirmGuard],
+        assistant: slackAssistant,
+      });
+    }),
+  );
+  const made = () => {
+    if (!built) {
+      throw new Error("the slack plugin's layer is not built");
+    }
+    return built;
+  };
   return {
     name: "slack",
-    poller,
-    remote,
-    connectors: [poller, remote],
-    drafts: [slackReply((action) => poller.send(action))],
-    guards: [confirmGuard],
     config: [slackConfig, remoteConfig],
-    assistant: () => [
-      "## Slack",
-      `- A line from Slack is answered in Slack: a few short lines, no tables. There, start, stop, done, ignore and project_archive are held for the owner's own yes in that thread (it lapses after ${CONFIRM_MINUTES} minutes): the move answers 'held', and you say plainly what it will do. Never call it again or say it is done.`,
-    ],
+    layer,
+    get poller() {
+      return made().poller;
+    },
+    get remote() {
+      return made().remote;
+    },
   };
+}
+
+export function slackAssistant(): string[] {
+  return [
+    "## Slack",
+    `- A line from Slack is answered in Slack: a few short lines, no tables. There, start, stop, done, ignore and project_archive are held for the owner's own yes in that thread (it lapses after ${CONFIRM_MINUTES} minutes): the move answers 'held', and you say plainly what it will do. Never call it again or say it is done.`,
+  ];
 }

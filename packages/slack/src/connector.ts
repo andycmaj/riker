@@ -3,13 +3,15 @@
 // (transport.ts). The remote is the owner's own line to the Assistant
 // (remote.ts, docs/slack-remote.md): opt-in, and never inbox.
 
+import { Schedule } from "effect";
 import { now } from "@riker/core/db";
-import { errorMessage, logger } from "@riker/core/log";
+import { errorMessage, type Logger } from "@riker/core/log";
 import { paths } from "@riker/core/paths";
 import type {
   Connector,
   ConnectorContext,
   ConnectorStatus,
+  PluginEnv,
 } from "@riker/core/plugins";
 import { claimSlackSelf, runRules, seeSlackProfile } from "@riker/core/people";
 import type { Store } from "@riker/core/store";
@@ -34,14 +36,12 @@ import {
 } from "./shared";
 import { slackTransport } from "./transport";
 
-const log = logger("slack");
-
 const off = (detail: string) => ({ state: "off" as const, detail, at: null });
 
 // A failed poll is an error on the status line, and the next tick tries
 // again. Read by its tag: Slack's own failure (or the remote's refusal) is
 // expected; anything else is a bug, and is logged as well.
-function pollFailed(what: string, err: unknown): ConnectorStatus {
+function pollFailed(log: Logger, what: string, err: unknown): ConnectorStatus {
   if (!isSlackError(err) && !(err instanceof RemoteNotPrivate)) {
     log.error(`${what} failed`, { error: errorMessage(err) });
   }
@@ -58,10 +58,16 @@ export class SlackConnector implements Connector {
   private transport: SlackTransport | null;
   private polling = false;
   private ctx!: ConnectorContext;
+  private readonly log: Logger;
 
   // A transport given here (tests) replaces the one config picks at start.
-  constructor(transport?: SlackTransport) {
+  // `env` is core's services, from the plugin's layer.
+  constructor(
+    private readonly env: PluginEnv,
+    transport?: SlackTransport,
+  ) {
     this.transport = transport ?? null;
+    this.log = env.log("slack");
   }
 
   attach(ctx: ConnectorContext): void {
@@ -69,16 +75,19 @@ export class SlackConnector implements Connector {
   }
 
   start(): void {
-    const config = this.ctx.config.get();
+    const config = this.env.config.get();
     const slack = (this.transport ??= slackTransport(
-      this.ctx.store,
+      this.env.store,
       config,
-      this.ctx.seams,
+      this.env.seams,
+      this.log,
     ));
     const can = slack.available();
     const settings = slackConfig.of(config);
     if (settings.enabled && can.ok) {
-      this.ctx.poll(settings.pollSeconds * 1000, () => this.poll());
+      this.ctx.every(Schedule.spaced(settings.pollSeconds * 1000), () =>
+        this.poll(),
+      );
     } else if (!settings.enabled) {
       this.ctx.setStatus(off("disabled in config"));
     } else {
@@ -90,7 +99,8 @@ export class SlackConnector implements Connector {
     }
   }
 
-  stop(): void {
+  // Its plugin's layer calls this as it closes.
+  close(): void {
     this.transport?.stop();
   }
 
@@ -112,14 +122,14 @@ export class SlackConnector implements Connector {
     }
     this.polling = true;
     this.ctx.setStatus({ ...this.ctx.status(), state: "polling" });
-    const done = log.time("slack poll", { transport: slack.kind });
+    const done = this.log.time("slack poll", { transport: slack.kind });
     try {
-      const config = this.ctx.config.get();
+      const config = this.env.config.get();
       const cursor = JSON.parse(
-        this.ctx.store.kvGet(`slack.cursor.${slack.kind}`) ??
+        this.env.store.kvGet(`slack.cursor.${slack.kind}`) ??
           JSON.stringify(EMPTY_CURSOR),
       ) as SlackCursor;
-      const trackedThreads = this.ctx.store
+      const trackedThreads = this.env.store
         .listTasks()
         .filter(
           (t) =>
@@ -128,7 +138,7 @@ export class SlackConnector implements Connector {
             !t.thread_key.endsWith(":dm"),
         )
         .map((t) => t.thread_key!.slice("slack:".length));
-      const own = remoteChannel(this.ctx.store, this.ctx.config);
+      const own = remoteChannel(this.env.store, this.env.config);
       const polled = await slack.poll({
         cursor,
         watchChannels: slackConfig.of(config).channels,
@@ -141,11 +151,11 @@ export class SlackConnector implements Connector {
         messages: polled.messages.filter((m) => m.meta?.channel !== own),
       };
       const fresh = this.ctx.ingest(result.messages);
-      this.ctx.store.kvSet(
+      this.env.store.kvSet(
         `slack.cursor.${slack.kind}`,
         JSON.stringify(result.cursor),
       );
-      learnPeople(this.ctx.store, polled);
+      learnPeople(this.env.store, polled, this.log);
       done({ read: result.messages.length, fresh, ...polled.stats });
       this.ctx.setStatus({
         state: "ok",
@@ -154,7 +164,7 @@ export class SlackConnector implements Connector {
       });
     } catch (err) {
       done({ ok: false, err });
-      this.ctx.setStatus(pollFailed("slack poll", err));
+      this.ctx.setStatus(pollFailed(this.log, "slack poll", err));
     } finally {
       this.polling = false;
     }
@@ -163,7 +173,7 @@ export class SlackConnector implements Connector {
 
 // What a poll says about people (core/people.ts): the owner's own account,
 // and the profiles it read, which the exact rules match on.
-function learnPeople(store: Store, polled: SlackPollResult): void {
+function learnPeople(store: Store, polled: SlackPollResult, log: Logger): void {
   try {
     if (polled.self && isSlackUser(polled.self)) {
       claimSlackSelf(store, polled.self, null);
@@ -187,8 +197,12 @@ export class RemoteConnector implements Connector {
   private remote: Remote | null = null;
   private ctx!: ConnectorContext;
 
-  // A link given here (tests) replaces the one config picks.
-  constructor(private link?: RemoteLink) {}
+  // A link given here (tests) replaces the one config picks. `env` is
+  // core's services, from the plugin's layer.
+  constructor(
+    private readonly env: PluginEnv,
+    private link?: RemoteLink,
+  ) {}
 
   attach(ctx: ConnectorContext): void {
     this.ctx = ctx;
@@ -199,13 +213,14 @@ export class RemoteConnector implements Connector {
     if (this.remote) {
       return this.remote;
     }
-    const config = this.ctx.config.get();
+    const config = this.env.config.get();
     if (!remoteConfig.of(config).enabled) {
       this.ctx.setStatus(off("disabled in config"));
       return null;
     }
+    const log = this.env.log("slack.remote");
     const link =
-      this.link ?? remoteLink(this.ctx.store, config, this.ctx.seams);
+      this.link ?? remoteLink(this.env.store, config, this.env.seams, log);
     if ("error" in link) {
       this.ctx.setStatus({ state: "error", detail: link.error, at: now() });
       return null;
@@ -213,8 +228,9 @@ export class RemoteConnector implements Connector {
     const ctx = this.ctx;
     this.remote = new Remote({
       link,
-      config: ctx.config,
-      store: ctx.store,
+      config: this.env.config,
+      store: this.env.store,
+      log,
       say: (taskId, text, author) => ctx.say(taskId, text, author),
       wake: (taskId) => ctx.wake(taskId, "the owner wrote from Slack"),
       // The owner's own yes in Slack: the move runs as theirs.
@@ -227,19 +243,22 @@ export class RemoteConnector implements Connector {
     if (!this.ready()) {
       return;
     }
-    this.ctx.poll(
-      remoteConfig.of(this.ctx.config.get()).pollSeconds * 1000,
+    this.ctx.every(
+      Schedule.spaced(
+        remoteConfig.of(this.env.config.get()).pollSeconds * 1000,
+      ),
       () => this.poll(),
     );
   }
 
-  stop(): void {
+  // Its plugin's layer calls this as it closes.
+  close(): void {
     this.remote?.stop();
     this.remote = null;
   }
 
   async poll(): Promise<void> {
-    if (!remoteConfig.of(this.ctx.config.get()).enabled) {
+    if (!remoteConfig.of(this.env.config.get()).enabled) {
       return;
     }
     const remote = this.ready();
@@ -267,7 +286,9 @@ export class RemoteConnector implements Connector {
       });
     } catch (err) {
       // Nothing is heard or lost.
-      this.ctx.setStatus(pollFailed("slack remote", err));
+      this.ctx.setStatus(
+        pollFailed(this.env.log("slack.remote"), "slack remote", err),
+      );
     }
   }
 }

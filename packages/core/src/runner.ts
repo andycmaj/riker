@@ -9,7 +9,9 @@
 // touch the raw timers and clock (riker/no-raw-timer, riker/no-raw-clock)
 // or drop a promise (riker/no-raw-void).
 
+import type { Schedule } from "effect";
 import { errorMessage, logger } from "./log";
+import { stepper } from "./schedule";
 
 const log = logger("runner");
 
@@ -21,6 +23,13 @@ const log = logger("runner");
 export interface Runner {
   // fn every `ms`, the first run `ms` after the call.
   every(label: string, ms: number, fn: () => undefined): void;
+  // fn now, then again after each wait `schedule` gives, until it is done.
+  // A throw is logged and the schedule goes on.
+  repeat(
+    label: string,
+    schedule: Schedule.Schedule<unknown>,
+    fn: () => undefined,
+  ): void;
   // fn once after `ms`; the function returned cancels it.
   after(ms: number, fn: () => undefined): () => void;
   // Work nobody awaits (null: there was none to start). Its rejection is
@@ -52,20 +61,36 @@ export function plainRunner(): Runner {
     running.add(settled);
     return work;
   };
+  const after = (ms: number, fn: () => undefined) => {
+    const t = setTimeout(() => {
+      timeouts.delete(t);
+      fn();
+    }, ms);
+    timeouts.add(t);
+    return () => {
+      timeouts.delete(t);
+      clearTimeout(t);
+    };
+  };
   return {
     every(_label, ms, fn) {
       loops.push(setInterval(fn, ms));
     },
-    after(ms, fn) {
-      const t = setTimeout(() => {
-        timeouts.delete(t);
-        fn();
-      }, ms);
-      timeouts.add(t);
-      return () => {
-        timeouts.delete(t);
-        clearTimeout(t);
+    after,
+    repeat(label, schedule, fn) {
+      const step = stepper(schedule);
+      const run = (): undefined => {
+        try {
+          fn();
+        } catch (err) {
+          log.error(`${label} failed`, { error: errorMessage(err) });
+        }
+        const wait = step(Date.now());
+        if (wait !== null) {
+          after(wait, run);
+        }
       };
+      run();
     },
     spawn(label, work) {
       const started = work();

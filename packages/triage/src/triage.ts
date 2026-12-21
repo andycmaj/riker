@@ -10,7 +10,7 @@
 
 import { think } from "@riker/core/brain";
 import type { RikerConfig, EscalateRules, NoiseRule } from "@riker/core/config";
-import { logger } from "@riker/core/log";
+import type { Logger } from "@riker/core/log";
 import { DocName, forPrompt, head } from "@riker/core/docs";
 import { parsePrUrl } from "@riker/core/feedback";
 import {
@@ -259,6 +259,7 @@ export function pickProject(
 export function noiseReason(
   message: MessageRow,
   rules: readonly NoiseRule[],
+  log?: Logger,
 ): string | null {
   const meta = messageMeta(message);
   const githubReason = meta.channel === "github" ? meta.reason : null;
@@ -272,13 +273,13 @@ export function noiseReason(
     ) {
       continue;
     }
-    if (!matches(rule.author, message.author, rule)) {
+    if (!matches(rule.author, message.author, rule, log)) {
       continue;
     }
-    if (!matches(rule.title, message.title, rule)) {
+    if (!matches(rule.title, message.title, rule, log)) {
       continue;
     }
-    if (!matches(rule.body, message.body, rule)) {
+    if (!matches(rule.body, message.body, rule, log)) {
       continue;
     }
     return rule.reason;
@@ -292,6 +293,7 @@ function matches(
   pattern: string | undefined,
   text: string,
   rule: NoiseRule,
+  log: Logger | undefined,
 ): boolean {
   if (pattern === undefined) {
     return true;
@@ -299,7 +301,7 @@ function matches(
   try {
     return new RegExp(pattern, "i").test(text);
   } catch (error) {
-    logger("triage").warn("noise rule has a bad pattern", {
+    log?.warn("noise rule has a bad pattern", {
       reason: rule.reason,
       pattern,
       error: String(error),
@@ -368,6 +370,8 @@ export interface Inbound {
   // The message and the earlier ones whose text it carries (worker.ts).
   carries: readonly number[];
   config: TriageConfig;
+  // Where a rule says what went wrong; none says nothing.
+  log?: Logger;
   // The model's verdict. Asked on first call and only then, so a message a
   // gate claims costs nothing.
   judged: () => Promise<Judged>;
@@ -417,8 +421,8 @@ const greeting: TriageRule = {
 
 const noise: TriageRule = {
   name: "noise",
-  handle: ({ store, message, config }) => {
-    const reason = noiseReason(message, config.triage.noise);
+  handle: ({ store, message, config, log }) => {
+    const reason = noiseReason(message, config.triage.noise, log);
     return reason
       ? ok(fileFyi(store, message, reason))
       : pass("no noise filter matches");
@@ -803,6 +807,8 @@ export interface TriageDeps {
   // Earlier messages on the thread whose text the message carries
   // (worker.ts): they follow wherever it goes.
   batch?: readonly MessageRow[];
+  // The plugin's logger, from its layer; none logs nothing.
+  log?: Logger;
 }
 
 export async function triage(
@@ -842,7 +848,7 @@ export async function triage(
       followLead(store, other, message.id, outcome);
     }
   });
-  logger("triage").debug("routed", {
+  deps.log?.debug("routed", {
     message: message.id,
     rule,
     batch: batched.length,
@@ -942,7 +948,7 @@ function linkDmReplies(
 function inbound(
   store: Store,
   message: MessageRow,
-  deps: Pick<TriageDeps, "seams" | "config">,
+  deps: Pick<TriageDeps, "seams" | "config" | "log">,
   carried: readonly MessageRow[],
 ): Inbound & { asked(): Judged | null } {
   const { config } = deps;
@@ -971,7 +977,7 @@ function inbound(
     ).then(
       (answer): Judged => (settled = ok(answer)),
       (error: unknown): Judged => {
-        logger("triage").error("verdict failed", {
+        deps.log?.error("verdict failed", {
           message: message.id,
           err: error,
         });
@@ -988,6 +994,7 @@ function inbound(
     dm,
     carries: [...carried.map((m) => m.id), message.id],
     config,
+    log: deps.log,
     judged,
     asked: () => settled,
   };

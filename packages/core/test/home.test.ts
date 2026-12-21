@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { pluginOf } from "../src/plugins";
 import { type BrainCall } from "../src/brain";
 import { AgentPool } from "../src/agents";
 import { buildRail } from "../src/rail";
@@ -457,10 +458,9 @@ describe("what the plugins tell the Assistant", () => {
       config: testConfig(),
       offline: true,
       plugins: [
-        {
-          name: "chat",
+        pluginOf("chat", {
           assistant: () => ["## Chat", "- Look things up with chat-cli."],
-        },
+        }),
       ],
     });
     await engine.pool.request(home.id, "the owner typed", "owner");

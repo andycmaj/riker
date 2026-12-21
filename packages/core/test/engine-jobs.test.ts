@@ -13,7 +13,7 @@ import { Job, plainJobs } from "../src/jobs";
 import { resetLog } from "../src/log";
 import { MuxFailed } from "../src/mux";
 import { paths } from "../src/paths";
-import type { RikerPlugin, Triage } from "../src/plugins";
+import { type RikerPlugin, type Triage, pluginOf } from "../src/plugins";
 import { plainRunner } from "../src/runner";
 import type { Store } from "../src/store";
 import { frozenClock } from "./support/clock";
@@ -127,7 +127,7 @@ describe("a door job on a plain engine", () => {
 // Triage that throws what the test says.
 function triageThrowing(err: unknown): RikerPlugin {
   const triage: Pick<Triage, "next"> = { next: () => Promise.reject(err) };
-  return { name: "throws", triage: triage as Triage };
+  return pluginOf("throws", { triage: triage as Triage });
 }
 
 describe("the engine's door jobs on its layer", () => {

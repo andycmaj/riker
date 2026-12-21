@@ -317,6 +317,36 @@ test("the footer folds each group into its prefix", () => {
   expect(project.has("x")).toBe(false);
 });
 
+test("a project's Canvas footer lists only the prefixes that act on it", () => {
+  const project: HelpCtx = {
+    ...base(),
+    item: "project",
+    inProject: true,
+  };
+  const keys = shown(["canvas", "app"], project);
+  // A task's tabs and o,o's link picker find nothing on a project.
+  for (const k of ["g,b", "g,n", "g,u", "o,o"]) {
+    expect(keys.has(k)).toBe(false);
+  }
+  const f = footer(["canvas", "app"], project);
+  expect(f.get("p")).toBe("project");
+  expect(f.get("xa")).toBe("archive");
+  expect(f.get("oj")).toBe("read journal");
+  expect(f.get("t")).toBe("task");
+  for (const prefix of ["o", "a", "d", "y", "f", "l"]) {
+    expect(f.has(prefix)).toBe(false);
+  }
+  // Each prefix shown has a key under it that acts on a project.
+  const prefixes = [...f.keys()].filter((k) => k in KEY_GROUPS);
+  for (const prefix of prefixes) {
+    expect([...keys.keys()].some((k) => k.startsWith(`${prefix},`))).toBe(true);
+  }
+  // The task's own keys are still there on a work task.
+  const work = shown(["canvas", "app"], { ...base(), item: "task" });
+  expect(work.get("g,b")).toBe(Commands.CANVAS_TAB_1);
+  expect(work.get("o,o")).toBe(Commands.OPEN_URL);
+});
+
 test("a row's keys follow what it is", () => {
   const rail = (ctx: HelpCtx) => shown(["rail", "app"], ctx);
   const task: HelpCtx = { ...base(), item: "task", kind: "task" };

@@ -1150,7 +1150,8 @@ function ChatInput(props: {
 
 // A project's Canvas is its manager's conversation (or, with a plan, its
 // Plan tab), under this header: the project's name, counts and standing,
-// never its task list (the rail folds that open).
+// never its task list (the rail folds that open). Its keys are the
+// footer's, which lists only what acts on a project.
 function ProjectView(props: {
   item: Extract<RailItem, { type: "project" }>;
   width: number;
@@ -1158,7 +1159,6 @@ function ProjectView(props: {
   compact: boolean;
 }) {
   const theme = useTheme();
-  const key = useKeyFor();
   const riker = useRiker();
   const p = () => riker.project(props.item.project.id) ?? props.item.project;
   const plan = createMemo(() => {
@@ -1212,18 +1212,6 @@ function ProjectView(props: {
           </box>
         )}
       </Show>
-      <KeyHints
-        hints={[
-          [key(Commands.PROJECT_TALK), "talk to its manager"],
-          [key(Commands.PLAN_TAB), "plan"],
-          [key(Commands.JUMP), "tmux"],
-          [key(Commands.PROJECT_ARCHIVE), "archive"],
-          [key(Commands.JOURNAL_READ), "journal"],
-          [key(Commands.JOURNAL_SWITCH), "journal on/off"],
-          [key(Commands.AUTO_START), "auto-start on/off"],
-          [key(Commands.INFO), "info"],
-        ]}
-      />
     </box>
   );
 }

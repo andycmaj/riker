@@ -15,8 +15,8 @@ is a `Schedule`. The GitHub gate's backoffs and triage's retries are
 
 ## Checks
 
-- `bun run check` (type check, lint, `bun test`): passed. 2359 pass,
-  0 fail, 9 skip, in 237 files.
+- `bun run check` (type check, lint, `bun test`): passed. 2343 pass,
+  0 fail, 9 skip, in 236 files.
 - The gate and triage worker tests that existed before pass unchanged.
   They pin the waits that the old formulas gave: 240 s, 480 s, the cap,
   half the step at zero jitter, and 1, 4 and 16 minutes. The Schedules

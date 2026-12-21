@@ -958,8 +958,14 @@ to use" and "Gotchas"; read them, not your memory of v3.
   that only reads or writes rows stays plain, and so do `runAction`'s
   `done`, `actionsSettled` and the attached terminal's `viewer` and
   `vimFocused`. A driver's `start`, `stop`, `close` and `deliver` are
-  Effects too. Where a body still awaits plain Promise code (projects.ts,
-  a door), the desk's `promise(...)` wraps it. Test the same way:
+  Effects too. Each names the doors whose failures it passes on, in its
+  type (`Effect<CloseResult, MuxError>`, a start's `StartError`), so a
+  caller handles them with `catchTag`. Where a body still awaits plain
+  Promise code (projects.ts, a door), the desk's
+  `reach(Door.mux, ...)(work)` wraps it (`core/doors.ts` `through`): a
+  rejection that is a named door's tagged error fails the Effect with
+  it, anything else is a defect. A door left out is quieter, not wrong.
+  Test the same way:
   `await desk.run(desk.close(id))`, never `await desk.close(id)`, which
   only builds it.
 - **The pool's turns are a `FiberMap` keyed by task** (`core/agents.ts`,
@@ -975,9 +981,9 @@ to use" and "Gotchas"; read them, not your memory of v3.
   async context through awaits and in the fiber's context through an
   Effect. Effect's scheduler runs many fibers from one callback, so a
   fiber never reads the async context: `desk.run` carries the move into
-  the fiber (`undos.carry`), the desk's `promise(...)` carries it back
-  out (`undos.within`), and `undos.trackEffect` records an Effect as one
-  move.
+  the fiber (`undos.carry`), the desk's `reach(...)` carries it back
+  out (`undos.within`), and `undos.trackEffect` records an Effect as
+  one move.
 - **What the engine does not await goes through its `Runner`**
   (`core/runner.ts`): `every(label, ms, fn)` for a loop, `repeat(label,
   schedule, fn)` for one on a `Schedule`, `after(ms, fn)`

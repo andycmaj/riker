@@ -7,6 +7,9 @@
 // it runs, and the desk hands it to whoever runs it.
 
 import { Effect } from "effect";
+import { Door, through } from "./doors";
+import type { MuxError } from "./mux";
+import type { ProcError } from "./proc";
 import type { Store } from "./store";
 import { SELF } from "./brand";
 import type { AgentPool, CodingLaunch } from "./agents";
@@ -60,15 +63,22 @@ export type StartResult =
 
 export type CloseResult = projects.CloseResult;
 
+// A coding start fails as tmux, wt or git does (the mux), or as the git
+// that brings a review's worktree to its PR's head does (a process).
+export type StartError = MuxError | ProcError;
+
 export interface AgentDriver {
-  start(task: TaskRow, opts?: StartOptions): Effect.Effect<StartResult>;
+  start(
+    task: TaskRow,
+    opts?: StartOptions,
+  ): Effect.Effect<StartResult, StartError>;
   // The owner's Stop: whatever is running ends, and Start resumes it.
-  stop(task: TaskRow): Effect.Effect<void>;
+  stop(task: TaskRow): Effect.Effect<void, MuxError>;
   // After the task is closed: its processes and their leavings go.
-  close(task: TaskRow): Effect.Effect<CloseResult>;
+  close(task: TaskRow): Effect.Effect<CloseResult, MuxError>;
   // Hands the task's pending owner lines to the agent. True when it has
   // them now; false when they wait for the next start.
-  deliver(task: TaskRow): Effect.Effect<boolean>;
+  deliver(task: TaskRow): Effect.Effect<boolean, MuxError>;
   // Something arrived on the thread: Riker runs the agent by itself, within
   // the pool's limit. A coding agent reads its thread when it asks to.
   wake(task: TaskRow, reason: string): void;
@@ -212,14 +222,17 @@ export class TmuxDriver implements AgentDriver {
     return this.options.config.get();
   }
 
-  start(task: TaskRow, opts: StartOptions = {}): Effect.Effect<StartResult> {
+  start(
+    task: TaskRow,
+    opts: StartOptions = {},
+  ): Effect.Effect<StartResult, StartError> {
     return Effect.suspend(() => this.startNow(task, opts));
   }
 
   private startNow(
     task: TaskRow,
     opts: StartOptions,
-  ): Effect.Effect<StartResult> {
+  ): Effect.Effect<StartResult, StartError> {
     const config = this.config();
     const resume = this.resumes(task);
     const noWorktree = opts.noWorktree || Boolean(this.options.noWorktrees);
@@ -242,7 +255,7 @@ export class TmuxDriver implements AgentDriver {
       );
       if (problem) {
         const repo = task.repo;
-        return Effect.promise(() =>
+        return through(Door.mux)(() =>
           pathNeed(this.options.seams, config, repo, problem),
         ).pipe(Effect.map((need): StartResult => ({ type: "needs", need })));
       }
@@ -336,8 +349,11 @@ export class TmuxDriver implements AgentDriver {
     opts: StartOptions,
     noWorktree: boolean,
     resume: string | undefined,
-  ): Effect.Effect<StartResult> {
-    return Effect.promise(() => this.launchNow(task, opts, noWorktree, resume));
+  ): Effect.Effect<StartResult, StartError> {
+    return through(
+      Door.mux,
+      Door.proc,
+    )(() => this.launchNow(task, opts, noWorktree, resume));
   }
 
   private async launchNow(
@@ -384,7 +400,7 @@ export class TmuxDriver implements AgentDriver {
   }
 
   // A start still waiting its turn is taken back, as a chat's is.
-  stop(task: TaskRow): Effect.Effect<void> {
+  stop(task: TaskRow): Effect.Effect<void, MuxError> {
     return Effect.suspend(() =>
       this.pool.isWaiting(task.id)
         ? this.pool
@@ -397,7 +413,7 @@ export class TmuxDriver implements AgentDriver {
         : Effect.void,
     ).pipe(
       Effect.andThen(
-        Effect.promise(() =>
+        through(Door.mux)(() =>
           projects.stopTask(this.store, this.options.seams, task.id),
         ),
       ),
@@ -405,12 +421,12 @@ export class TmuxDriver implements AgentDriver {
     );
   }
 
-  close(task: TaskRow): Effect.Effect<CloseResult> {
+  close(task: TaskRow): Effect.Effect<CloseResult, MuxError> {
     return this.pool
       .stop(task.id)
       .pipe(
         Effect.andThen(
-          Effect.promise(() =>
+          through(Door.mux)(() =>
             projects.closeTask(
               this.store,
               this.options.seams,
@@ -423,8 +439,8 @@ export class TmuxDriver implements AgentDriver {
   }
 
   // Claimed before sending, so two lines typed at once are sent once.
-  deliver(task: TaskRow): Effect.Effect<boolean> {
-    return Effect.promise(() => this.deliverNow(task));
+  deliver(task: TaskRow): Effect.Effect<boolean, MuxError> {
+    return through(Door.mux)(() => this.deliverNow(task));
   }
 
   private async deliverNow(task: TaskRow): Promise<boolean> {

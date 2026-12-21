@@ -5,6 +5,10 @@
 // engine does, and owns a desk.
 
 import { Effect } from "effect";
+import type { BrainError } from "./brain";
+import { Door, through } from "./doors";
+import type { MuxError } from "./mux";
+import type { ProcError } from "./proc";
 import { DocName, readDoc, writeDoc } from "./docs";
 import {
   acceptProposals,
@@ -19,6 +23,7 @@ import {
   inTmux,
   type CloseResult,
   type Drivers,
+  type StartError,
   type StartOptions,
   type StartResult,
 } from "./driver";
@@ -246,10 +251,12 @@ export class Desk {
     this.runner.fork(label, this.undos.carry(effect));
   }
 
-  // Promise code as an Effect, run as the fiber's move. A rejection is a
-  // defect, which `run` rejects with as it was thrown.
-  private promise<T>(work: () => Promise<T>): Effect.Effect<T> {
-    return Effect.promise(() => this.undos.within(work));
+  // Promise code as an Effect, run as the fiber's move. It fails with the
+  // tagged error of a door it names (core/doors.ts); any other rejection
+  // is a defect. `run` rejects with either as it was thrown.
+  private reach<const D extends readonly Door[]>(...doors: D) {
+    return <T>(work: () => Promise<T>) =>
+      through(...doors)(() => this.undos.within(work));
   }
 
   get store(): Store {
@@ -284,8 +291,8 @@ export class Desk {
   // ctrl+z: this session's moves, newest first (core/undo.ts).
   readonly undos = new UndoStack();
 
-  undo(): Effect.Effect<UndoResult> {
-    return this.promise(async () => {
+  undo(): Effect.Effect<UndoResult, MuxError> {
+    return this.reach(Door.mux)(async () => {
       const entry = this.undos.pop();
       if (!entry) {
         return { ok: false, text: "Nothing to undo" };
@@ -604,7 +611,11 @@ export class Desk {
   // not running hears it at its next start. True when the agent has it now.
   // `author` says where the line came from: a plugin's remote says
   // heardVia(place).
-  say(taskId: number, text: string, author = "you"): Effect.Effect<boolean> {
+  say(
+    taskId: number,
+    text: string,
+    author = "you",
+  ): Effect.Effect<boolean, MuxError> {
     return Effect.suspend(() => this.sayNow(taskId, text, author));
   }
 
@@ -612,7 +623,7 @@ export class Desk {
     taskId: number,
     text: string,
     author: string,
-  ): Effect.Effect<boolean> {
+  ): Effect.Effect<boolean, MuxError> {
     const task = this.store.getTask(taskId);
     if (!task || !text.trim()) {
       return Effect.succeed(false);
@@ -643,14 +654,14 @@ export class Desk {
   startAgent(
     taskId: number,
     opts: StartOptions = {},
-  ): Effect.Effect<StartResult> {
+  ): Effect.Effect<StartResult, StartError> {
     return Effect.suspend(() => this.startNow(taskId, opts));
   }
 
   private startNow(
     taskId: number,
     opts: StartOptions,
-  ): Effect.Effect<StartResult> {
+  ): Effect.Effect<StartResult, StartError> {
     const task = this.store.getTask(taskId);
     if (!task) {
       return Effect.succeed({ type: "failed", error: `no task ${taskId}` });
@@ -724,17 +735,17 @@ export class Desk {
   // seconds (a worktree, a window, claude's launch) with nothing to show
   // yet; a second one in that gap would launch another agent, so it
   // answers `starting` until the first answers, whatever it answers.
-  private startOnce(
+  private startOnce<E>(
     taskId: number,
-    run: Effect.Effect<StartResult>,
-  ): Effect.Effect<StartResult> {
+    run: Effect.Effect<StartResult, E>,
+  ): Effect.Effect<StartResult, E> {
     return Effect.suspend(() => this.startHeld(taskId, run));
   }
 
-  private startHeld(
+  private startHeld<E>(
     taskId: number,
-    run: Effect.Effect<StartResult>,
-  ): Effect.Effect<StartResult> {
+    run: Effect.Effect<StartResult, E>,
+  ): Effect.Effect<StartResult, E> {
     if (this.starting.has(taskId)) {
       return Effect.succeed({ type: "starting" });
     }
@@ -789,7 +800,7 @@ export class Desk {
   }
 
   // The owner's Stop: stopped, and Start resumes it.
-  stopAgent(taskId: number): Effect.Effect<void> {
+  stopAgent(taskId: number): Effect.Effect<void, MuxError> {
     return Effect.suspend(() => {
       const task = this.store.getTask(taskId);
       return task
@@ -803,8 +814,8 @@ export class Desk {
   }
 
   // What is not merged yet, for the owner's yes before done.
-  unmergedWork(taskId: number): Effect.Effect<NotMerged | null> {
-    return this.promise(async () => {
+  unmergedWork(taskId: number): Effect.Effect<NotMerged | null, MuxError> {
+    return this.reach(Door.mux)(async () => {
       const task = this.store.getTask(taskId);
       return task
         ? unmergedWork(this.store, this.options.seams, this.config(), task)
@@ -815,11 +826,11 @@ export class Desk {
   // Mark done: the task closes first, then its agent's leavings go (a
   // coding task's window and worktree). Undone, it is open again; a project
   // it archived is not brought back, so that one cannot be undone.
-  close(taskId: number): Effect.Effect<CloseResult> {
+  close(taskId: number): Effect.Effect<CloseResult, MuxError> {
     return Effect.suspend(() => this.closeNow(taskId));
   }
 
-  private closeNow(taskId: number): Effect.Effect<CloseResult> {
+  private closeNow(taskId: number): Effect.Effect<CloseResult, MuxError> {
     const task = this.store.getTask(taskId);
     if (!task) {
       return Effect.succeed({ warnings: [], archived: false });
@@ -896,9 +907,10 @@ export class Desk {
         title: string;
         turnId?: number;
         done: Promise<ActionResult>;
-      }
+      },
+    MuxError
   > {
-    return this.promise(async () => {
+    return this.reach(Door.mux)(async () => {
       const entry = beginRun(taskId, name);
       if (!entry) {
         return { type: "failed", error: `${name} is already running here` };
@@ -996,9 +1008,10 @@ export class Desk {
   ): Effect.Effect<
     | { type: "ready" }
     | { type: "needs"; need: PathNeed }
-    | { type: "failed"; error: string }
+    | { type: "failed"; error: string },
+    MuxError
   > {
-    return this.promise(async () => {
+    return this.reach(Door.mux)(async () => {
       const task = this.store.getTask(taskId);
       if (!task) {
         return { type: "failed", error: `no task ${taskRef(taskId)}` };
@@ -1052,8 +1065,13 @@ export class Desk {
     return !!task && reviewedPr(this.store, task) !== null;
   }
 
-  guideReview(taskId: number): Effect.Effect<ActionResult | { error: string }> {
-    return this.promise(async () => {
+  guideReview(
+    taskId: number,
+  ): Effect.Effect<ActionResult | { error: string }, MuxError | ProcError> {
+    return this.reach(
+      Door.mux,
+      Door.proc,
+    )(async () => {
       const task = this.store.getTask(taskId);
       if (!task) {
         return { error: `no task ${taskRef(taskId)}` };
@@ -1101,8 +1119,14 @@ export class Desk {
     taskId: number,
     posts: "github" | undefined,
     output: string,
-  ): Effect.Effect<{ text: string; failed?: boolean } | null> {
-    return this.promise(async () => {
+  ): Effect.Effect<
+    { text: string; failed?: boolean } | null,
+    MuxError | ProcError
+  > {
+    return this.reach(
+      Door.mux,
+      Door.proc,
+    )(async () => {
       const task = this.store.getTask(taskId);
       if (!task) {
         return null;
@@ -1221,8 +1245,11 @@ export class Desk {
   agentReviewClosed(
     taskId: number,
     output: string,
-  ): Effect.Effect<{ text: string; failed?: boolean }> {
-    return this.promise(async () => {
+  ): Effect.Effect<{ text: string; failed?: boolean }, MuxError | ProcError> {
+    return this.reach(
+      Door.mux,
+      Door.proc,
+    )(async () => {
       const ref = taskRef(taskId);
       const task = this.store.getTask(taskId);
       if (task && selfReviewedPr(this.store, task)) {
@@ -1391,8 +1418,8 @@ export class Desk {
   }
 
   // One line into the agent's window pointing it at its feedback.
-  nudge(taskId: number): Effect.Effect<boolean> {
-    return this.promise(async () => {
+  nudge(taskId: number): Effect.Effect<boolean, MuxError> {
+    return this.reach(Door.mux)(async () => {
       return projects.nudge(
         this.options.seams,
         taskId,
@@ -1404,7 +1431,7 @@ export class Desk {
   // ── projects ──────────────────────────────────────────────────────────
 
   createProject(name: string, repo?: string | null) {
-    return this.promise(async () => {
+    return this.reach(Door.mux)(async () => {
       return this.cannotAsync(`project_new ${name}`, "it made a project", () =>
         projects.createProject(this.store, this.options.seams, this.config(), {
           name,
@@ -1415,13 +1442,13 @@ export class Desk {
   }
 
   adoptableSessions() {
-    return this.promise(async () => {
+    return this.reach(Door.mux)(async () => {
       return projects.adoptableSessions(this.options.seams);
     });
   }
 
   adoptSession(sessionId: string) {
-    return this.promise(async () => {
+    return this.reach(Door.mux)(async () => {
       return this.cannotAsync("adopt", "it adopted a tmux session", () =>
         projects.adoptSession(this.store, this.options.seams, sessionId),
       );
@@ -1431,7 +1458,7 @@ export class Desk {
   // A project's new name: its tmux session and journal folder follow, and
   // the agents running in it keep running.
   renameProject(projectId: number, name: string) {
-    return this.promise(async () => {
+    return this.reach(Door.mux)(async () => {
       const before = this.store.getProject(projectId);
       return this.cannotAsync(
         `project_rename ${before?.name ?? projectId}`,
@@ -1453,7 +1480,7 @@ export class Desk {
   }
 
   archiveProject(projectId: number) {
-    return this.promise(async () => {
+    return this.reach(Door.mux)(async () => {
       const name = this.store.getProject(projectId)?.name ?? String(projectId);
       return this.cannotAsync(
         `project_archive ${name}`,
@@ -1465,15 +1492,24 @@ export class Desk {
   }
 
   // Claudes started outside Riker, and making one a task in a project.
-  strays(): Effect.Effect<Stray[]> {
-    return this.promise(async () => {
+  strays(): Effect.Effect<Stray[], MuxError | ProcError> {
+    return this.reach(
+      Door.mux,
+      Door.proc,
+    )(async () => {
       // The fixture day never reads your real claudes.
       return this.offline ? [] : findStrays(this.store, this.options.seams);
     });
   }
 
-  adoptStray(stray: Stray, projectId: number): Effect.Effect<TaskRow> {
-    return this.promise(async () => {
+  adoptStray(
+    stray: Stray,
+    projectId: number,
+  ): Effect.Effect<TaskRow, MuxError | ProcError> {
+    return this.reach(
+      Door.mux,
+      Door.proc,
+    )(async () => {
       const project = this.store.getProject(projectId);
       if (!project) {
         throw new Error(`no project ${projectId}`);
@@ -1499,8 +1535,11 @@ export class Desk {
   }
 
   // A new # heading renames the project, after the rest is written.
-  editProject(projectId: number, text: string): Effect.Effect<string> {
-    return this.promise(async () => {
+  editProject(
+    projectId: number,
+    text: string,
+  ): Effect.Effect<string, MuxError> {
+    return this.reach(Door.mux)(async () => {
       const had = this.store.getProject(projectId)?.name ?? null;
       const said = applyProjectDoc(
         this.store,
@@ -1531,7 +1570,7 @@ export class Desk {
   // ── repos and their checkouts ─────────────────────────────────────────
 
   repoReport(fresh = false) {
-    return this.promise(async () => {
+    return this.reach(Door.mux)(async () => {
       return repos.repoReport(
         this.store,
         this.options.seams,
@@ -1557,7 +1596,7 @@ export class Desk {
   }
 
   cloneRepo(repo: string, dest?: string) {
-    return this.promise(async () => {
+    return this.reach(Door.mux)(async () => {
       return repos.cloneRepo(
         this.store,
         this.options.seams,
@@ -1584,8 +1623,8 @@ export class Desk {
   // such work goes. A running agent's window moves with it; a task that
   // never started has no window to move or session to wake. Undone, it goes
   // back, unless the move archived the project it left.
-  moveTask(taskId: number, projectId: number): Effect.Effect<void> {
-    return this.promise(async () => {
+  moveTask(taskId: number, projectId: number): Effect.Effect<void, MuxError> {
+    return this.reach(Door.mux)(async () => {
       const task = this.store.getTask(taskId);
       if (!task) {
         return;
@@ -1771,8 +1810,8 @@ export class Desk {
     projectId: number,
     text: string,
     author = "you",
-  ): Effect.Effect<boolean> {
-    return this.promise(async () => {
+  ): Effect.Effect<boolean, MuxError> {
+    return this.reach(Door.mux)(async () => {
       if (!text.trim() || !this.store.getProject(projectId)) {
         return false;
       }
@@ -2034,7 +2073,7 @@ export class Desk {
   }
 
   jumpToProject(projectId: number) {
-    return this.promise(async () => {
+    return this.reach(Door.mux)(async () => {
       return projects.jumpToProject(
         this.store,
         this.options.seams,
@@ -2046,7 +2085,7 @@ export class Desk {
 
   // Your own tmux client, moved to the task's window.
   jumpToTask(taskId: number) {
-    return this.promise(async () => {
+    return this.reach(Door.mux)(async () => {
       return projects.jump(this.options.seams, taskId);
     });
   }
@@ -2064,7 +2103,7 @@ export class Desk {
   // ── drafts ────────────────────────────────────────────────────────────
 
   send(taskId: number): Effect.Effect<string> {
-    return this.promise(async () => {
+    return this.reach()(async () => {
       return this.cannotAsync(
         `send ${taskRef(taskId)}`,
         "it sent the draft",
@@ -2203,8 +2242,8 @@ export class Desk {
   // way ctrl+z takes it back. Nothing is learned from it: what an ignore
   // teaches is the owner's to say, and learning from every x would put
   // lines in LEARNED.md from tasks triage never saw.
-  ignore(taskId: number, why = ""): Effect.Effect<void> {
-    return this.promise(async () => {
+  ignore(taskId: number, why = ""): Effect.Effect<void, MuxError> {
+    return this.reach(Door.mux)(async () => {
       const task = this.store.getTask(taskId);
       if (!task) {
         return;
@@ -2387,8 +2426,8 @@ export class Desk {
   }
 
   // What the Plan tab says of auto-start: its line and each step's why.
-  autoView(projectId: number): Effect.Effect<AutoView | null> {
-    return this.promise(async () => {
+  autoView(projectId: number): Effect.Effect<AutoView | null, MuxError> {
+    return this.reach(Door.mux)(async () => {
       const project = this.store.getProject(projectId);
       if (!project?.auto_start) {
         return null;
@@ -2753,8 +2792,8 @@ export class Desk {
   // pass could make a duplicate, and "ignore" is the way back. It is
   // claimed like the worker claims, so the two never triage it at once; a
   // failure here is the owner's to see, so it is not retried for them.
-  retriage(messageId: number): Effect.Effect<RetriageResult> {
-    return this.promise(async () => {
+  retriage(messageId: number): Effect.Effect<RetriageResult, BrainError> {
+    return this.reach(Door.brain)(async () => {
       const message = this.store.getMessage(messageId);
       if (!message) {
         return { ok: false, why: "no such message" };
@@ -2935,8 +2974,14 @@ export class Desk {
 
   // Your notes on a proposal (from revdiff, or typed on the task) go back to
   // be redrafted.
-  redraftDocs(taskId: number, notes: string): Effect.Effect<string> {
-    return this.promise(async () => {
+  redraftDocs(
+    taskId: number,
+    notes: string,
+  ): Effect.Effect<string, BrainError | ProcError> {
+    return this.reach(
+      Door.brain,
+      Door.proc,
+    )(async () => {
       return redraftProposals(
         this.store,
         this.options.seams,

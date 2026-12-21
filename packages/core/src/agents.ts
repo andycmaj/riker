@@ -407,7 +407,7 @@ interface Waiting {
   taskId: number;
   reason: string;
   // A coding start, run as is when its turn comes; a chat turn has none.
-  start?: Effect.Effect<unknown>;
+  start?: Effect.Effect<unknown, unknown>;
 }
 
 // Each task's turn is a fiber in one FiberMap, keyed by its task: Stop
@@ -525,7 +525,10 @@ export class AgentPool {
 
   // The owner's coding Start: it runs now while there is room, else waits
   // its turn and runs when one frees. Null when it waits.
-  claim<T>(taskId: number, start: Effect.Effect<T>): Effect.Effect<T | null> {
+  claim<T, E>(
+    taskId: number,
+    start: Effect.Effect<T, E>,
+  ): Effect.Effect<T | null, E> {
     return Effect.suspend(() => {
       if (this.isWaiting(taskId)) {
         return Effect.succeed(null);
@@ -538,7 +541,10 @@ export class AgentPool {
     });
   }
 
-  private launch<T>(taskId: number, start: Effect.Effect<T>): Effect.Effect<T> {
+  private launch<T, E>(
+    taskId: number,
+    start: Effect.Effect<T, E>,
+  ): Effect.Effect<T, E> {
     return Effect.sync(() => this.starting.add(taskId)).pipe(
       Effect.andThen(start),
       Effect.ensuring(

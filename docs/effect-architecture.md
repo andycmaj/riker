@@ -227,10 +227,11 @@ shippable, and each stage ends with `bun test`, lint and typecheck green.
    engine's scope closes them. Undo's move (who asks) rode in Node's
    async context, which a fiber cannot read, since Effect's scheduler
    runs many fibers from one callback: it now rides in the fiber's
-   context too (`undos.carry`, `within`, `trackEffect`). Bodies that
-   still await plain Promise code (projects.ts, the doors) are wrapped,
-   and their errors are defects: a desk method's failure is not yet in
-   its type.
+   context too (`undos.carry`, `within`, `trackEffect`). Each desk and
+   driver Effect names the doors whose failures it passes on
+   (`core/doors.ts`): `MuxError`, `ProcError`, `BrainError` are in its
+   type and caught by tag; any other throw is a defect. Plugins' doors
+   (gh, Slack) are not core's to name, so a send's failure is a defect.
 
 Leave the store, read model, rail, plan, triage rules, TUI components and
 `riker-tools` as plain functions. Effect calls them.

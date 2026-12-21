@@ -1,6 +1,7 @@
 // A file a browser shows asks where it opens, terminal-browser here or the
-// system opener, while terminal-browser is on PATH; without it the opener
-// takes it at once. Pressed through the real keymap on the demo day.
+// system opener, while terminal-browser is on PATH and the terminal answers
+// the kitty graphics probe; otherwise the opener takes it at once. Pressed
+// through the real keymap on the demo day.
 
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -11,6 +12,7 @@ import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import { EdgeKind } from "@riker/core/edges";
 import * as store from "@riker/core/store";
+import { PROBE_ID } from "../src/terminal/graphics";
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -51,6 +53,30 @@ async function boot(file: string) {
   return { setup, settle, page, frame: () => setup.captureCharFrame() };
 }
 
+type Setup = Awaited<ReturnType<typeof boot>>["setup"];
+
+// The terminal on stdout: it answers the graphics probe on the renderer's
+// stdin, OK when it draws kitty graphics, and DA1 either way.
+function fakeTerminal(setup: Setup, kitty: boolean) {
+  const probes: string[] = [];
+  const realWrite = process.stdout.write.bind(process.stdout);
+  const write = spyOn(process.stdout, "write").mockImplementation(((
+    data: string | Uint8Array,
+    ...rest: unknown[]
+  ) => {
+    const text = typeof data === "string" ? data : Buffer.from(data).toString();
+    if (!text.includes(`_Gi=${PROBE_ID},a=q`)) {
+      return (realWrite as (...a: unknown[]) => boolean)(data, ...rest);
+    }
+    probes.push(text);
+    const reply =
+      (kitty ? `\x1b_Gi=${PROBE_ID};OK\x1b\\` : "") + "\x1b[?62;22c";
+    setTimeout(() => setup.renderer.stdin.emit("data", Buffer.from(reply)), 0);
+    return true;
+  }) as typeof process.stdout.write);
+  return { probes, restore: () => write.mockRestore() };
+}
+
 // A terminal-browser that is never run: only found on PATH.
 function fakeBrowserOnPath(dir: string) {
   const bin = join(dir, "terminal-browser");
@@ -78,8 +104,10 @@ function spyOpener() {
 
 test("with terminal-browser on PATH, a page asks where it opens", async () => {
   const opener = spyOpener();
+  let terminal: ReturnType<typeof fakeTerminal> | undefined;
   try {
     const { setup, settle, page, frame } = await boot("page.html");
+    terminal = fakeTerminal(setup, true);
     fakeBrowserOnPath(home!);
     setup.mockInput.pressKey("l");
     setup.mockInput.pressKey("1");
@@ -95,15 +123,19 @@ test("with terminal-browser on PATH, a page asks where it opens", async () => {
     await settle();
     expect(opener.opened).toEqual([page]);
     expect(frame()).not.toContain("Open page.html");
+    expect(terminal.probes).toHaveLength(1);
   } finally {
+    terminal?.restore();
     opener.restore();
   }
 });
 
 test("an image a browser shows asks too", async () => {
   const opener = spyOpener();
+  let terminal: ReturnType<typeof fakeTerminal> | undefined;
   try {
     const { setup, settle, frame } = await boot("shot.png");
+    terminal = fakeTerminal(setup, true);
     fakeBrowserOnPath(home!);
     setup.mockInput.pressKey("l");
     setup.mockInput.pressKey("1");
@@ -113,6 +145,26 @@ test("an image a browser shows asks too", async () => {
     await settle();
     expect(opener.opened).toEqual([]);
   } finally {
+    terminal?.restore();
+    opener.restore();
+  }
+});
+
+test("in a terminal without kitty graphics, the opener takes it at once", async () => {
+  const opener = spyOpener();
+  let terminal: ReturnType<typeof fakeTerminal> | undefined;
+  try {
+    const { setup, settle, page, frame } = await boot("page.html");
+    terminal = fakeTerminal(setup, false);
+    fakeBrowserOnPath(home!);
+    setup.mockInput.pressKey("l");
+    setup.mockInput.pressKey("1");
+    await settle();
+    expect(terminal.probes).toHaveLength(1);
+    expect(frame()).not.toContain("Open page.html");
+    expect(opener.opened).toEqual([page]);
+  } finally {
+    terminal?.restore();
     opener.restore();
   }
 });

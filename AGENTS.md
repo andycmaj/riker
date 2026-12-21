@@ -397,7 +397,9 @@ Tests live beside their package (`packages/<name>/test/`).
   address opens through the system opener; a file a browser shows
   (`opensInBrowser`: pages, most images, PDFs, web video) asks whether
   terminal-browser (`use-browser.tsx`) or the opener takes it, and goes
-  to the opener when terminal-browser is not on PATH; another image or
+  to the opener when terminal-browser is not on PATH or the terminal does
+  not answer the kitty graphics probe (`terminal/graphics.ts`, wrapped for
+  tmux, since opentui says no there); another image or
   recording (`opensInViewer`, a fixed list) opens through the opener, any
   other file in $EDITOR, nothing else opens. The Inbox, Wins and Docs tabs share one list
   (`components/expand-list.tsx`); a new list view uses it.

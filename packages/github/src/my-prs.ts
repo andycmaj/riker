@@ -4,8 +4,14 @@
 // review state; the list replaces the last one whole. Only what the lens
 // shows is asked: no reviews or threads (a task's PR read has those), so
 // the query stays a few points for 100 PRs.
+//
+// A PR from an open task's worktree branch that no open task has is linked
+// to that task here (`linkByBranch`): an agent that opened it and never
+// ran `riker-tools pr` still has it within a poll, since GitHub sends the
+// author no notification for it.
 
 import { upsertSubject } from "@riker/core/edges";
+import { linkPr } from "@riker/core/feedback";
 import { setMyOpenPrs, type MyPr } from "@riker/core/my-prs";
 import { prKey, prUrl } from "@riker/core/pr";
 import type { Store } from "@riker/core/store";
@@ -138,6 +144,9 @@ export async function refreshMyPrs(
         error: null,
       });
     }
+    for (const { pr } of got.prs) {
+      linkByBranch(store, pr);
+    }
     setMyOpenPrs(
       store,
       got.prs.map((p) => p.pr),
@@ -145,4 +154,14 @@ export async function refreshMyPrs(
     );
   });
   return got;
+}
+
+function linkByBranch(store: Store, pr: MyPr): void {
+  if (!pr.branch || store.openTaskWith(pr.key)) {
+    return;
+  }
+  const task = store.openTaskForBranch(pr.repo, pr.branch);
+  if (task) {
+    linkPr(store, task.id, pr.url, "github");
+  }
 }

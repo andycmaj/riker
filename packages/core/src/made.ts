@@ -52,6 +52,12 @@ const CONNECTOR_TOOLS = [
 
 export const MADE_TOOLS = `^(${[...FILE_TOOLS, ...CONNECTOR_TOOLS].join("|")})$`;
 
+// A PR an agent opens is the task's work, not a link: `gh pr create` prints
+// its URL, which the hook takes (`madePrs`). The hook fires only on that
+// command (Claude Code's `if`, in permission-rule form), so other Bash
+// calls start no process.
+export const PR_CREATE_IF = "Bash(gh pr create*)";
+
 const MADE = new RegExp(MADE_TOOLS);
 
 export function isMadeTool(tool: string): boolean {
@@ -463,6 +469,40 @@ function real(path: string): string {
       return path;
     }
   }
+}
+
+// ---- pull requests ----
+
+const PR_CREATE = /(^|[\s;&|(])gh\s+pr\s+create\b/;
+// gh prints the new PR's URL on a line of its own; one that exists already
+// is named at the end of its error.
+const PR_LINE =
+  /^\s*(https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+)\s*$/gm;
+const PR_EXISTS =
+  /already exists:?\s*(https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+)/g;
+
+// The PRs a `gh pr create` call opened (or found open for its branch),
+// read from its output. Any other call made none.
+export function madePrs(call: MadeCall): string[] {
+  const command = str(call.tool_input?.command);
+  if (call.tool_name !== "Bash" || !command || !PR_CREATE.test(command)) {
+    return [];
+  }
+  const res = call.tool_response;
+  const part = (key: string) =>
+    typeof res === "object" && res !== null
+      ? text((res as Record<string, unknown>)[key] ?? "")
+      : "";
+  const out = typeof res === "string" ? res : part("stdout");
+  const err = typeof res === "string" ? res : part("stderr");
+  const urls = new Set<string>();
+  for (const m of out.matchAll(PR_LINE)) {
+    urls.add(m[1]);
+  }
+  for (const m of err.matchAll(PR_EXISTS)) {
+    urls.add(m[1]);
+  }
+  return [...urls];
 }
 
 // ---- connectors ----

@@ -53,6 +53,7 @@ import {
   turnFinished,
 } from "./lifecycle";
 import { ARTIFACT_TOOLS, linkMadeArtifact } from "./hooks";
+import { PR_CREATE_IF } from "./made";
 import { AGENT_MOVES, OWN_TASK_MOVES } from "./moves";
 import { errorMessage, logger } from "./log";
 import { projectContext, subjectsBlock } from "./lookup";
@@ -972,7 +973,13 @@ export function hookSettings(): Record<string, unknown> {
     hooks: {
       UserPromptSubmit: hook("prompt"),
       PreToolUse: [{ matcher: "*", hooks: hook("tool")[0].hooks }],
-      PostToolUse: [{ matcher: ARTIFACT_TOOLS, hooks: hook("made")[0].hooks }],
+      PostToolUse: [
+        { matcher: ARTIFACT_TOOLS, hooks: hook("made")[0].hooks },
+        {
+          matcher: "Bash",
+          hooks: [{ ...hook("made")[0].hooks[0], if: PR_CREATE_IF }],
+        },
+      ],
       Notification: hook("notification"),
       Stop: hook("stop"),
       // /clear and /resume: the conversation the pane moved to.

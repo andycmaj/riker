@@ -22,6 +22,7 @@ export function linkPr(
   store: Store,
   taskId: number,
   url: string,
+  by = "agent",
 ): { key: string } | { heldBy: TaskRow } | null {
   const ref = parseSubject(url);
   const task = store.getTask(taskId);
@@ -29,7 +30,7 @@ export function linkPr(
     return null;
   }
   return store.batch(() => {
-    const refused = store.addEdge(taskId, EdgeKind.worksOn, url, "agent");
+    const refused = store.addEdge(taskId, EdgeKind.worksOn, url, by);
     if (refused) {
       return refused;
     }

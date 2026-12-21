@@ -37,11 +37,13 @@ import {
   foundDocuments,
   MADE_TOOLS,
   madeLink,
+  madePrs,
   type FoundOptions,
   type MadeLink,
   type MadeOptions,
 } from "./made";
 import { now } from "./db";
+import { linkPr } from "./feedback";
 import { paths } from "./paths";
 import { type Store, taskRef } from "./store";
 import { AgentState, SessionKind, TurnRole } from "./types";
@@ -354,6 +356,15 @@ export function linkMadeArtifact(
   payload: HookPayload,
   opts?: MadeOptions,
 ): boolean {
+  const prs = madePrs(payload);
+  if (prs.length) {
+    // One another open task holds stays with it, as `riker-tools pr` says.
+    const linked = prs.map((url) => {
+      const got = linkPr(store, taskId, url, "agent");
+      return !!got && "key" in got;
+    });
+    return linked.includes(true);
+  }
   const made = madeLink(payload, opts);
   return made ? linkMade(store, taskId, made) : false;
 }

@@ -1402,12 +1402,19 @@ export function useActions(dialogs: Dialogs) {
   }
 
   // A file a browser shows: terminal-browser here, full screen, or the
-  // system opener. Without terminal-browser there is nothing to pick.
+  // system opener. Without terminal-browser, or a terminal that draws kitty
+  // graphics, there is nothing to pick.
   function browse(path: string) {
-    if (!browser.available()) {
-      openWith(path);
-      return;
-    }
+    void browser.available().then((ok) => {
+      if (ok) {
+        pickBrowser(path);
+      } else {
+        openWith(path);
+      }
+    });
+  }
+
+  function pickBrowser(path: string) {
     const name = basename(path);
     const opener = openerArgv("…", desk.config().opener).slice(0, -1);
     dialogs.show(() => (

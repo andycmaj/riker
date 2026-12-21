@@ -1,5 +1,6 @@
 // A project's Canvas keeps its keys in the footer, not its header, and the
-// footer lists only what acts on a project: no task tabs, no o,o picker.
+// footer lists only what acts on a project: no task tabs, and its links
+// (the demo project has two) under o and l.
 
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -64,8 +65,9 @@ test("a project's Canvas shows its keys in the footer only", async () => {
   const footer = lines.findLast((l) => l.includes("? help")) ?? "";
   expect(footer).toContain("p project");
   expect(footer).toContain("xa archive");
-  expect(footer).toContain("oj read journal");
-  expect(footer).not.toContain("o open");
+  // o holds o,o for its links and o,j for its journal.
+  expect(footer).toContain("o open");
+  expect(footer).toContain("l links");
   expect(footer).not.toContain("a agent");
 
   // The g group has no task tabs on a project.

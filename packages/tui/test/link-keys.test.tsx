@@ -227,3 +227,85 @@ test("l and a digit open that link through the opener", async () => {
     spawn.mockRestore();
   }
 });
+
+// Presses j until which-key's l names this project link first: the cursor
+// is then on a project's row.
+async function toProjectRow(
+  setup: Awaited<ReturnType<typeof boot>>["setup"],
+  settle: Awaited<ReturnType<typeof boot>>["settle"],
+  frame: () => string,
+  title: string,
+) {
+  for (let i = 0; i < 12; i++) {
+    setup.mockInput.pressKey("j");
+    await settle();
+    setup.mockInput.pressKey("l");
+    await settle(450);
+    const shown = popup(frame()).join("\n");
+    setup.mockInput.pressKey("escape");
+    await settle();
+    if (shown.includes(`1  ${title}`)) {
+      return;
+    }
+  }
+  throw new Error(`no project row with the link ${title}`);
+}
+
+function spyOpener() {
+  const opened: string[] = [];
+  const realSpawn = Bun.spawn;
+  const openers = new Set(["open", "xdg-open", "wslview"]);
+  const spawn = spyOn(Bun, "spawn").mockImplementation(((
+    cmd: string[],
+    opts?: object,
+  ) => {
+    if (Array.isArray(cmd) && openers.has(cmd[0] ?? "")) {
+      opened.push(cmd.at(-1) ?? "");
+      return { unref() {} };
+    }
+    return realSpawn(cmd, opts);
+  }) as unknown as typeof Bun.spawn);
+  return { opened, restore: () => spawn.mockRestore() };
+}
+
+test("o,o on a project's row with one linked doc opens it", async () => {
+  const opener = spyOpener();
+  try {
+    const { setup, settle, frame } = await boot();
+    linkEverything({ task: ["Design doc"], project: ["Project roadmap"] });
+    await settle();
+    await toProjectRow(setup, settle, frame, "Project roadmap");
+    setup.mockInput.pressKey("o");
+    setup.mockInput.pressKey("o");
+    await settle();
+    expect(opener.opened).toHaveLength(1);
+    expect(opener.opened[0]).toMatch(/^https:\/\/example\.com\/p\d+\/0$/);
+    expect(frame()).not.toContain("No link on this one");
+  } finally {
+    opener.restore();
+  }
+});
+
+test("o,o on a project's row with several links offers them", async () => {
+  const opener = spyOpener();
+  try {
+    const { setup, settle, frame } = await boot();
+    linkEverything({ task: ["Design doc"], project: ["Roadmap", "Journal"] });
+    await settle();
+    await toProjectRow(setup, settle, frame, "Roadmap");
+    setup.mockInput.pressKey("o");
+    setup.mockInput.pressKey("o");
+    await settle();
+    const shown = frame();
+    expect(shown).toContain("Roadmap");
+    expect(shown).toContain("Journal");
+    expect(shown).not.toContain("Design doc");
+    expect(opener.opened).toEqual([]);
+    setup.mockInput.pressEnter();
+    await settle();
+    expect(opener.opened).toHaveLength(1);
+    expect(opener.opened[0]).toMatch(/^https:\/\/example\.com\/p\d+\/0$/);
+  } finally {
+    opener.restore();
+  }
+});

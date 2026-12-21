@@ -530,9 +530,12 @@ const taskActions: BindingSpec<HelpCtx>[] = [
     key: "o,o",
     cmd: Commands.OPEN_URL,
     help: "open",
-    desc: "open the link, or pick: its PRs and threads, a URL on the task, a file the agent made",
-    // A project's links are l and a digit; o,o finds none on one.
-    relevant: (c) => c.item === "task" || c.item === "pr",
+    desc: "open the link, or pick: its PRs and threads, a link on the task or project, a file the agent made",
+    // A project has only its links to open.
+    relevant: (c) =>
+      c.item === "task" ||
+      c.item === "pr" ||
+      (c.item === "project" && linkCount(c) > 0),
   },
   {
     key: "o,f",

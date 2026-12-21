@@ -53,6 +53,8 @@ import {
   type Connector,
   type ConnectorContext,
   type ConnectorStatus,
+  type PluginParts,
+  pluginsNow,
   type RikerPlugin,
   type Triage,
   type TriageEffect,
@@ -93,6 +95,10 @@ export interface EngineOptions {
   onLearned?: (line: string) => void;
   // What other packages add (core/plugins.ts): triage, connections.
   plugins?: readonly RikerPlugin[];
+  // The plugins' parts, in their order, when the caller built their layers
+  // (engine-layer.ts, in its scope); else the engine builds them now and
+  // closes them at stop.
+  pluginParts?: readonly PluginParts[];
   // Runs the engine's loops, the desk's start hold and the work they fire,
   // and says what time it is (core/runner.ts). Plain timers unless engine-layer.ts
   // hands in fibers.
@@ -156,25 +162,39 @@ export class Engine {
   private readonly judge: Triage | null;
   readonly store: Store;
 
+  // Closes the plugins' layers this engine built itself.
+  private readonly closePlugins: () => void;
+
   constructor(private options: EngineOptions) {
     const { config } = options;
     this.runner = options.runner ?? plainRunner();
     this.jobs = options.jobs ?? plainJobs(this.runner);
-    const judges = (options.plugins ?? []).flatMap((p) =>
-      p.triage ? [p.triage] : [],
-    );
-    if (judges.length > 1) {
-      throw new Error("more than one plugin brings triage");
-    }
-    this.judge = judges[0] ?? null;
-    const plugins = options.plugins ?? [];
     const keys = new Set<string>(CORE_KEYS);
-    for (const section of plugins.flatMap((p) => p.config ?? [])) {
+    for (const section of (options.plugins ?? []).flatMap(
+      (p) => p.config ?? [],
+    )) {
       if (keys.has(section.key)) {
         throw new Error(`config key ${section.key} is taken`);
       }
       keys.add(section.key);
     }
+    let plugins = options.pluginParts;
+    if (plugins) {
+      this.closePlugins = () => {};
+    } else {
+      const built = pluginsNow(options.plugins ?? [], {
+        config,
+        store: options.store,
+        seams: options.seams,
+      });
+      plugins = built.parts;
+      this.closePlugins = () => built.close();
+    }
+    const judges = plugins.flatMap((p) => (p.triage ? [p.triage] : []));
+    if (judges.length > 1) {
+      throw new Error("more than one plugin brings triage");
+    }
+    this.judge = judges[0] ?? null;
     this.connectors = plugins.flatMap((p) => p.connectors ?? []);
     const names = new Set<string>(["advisor"]);
     for (const c of this.connectors) {
@@ -228,16 +248,12 @@ export class Engine {
 
   private connectorContext(c: Connector): ConnectorContext {
     return {
-      config: this.options.config,
-      seams: this.options.seams,
-      store: this.store,
       status: () => this.status[c.name] ?? off("not started"),
       setStatus: (next) => this.setStatus(c.name, next),
       ingest: (messages) => this.ingest(messages),
-      poll: (ms, work) => {
+      every: (schedule, work) => {
         const label = `${c.name}.poll`;
-        this.runner.spawn(label, work);
-        this.runner.every(label, ms, () => {
+        this.runner.repeat(label, schedule, () => {
           this.runner.spawn(label, work);
         });
       },
@@ -515,9 +531,7 @@ export class Engine {
     this.runner.stop();
     this.watching?.abort();
     this.watching = null;
-    for (const c of this.connectors) {
-      c.stop?.();
-    }
+    this.closePlugins();
     this.pool.stopAll();
   }
 

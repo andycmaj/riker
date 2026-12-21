@@ -21,7 +21,7 @@ import {
   takeForThread,
   type Pending,
 } from "./confirm";
-import { errorMessage, logger } from "@riker/core/log";
+import { errorMessage, type Logger } from "@riker/core/log";
 import { type Store, taskRef } from "@riker/core/store";
 import {
   AgentState,
@@ -32,8 +32,6 @@ import {
   type TaskRow,
   type TurnRow,
 } from "@riker/core/types";
-
-const log = logger("slack.remote");
 
 export interface RemoteMessage {
   ts: string;
@@ -131,7 +129,7 @@ interface RemoteState {
   about: Record<string, string>;
 }
 
-function loadState(store: Store): RemoteState {
+function loadState(store: Store, log?: Logger): RemoteState {
   try {
     const raw = store.kvGet(STATE_KEY);
     if (raw) {
@@ -148,7 +146,7 @@ function loadState(store: Store): RemoteState {
       };
     }
   } catch (err) {
-    log.warn("state unreadable, starting fresh", { err: errorMessage(err) });
+    log?.warn("state unreadable, starting fresh", { err: errorMessage(err) });
   }
   return { threads: {}, waiting: [], posted: [], outbox: [], about: {} };
 }
@@ -244,6 +242,8 @@ export interface RemoteDeps {
   link: RemoteLink;
   config: ConfigSource;
   store: Store;
+  // The plugin's logger, from its layer; none logs nothing.
+  log?: Logger;
   // The desk's say: the line goes to Home as the owner's.
   say: (taskId: number, text: string, author: string) => Promise<boolean>;
   // Runs Home's agent again: a line that came while it was mid-turn.
@@ -320,7 +320,7 @@ export class Remote {
     }
     this.busy = true;
     try {
-      const state = loadState(this.deps.store);
+      const state = loadState(this.deps.store, this.deps.log);
       // The first look starts now: an old "yes" never runs anything.
       if (!state.since) {
         state.since = nowSeconds();
@@ -379,7 +379,7 @@ export class Remote {
       const skip = skipReason(msg, read.me, posted);
       // Only the ts and why: message text never reaches the log.
       if (skip) {
-        log.debug("skipped", { ts: msg.ts, why: skip });
+        this.deps.log?.debug("skipped", { ts: msg.ts, why: skip });
         continue;
       }
       const threadTs =
@@ -408,7 +408,11 @@ export class Remote {
         });
       }
       heard++;
-      log.info("heard", { ts: msg.ts, thread: threadTs, turn: turn?.id });
+      this.deps.log?.info("heard", {
+        ts: msg.ts,
+        thread: threadTs,
+        turn: turn?.id,
+      });
     }
     for (const msg of fresh) {
       if (newer(msg.ts, state.since ?? "0")) {
@@ -462,7 +466,9 @@ export class Remote {
         threadTs: replyIn,
         text: `${REPLY_MARK} ${lines.join("\n")}`,
       });
-      log.info("confirmed", { moves: holds.map((h) => h.verb).join(",") });
+      this.deps.log?.info("confirmed", {
+        moves: holds.map((h) => h.verb).join(","),
+      });
       return true;
     }
     const says = holds.map((h) => h.says).join("; ");
@@ -587,7 +593,10 @@ export class Remote {
         state.threads[w.threadTs] = new Date().toISOString();
         done.add(key);
         answered++;
-        log.info("answered", { thread: w.threadTs, turn: turn?.id ?? null });
+        this.deps.log?.info("answered", {
+          thread: w.threadTs,
+          turn: turn?.id ?? null,
+        });
       }
       state.waiting = state.waiting.filter((x) => x !== w);
       saveState(this.deps.store, state);

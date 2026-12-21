@@ -1,8 +1,12 @@
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { Effect, Fiber } from "effect";
+import { Effect, Fiber, Schedule } from "effect";
 import { TestClock } from "effect/testing";
 import { Engine as EngineService } from "../src/engine-layer";
-import type { Connector, ConnectorContext } from "../src/plugins";
+import {
+  type Connector,
+  type ConnectorContext,
+  pluginOf,
+} from "../src/plugins";
 import type { Store } from "../src/store";
 import { frozenClock, TEST_NOW } from "./support/clock";
 import { engineTest, runEngine } from "./support/effect";
@@ -31,11 +35,14 @@ class HeldConnector implements Connector {
   ctx: ConnectorContext | null = null;
   polls = 0;
   answers: (() => void)[] = [];
+  constructor(
+    private schedule: Schedule.Schedule<unknown> = Schedule.spaced(1_000),
+  ) {}
   attach(ctx: ConnectorContext) {
     this.ctx = ctx;
   }
   start() {
-    this.ctx!.poll(1_000, () => {
+    this.ctx!.every(this.schedule, () => {
       this.polls++;
       return new Promise<void>((resolve) => this.answers.push(resolve));
     });
@@ -119,7 +126,9 @@ describe("a connector's poll", () => {
   test("runs at start and on its clock, as work idle waits for", () => {
     const c = new HeldConnector();
     return runEngine(
-      engineTest(store, fake, { plugins: [{ name: "p", connectors: [c] }] }),
+      engineTest(store, fake, {
+        plugins: [pluginOf("p", { connectors: [c] })],
+      }),
       Effect.gen(function* () {
         const { idle } = yield* EngineService;
         expect(c.polls).toBe(1);
@@ -139,11 +148,41 @@ describe("a connector's poll", () => {
     );
   });
 
+  test("follows its schedule on the layer's clock", () => {
+    const c = new HeldConnector(
+      Schedule.exponential("1 second").pipe(Schedule.upTo({ times: 3 })),
+    );
+    return runEngine(
+      engineTest(store, fake, {
+        plugins: [pluginOf("p", { connectors: [c] })],
+      }),
+      Effect.gen(function* () {
+        const at: number[] = [];
+        let seen = 0;
+        // Four runs (now, then 1, 2 and 4 s apart), then the schedule is done.
+        for (let ms = 0; ms <= 10_000; ms += 500) {
+          if (ms > 0) {
+            yield* TestClock.adjust("500 millis");
+          }
+          if (c.polls > seen) {
+            seen = c.polls;
+            at.push(ms);
+          }
+          c.answerAll();
+        }
+        expect(at).toEqual([0, 1_000, 3_000, 7_000]);
+        expect(c.polls).toBe(4);
+      }),
+    );
+  });
+
   test("still in flight when the engine's scope closes is interrupted, and its clock stops", async () => {
     const c = new HeldConnector();
     let idleAfter: Promise<void> | null = null;
     await runEngine(
-      engineTest(store, fake, { plugins: [{ name: "p", connectors: [c] }] }),
+      engineTest(store, fake, {
+        plugins: [pluginOf("p", { connectors: [c] })],
+      }),
       Effect.gen(function* () {
         const { engine } = yield* EngineService;
         expect(c.polls).toBe(1);

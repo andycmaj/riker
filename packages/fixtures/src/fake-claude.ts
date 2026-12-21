@@ -7,7 +7,11 @@ import { createInterface } from "node:readline";
 import { envVar } from "@riker/core/brand";
 import { openDb } from "@riker/core/db";
 import { handleDone, handleHook } from "@riker/core/hooks";
+import { fixedConfig } from "@riker/core/config";
+import { TmuxMux } from "@riker/core/mux";
 import { Drafts } from "@riker/core/outbound";
+import { pluginsNow } from "@riker/core/plugins";
+import { liveSeams } from "@riker/core/seams";
 import { githubPlugin } from "@riker/github";
 import { slackPlugin } from "@riker/slack";
 import { makeStore } from "@riker/core/store";
@@ -69,6 +73,12 @@ for await (const line of rl) {
       ["Bash", { command: "pytest tests/export -q" }],
     ]);
     console.log("");
+    // The reply's draft is built by its plugin, over core's services.
+    const plugins = pluginsNow([githubPlugin(), slackPlugin()], {
+      config: fixedConfig(),
+      store,
+      seams: liveSeams({ mux: new TmuxMux() }),
+    });
     console.log(
       handleDone(
         store,
@@ -80,9 +90,10 @@ for await (const line of rl) {
             "Fixed: the export now keeps inter-company transfers (the missing 4,180). Test added.",
           close: "issue",
         },
-        Drafts.of([githubPlugin(), slackPlugin()]),
+        Drafts.of(plugins.parts),
       ),
     );
+    plugins.close();
     console.log(dim("finished - the reply waits for your Send in Riker"));
     rl.close();
     break;

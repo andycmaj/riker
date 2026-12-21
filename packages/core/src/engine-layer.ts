@@ -1,12 +1,12 @@
 // The engine as an Effect layer. Config, Db and the seams (Brain, Mux,
-// Sender, Embedder, StraySource; core/seams.ts) are services. A seam's
-// `live` layer is the real one and `layer(impl)` a stand-in; engineLayer
-// gathers them into the Seams it hands the engine, so a layer missing one
-// does not type-check and nothing reads a seam from a module global. Db
-// owns the database: it opens and migrates riker.db, makes the store over
-// it, which the engine hands down, and closes it after; the store stays
-// synchronous and Effect calls it through Db.useSync and Db.batch.
-// engineLayer builds
+// Sender, Embedder, StraySource) are services (core/services.ts);
+// engineLayer gathers them into the Seams it hands the engine, so a layer
+// missing one does not type-check and nothing reads a seam from a module
+// global. Db owns the database: it opens and migrates riker.db, makes the
+// store over it, which the engine hands down, and closes it after; the
+// store stays synchronous and Effect calls it through Db.useSync and
+// Db.batch. Each plugin's layer is built in the engine's scope from the
+// same services (core/plugins.ts). engineLayer builds
 // the Engine with a runner whose loops, timeouts and spawned work are fibers
 // in the layer's scope: under TestClock a test steps time, `idle` waits for
 // the work it fired, and closing the scope stops the engine and interrupts
@@ -16,7 +16,6 @@ import {
   Cause,
   Clock,
   Context,
-  Data,
   Effect,
   Fiber,
   FiberSet,
@@ -24,135 +23,39 @@ import {
   ManagedRuntime,
   Schedule,
 } from "effect";
-import { claudeBrain, type Brain as BrainFn } from "./brain";
-import type { ConfigSource } from "./config";
-import { isBusy, isPrHeld, openDb } from "./db";
 import { jobEffect } from "./engine-jobs";
-import { modelEmbedder, type LoadEmbedder } from "./embed";
 import { Engine as RikerEngine, type EngineOptions } from "./engine";
 import type { Jobs } from "./jobs";
 import { errorMessage, logger } from "./log";
-import { timedMux, TmuxMux, type Mux as MuxImpl } from "./mux";
-import type { Sender as SenderFn } from "./outbound";
+import { buildPlugins } from "./plugins";
 import type { Runner } from "./runner";
 import type { Seams as SeamsObject } from "./seams";
-import { makeStore, type Store } from "./store";
-import { realSource, type StrayFinder } from "./strays";
+import {
+  Brain,
+  Config,
+  Db,
+  Embedder,
+  Mux,
+  Sender,
+  type Seams,
+  StraySource,
+} from "./services";
+
+export {
+  Brain,
+  Config,
+  Db,
+  DbLocked,
+  Embedder,
+  liveSeams,
+  Mux,
+  PrHeld,
+  Sender,
+  type Seams,
+  StraySource,
+} from "./services";
 
 const log = logger("engine");
-
-export class Config extends Context.Service<Config, ConfigSource>()(
-  "riker/Config",
-) {
-  static readonly layer = (source: ConfigSource) =>
-    Layer.succeed(Config, source);
-}
-
-// Another process (a hook, riker-tools) held the write lock past
-// busy_timeout.
-export class DbLocked extends Data.TaggedError("DbLocked")<{
-  readonly cause: unknown;
-}> {}
-
-// A write would have given a PR a second open holder. The store answers a
-// caller with the holder first ({ heldBy }), so this one means a write that
-// skipped that check; the database refused it and nothing changed.
-export class PrHeld extends Data.TaggedError("PrHeld")<{
-  readonly cause: unknown;
-}> {}
-
-export class Db extends Context.Service<Db, Store>()("riker/Db") {
-  // The store over riker.db under RIKER_HOME, or `file`: opened and
-  // migrated when the layer is built (a newer schema is refused there),
-  // closed when its scope ends.
-  static readonly open = (file?: string): Layer.Layer<Db> =>
-    Layer.effect(
-      Db,
-      Effect.acquireRelease(
-        Effect.sync(() => openDb(file)),
-        (handle) => Effect.sync(() => handle.close()),
-      ).pipe(Effect.map(makeStore)),
-    );
-  static readonly live: Layer.Layer<Db> = Db.open();
-  // A store the caller made and closes (freshHome's).
-  static readonly layer = (store: Store): Layer.Layer<Db> =>
-    Layer.succeed(Db, store);
-
-  // store.batch: one IMMEDIATE transaction. A busy database fails with
-  // DbLocked, a second holder of a PR with PrHeld; any other throw is a
-  // defect. A single store call goes through
-  // Db.useSync. Either way a read and the write it guards stay in one
-  // synchronous run, never split by an await.
-  static readonly batch = <T>(
-    fn: (store: Store) => T,
-  ): Effect.Effect<T, DbLocked | PrHeld, Db> =>
-    Db.use((store) =>
-      Effect.try({
-        try: () => store.batch(() => fn(store)),
-        catch: (cause) => {
-          if (isBusy(cause)) {
-            return new DbLocked({ cause });
-          }
-          if (isPrHeld(cause)) {
-            return new PrHeld({ cause });
-          }
-          throw cause;
-        },
-      }),
-    );
-}
-
-export class Brain extends Context.Service<Brain, BrainFn>()("riker/Brain") {
-  static readonly live = Layer.succeed(Brain, claudeBrain);
-  static readonly layer = (impl: BrainFn) => Layer.succeed(Brain, impl);
-}
-
-// The live tmux is the server config names, timed like every real call.
-export class Mux extends Context.Service<Mux, MuxImpl>()("riker/Mux") {
-  static readonly live = Layer.effect(
-    Mux,
-    Effect.map(Config, (config) =>
-      timedMux(new TmuxMux(config.get().tmuxSocket)),
-    ),
-  );
-  static readonly layer = (impl: MuxImpl) => Layer.succeed(Mux, impl);
-}
-
-// null: each draft goes out through the plugin whose kind it is.
-export class Sender extends Context.Service<Sender, SenderFn | null>()(
-  "riker/Sender",
-) {
-  static readonly live = Layer.succeed(Sender, null);
-  static readonly layer = (impl: SenderFn | null) =>
-    Layer.succeed(Sender, impl);
-}
-
-export class Embedder extends Context.Service<Embedder, LoadEmbedder>()(
-  "riker/Embedder",
-) {
-  static readonly live = Layer.succeed(Embedder, modelEmbedder);
-  static readonly layer = (impl: LoadEmbedder) => Layer.succeed(Embedder, impl);
-}
-
-export class StraySource extends Context.Service<StraySource, StrayFinder>()(
-  "riker/StraySource",
-) {
-  static readonly live = Layer.succeed(StraySource, realSource);
-  static readonly layer = (impl: StrayFinder) =>
-    Layer.succeed(StraySource, impl);
-}
-
-// Every seam the engine reaches: a layer missing one does not type-check.
-export type Seams = Brain | Mux | Sender | Embedder | StraySource;
-
-// Every seam the real one.
-export const liveSeams: Layer.Layer<Seams, never, Config> = Layer.mergeAll(
-  Brain.live,
-  Mux.live,
-  Sender.live,
-  Embedder.live,
-  StraySource.live,
-);
 
 export interface EngineService {
   readonly engine: RikerEngine;
@@ -187,7 +90,7 @@ const logged =
 export const engineLayer = (
   options: Omit<
     EngineOptions,
-    "config" | "seams" | "store" | "runner" | "jobs"
+    "config" | "seams" | "store" | "runner" | "jobs" | "pluginParts"
   > = {},
 ): Layer.Layer<Engine, never, Config | Db | Seams> =>
   Layer.effect(
@@ -229,6 +132,10 @@ export const engineLayer = (
             ),
           );
         },
+        repeat(label, schedule, fn) {
+          const step = Effect.sync(fn).pipe(Effect.catchCause(logged(label)));
+          forkLoop(Effect.repeat(step, schedule));
+        },
         after(ms, fn) {
           const fiber = forkLoop(
             Effect.sync(fn).pipe(
@@ -254,8 +161,10 @@ export const engineLayer = (
         },
         run: (job, run) => awaitWork(jobEffect(job, run)),
       };
+      const pluginParts = yield* buildPlugins(options.plugins ?? []);
       const engine = new RikerEngine({
         ...options,
+        pluginParts,
         config,
         seams,
         store,

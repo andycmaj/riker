@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { Engine } from "../src/engine";
 import { runMove } from "../src/moves";
-import type { DraftKind } from "../src/plugins";
+import { type DraftKind, pluginOf } from "../src/plugins";
 import { type Store, taskRef } from "../src/store";
 import { transcript } from "../src/transcript";
 import { ActionState, Kind, TurnRole } from "../src/types";
@@ -38,7 +38,7 @@ beforeEach(() => {
     seams: testSeams(),
     config: testConfig(),
     offline: true,
-    plugins: [{ name: "gh", drafts: [comment] }],
+    plugins: [pluginOf("gh", { drafts: [comment] })],
   });
 });
 

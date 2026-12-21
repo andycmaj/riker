@@ -5,7 +5,7 @@ import { freshHome } from "@riker/core/test/support/helpers";
 import { Kind } from "@riker/core/types";
 import { GithubClient } from "../src/client";
 import { githubComment } from "../src/draft";
-import { githubPlugin } from "../src/index";
+import { GITHUB_LINES } from "../src/index";
 import { frozenClock } from "@riker/core/test/support/clock";
 
 let store: Store;
@@ -67,7 +67,7 @@ describe("a GitHub draft", () => {
 
 describe("what GitHub tells the Assistant", () => {
   test("its gh reads", () => {
-    const lines = githubPlugin().assistant!({} as never);
+    const lines = GITHUB_LINES;
     expect(lines[0]).toBe("## GitHub");
     expect(lines.join("\n")).toContain("gh pr view");
   });

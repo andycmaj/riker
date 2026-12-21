@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { pluginOf } from "@riker/core/plugins";
 import { type BrainCall } from "@riker/core/brain";
 import { mergeConfig } from "@riker/core/config";
 import { Engine } from "@riker/core/engine";
@@ -22,7 +23,7 @@ import {
   type RemoteQuery,
 } from "../src/remote";
 import { remoteLink, TokenRemoteLink } from "../src/remote-links";
-import { confirmGuard, slackPlugin } from "../src/index";
+import { confirmGuard, slackAssistant } from "../src/index";
 import { remoteConfig } from "../src/config";
 import { SlackFailed, SlackUnset } from "../src/shared";
 import { type Store, taskRef } from "@riker/core/store";
@@ -127,7 +128,7 @@ beforeEach(async () => {
     store,
     seams: testSeams(),
     config: testConfig(),
-    plugins: [{ name: "slack", guards: [confirmGuard] }],
+    plugins: [pluginOf("slack", { guards: [confirmGuard] })],
   });
   remote = new Remote({
     store,
@@ -633,7 +634,7 @@ describe("notifications", () => {
 
 describe("what Slack tells the Assistant", () => {
   test("a line from Slack is answered there, and the moves it holds say so", () => {
-    const lines = slackPlugin().assistant!(testConfig().get()).join("\n");
+    const lines = slackAssistant().join("\n");
     expect(lines).toContain("A line from Slack is answered in Slack");
     expect(lines).toContain(`lapses after ${CONFIRM_MINUTES} minutes`);
   });

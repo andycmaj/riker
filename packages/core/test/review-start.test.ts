@@ -13,7 +13,7 @@ import { patchFor } from "@riker/code-review-plannotator/guide";
 import { sh } from "@riker/code-review-plannotator/test/support/repo";
 import { Engine } from "../src/engine";
 import type { MadeWorktree, Worktree } from "../src/mux";
-import type { PrHead, ReviewSource } from "../src/plugins";
+import { type PrHead, type ReviewSource, pluginOf } from "../src/plugins";
 import { EdgeKind } from "../src/edges";
 import type { Store } from "../src/store";
 import { Kind, TurnRole } from "../src/types";
@@ -115,7 +115,7 @@ function asked(head: ReviewSource["head"] | undefined, reviewed = true) {
     store,
     seams: testSeams(),
     config: testConfig(),
-    plugins: [{ name: "gh", reviews: source }],
+    plugins: [pluginOf("gh", { reviews: source })],
   });
   const t = engine.desk.newTask("Review acme/api#40", Kind.coding);
   store.updateTask(t.id, { repo: "acme/api", branch: "pr:40", url: pr.url });

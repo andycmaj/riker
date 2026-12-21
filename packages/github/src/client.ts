@@ -10,7 +10,7 @@
 
 import { Data, Effect } from "effect";
 import type { Store } from "@riker/core/store";
-import { errorMessage, logger } from "@riker/core/log";
+import { errorMessage, type Logger } from "@riker/core/log";
 import * as proc from "@riker/core/proc";
 import {
   GhBudget,
@@ -25,8 +25,6 @@ import {
   type GhRateLimit,
   type Pause,
 } from "./gate";
-
-const log = logger("github");
 
 export interface GhRaw {
   code: number;
@@ -230,6 +228,10 @@ export interface GithubClientOptions {
   clock?: GateClock;
   // Where a pause is kept across restarts; none keeps it in memory only.
   store?: Store;
+  // Where it says a pause; none says nothing.
+  log?: Logger;
+  // The poll interval, which the gate's backoff steps from.
+  baseMs?: () => number;
 }
 
 const PAUSE_KEY = (budget: GhBudget) => `github.pause.${budget}`;
@@ -256,25 +258,21 @@ export function gh<T>(call: () => Promise<T>): Effect.Effect<T, GhError> {
 
 export class GithubClient {
   private theGate: GithubGate | null = null;
-  private baseMs: () => number = () => 120_000;
+  private baseMs: () => number;
   private run: GhRun;
   private clock: GateClock | undefined;
   private store: Store | undefined;
+  private log: Logger | undefined;
 
   constructor(options: GithubClientOptions = {}) {
     this.run = options.run ?? spawnGh;
     this.clock = options.clock;
     this.store = options.store;
+    this.log = options.log;
+    this.baseMs = options.baseMs ?? (() => 120_000);
   }
 
-  // The engine's store, where pauses are kept, and the poll interval, which
-  // the gate's backoff steps from.
-  attach(store: Store, baseMs: () => number): void {
-    this.store = store;
-    this.baseMs = baseMs;
-  }
-
-  // Made on first use, once the store is attached. A pause outlives a restart:
+  // Made on first use. A pause outlives a restart:
   // GitHub's reset does not move because Riker did.
   gate(): GithubGate {
     if (this.theGate) {
@@ -306,7 +304,7 @@ export class GithubClient {
   limited(limit: GhLimit): Pause {
     const p = this.gate().limited(limit);
     this.saved(limit.budget);
-    log.warn("github throttled", {
+    this.log?.warn("github throttled", {
       budget: limit.budget,
       kind: limit.kind,
       why: p.why,
@@ -406,7 +404,7 @@ export class GithubClient {
       const p = gate.observe(h.budget, h.remaining, h.resetAt);
       if (p) {
         this.saved(h.budget);
-        log.info("github budget low", {
+        this.log?.info("github budget low", {
           budget: h.budget,
           remaining: h.remaining,
         });
@@ -473,7 +471,7 @@ export class GithubClient {
         return { kind: "primary", budget, resetAt };
       }
     } catch (err) {
-      log.warn("rate limit lookup failed", { err: errorMessage(err) });
+      this.log?.warn("rate limit lookup failed", { err: errorMessage(err) });
     }
     return {
       kind: "primary",

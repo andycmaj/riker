@@ -4,14 +4,24 @@
 // engine a RikerPlugin at an entry point (tui's index.tsx, the fixture day,
 // the sim, a test) and core runs what it brings without importing it.
 //
+// A plugin is a layer: it provides its parts (Plugin) and requires core's
+// services (PluginNeeds), so it reads the store, the brain, the mux and the
+// logger from context and never imports core's module state. Core builds
+// each plugin's layer on its own, in the engine's scope, so they share the
+// one key; a plugin's finalizers run when the engine stops. A plugin never
+// builds a runtime of its own.
+//
 // Dependencies run one way: a plugin package imports @riker/core, never the
 // reverse, and plugins never import each other.
 
+import { Context, Effect, Exit, Layer, Scope, type Schedule } from "effect";
 import type { Store } from "./store";
 import type { TurnAnswer } from "./agents";
 import type { ConfigSection, ConfigSource, RikerConfig } from "./config";
+import type { Logger } from "./log";
 import type { PrRef } from "./pr";
 import type { Seams } from "./seams";
+import { Brain, Config, Db, Log, Mux } from "./services";
 import type { NewMessage } from "./store";
 import type { DraftAction, MessageRow, TaskRow, TriageVerdict } from "./types";
 
@@ -88,23 +98,23 @@ export const offStatus = (detail: string): ConnectorStatus => ({
   at: null,
 });
 
-// What the engine lends a connector while it runs.
+// What the engine lends a connector while it runs. Core's services (the
+// store, config, the seams, the logger) come from the plugin's layer
+// (PluginEnv), not from here.
 export interface ConnectorContext {
-  config: ConfigSource;
-  // The engine's seams (core/seams.ts): a connector reaches outside
-  // through these, never a global.
-  seams: Seams;
-  // The engine's store: a connector reads and writes through it.
-  store: Store;
   status(): ConnectorStatus;
   setStatus(next: ConnectorStatus): void;
   // Inserts what a poll read (a duplicate is refused) and wakes triage;
   // returns how many were new.
   ingest(messages: NewMessage[]): number;
-  // `work` now and every `ms` after, each run the engine's work: its idle
-  // waits for a poll in flight, and its stop ends the clock and interrupts
-  // that poll. A rejection is logged and the clock goes on.
-  poll(ms: number, work: () => Promise<unknown>): void;
+  // `work` now and again after each wait `schedule` gives, each run the
+  // engine's work: its idle waits for a poll in flight, and its stop ends
+  // the schedule and interrupts that poll. A rejection is logged and the
+  // schedule goes on.
+  every(
+    schedule: Schedule.Schedule<unknown>,
+    work: () => Promise<unknown>,
+  ): void;
   // The owner's words into a task, and a wake for its agent.
   say(taskId: number, text: string, author: string): Promise<boolean>;
   wake(taskId: number, reason: string): void;
@@ -130,9 +140,9 @@ export interface Connector {
   // What the engine lends, handed over once when it is made, so a test or
   // the fixture day can poll a connector the engine never started.
   attach(ctx: ConnectorContext): void;
-  // Starts its clocks (never on the fixture day).
+  // Starts its clocks (never on the fixture day). What it holds open is
+  // closed by its plugin's layer, as a finalizer.
   start(): void;
-  stop?(): void;
   // The owner's "check now": skips a backoff, never a rate limit.
   pollNow?(): Promise<void>;
   // One task's own state read now, off the clock: its agent's turn just
@@ -203,10 +213,8 @@ export interface ReviewSource {
   head?(pr: PrRef): Promise<PrHead>;
 }
 
-export interface RikerPlugin {
-  name: string;
-  // Its parts of config.json, each under its own key (core/config.ts).
-  config?: ConfigSection<object>[];
+// What a plugin brings, once its layer is built.
+export interface PluginParts {
   triage?: Triage;
   connectors?: Connector[];
   drafts?: DraftKind[];
@@ -216,4 +224,86 @@ export interface RikerPlugin {
   // Lines for the Assistant's system prompt (core/assistant.ts): what this
   // plugin lets it look up, and how a line heard from its place is answered.
   assistant?(config: RikerConfig): string[];
+}
+
+// The service every plugin's layer provides.
+export class Plugin extends Context.Service<Plugin, PluginParts>()(
+  "riker/Plugin",
+) {}
+
+// What a plugin's layer may require: core's services. Log needs no place
+// here, since it has a default.
+export type PluginNeeds = Config | Db | Brain | Mux;
+
+export interface RikerPlugin {
+  name: string;
+  // Its parts of config.json, each under its own key (core/config.ts),
+  // known before any layer is built.
+  config?: ConfigSection<object>[];
+  layer: Layer.Layer<Plugin, never, PluginNeeds>;
+}
+
+// A plugin whose parts need nothing from core (a test's, a stand-in).
+export function pluginOf(
+  name: string,
+  parts: PluginParts,
+  config?: ConfigSection<object>[],
+): RikerPlugin {
+  return { name, config, layer: Layer.succeed(Plugin, parts) };
+}
+
+// Core's services as a plugin's code below its layer takes them: handed to
+// its constructors, read when used.
+export interface PluginEnv {
+  config: ConfigSource;
+  store: Store;
+  seams: Pick<Seams, "brain" | "mux">;
+  log: (scope: string) => Logger;
+}
+
+export const pluginEnv: Effect.Effect<PluginEnv, never, PluginNeeds> =
+  Effect.gen(function* () {
+    return {
+      config: yield* Config,
+      store: yield* Db,
+      seams: { brain: yield* Brain, mux: yield* Mux },
+      log: yield* Log,
+    };
+  });
+
+// Each plugin's parts, in order, its layer built in the caller's scope.
+export const buildPlugins = (
+  plugins: readonly RikerPlugin[],
+): Effect.Effect<PluginParts[], never, PluginNeeds | Scope.Scope> =>
+  Effect.forEach(plugins, (p) =>
+    Layer.build(p.layer).pipe(Effect.map((ctx) => Context.get(ctx, Plugin))),
+  );
+
+// Built now over `env`, for code that runs no layer (an Engine made
+// without engine-layer.ts, riker-tools): close() runs their finalizers.
+// The brain is read through `env.seams` at each call, so a test that swaps
+// it after this still reaches the new one.
+export function pluginsNow(
+  plugins: readonly RikerPlugin[],
+  env: Omit<PluginEnv, "log"> & { log?: PluginEnv["log"] },
+): { parts: PluginParts[]; close(): void } {
+  const scope = Scope.makeUnsafe();
+  const brain: Seams["brain"] = (call, store) => env.seams.brain(call, store);
+  let build = buildPlugins(plugins).pipe(
+    Effect.provideService(Config, env.config),
+    Effect.provideService(Db, env.store),
+    Effect.provideService(Brain, brain),
+    Effect.provideService(Mux, env.seams.mux),
+    Scope.provide(scope),
+  );
+  if (env.log) {
+    build = build.pipe(Effect.provideService(Log, env.log));
+  }
+  const parts = Effect.runSync(build);
+  return {
+    parts,
+    close: () => {
+      Effect.runSync(Scope.close(scope, Exit.void));
+    },
+  };
 }

@@ -40,8 +40,9 @@ import {
   type HookEnv,
   type HookPayload,
 } from "@riker/core/hooks";
-import { loadConfig } from "@riker/core/config";
+import { fixedConfig, loadConfig } from "@riker/core/config";
 import { Drafts } from "@riker/core/outbound";
+import { pluginsNow } from "@riker/core/plugins";
 import { rikerPlugins } from "@riker/tui/plugins";
 import { errorMessage, logger } from "@riker/core/log";
 import { GithubClient, whyNotGettable } from "@riker/github/client";
@@ -304,6 +305,15 @@ const done = tool({
           toLines(many("learned")).map(redact),
         ).catch(() => ({}))
       : {};
+    // A reply's draft is built by its plugin, whose layer needs core's
+    // services; nothing in it runs past this call.
+    const config = loadConfig();
+    const plugins = pluginsNow(rikerPlugins(), {
+      config: fixedConfig(config),
+      store,
+      seams: seams(),
+      log: logger,
+    });
     console.log(
       handleDone(
         store,
@@ -324,10 +334,11 @@ const done = tool({
             filed,
           },
         },
-        Drafts.of(rikerPlugins()),
-        loadConfig(),
+        Drafts.of(plugins.parts),
+        config,
       ),
     );
+    plugins.close();
   },
 });
 

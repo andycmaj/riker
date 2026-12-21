@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { Clock, Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { triagePlugin } from "../src/index";
 import { Engine } from "@riker/core/engine";
 import type { Store, NewMessage } from "@riker/core/store";
 import {
   BATCH_WINDOW_MS,
   retryDelayMs,
+  TRIAGE_RETRY,
   TRIAGE_MAX_ATTEMPTS,
   triageNext,
 } from "../src/worker";
@@ -112,7 +115,7 @@ describe("a failed model call", () => {
       expect(row.attempts).toBe(attempt);
       if (attempt < TRIAGE_MAX_ATTEMPTS) {
         expect(row.next_at).toBe(
-          new Date(at + retryDelayMs(attempt)).toISOString(),
+          new Date(at + retryDelayMs(attempt)!).toISOString(),
         );
         // Not before it is due.
         expect(
@@ -122,7 +125,7 @@ describe("a failed model call", () => {
             new Date(at + 1000),
           ),
         ).toBeNull();
-        at += retryDelayMs(attempt);
+        at += retryDelayMs(attempt)!;
       } else {
         expect(row.next_at).toBeNull();
       }
@@ -152,7 +155,7 @@ describe("a failed model call", () => {
     const done = await triageNext(
       store,
       { seams: testSeams(), config: config() },
-      new Date(T0 + retryDelayMs(1)),
+      new Date(T0 + retryDelayMs(1)!),
     );
     expect(done?.outcome.verdict).toBe("fyi");
     expect(store.getMessage(m.id)).toMatchObject({
@@ -227,5 +230,36 @@ describe("a burst on one thread", () => {
       new Date(T0 + 3 * BATCH_WINDOW_MS),
     );
     expect(calls).toHaveLength(2);
+  });
+});
+
+describe("the retry policy", () => {
+  test("waits 1, 4 and 16 minutes, then leaves the message to the owner", () => {
+    expect([1, 2, 3, 4].map(retryDelayMs)).toEqual([
+      60_000,
+      240_000,
+      960_000,
+      null,
+    ]);
+  });
+
+  test("is a Schedule that Effect.retry runs on the virtual clock", async () => {
+    const at: number[] = [];
+    const down = Effect.gen(function* () {
+      at.push(yield* Clock.currentTimeMillis);
+      return yield* Effect.fail("model down");
+    });
+    const exit = await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(
+          down.pipe(Effect.retry(TRIAGE_RETRY)),
+        );
+        yield* TestClock.adjust("1 hour");
+        return yield* Fiber.await(fiber);
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+    expect(exit._tag).toBe("Failure");
+    expect(at).toEqual([0, 60_000, 300_000, 1_260_000]);
+    expect(at).toHaveLength(TRIAGE_MAX_ATTEMPTS);
   });
 });

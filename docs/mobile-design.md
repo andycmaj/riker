@@ -67,9 +67,10 @@ socket needs root, and Riker does not run as root.
 
 Three gates, in order. A request must pass all of them.
 
-1. The tailnet. Only devices on the owner's tailnet reach port 8443. If the
-   tailnet has other users, the owner adds an access rule (ACL grant) that
-   lets only the owner's own devices reach the Mac on 8443.
+1. The tailnet. Only devices on the owner's tailnet reach port 8443. The
+   owner is the tailnet's only user, so the setup needs no access rule (ACL
+   grant). If another user joins later, an ACL grant limits port 8443 to the
+   owner's own devices.
 2. The Tailscale user. `tailscale serve` adds `Tailscale-User-Login` to each
    request, and removes any copy the client sent. Riker refuses a request
    whose login is not in `mobile.logins`. By default the list is the login
@@ -187,7 +188,8 @@ idle timeout and any proxy from closing a quiet stream. Each event's `id`
 is the turn id, so a reconnect sends `Last-Event-ID` and gets every turn
 after it.
 
-If the page goes to the background, iOS stops its network. When the page is
+If the page goes to the background, the phone's browser stops its network
+after a short time. When the page is
 visible again, the client reads `turns?after=<last id>`, then opens
 the stream again. The stream is for a page in use, not for alerts.
 
@@ -235,35 +237,40 @@ seeing it again.
 If the Mac goes to sleep during a Home turn, the turn stops with the Mac.
 The turn goes on after the Mac wakes. The phone reads the result on its next connect.
 
-Riker cannot wake a sleeping Mac over Tailscale. Wake for network access
-works only on the local network. The design offers `mobile.keepAwake`
-instead:
+The owner's Mac is a laptop, and it sleeps when the lid closes. While it
+sleeps, the phone cannot reach Riker. Riker cannot wake a sleeping Mac over
+Tailscale, because wake for network access works only on the local network.
 
-- `off` (the default): Riker does not change sleep.
-- `power`: while Riker runs, it runs `caffeinate -s -w <pid>`. The Mac does
-  not sleep while it is on AC power.
+The design offers `mobile.keepAwake` for a Mac with its lid open:
+
+- `power` (the default): while Riker runs, it runs `caffeinate -s -w <pid>`.
+  The Mac does not sleep from being idle while it is on AC power.
 - `always`: `caffeinate -i -w <pid>`. The Mac does not sleep from being
-  idle, also on battery. A laptop with a closed lid on battery sleeps all
-  the same.
+  idle, also on battery.
+- `off`: Riker does not change sleep.
 
 If Riker exits or crashes, `-w <pid>` ends the assertion. The Mac then
 sleeps as usual.
 
-Riker runs only inside the TUI today. If the owner quits the TUI, the phone
-loses Riker. A headless `riker serve` with no TUI is out of scope here, and
-is a question for the owner below.
+A closed lid sleeps the Mac in all three modes, unless the Mac is on power
+with an external display. Riker does not change that, because it needs root
+(`sudo pmset -a disablesleep 1`). The setup doc tells the owner this, and the
+phone's "Cannot reach" page says "The Mac is asleep or off the network".
 
 ## Client options
 
-| | Web page served by Riker | PWA served by Riker | Native app (Swift, or Expo) | SSH to tmux (Blink, Termius) | Slack remote |
+The first client is for Android, in Chrome. iOS comes later, and nothing in
+the design is Android-only.
+
+| | Web page served by Riker | PWA served by Riker | Native Android app (Kotlin, or Expo) | SSH to tmux (Termux, JuiceSSH) | Slack remote |
 | --- | --- | --- | --- | --- | --- |
 | Exists today | No | No | No | Yes | Yes |
-| Install | A bookmark | Add to Home Screen | App Store or TestFlight, developer account | An SSH app and keys | Slack |
+| Install | A bookmark | Chrome's Install app | An APK to sideload, or the Play Store | An SSH app and keys | Slack |
 | Full screen, own icon | No | Yes | Yes | Yes | No |
 | Shows the last chat offline | No | Yes | Yes | No | Yes, in Slack |
 | Outbox while out of reach | No | Yes | Yes | No | Slack holds it |
-| Updates | With Riker | With Riker | A store release per change | None needed | None needed |
-| Alerts with the page closed | No | Only with Web Push (a later step) | APNs, through Apple's servers | No | Yes, Slack's |
+| Updates | With Riker | With Riker | A new APK per change | None needed | None needed |
+| Alerts with the page closed | No | Only with Web Push (a later step) | Firebase Cloud Messaging, through Google's servers | No | Yes, Slack's |
 | Code to keep | One page | One page and a service worker | A second app in a second language | None | Exists |
 | Fit for chat on a phone | Good | Good | Best | Poor: the TUI is not phone-sized | Good, but it goes through Slack |
 
@@ -273,11 +280,12 @@ Recommendation: a PWA served by Riker.
   load, with no store review and no second release line.
 - It gets what a phone chat needs: its own icon, full screen, an offline
   copy of the last conversation and an outbox.
-- It needs nothing outside the tailnet. A native app needs a developer
-  account and Apple's push service for alerts. Alerts were not asked for,
-  and they cost more than the rest of the client.
-- It is small. Chat mode is one list and one text box. If the owner wants
-  alerts later, a native shell around the same page is a small next step.
+- It needs nothing outside the tailnet. A native app needs a build and
+  signing setup, and Google's push service for alerts. Alerts are not in the
+  first release, and they cost more than the rest of the client.
+- It is small. Chat mode is one list and one text box.
+- It moves to iOS with no new code. Safari installs the same page from Add
+  to Home Screen.
 
 The Slack remote stays. It is the way to get alerts today (`remote.notify`).
 It also works on a device with no tailnet.
@@ -332,24 +340,39 @@ the table.
 - Alerts while the page is closed (Web Push needs Apple's or Google's push
   service).
 - Word-by-word streaming of the Assistant's answer.
-- Riker without the TUI.
+- Riker as a daemon (below).
 - Voice input beyond what the phone keyboard gives.
 
-## Questions for the owner
+## Riker as a daemon
 
-1. Is the Mac a laptop that sleeps with the lid closed? This decides the
-   default for `mobile.keepAwake`.
-2. Does the tailnet have other users? If it does, the build adds the ACL
-   grant to the setup steps.
-3. Later, are alerts through Apple's push service acceptable? They are a
-   third-party service, but not a relay that Riker hosts.
-4. Is a headless Riker (`riker serve`, no TUI) wanted, so the phone works
-   after the owner quits the TUI?
+Riker runs only inside the TUI today. If the owner quits the TUI, the phone
+loses Riker. The owner wants Riker to run as a daemon (a background process
+that launchd keeps running), with the local TUI as one more client of it.
+
+That change is a project of its own, and the phone does not wait for it.
+The mobile plugin is a plugin of the engine, so it runs in the process that
+runs the engine: the TUI today, the daemon later. When the daemon ships, the
+phone works with the TUI closed, and the plugin does not change.
+
+The API in this doc covers Home only. A TUI that is a client of the daemon
+needs much more: the read model, the moves, and the embedded terminals. Its
+own design decides whether it grows this API or uses another one.
+
+## Decisions from the owner
+
+1. The Mac is a laptop that sleeps when the lid closes. `mobile.keepAwake`
+   defaults to `power`, and the docs say that a closed lid ends access.
+2. The tailnet has one user. The setup has no ACL grant.
+3. The first client is for Android. Alerts stay out of the first release.
+   If they come later, Web Push on Android goes through Google's push
+   service, and the owner decides then whether that is acceptable.
+4. Riker becomes a daemon, with the local TUI as a client. That is separate
+   work (above).
 
 ## Build steps
 
 1. Spike: a Bun SSE server on `127.0.0.1` behind `tailscale serve`, opened
-   in Safari on the owner's iPhone. Make sure that the identity header
+   in Chrome on the owner's Android phone. Make sure that the identity header
    arrives, that an SSE stream lives for 10 minutes, and that `bun build
    --compile` serves an HTML import.
 2. Add the `@riker/mobile` package: config section, connector, `Bun.serve`,

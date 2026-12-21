@@ -31,27 +31,29 @@ const ref = (id: number) => taskRef(id);
 describe("a coding task's driver", () => {
   test("asks for repo, then path, then branch, and starts once it has them", async () => {
     const task = engine.desk.newTask("Add a flag", Kind.coding);
-    const noRepo = await engine.desk.startAgent(task.id);
+    const noRepo = await engine.desk.run(engine.desk.startAgent(task.id));
     expect(noRepo).toEqual({
       type: "needs",
       need: { what: "repo", choices: ["acme/api"] },
     });
 
     engine.desk.setTaskRepo(task.id, "acme/web");
-    const noPath = await engine.desk.startAgent(task.id);
+    const noPath = await engine.desk.run(engine.desk.startAgent(task.id));
     expect(noPath).toMatchObject({
       type: "needs",
       need: { what: "path", repo: "acme/web", problem: { kind: "unmapped" } },
     });
 
     engine.desk.setTaskRepo(task.id, "acme/api");
-    const noBranch = await engine.desk.startAgent(task.id);
+    const noBranch = await engine.desk.run(engine.desk.startAgent(task.id));
     expect(noBranch).toEqual({
       type: "needs",
       need: { what: "branch", repo: "acme/api", suggested: "add-a-flag" },
     });
 
-    const started = await engine.desk.startAgent(task.id, { branch: "flag" });
+    const started = await engine.desk.run(
+      engine.desk.startAgent(task.id, { branch: "flag" }),
+    );
     expect(started.type).toBe("started");
     expect(fake.worktrees[0].branch).toBe("flag");
     expect(store.getTask(task.id)!.agent_state).toBe(AgentState.working);
@@ -60,12 +62,18 @@ describe("a coding task's driver", () => {
   test("scratch skips every question; resuming never asks again", async () => {
     const task = engine.desk.newTask("Try a thing", Kind.coding);
     expect(
-      (await engine.desk.startAgent(task.id, { noWorktree: true })).type,
+      (
+        await engine.desk.run(
+          engine.desk.startAgent(task.id, { noWorktree: true }),
+        )
+      ).type,
     ).toBe("started");
-    await engine.desk.stopAgent(task.id);
+    await engine.desk.run(engine.desk.stopAgent(task.id));
     expect(store.getTask(task.id)!.agent_state).toBe(AgentState.stopped);
     expect(fake.windows).toHaveLength(0);
-    expect((await engine.desk.startAgent(task.id)).type).toBe("started");
+    expect((await engine.desk.run(engine.desk.startAgent(task.id))).type).toBe(
+      "started",
+    );
     expect(fake.windows[0].argv).toContain("--resume");
   });
 
@@ -73,7 +81,7 @@ describe("a coding task's driver", () => {
     const task = engine.desk.newTask("Add a flag", Kind.coding, "", {
       repo: "acme/api",
     });
-    await engine.desk.startAgent(task.id, { branch: "flag" });
+    await engine.desk.run(engine.desk.startAgent(task.id, { branch: "flag" }));
     expect(fake.windows).toHaveLength(1);
     const out = await engine.runMove("stop", { task: ref(task.id) });
     expect(out.ok).toBe(true);
@@ -85,8 +93,8 @@ describe("a coding task's driver", () => {
     const task = engine.desk.newTask("Add a flag", Kind.coding, "", {
       repo: "acme/api",
     });
-    await engine.desk.startAgent(task.id, { branch: "flag" });
-    const r = await engine.desk.close(task.id);
+    await engine.desk.run(engine.desk.startAgent(task.id, { branch: "flag" }));
+    const r = await engine.desk.run(engine.desk.close(task.id));
     expect(r.archived).toBe(true);
     expect(fake.windows).toHaveLength(0);
     expect(fake.removed).toHaveLength(1);
@@ -97,12 +105,14 @@ describe("a coding task's driver", () => {
     const task = engine.desk.newTask("Add a flag", Kind.coding, "", {
       repo: "acme/api",
     });
-    expect(await engine.desk.say(task.id, "early")).toBe(false);
+    expect(await engine.desk.run(engine.desk.say(task.id, "early"))).toBe(
+      false,
+    );
     expect(store.pendingTurns(task.id)).toHaveLength(1);
-    await engine.desk.startAgent(task.id, { branch: "flag" });
+    await engine.desk.run(engine.desk.startAgent(task.id, { branch: "flag" }));
     expect(store.pendingTurns(task.id)).toHaveLength(0);
     expect(fake.windows[0].argv.at(-1)).toContain("early");
-    expect(await engine.desk.say(task.id, "later")).toBe(true);
+    expect(await engine.desk.run(engine.desk.say(task.id, "later"))).toBe(true);
     expect(fake.sent).toEqual([
       { windowId: fake.windows[0].id, text: "later" },
     ]);
@@ -122,10 +132,16 @@ describe("a coding task's driver", () => {
     const seen: number[][] = [];
     const off = engine.desk.onStarting((ids) => seen.push([...ids]));
 
-    const first = engine.desk.startAgent(task.id, { branch: "flag" });
+    const first = engine.desk.run(
+      engine.desk.startAgent(task.id, { branch: "flag" }),
+    );
     await Bun.sleep(5);
     expect(engine.desk.isStarting(task.id)).toBe(true);
-    expect(await engine.desk.startAgent(task.id, { branch: "flag" })).toEqual({
+    expect(
+      await engine.desk.run(
+        engine.desk.startAgent(task.id, { branch: "flag" }),
+      ),
+    ).toEqual({
       type: "starting",
     });
     const moved = await engine.runMove("start", { task: ref(task.id) });
@@ -144,8 +160,8 @@ describe("a coding task's driver", () => {
     const task = engine.desk.newTask("Add a flag", Kind.coding, "", {
       repo: "acme/api",
     });
-    await engine.desk.startAgent(task.id, { branch: "flag" });
-    await engine.desk.stopAgent(task.id);
+    await engine.desk.run(engine.desk.startAgent(task.id, { branch: "flag" }));
+    await engine.desk.run(engine.desk.stopAgent(task.id));
     expect(fake.windows).toHaveLength(0);
 
     let open!: () => void;
@@ -157,7 +173,7 @@ describe("a coding task's driver", () => {
       await gate;
       return newWindow(w);
     };
-    const owner = engine.desk.startAgent(task.id);
+    const owner = engine.desk.run(engine.desk.startAgent(task.id));
     await Bun.sleep(5);
     expect(engine.desk.isStarting(task.id)).toBe(true);
 
@@ -184,8 +200,8 @@ describe("a coding task's driver", () => {
     const task = engine.desk.newTask("Add a flag", Kind.coding, "", {
       repo: "acme/api",
     });
-    await engine.desk.startAgent(task.id, { branch: "flag" });
-    await engine.desk.stopAgent(task.id);
+    await engine.desk.run(engine.desk.startAgent(task.id, { branch: "flag" }));
+    await engine.desk.run(engine.desk.stopAgent(task.id));
     let open!: () => void;
     const gate = new Promise<void>((resolve) => (open = resolve));
     const newWindow = fake.newWindow.bind(fake);
@@ -204,7 +220,7 @@ describe("a coding task's driver", () => {
     ]);
     await Bun.sleep(5);
     expect(engine.desk.isStarting(task.id)).toBe(true);
-    expect(await engine.desk.startAgent(task.id)).toEqual({
+    expect(await engine.desk.run(engine.desk.startAgent(task.id))).toEqual({
       type: "starting",
     });
     open();
@@ -220,7 +236,9 @@ describe("a coding task's driver", () => {
     const off = engine.desk.onStarting(() => {
       throw new Error("listener broke");
     });
-    const r = await engine.desk.startAgent(task.id, { branch: "flag" });
+    const r = await engine.desk.run(
+      engine.desk.startAgent(task.id, { branch: "flag" }),
+    );
     off();
     expect(r.type).toBe("started");
     expect(engine.desk.isStarting(task.id)).toBe(false);
@@ -256,7 +274,9 @@ describe("a coding task's driver", () => {
         const seen: number[][] = [];
         const off = engine.desk.onStarting((ids) => seen.push([...ids]));
 
-        const stuck = engine.desk.startAgent(task.id, { branch: "flag" });
+        const stuck = engine.desk.run(
+          engine.desk.startAgent(task.id, { branch: "flag" }),
+        );
         expect(engine.desk.isStarting(task.id)).toBe(true);
         yield* TestClock.adjust("19 millis");
         expect(engine.desk.isStarting(task.id)).toBe(true);
@@ -267,7 +287,9 @@ describe("a coding task's driver", () => {
         // s again is let through, and the stuck one answering late does not
         // let go of the new one's hold.
         engine.desk.startHoldMs = 60_000;
-        const again = engine.desk.startAgent(task.id, { branch: "flag" });
+        const again = engine.desk.run(
+          engine.desk.startAgent(task.id, { branch: "flag" }),
+        );
         expect(engine.desk.isStarting(task.id)).toBe(true);
         yield* Effect.promise(() => reached(2));
         gates[0]!();
@@ -288,12 +310,18 @@ describe("a coding task's driver", () => {
     fake.worktree = async () => {
       throw new Error("disk full");
     };
-    const failed = await engine.desk.startAgent(task.id, { branch: "flag" });
+    const failed = await engine.desk.run(
+      engine.desk.startAgent(task.id, { branch: "flag" }),
+    );
     expect(failed.type).toBe("failed");
     expect(engine.desk.isStarting(task.id)).toBe(false);
     fake.worktree = worktree;
     expect(
-      (await engine.desk.startAgent(task.id, { branch: "flag" })).type,
+      (
+        await engine.desk.run(
+          engine.desk.startAgent(task.id, { branch: "flag" }),
+        )
+      ).type,
     ).toBe("started");
   });
 });
@@ -301,32 +329,36 @@ describe("a coding task's driver", () => {
 describe("a general task's driver", () => {
   test("start runs a turn with the note; Home has nothing to start", async () => {
     const task = engine.desk.newTask("Think", Kind.general);
-    const r = await engine.desk.startAgent(task.id, { note: "go" });
+    const r = await engine.desk.run(
+      engine.desk.startAgent(task.id, { note: "go" }),
+    );
     expect(r).toEqual({ type: "started", project: null });
     await Bun.sleep(10);
     expect(store.turnsForTask(task.id).map((t) => t.role)).toEqual([
       "you",
       "agent",
     ]);
-    const home = await engine.desk.startAgent(store.homeTask().id);
+    const home = await engine.desk.run(
+      engine.desk.startAgent(store.homeTask().id),
+    );
     expect(home.type).toBe("failed");
   });
 
   test("a typed line is heard at once, and stop cancels a queued start", async () => {
     const task = engine.desk.newTask("Think", Kind.general);
-    expect(await engine.desk.say(task.id, "hello")).toBe(true);
+    expect(await engine.desk.run(engine.desk.say(task.id, "hello"))).toBe(true);
     expect(store.pendingTurns(task.id)).toHaveLength(0);
     const held = engine.desk.newTask("Held", Kind.coding);
     engine.desk.setKind(held.id, Kind.general);
     expect(store.getTask(held.id)!.agent_state).toBe(AgentState.queued);
-    await engine.desk.stopAgent(held.id);
+    await engine.desk.run(engine.desk.stopAgent(held.id));
     expect(store.getTask(held.id)!.agent_state).toBe(AgentState.stopped);
   });
 
   test("close stops the pool's turn and marks the task done", async () => {
     const task = engine.desk.newTask("Think", Kind.general);
-    await engine.desk.startAgent(task.id);
-    const r = await engine.desk.close(task.id);
+    await engine.desk.run(engine.desk.startAgent(task.id));
+    const r = await engine.desk.run(engine.desk.close(task.id));
     expect(r).toEqual({ warnings: [], archived: false });
     expect(store.getTask(task.id)!.status).toBe(TaskStatus.done);
     expect(engine.desk.isLive(store.getTask(task.id)!)).toBe(false);
@@ -357,7 +389,9 @@ describe("Agents at once (maxActiveAgents)", () => {
     // All at once, as six quick presses of s were: none has started yet
     // when the next asks.
     const results = await Promise.all(
-      tasks.map((t) => engine.desk.startAgent(t.id, { branch: `b${t.id}` })),
+      tasks.map((t) =>
+        engine.desk.run(engine.desk.startAgent(t.id, { branch: `b${t.id}` })),
+      ),
     );
     expect(results.map((r) => r.type)).toEqual([
       "started",
@@ -374,9 +408,11 @@ describe("Agents at once (maxActiveAgents)", () => {
 
   test("a queued Start runs, with its branch and note, once a working agent stops working", async () => {
     const [a, b, c] = ["A", "B", "C"].map(codingTask);
-    await engine.desk.startAgent(a.id, { branch: "ba" });
-    await engine.desk.startAgent(b.id, { branch: "bb" });
-    const r = await engine.desk.startAgent(c.id, { branch: "bc", note: "go" });
+    await engine.desk.run(engine.desk.startAgent(a.id, { branch: "ba" }));
+    await engine.desk.run(engine.desk.startAgent(b.id, { branch: "bb" }));
+    const r = await engine.desk.run(
+      engine.desk.startAgent(c.id, { branch: "bc", note: "go" }),
+    );
     expect(r.type).toBe("queued");
 
     engine.pool.drain();
@@ -395,30 +431,36 @@ describe("Agents at once (maxActiveAgents)", () => {
 
   test("a coding agent already running only hears the note, even at the limit", async () => {
     const [a, b] = ["A", "B"].map(codingTask);
-    await engine.desk.startAgent(a.id, { branch: "ba" });
-    await engine.desk.startAgent(b.id, { branch: "bb" });
-    const again = await engine.desk.startAgent(a.id, { note: "also this" });
+    await engine.desk.run(engine.desk.startAgent(a.id, { branch: "ba" }));
+    await engine.desk.run(engine.desk.startAgent(b.id, { branch: "bb" }));
+    const again = await engine.desk.run(
+      engine.desk.startAgent(a.id, { note: "also this" }),
+    );
     expect(again.type).toBe("started");
     expect(fake.windows).toHaveLength(2);
   });
 
   test("working coding agents hold back chat turns Riker starts by itself", async () => {
     const [a, b] = ["A", "B"].map(codingTask);
-    await engine.desk.startAgent(a.id, { branch: "ba" });
-    await engine.desk.startAgent(b.id, { branch: "bb" });
+    await engine.desk.run(engine.desk.startAgent(a.id, { branch: "ba" }));
+    await engine.desk.run(engine.desk.startAgent(b.id, { branch: "bb" }));
     const chat = engine.desk.newTask("Look into it", Kind.general);
-    expect(engine.pool.request(chat.id, "a reply came", "riker")).toBeNull();
+    expect(
+      await Effect.runPromise(
+        engine.pool.request(chat.id, "a reply came", "riker"),
+      ),
+    ).toBe(false);
     expect(store.getTask(chat.id)!.agent_state).toBe(AgentState.queued);
   });
 
   test("Stop takes back a queued Start", async () => {
     const [a, b, c] = ["A", "B", "C"].map(codingTask);
-    await engine.desk.startAgent(a.id, { branch: "ba" });
-    await engine.desk.startAgent(b.id, { branch: "bb" });
-    await engine.desk.startAgent(c.id, { branch: "bc" });
-    await engine.desk.stopAgent(c.id);
+    await engine.desk.run(engine.desk.startAgent(a.id, { branch: "ba" }));
+    await engine.desk.run(engine.desk.startAgent(b.id, { branch: "bb" }));
+    await engine.desk.run(engine.desk.startAgent(c.id, { branch: "bc" }));
+    await engine.desk.run(engine.desk.stopAgent(c.id));
     expect(store.getTask(c.id)!.agent_state).toBe(AgentState.stopped);
-    await engine.desk.stopAgent(a.id);
+    await engine.desk.run(engine.desk.stopAgent(a.id));
     engine.pool.drain();
     await Bun.sleep(0);
     expect(fake.windows).toHaveLength(1);

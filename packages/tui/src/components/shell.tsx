@@ -131,7 +131,7 @@ export function useShell(opts: {
   // before it.
   const undo = () =>
     riker.spawn("undo", () =>
-      riker.desk.undo().then(
+      riker.run(riker.desk.undo()).then(
         (r) => showToast(r.text, r.ok ? 3000 : 5000, r.ok ? "info" : "error"),
         (err) =>
           showToast(

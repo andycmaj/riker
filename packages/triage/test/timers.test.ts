@@ -1,6 +1,7 @@
 // Timers end to end: the engine's tick puts a due timer on the inbox, the
 // worker's `timer` rule routes it to its task, and the desk wakes the agent.
 
+import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { triagePlugin } from "../src/index";
 import { Engine } from "@riker/core/engine";
@@ -40,7 +41,7 @@ beforeEach(() => {
   woke = [];
   engine.pool.request = (taskId: number, reason: string) => {
     woke.push({ taskId, reason });
-    return null;
+    return Effect.succeed(false);
   };
 });
 afterEach(() => engine.stop());
@@ -123,10 +124,11 @@ describe("a follow-up", () => {
     const driver = engine.drivers.for(task);
     let delivered = 0;
     driver.isLive = () => true;
-    driver.deliver = async () => {
-      delivered++;
-      return true;
-    };
+    driver.deliver = () =>
+      Effect.promise(async () => {
+        delivered++;
+        return true;
+      });
     addFollowup(store, task.id, local(21, 9), "re-run CI", "agent RIKER-0001");
     await tick(local(21, 9));
     expect(delivered).toBe(1);
@@ -142,10 +144,11 @@ describe("a follow-up", () => {
     const starts: number[] = [];
     driver.isLive = () => false;
     driver.resumes = (t) => (t.id === stopped.id ? "session-1" : undefined);
-    driver.start = async (t) => {
-      starts.push(t.id);
-      return { type: "started", project: null };
-    };
+    driver.start = (t) =>
+      Effect.promise(async () => {
+        starts.push(t.id);
+        return { type: "started", project: null };
+      });
     addFollowup(store, stopped.id, local(21, 9), "check the review", "you");
     addFollowup(store, never.id, local(21, 9), "check the review", "you");
     await tick(local(21, 9));
@@ -174,7 +177,7 @@ describe("a schedule", () => {
     expect(store.turnsForTask(task.id).at(-1)!.body).toBe(
       "Scheduled every weekday at 09:00: Summarize my open PRs",
     );
-    await engine.desk.close(task.id);
+    await engine.desk.run(engine.desk.close(task.id));
     expect(store.getTimer(timer.id)!.due_at).toBe(local(24, 9).toISOString());
     await tick(local(24, 9));
     expect(store.getTask(task.id)!.status).toBe(TaskStatus.open);
@@ -238,7 +241,7 @@ describe("Riker died between firing and routing", () => {
     });
     restarted.pool.request = (taskId: number, reason: string) => {
       woke.push({ taskId, reason });
-      return null;
+      return Effect.succeed(false);
     };
     await restarted.resumeTriage();
     restarted.stop();

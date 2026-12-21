@@ -93,7 +93,7 @@ test("Start on a System task with no agent names accept and reject", async () =>
     kind: Kind.system,
     channel: "owner",
   });
-  const started = await engine.desk.startAgent(task.id);
+  const started = await engine.desk.run(engine.desk.startAgent(task.id));
   engine.stop();
   expect(started.type).toBe("failed");
   const error = started.type === "failed" ? started.error : "";

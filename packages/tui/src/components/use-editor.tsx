@@ -107,7 +107,7 @@ export function useEditor() {
         return;
       }
       riker.spawn("editProject", () =>
-        desk.editProject(projectId, next).then(
+        riker.run(desk.editProject(projectId, next)).then(
           (said) => {
             if (said) {
               showToast(said);
@@ -224,7 +224,7 @@ export function useEditor() {
     openEditor(file, `a message on ${ref}`, (code) => {
       const got = readComposed(file, initial, code);
       if ("send" in got) {
-        riker.spawn("say", () => desk.say(task.id, got.send));
+        riker.fork("say", desk.say(task.id, got.send));
         return;
       }
       keep(got.keep);

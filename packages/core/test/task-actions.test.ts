@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { beforeEach, describe, expect, test } from "bun:test";
 import {
   existsSync,
@@ -696,7 +697,7 @@ describe("triggers", () => {
   test("a timer coming due triggers nothing: it is not something that came in", async () => {
     const e = engineWith({ summarize: { on: [{ event: "triaged" }] } });
     const t = task(Kind.general);
-    e.pool.request = () => null;
+    e.pool.request = () => Effect.succeed(false);
     e.desk.afterTriage(
       { verdict: "timer", taskId: t.id, reason: "", effects: [] },
       { ...reviewAsk, channel: "timer" },

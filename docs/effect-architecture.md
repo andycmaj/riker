@@ -85,8 +85,9 @@ one that its runner backs.
 | GitHub client and gate | `@riker/github` `client.ts`, `gate.ts` | `GhThrottled` as a tagged error; backoff as a `Schedule` | the gh `run` seam |
 
 The TUI holds one `ManagedRuntime` built from these layers (in
-`context/riker.tsx`); `components/actions.tsx` calls the desk through
-`runtime.runPromise`. Components never see an `Effect`. `@effect/atom-solid`
+`context/riker.tsx`); `components/actions.tsx` hands the Effect a desk
+method returns to `riker.run`, which runs it through `runtime.runPromise`.
+Components never build or compose one. `@effect/atom-solid`
 exists, but the read model already gives Solid what it needs.
 
 `riker-tools` starts a process per hook (the `made` hook fires on every
@@ -215,7 +216,21 @@ shippable, and each stage ends with `bun test`, lint and typecheck green.
    move onto `Schedule`; a plugin brings a layer and gets core's services
    from context instead of importing core's module state.
 5. **Desk and pool.** Desk methods with effects return `Effect`; pure
-   ones stay plain. Do this only if stages 1 to 4 paid for themselves.
+   ones stay plain.
+   Built: every desk method that reached outside Riker's rows (an agent,
+   tmux, git, the brain, a send) returns an `Effect`, and so do the
+   drivers' `start`, `stop`, `close` and `deliver`. The callers run them:
+   `desk.run`/`desk.fork` on the engine's runner (the moves bus, the
+   engine), `riker.run`/`riker.fork` in the TUI. The pool's turns are a
+   `FiberMap` keyed by task id, from the runner (`runner.fibers()`), so
+   Stop interrupts the turn's fiber and aborts its brain call, and the
+   engine's scope closes them. Undo's move (who asks) rode in Node's
+   async context, which a fiber cannot read, since Effect's scheduler
+   runs many fibers from one callback: it now rides in the fiber's
+   context too (`undos.carry`, `within`, `trackEffect`). Bodies that
+   still await plain Promise code (projects.ts, the doors) are wrapped,
+   and their errors are defects: a desk method's failure is not yet in
+   its type.
 
 Leave the store, read model, rail, plan, triage rules, TUI components and
 `riker-tools` as plain functions. Effect calls them.

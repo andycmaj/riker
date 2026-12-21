@@ -300,7 +300,7 @@ describe("a plugin's triage", () => {
       offline: true,
     });
     const m = store.insertMessage(message(1))!;
-    expect(await engine.desk.retriage(m.id)).toEqual({
+    expect(await engine.desk.run(engine.desk.retriage(m.id))).toEqual({
       ok: false,
       why: "no triage is installed",
     });
@@ -350,7 +350,7 @@ describe("a plugin's drafts and guards", () => {
     expect(
       engine.desk.drafts.describe(store.pendingAction(draft())!.action),
     ).toBe("comment on a/b");
-    expect(await engine.desk.send(draft())).toBe("commented");
+    expect(await engine.desk.run(engine.desk.send(draft()))).toBe("commented");
     expect(sent).toEqual(["thanks"]);
   });
 
@@ -361,7 +361,7 @@ describe("a plugin's drafts and guards", () => {
       config: testConfig(),
       offline: true,
     });
-    await expect(engine.desk.send(draft())).rejects.toThrow(
+    await expect(engine.desk.run(engine.desk.send(draft()))).rejects.toThrow(
       "nothing is connected to send a github_comment draft",
     );
   });

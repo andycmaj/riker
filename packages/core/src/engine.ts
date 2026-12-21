@@ -3,6 +3,7 @@
 // is what runs: the pollers, the agent pool, the Advisor's clock, the moves
 // drain and the tmux watch. The owner's moves themselves live on its desk.
 
+import type { Effect } from "effect";
 import { advisorDue, runAdvisor } from "./advisor";
 import {
   failedLine,
@@ -257,7 +258,8 @@ export class Engine {
           this.runner.spawn(label, work);
         });
       },
-      say: (taskId, text, author) => this.desk.say(taskId, text, author),
+      say: (taskId, text, author) =>
+        this.desk.run(this.desk.say(taskId, text, author)),
       wake: (taskId, reason) => {
         const task = this.store.getTask(taskId);
         if (task) {
@@ -498,7 +500,7 @@ export class Engine {
       await this.jobs.run(Job.merges, async () => {
         // First, so a review whose PR merged is closed, not marked merged.
         const reviews = await settleMergedReviews(this.store, (task) =>
-          this.drivers.for(task).close(task),
+          this.runner.run(this.drivers.for(task).close(task)),
         );
         if (reviews.length) {
           log.info("merged reviews", {
@@ -532,7 +534,7 @@ export class Engine {
     this.watching?.abort();
     this.watching = null;
     this.closePlugins();
-    this.pool.stopAll();
+    this.runner.fork("stop turns", this.pool.stopAll());
   }
 
   // Work nobody awaits, on the engine's books: idle waits for it and stop
@@ -544,6 +546,11 @@ export class Engine {
   // Work a caller awaits that the engine still answers for, like spawn's.
   track<T>(work: () => Promise<T>): Promise<T> {
     return this.runner.track(work);
+  }
+
+  // An Effect (a desk call's) run to its end on track's terms.
+  run<A, E>(effect: Effect.Effect<A, E>): Promise<A> {
+    return this.runner.run(effect);
   }
 
   // Resolves once no spawned or tracked work runs.
@@ -806,12 +813,16 @@ export class Engine {
       return null;
     }
     const task = v.task;
-    let result = await this.desk.startAgent(task.id, { by: "auto" });
+    let result = await this.desk.run(
+      this.desk.startAgent(task.id, { by: "auto" }),
+    );
     if (result.type === "needs" && result.need.what === "branch") {
-      result = await this.desk.startAgent(task.id, {
-        by: "auto",
-        branch: result.need.suggested,
-      });
+      result = await this.desk.run(
+        this.desk.startAgent(task.id, {
+          by: "auto",
+          branch: result.need.suggested,
+        }),
+      );
     }
     log.info("auto-start", {
       project: project.id,
@@ -825,7 +836,7 @@ export class Engine {
       case "queued":
         // Never left to run later with nobody looking: back to waiting for
         // a Start, and checked again when a session ends.
-        this.pool.stop(task.id);
+        this.pool.unqueue(task.id);
         holdForStart(this.store, task.id);
         this.slotWait.add(project.id);
         return null;

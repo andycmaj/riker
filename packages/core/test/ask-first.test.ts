@@ -114,7 +114,7 @@ describe("ask first", () => {
 
   test("the owner's start is a started event by the owner", async () => {
     const work = engine.desk.newTask("Invoice export", Kind.general, "");
-    await engine.desk.startAgent(work.id);
+    await engine.desk.run(engine.desk.startAgent(work.id));
     expect(started(work.id)).toEqual([{ kind: "started", detail: "owner" }]);
     await until(() => calls.length === 1 && !engine.pool.isRunning(work.id));
   });

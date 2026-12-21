@@ -53,13 +53,15 @@ describe.skipIf(!process.env.RIKER_REAL_CLAUDE)(
       });
       const drain = setInterval(() => void engine.drainMoves(), 100);
       try {
-        await engine.desk.sayToProject(
-          billing.id,
-          [
-            "Plan this as two general tasks in order: 'Write the invoice migration', then 'Backfill old invoices', the second blocked by the first.",
-            "Then write the project's standing in one line.",
-            `Also retitle ${taskRef(theirs.id)} to 'Faster index'.`,
-          ].join(" "),
+        await engine.desk.run(
+          engine.desk.sayToProject(
+            billing.id,
+            [
+              "Plan this as two general tasks in order: 'Write the invoice migration', then 'Backfill old invoices', the second blocked by the first.",
+              "Then write the project's standing in one line.",
+              `Also retitle ${taskRef(theirs.id)} to 'Faster index'.`,
+            ].join(" "),
+          ),
         );
         const manager = store.managerOf(billing.id)!;
         const start = performance.now();

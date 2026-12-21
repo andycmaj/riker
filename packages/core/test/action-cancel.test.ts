@@ -94,7 +94,9 @@ describe("cancelling a guided review", () => {
     const { engine, task } = review();
     const before = turnIds(task.id);
 
-    const started = await engine.desk.launchAction(task.id, "guide");
+    const started = await engine.desk.run(
+      engine.desk.launchAction(task.id, "guide"),
+    );
     if (started.type !== "started") {
       throw new Error(`not started: ${JSON.stringify(started)}`);
     }
@@ -128,7 +130,9 @@ describe("cancelling a guided review", () => {
     let release!: () => void;
     mux.hold = new Promise((r) => (release = r));
 
-    const launching = engine.desk.launchAction(task.id, "guide");
+    const launching = engine.desk.run(
+      engine.desk.launchAction(task.id, "guide"),
+    );
     await Bun.sleep(0);
     expect(isRunning(task.id, "guide")).toBe(true);
     expect(engine.desk.cancelAction(task.id)).toMatchObject({
@@ -152,10 +156,12 @@ describe("cancelling a guided review", () => {
 
   test("a worktree the task had before is kept", async () => {
     const { engine, task } = review();
-    await engine.desk.prepareAction(task.id, "guide");
+    await engine.desk.run(engine.desk.prepareAction(task.id, "guide"));
     const before = turnIds(task.id);
 
-    const started = await engine.desk.launchAction(task.id, "guide");
+    const started = await engine.desk.run(
+      engine.desk.launchAction(task.id, "guide"),
+    );
     if (started.type !== "started") {
       throw new Error("not started");
     }
@@ -171,7 +177,9 @@ describe("cancelling a guided review", () => {
   test("a worktree wt will not remove is kept, and the task says why", async () => {
     const { engine, task } = review();
     mux.removeFails = "worktree is dirty";
-    const started = await engine.desk.launchAction(task.id, "guide");
+    const started = await engine.desk.run(
+      engine.desk.launchAction(task.id, "guide"),
+    );
     if (started.type !== "started") {
       throw new Error("not started");
     }
@@ -187,7 +195,9 @@ describe("cancelling a guided review", () => {
 
   test("it can run again after a cancel", async () => {
     const { engine, task } = review();
-    const first = await engine.desk.launchAction(task.id, "guide");
+    const first = await engine.desk.run(
+      engine.desk.launchAction(task.id, "guide"),
+    );
     if (first.type !== "started") {
       throw new Error("not started");
     }
@@ -196,7 +206,9 @@ describe("cancelling a guided review", () => {
     await first.done;
 
     waitingBrain();
-    const again = await engine.desk.launchAction(task.id, "guide");
+    const again = await engine.desk.run(
+      engine.desk.launchAction(task.id, "guide"),
+    );
     expect(again.type).toBe("started");
     await asked;
     engine.desk.cancelAction(task.id);
@@ -207,8 +219,12 @@ describe("cancelling a guided review", () => {
 
   test("a second launch while one sets up is refused", async () => {
     const { engine, task } = review();
-    const first = await engine.desk.launchAction(task.id, "guide");
-    expect(await engine.desk.launchAction(task.id, "guide")).toEqual({
+    const first = await engine.desk.run(
+      engine.desk.launchAction(task.id, "guide"),
+    );
+    expect(
+      await engine.desk.run(engine.desk.launchAction(task.id, "guide")),
+    ).toEqual({
       type: "failed",
       error: "guide is already running here",
     });

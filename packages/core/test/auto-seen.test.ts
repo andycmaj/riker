@@ -69,7 +69,10 @@ function plan(p: ProjectRow, ...lines: string[]) {
 }
 
 const view = async (p: ProjectRow) =>
-  (await engine.desk.autoView(p.id)) ?? { line: null, why: new Map() };
+  (await engine.desk.run(engine.desk.autoView(p.id))) ?? {
+    line: null,
+    why: new Map(),
+  };
 
 describe("seeing auto-start", () => {
   test("the Plan tab's line: nothing off, the next step, when it goes, where it holds", async () => {
@@ -98,7 +101,7 @@ describe("seeing auto-start", () => {
       cwd: "/tmp",
       startedBy: "owner",
     });
-    await engine.desk.close(a.id);
+    await engine.desk.run(engine.desk.close(a.id));
     store.updateTask(b.id, { agent_state: AgentState.ready });
     store.createSession({
       id: "s-b",
@@ -110,7 +113,7 @@ describe("seeing auto-start", () => {
     v = await view(p);
     expect(v.line).toBe("auto-start on · next: File issues, not ready");
 
-    await engine.desk.close(b.id);
+    await engine.desk.run(engine.desk.close(b.id));
     v = await view(p);
     expect(v.line).toBe("auto-start on · waiting at hold: Decide on Linear");
     // A hold is its own mark on the row: no reason repeats it.

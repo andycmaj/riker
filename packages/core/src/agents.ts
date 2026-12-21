@@ -5,6 +5,7 @@
 // terminal; this module builds its command line and brief, and the hooks it
 // fires (riker-tools hook) keep its state.
 
+import { Effect, Fiber, FiberMap } from "effect";
 import { envName, SELF } from "./brand";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -350,11 +351,6 @@ export interface PoolOptions {
   runner?: Runner;
 }
 
-interface Running {
-  turnId: number;
-  abort: AbortController;
-}
-
 // Agents at once (maxActiveAgents) counts every agent at work: the chat
 // turns this pool runs, coding starts on their way, and any other task whose
 // agent is working (a coding claude in tmux, which the pool does not run).
@@ -411,11 +407,14 @@ interface Waiting {
   taskId: number;
   reason: string;
   // A coding start, run as is when its turn comes; a chat turn has none.
-  start?: () => Promise<unknown>;
+  start?: Effect.Effect<unknown>;
 }
 
+// Each task's turn is a fiber in one FiberMap, keyed by its task: Stop
+// removes it, which interrupts the turn and its brain call, and the
+// engine's stop interrupts them all.
 export class AgentPool {
-  private running = new Map<number, Running>();
+  private readonly turns: FiberMap.FiberMap<number>;
   // Coding starts between the owner's Start and claude's first hook: not
   // working yet, but a slot is theirs.
   private starting = new Set<number>();
@@ -427,6 +426,11 @@ export class AgentPool {
   constructor(private options: PoolOptions) {
     this.drafts = options.drafts ?? new Drafts();
     this.runner = options.runner ?? plainRunner();
+    this.turns = this.runner.fibers<number>();
+  }
+
+  private runningIds(): number[] {
+    return [...this.turns].map(([id]) => id);
   }
 
   get store(): Store {
@@ -438,7 +442,7 @@ export class AgentPool {
   }
 
   isRunning(taskId: number): boolean {
-    return this.running.has(taskId);
+    return FiberMap.hasUnsafe(this.turns, taskId);
   }
 
   isWaiting(taskId: number): boolean {
@@ -446,11 +450,11 @@ export class AgentPool {
   }
 
   runningCount(): number {
-    return this.running.size;
+    return this.runningIds().length;
   }
 
   active(): number {
-    const ids = new Set([...this.running.keys(), ...this.starting]);
+    const ids = new Set([...this.runningIds(), ...this.starting]);
     for (const id of this.store.workingTaskIds()) {
       ids.add(id);
     }
@@ -480,59 +484,88 @@ export class AgentPool {
     return capReached(this.store, this.options.config.get());
   }
 
+  // A turn for the task, run to its end: true when this ran one, false
+  // when one was already running or it waits its turn.
   request(
     taskId: number,
     reason: string,
     by: "owner" | typeof SELF,
-  ): Promise<void> | null {
-    if (this.running.has(taskId)) {
-      return null;
-    }
-    if (by === SELF && this.capped()) {
-      this.enqueue(
-        { taskId, reason },
-        capReason(this.store, this.options.config.get()),
-      );
-      return null;
-    }
-    if (by === SELF && this.full()) {
-      this.enqueue({ taskId, reason });
-      return null;
-    }
-    this.waiting = this.waiting.filter((w) => w.taskId !== taskId);
-    return this.run(taskId, reason).finally(() => this.drain());
+  ): Effect.Effect<boolean> {
+    return Effect.suspend(() => {
+      if (this.isRunning(taskId)) {
+        return Effect.succeed(false);
+      }
+      if (by === SELF && this.capped()) {
+        this.enqueue(
+          { taskId, reason },
+          capReason(this.store, this.options.config.get()),
+        );
+        return Effect.succeed(false);
+      }
+      if (by === SELF && this.full()) {
+        this.enqueue({ taskId, reason });
+        return Effect.succeed(false);
+      }
+      this.waiting = this.waiting.filter((w) => w.taskId !== taskId);
+      return this.runTurn(taskId, reason).pipe(Effect.as(true));
+    });
+  }
+
+  // The map lets go of a turn as it ends, before its awaiter hears: the
+  // drain after sees the slot free.
+  private runTurn(taskId: number, reason: string): Effect.Effect<void> {
+    return FiberMap.run(this.turns, taskId, this.turn(taskId, reason), {
+      onlyIfMissing: true,
+    }).pipe(
+      Effect.flatMap(Fiber.await),
+      Effect.ensuring(Effect.sync(() => this.drain())),
+      Effect.asVoid,
+    );
   }
 
   // The owner's coding Start: it runs now while there is room, else waits
   // its turn and runs when one frees. Null when it waits.
-  claim<T>(taskId: number, start: () => Promise<T>): Promise<T> | null {
-    if (this.isWaiting(taskId)) {
-      return null;
-    }
-    if (this.full()) {
-      this.enqueue({ taskId, reason: "the owner pressed Start", start });
-      return null;
-    }
-    return this.launch(taskId, start);
-  }
-
-  private launch<T>(taskId: number, start: () => Promise<T>): Promise<T> {
-    this.starting.add(taskId);
-    return start().finally(() => {
-      this.starting.delete(taskId);
-      this.drain();
+  claim<T>(taskId: number, start: Effect.Effect<T>): Effect.Effect<T | null> {
+    return Effect.suspend(() => {
+      if (this.isWaiting(taskId)) {
+        return Effect.succeed(null);
+      }
+      if (this.full()) {
+        this.enqueue({ taskId, reason: "the owner pressed Start", start });
+        return Effect.succeed(null);
+      }
+      return this.launch(taskId, start);
     });
   }
 
-  stop(taskId: number): void {
-    this.running.get(taskId)?.abort.abort();
+  private launch<T>(taskId: number, start: Effect.Effect<T>): Effect.Effect<T> {
+    return Effect.sync(() => this.starting.add(taskId)).pipe(
+      Effect.andThen(start),
+      Effect.ensuring(
+        Effect.sync(() => {
+          this.starting.delete(taskId);
+          this.drain();
+        }),
+      ),
+    );
+  }
+
+  // Takes the task off the queue: a turn or a start that waits its turn.
+  unqueue(taskId: number): void {
     this.waiting = this.waiting.filter((w) => w.taskId !== taskId);
   }
 
-  stopAll(): void {
-    for (const r of this.running.values()) {
-      r.abort.abort();
-    }
+  // Interrupts the task's turn, which records itself stopped, and takes it
+  // off the queue.
+  stop(taskId: number): Effect.Effect<void> {
+    return Effect.suspend(() => {
+      this.unqueue(taskId);
+      return FiberMap.remove(this.turns, taskId);
+    });
+  }
+
+  stopAll(): Effect.Effect<void> {
+    return FiberMap.clear(this.turns);
   }
 
   // Run whatever waits while there is room. The engine calls it whenever
@@ -556,11 +589,9 @@ export class AgentPool {
       log.debug("dequeued", { task: next.taskId, reason: next.reason });
       const { taskId, reason, start } = next;
       if (start) {
-        this.runner.spawn("queued start", () => this.launch(taskId, start));
+        this.runner.fork("queued start", this.launch(taskId, start));
       } else {
-        this.runner.spawn("queued turn", () =>
-          this.run(taskId, reason).finally(() => this.drain()),
-        );
+        this.runner.fork("queued turn", this.runTurn(taskId, reason));
       }
     }
   }
@@ -569,10 +600,16 @@ export class AgentPool {
     return chatResume(this.store, taskId, this.store.turnsForTask(taskId));
   }
 
-  private async run(taskId: number, reason: string): Promise<void> {
+  // One chat turn. Interrupted (Stop, or the engine's stop), its brain
+  // call is aborted and the turn is kept as stopped.
+  private turn(taskId: number, reason: string): Effect.Effect<void> {
+    return Effect.suspend(() => this.turnNow(taskId, reason));
+  }
+
+  private turnNow(taskId: number, reason: string): Effect.Effect<void> {
     const task = this.store.getTask(taskId);
     if (!task) {
-      return;
+      return Effect.void;
     }
     const cwd = paths.work(taskId);
     mkdirSync(cwd, { recursive: true });
@@ -635,11 +672,10 @@ export class AgentPool {
         });
       });
     } catch (err) {
-      await this.couldNotStart(taskId, sessionId, reason, author, err);
-      return;
+      return Effect.promise(() =>
+        this.couldNotStart(taskId, sessionId, reason, author, err),
+      );
     }
-    const abort = new AbortController();
-    this.running.set(taskId, { turnId: turn.id, abort });
     log.info("turn start", {
       task: taskId,
       session: sessionId,
@@ -665,7 +701,7 @@ export class AgentPool {
       : project
         ? projectPicture(this.store, project, config)
         : "";
-    try {
+    const attempt = async (signal: AbortSignal) => {
       const call = pick
         ? assistantCall(
             this.store,
@@ -720,7 +756,7 @@ export class AgentPool {
               : SpendRole.general,
           taskId,
         },
-        signal: abort.signal,
+        signal,
         onStep: (step) => {
           steps.push(step);
           this.store.updateTurn(turn.id, { steps: JSON.stringify(steps) });
@@ -802,8 +838,8 @@ export class AgentPool {
         });
       });
       done();
-    } catch (err) {
-      const stopped = abort.signal.aborted;
+    };
+    const settle = async (err: unknown, stopped: boolean) => {
       if (stopped) {
         done({ stopped: true });
       } else {
@@ -836,9 +872,11 @@ export class AgentPool {
           err: writeErr,
         });
       }
-    } finally {
-      this.running.delete(taskId);
-    }
+    };
+    return Effect.tryPromise({ try: attempt, catch: (err) => err }).pipe(
+      Effect.catch((err) => Effect.promise(() => settle(err, false))),
+      Effect.onInterrupt(() => Effect.promise(() => settle(null, true))),
+    );
   }
 
   // The turn never began (the database was locked past busy_timeout, say):

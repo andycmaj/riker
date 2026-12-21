@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { AgentPool } from "../src/agents";
 import { type BrainCall } from "../src/brain";
@@ -165,13 +166,13 @@ describe("Home's model per turn", () => {
       config: simpleOn(),
     });
     said("what is waiting?");
-    await pool.request(home.id, "typed", "owner");
+    await Effect.runPromise(pool.request(home.id, "typed", "owner"));
     expect(calls[0].model).toBe("haiku");
     expect(calls[0].resume).toBeUndefined();
     expect(store.getSession(calls[0].sessionId!)!.model).toBe("haiku");
 
     said("start RIKER-0001");
-    await pool.request(home.id, "typed", "owner");
+    await Effect.runPromise(pool.request(home.id, "typed", "owner"));
     expect(calls[1].model).toBe("haiku");
     expect(calls[1].resume).toBe(calls[0].sessionId);
   });
@@ -184,9 +185,9 @@ describe("Home's model per turn", () => {
       config: simpleOn(),
     });
     said("what is waiting?");
-    await pool.request(home.id, "typed", "owner");
+    await Effect.runPromise(pool.request(home.id, "typed", "owner"));
     said("plan the auth rewrite with me");
-    await pool.request(home.id, "typed", "owner");
+    await Effect.runPromise(pool.request(home.id, "typed", "owner"));
     expect(calls[1].model).toBe("sonnet");
     expect(calls[1].resume).toBeUndefined();
     expect(calls[1].sessionId).not.toBe(calls[0].sessionId);
@@ -202,9 +203,9 @@ describe("Home's model per turn", () => {
       config: simpleOn(),
     });
     said("plan the auth rewrite with me");
-    await pool.request(home.id, "typed", "owner");
+    await Effect.runPromise(pool.request(home.id, "typed", "owner"));
     said("status");
-    await pool.request(home.id, "typed", "owner");
+    await Effect.runPromise(pool.request(home.id, "typed", "owner"));
     expect(calls[1].model).toBe("sonnet");
     expect(calls[1].resume).toBe(calls[0].sessionId);
   });
@@ -217,7 +218,7 @@ describe("Home's model per turn", () => {
       config: simpleOn(),
     });
     said("plan the auth rewrite with me");
-    await pool.request(home.id, "typed", "owner");
+    await Effect.runPromise(pool.request(home.id, "typed", "owner"));
     const answer = store
       .turnsForTask(home.id)
       .findLast((t) => t.role === TurnRole.agent)!;
@@ -225,7 +226,7 @@ describe("Home's model per turn", () => {
       finished_at: new Date(NOW.getTime() - 90 * 60_000).toISOString(),
     });
     said("status");
-    await pool.request(home.id, "typed", "owner");
+    await Effect.runPromise(pool.request(home.id, "typed", "owner"));
     expect(calls[1].resume).toBeUndefined();
     expect(calls[1].model).toBe("haiku");
   });
@@ -238,7 +239,7 @@ describe("Home's model per turn", () => {
       config: simpleOff(),
     });
     said("status");
-    await pool.request(home.id, "typed", "owner");
+    await Effect.runPromise(pool.request(home.id, "typed", "owner"));
     expect(calls[0].model).toBe(config().brain.assistantModel);
     expect(store.getSession(calls[0].sessionId!)!.model).toBe(
       config().brain.assistantModel,
@@ -257,11 +258,13 @@ describe("Home's model per turn", () => {
       author: "you",
       body: "status",
     });
-    await new AgentPool({
-      store,
-      seams: testSeams(),
-      config: simpleOn(),
-    }).request(task.id, "go", "owner");
+    await Effect.runPromise(
+      new AgentPool({
+        store,
+        seams: testSeams(),
+        config: simpleOn(),
+      }).request(task.id, "go", "owner"),
+    );
     expect(calls[0].model).toBe(config().brain.agentModel);
   });
 
@@ -277,11 +280,13 @@ describe("Home's model per turn", () => {
       author: "you",
       body: "done RIKER-0001",
     });
-    await new AgentPool({
-      store,
-      seams: testSeams(),
-      config: simpleOn(),
-    }).request(manager.id, "typed", "owner");
+    await Effect.runPromise(
+      new AgentPool({
+        store,
+        seams: testSeams(),
+        config: simpleOn(),
+      }).request(manager.id, "typed", "owner"),
+    );
     expect(calls[0].model).toBe("sonnet");
     expect(store.getSession(calls[0].sessionId!)!.model).toBe("sonnet");
   });
@@ -301,7 +306,7 @@ describe("Home's model per turn", () => {
       author: "you",
       body: "status",
     });
-    await pool.request(manager.id, "typed", "owner");
+    await Effect.runPromise(pool.request(manager.id, "typed", "owner"));
     expect(calls[0].model).toBe("opus");
     store.addTurn({
       taskId: manager.id,
@@ -309,7 +314,7 @@ describe("Home's model per turn", () => {
       author: "you",
       body: "and the next step?",
     });
-    await pool.request(manager.id, "typed", "owner");
+    await Effect.runPromise(pool.request(manager.id, "typed", "owner"));
     expect(calls[1].resume).toBe(calls[0].sessionId);
     source.update((c) => ({
       ...c,
@@ -321,7 +326,7 @@ describe("Home's model per turn", () => {
       author: "you",
       body: "what now?",
     });
-    await pool.request(manager.id, "typed", "owner");
+    await Effect.runPromise(pool.request(manager.id, "typed", "owner"));
     expect(calls[2].model).toBe("sonnet");
     expect(calls[2].resume).toBeUndefined();
     expect(store.getSession(calls[2].sessionId!)!.model).toBe("sonnet");
@@ -335,10 +340,10 @@ describe("Home's model per turn", () => {
       config: simpleOn(),
     });
     said("plan the auth rewrite with me");
-    await pool.request(home.id, "typed", "owner");
+    await Effect.runPromise(pool.request(home.id, "typed", "owner"));
     store.updateSession(calls[0].sessionId!, { model: null });
     said("plan the next bit too");
-    await pool.request(home.id, "typed", "owner");
+    await Effect.runPromise(pool.request(home.id, "typed", "owner"));
     expect(calls[1].resume).toBe(calls[0].sessionId);
     expect(calls[1].model).toBe("sonnet");
   });

@@ -79,11 +79,13 @@ describe("Home", () => {
       channel: "owner",
     });
     say(home.id, `make a coding task for @${taskRef(job.id)} in riker-mvp`);
-    await new AgentPool({
-      store,
-      seams: testSeams(),
-      config: withLimit(4),
-    }).request(home.id, "the owner typed", "owner");
+    await Effect.runPromise(
+      new AgentPool({
+        store,
+        seams: testSeams(),
+        config: withLimit(4),
+      }).request(home.id, "the owner typed", "owner"),
+    );
 
     const call = calls[0];
     expect(call.tools).toContain("Bash");
@@ -121,9 +123,9 @@ describe("Home", () => {
       config: withLimit(4),
     });
     say(home.id, "first question");
-    await pool.request(home.id, "typed", "owner");
+    await Effect.runPromise(pool.request(home.id, "typed", "owner"));
     say(home.id, "second question");
-    await pool.request(home.id, "typed", "owner");
+    await Effect.runPromise(pool.request(home.id, "typed", "owner"));
     expect(calls[1].resume).toBe(calls[0].sessionId);
     expect(calls[1].prompt).toContain("second question");
     expect(calls[1].prompt).not.toContain("first question");
@@ -135,7 +137,9 @@ describe("Home", () => {
       Effect.gen(function* () {
         const { engine, idle, spawn } = yield* EngineService;
         const home = store.homeTask();
-        spawn("start home", () => engine.desk.startAgent(home.id));
+        spawn("start home", () =>
+          engine.desk.run(engine.desk.startAgent(home.id)),
+        );
         yield* idle;
         expect(calls).toHaveLength(0);
         expect(store.turnsForTask(home.id)).toHaveLength(0);
@@ -148,11 +152,13 @@ describe("Home", () => {
       kind: Kind.general,
       channel: "owner",
     });
-    await new AgentPool({
-      store,
-      seams: testSeams(),
-      config: withLimit(4),
-    }).request(task.id, "go", "owner");
+    await Effect.runPromise(
+      new AgentPool({
+        store,
+        seams: testSeams(),
+        config: withLimit(4),
+      }).request(task.id, "go", "owner"),
+    );
     expect(calls[0].env).toMatchObject({ RIKER_TASK_ID: String(task.id) });
     expect(calls[0].env!.PATH).toStartWith(`${process.env.RIKER_HOME}/bin:`);
   });
@@ -226,21 +232,21 @@ test("a denied call is kept on the turn, and the next turn is told not to repeat
     seams: testSeams(),
     config: withLimit(4),
   });
-  await pool.request(task.id, "go", "owner");
+  await Effect.runPromise(pool.request(task.id, "go", "owner"));
   await Bun.sleep(10);
   const first = store
     .turnsForTask(task.id)
     .findLast((t) => t.role === TurnRole.agent)!;
   expect(JSON.parse(first.steps)).toContain(`denied: ${denied}`);
 
-  await pool.request(task.id, "again", "owner");
+  await Effect.runPromise(pool.request(task.id, "again", "owner"));
   await Bun.sleep(10);
   expect(calls[1].prompt).toContain(`- ${denied}`);
   expect(calls[1].prompt).toContain("riker-tools <command>");
   // The denied session is left behind for a new one, which is then resumed.
   expect(calls[1].resume).toBeUndefined();
   expect(calls[1].sessionId).not.toBe(calls[0].sessionId);
-  await pool.request(task.id, "once more", "owner");
+  await Effect.runPromise(pool.request(task.id, "once more", "owner"));
   await Bun.sleep(10);
   expect(calls[2].resume).toBe(calls[1].sessionId);
 });
@@ -269,7 +275,7 @@ test("a denied Docs call says on the turn what to grant, and the next turn is to
     seams: testSeams(),
     config: withLimit(4),
   });
-  await pool.request(task.id, "go", "owner");
+  await Effect.runPromise(pool.request(task.id, "go", "owner"));
   await Bun.sleep(10);
   const first = store
     .turnsForTask(task.id)
@@ -278,7 +284,7 @@ test("a denied Docs call says on the turn what to grant, and the next turn is to
   const grant = `grant: mcp__claude_ai_Claude_Docs__batch: add "docs.write" to capabilities.grants.general in ${paths.config()}.`;
   expect(JSON.parse(first.steps)).toEqual([`denied: ${denied}`, grant]);
 
-  await pool.request(task.id, "how do I enable it", "owner");
+  await Effect.runPromise(pool.request(task.id, "how do I enable it", "owner"));
   await Bun.sleep(10);
   expect(calls[1].prompt).toContain(
     'add "docs.write" to capabilities.grants.general',
@@ -318,13 +324,13 @@ test("a doc a headless agent makes is linked to its task; Home links nothing by 
     seams: testSeams(),
     config: withLimit(4),
   });
-  await pool.request(task.id, "put it in a doc", "owner");
+  await Effect.runPromise(pool.request(task.id, "put it in a doc", "owner"));
   await Bun.sleep(10);
   expect(store.linksForTask(task.id).map((l) => [l.url, l.title])).toEqual([
     [url, "Devex 2027"],
   ]);
   const home = store.homeTask();
-  await pool.request(home.id, "make a doc", "owner");
+  await Effect.runPromise(pool.request(home.id, "make a doc", "owner"));
   await Bun.sleep(10);
   expect(calls.at(-1)?.onTool).toBeUndefined();
 });
@@ -362,17 +368,17 @@ describe("a chat turn leaves a session the cache has lost, or Home's grown too b
       config: withLimit(4),
     });
     say(home.id, "first question");
-    await pool.request(home.id, "typed", "owner");
+    await Effect.runPromise(pool.request(home.id, "typed", "owner"));
     lastAnswerAgo(home.id, 90);
     say(home.id, "second question");
-    await pool.request(home.id, "typed", "owner");
+    await Effect.runPromise(pool.request(home.id, "typed", "owner"));
     expect(calls[1].resume).toBeUndefined();
     expect(calls[1].sessionId).not.toBe(calls[0].sessionId);
     expect(calls[1].prompt).toContain("first question");
     expect(calls[1].prompt).toContain("second question");
     // The new session is the one the next warm turn resumes.
     say(home.id, "third question");
-    await pool.request(home.id, "typed", "owner");
+    await Effect.runPromise(pool.request(home.id, "typed", "owner"));
     expect(calls[2].resume).toBe(calls[1].sessionId);
   });
 
@@ -385,10 +391,10 @@ describe("a chat turn leaves a session the cache has lost, or Home's grown too b
       config: withLimit(4),
     });
     say(home.id, "first question");
-    await pool.request(home.id, "typed", "owner");
+    await Effect.runPromise(pool.request(home.id, "typed", "owner"));
     lastAnswerAgo(home.id, 30);
     say(home.id, "second question");
-    await pool.request(home.id, "typed", "owner");
+    await Effect.runPromise(pool.request(home.id, "typed", "owner"));
     expect(calls[1].resume).toBe(calls[0].sessionId);
   });
 
@@ -401,10 +407,10 @@ describe("a chat turn leaves a session the cache has lost, or Home's grown too b
       config: withLimit(4),
     });
     say(home.id, "first question");
-    await pool.request(home.id, "typed", "owner");
+    await Effect.runPromise(pool.request(home.id, "typed", "owner"));
     expect(store.getSession(calls[0].sessionId!)!.context_tokens).toBe(70_000);
     say(home.id, "second question");
-    await pool.request(home.id, "typed", "owner");
+    await Effect.runPromise(pool.request(home.id, "typed", "owner"));
     expect(calls[1].resume).toBeUndefined();
     expect(calls[1].prompt).toContain("first question");
   });
@@ -416,10 +422,10 @@ describe("a chat turn leaves a session the cache has lost, or Home's grown too b
     const home = store.homeTask();
     const pool = new AgentPool({ store, seams: testSeams(), config: off });
     say(home.id, "first question");
-    await pool.request(home.id, "typed", "owner");
+    await Effect.runPromise(pool.request(home.id, "typed", "owner"));
     lastAnswerAgo(home.id, 600);
     say(home.id, "second question");
-    await pool.request(home.id, "typed", "owner");
+    await Effect.runPromise(pool.request(home.id, "typed", "owner"));
     expect(calls[1].resume).toBe(calls[0].sessionId);
   });
 
@@ -436,13 +442,13 @@ describe("a chat turn leaves a session the cache has lost, or Home's grown too b
       config: withLimit(4),
     });
     say(task.id, "look into it");
-    await pool.request(task.id, "go", "owner");
+    await Effect.runPromise(pool.request(task.id, "go", "owner"));
     say(task.id, "and then?");
-    await pool.request(task.id, "go", "owner");
+    await Effect.runPromise(pool.request(task.id, "go", "owner"));
     expect(calls[1].resume).toBe(calls[0].sessionId);
     lastAnswerAgo(task.id, 90);
     say(task.id, "back again");
-    await pool.request(task.id, "go", "owner");
+    await Effect.runPromise(pool.request(task.id, "go", "owner"));
     expect(calls[2].resume).toBeUndefined();
     expect(calls[2].prompt).toContain("look into it");
   });
@@ -463,12 +469,16 @@ describe("what the plugins tell the Assistant", () => {
         }),
       ],
     });
-    await engine.pool.request(home.id, "the owner typed", "owner");
-    await new AgentPool({
-      store,
-      seams: testSeams(),
-      config: withLimit(4),
-    }).request(home.id, "again", "owner");
+    await Effect.runPromise(
+      engine.pool.request(home.id, "the owner typed", "owner"),
+    );
+    await Effect.runPromise(
+      new AgentPool({
+        store,
+        seams: testSeams(),
+        config: withLimit(4),
+      }).request(home.id, "again", "owner"),
+    );
     expect(calls[0]!.system).toContain(
       "## Chat\n- Look things up with chat-cli.",
     );
@@ -485,11 +495,13 @@ describe("what the plugins tell the Assistant", () => {
       author: heardVia("Chat"),
       body: "stop RIKER-0002",
     });
-    await new AgentPool({
-      store,
-      seams: testSeams(),
-      config: withLimit(4),
-    }).request(home.id, "the owner typed", "owner");
+    await Effect.runPromise(
+      new AgentPool({
+        store,
+        seams: testSeams(),
+        config: withLimit(4),
+      }).request(home.id, "the owner typed", "owner"),
+    );
     expect(calls[0]!.env).toMatchObject({
       RIKER_ASKED_BY: "assistant via Chat",
     });

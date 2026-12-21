@@ -17,7 +17,7 @@ import { Kind, TaskStatus, TurnRole } from "../src/types";
 import { frozenClock } from "./support/clock";
 import { FakeMux } from "./support/fake-mux";
 import { testSeams, useMux } from "./support/seams";
-import { fakeBrain, freshHome, testConfig } from "./support/helpers";
+import { fakeBrain, freshHome, holdTurn, testConfig } from "./support/helpers";
 
 let store: Store;
 
@@ -149,13 +149,10 @@ describe("request_plan_changes", () => {
 
   test("a request held behind a manager's turn wakes it once that turn ends", async () => {
     const { polling, manager } = planned();
-    const running = (
-      engine.pool as unknown as { running: Map<number, unknown> }
-    ).running;
-    running.set(manager.id, {});
+    const free = holdTurn(engine.pool, manager.id);
     await ask(polling.id, { change: "Merge the two steps" });
     expect(engine.wakeOnEvents()).toEqual([]);
-    running.delete(manager.id);
+    free();
     expect(engine.wakeOnEvents()).toEqual([manager.id]);
     expect(triggers(manager.id).at(-1)).toContain("Merge the two steps");
   });

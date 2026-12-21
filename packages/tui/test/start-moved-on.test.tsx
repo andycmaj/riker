@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { afterEach, expect, test } from "bun:test";
 import { pressKeys } from "./support/keys";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -31,10 +32,11 @@ async function mount() {
   const task = store.getTask(ID)!;
   const driver = engine.drivers.for(task);
   let letGo!: () => void;
-  driver.start = async (): Promise<StartResult> => {
-    await new Promise<void>((r) => (letGo = r));
-    return { type: "started", project: null };
-  };
+  driver.start = () =>
+    Effect.promise(async (): Promise<StartResult> => {
+      await new Promise<void>((r) => (letGo = r));
+      return { type: "started", project: null };
+    });
   // The viewer attach: counted, and none to open (no tmux in a test).
   const viewers: number[] = [];
   engine.desk.viewer = async (taskId: number) => {

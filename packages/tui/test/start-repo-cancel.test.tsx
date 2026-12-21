@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { afterEach, expect, test } from "bun:test";
 import { pressKeys } from "./support/keys";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -35,33 +36,34 @@ async function mount(repo: string | null) {
   store = engine.store;
   store.updateTask(ID, { repo });
   const driver = engine.drivers.for(store.getTask(ID)!);
-  driver.start = async (task, opts): Promise<StartResult> => {
-    if (!task.repo) {
-      return {
-        type: "needs",
-        need: { what: "repo", choices: [...REPOS, UNMAPPED] },
-      };
-    }
-    if (task.repo === UNMAPPED) {
-      return {
-        type: "needs",
-        need: {
-          what: "path",
-          repo: task.repo,
-          problem: { kind: "unmapped" },
-          candidates: [],
-          clone: "~/src/acme/unmapped",
-        },
-      };
-    }
-    if (opts?.branch === undefined) {
-      return {
-        type: "needs",
-        need: { what: "branch", repo: task.repo, suggested: "csv-bom" },
-      };
-    }
-    return { type: "started", project: null };
-  };
+  driver.start = (task, opts) =>
+    Effect.promise(async (): Promise<StartResult> => {
+      if (!task.repo) {
+        return {
+          type: "needs",
+          need: { what: "repo", choices: [...REPOS, UNMAPPED] },
+        };
+      }
+      if (task.repo === UNMAPPED) {
+        return {
+          type: "needs",
+          need: {
+            what: "path",
+            repo: task.repo,
+            problem: { kind: "unmapped" },
+            candidates: [],
+            clone: "~/src/acme/unmapped",
+          },
+        };
+      }
+      if (opts?.branch === undefined) {
+        return {
+          type: "needs",
+          need: { what: "branch", repo: task.repo, suggested: "csv-bom" },
+        };
+      }
+      return { type: "started", project: null };
+    });
   const setup = await testRender(() => <App engine={engine} />, {
     width: 150,
     height: 50,

@@ -288,7 +288,8 @@ export function PlanTab(props: {
       on: Boolean(riker.project(props.projectId)?.auto_start),
       reading: props.reading,
     }),
-    ({ id, on }) => (on ? riker.desk.autoView(id) : Promise.resolve(null)),
+    ({ id, on }) =>
+      on ? riker.run(riker.desk.autoView(id)) : Promise.resolve(null),
   );
   const autoLine = () => auto.latest?.line ?? null;
 

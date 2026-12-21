@@ -192,7 +192,7 @@ describe("undo", () => {
     engine.desk.link(t.id, "https://Example.com/doc/", "doc", "you");
     expect(engine.desk.unlink(t.id, "https://example.com/doc")).toBe(true);
     expect(store.linksForTask(t.id)).toEqual([]);
-    await engine.desk.undo();
+    await engine.desk.run(engine.desk.undo());
     expect(
       store.linksForTask(t.id).map((l) => [l.url, l.title, l.added_by]),
     ).toEqual([["https://example.com/doc", "doc", "you"]]);

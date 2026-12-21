@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -83,11 +84,13 @@ describe("what a turn made", () => {
       writeFileSync(join(call.cwd!, "overtime.csv"), "site,hours\nA,1\n");
       return { about: "a", did: "b", next: "c", state: "done" };
     });
-    await new AgentPool({
-      store,
-      seams: testSeams(),
-      config: withLimit(1),
-    }).request(t.id, "x", "owner");
+    await Effect.runPromise(
+      new AgentPool({
+        store,
+        seams: testSeams(),
+        config: withLimit(1),
+      }).request(t.id, "x", "owner"),
+    );
     const turn = store.turnsForTask(t.id).at(-1)!;
     expect(parseFiles(turn.files)).toEqual([
       {

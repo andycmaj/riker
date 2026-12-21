@@ -245,7 +245,7 @@ describe("re-running triage", () => {
     const m = slackDm(1, "Can you look at the payroll export?");
     await triage(store, m, { seams: testSeams(), config: config() });
     fakeBrain(() => verdict("fyi"));
-    const again = await engine.desk.retriage(m.id);
+    const again = await engine.desk.run(engine.desk.retriage(m.id));
     expect(again.ok).toBe(true);
     const runs = store.triageRunsFor(m.id);
     expect(runs.map((r) => r.outcome)).toEqual(["fyi", "failed"]);
@@ -258,7 +258,7 @@ describe("re-running triage", () => {
       seams: testSeams(),
       config: config(),
     });
-    const again = await engine.desk.retriage(m.id);
+    const again = await engine.desk.run(engine.desk.retriage(m.id));
     expect(again).toEqual({
       ok: false,
       why: `it is on ${taskRef(out.taskId!)}: use ignore instead`,
@@ -277,7 +277,7 @@ describe("re-running triage", () => {
         config: config(),
       },
     );
-    await engine.desk.moveTask(out.taskId!, web.id);
+    await engine.desk.run(engine.desk.moveTask(out.taskId!, web.id));
     expect(
       store.recentCorrections().map((c) => [c.what, c.after]),
     ).toContainEqual(["Triage project: filed it under another project", "Web"]);
@@ -298,8 +298,8 @@ describe("re-running triage", () => {
         config: config(),
       },
     );
-    await engine.desk.moveTask(out.taskId!, web.id);
-    await engine.desk.moveTask(out.taskId!, payroll.id);
+    await engine.desk.run(engine.desk.moveTask(out.taskId!, web.id));
+    await engine.desk.run(engine.desk.moveTask(out.taskId!, payroll.id));
     expect(store.recentProjectMoves()).toEqual([
       { title: "Same-day pay providers", before: "Web", after: "Payroll" },
     ]);

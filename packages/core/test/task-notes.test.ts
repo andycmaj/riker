@@ -222,7 +222,7 @@ describe("taking a note off", () => {
       ).ok,
     ).toBe(true);
     expect(store.notesLeftFor(target.id)).toEqual([]);
-    const undone = await engine.desk.undo();
+    const undone = await engine.desk.run(engine.desk.undo());
     expect(undone.ok).toBe(true);
     expect(store.notesLeftFor(target.id).map((n) => n.id)).toEqual([note.id]);
   });
@@ -235,7 +235,7 @@ describe("taking a note off", () => {
     });
     expect(out.ok).toBe(true);
     expect(store.notesLeftFor(target.id)[0].author).toBe("you");
-    const undone = await engine.desk.undo();
+    const undone = await engine.desk.run(engine.desk.undo());
     expect(undone.ok).toBe(true);
     expect(store.notesLeftFor(target.id)).toEqual([]);
   });

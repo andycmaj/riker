@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -70,11 +71,13 @@ describe("replying in the Assistant's thread while another process writes", () =
     const home = store.homeTask();
     reply(home.id, "make a task");
     const holder = await holdWriteLock(file, 200);
-    await new AgentPool({
-      store,
-      seams: testSeams(),
-      config: withLimit(4),
-    }).request(home.id, "the owner typed in the chat", "owner");
+    await Effect.runPromise(
+      new AgentPool({
+        store,
+        seams: testSeams(),
+        config: withLimit(4),
+      }).request(home.id, "the owner typed in the chat", "owner"),
+    );
     await holder.release();
     const answer = store.turnsForTask(home.id).at(-1)!;
     expect(answer).toMatchObject({
@@ -89,11 +92,13 @@ describe("replying in the Assistant's thread while another process writes", () =
     const home = store.homeTask();
     reply(home.id, "make a task");
     const holder = await holdWriteLock(file);
-    const turn = new AgentPool({
-      store,
-      seams: testSeams(),
-      config: withLimit(4),
-    }).request(home.id, "the owner typed in the chat", "owner");
+    const turn = Effect.runPromise(
+      new AgentPool({
+        store,
+        seams: testSeams(),
+        config: withLimit(4),
+      }).request(home.id, "the owner typed in the chat", "owner"),
+    );
     await holder.release();
     await turn;
 

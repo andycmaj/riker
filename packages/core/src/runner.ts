@@ -1,7 +1,9 @@
 // How the engine and its desk reach time: a loop, a timeout, work nobody
 // awaits, work a caller awaits but the engine still answers for, and the
-// time now. The plain runner is setInterval, setTimeout, promises it counts
-// and Date.now, for code that builds an Engine without its layer.
+// time now; and the Effects the desk and the pool hand it, run the same
+// ways. The plain runner is setInterval, setTimeout, promises it counts,
+// Effect's default runtime and Date.now, for code that builds an Engine
+// without its layer.
 // engine-layer.ts gives the engine an Effect runner instead: each becomes
 // a fiber in the engine's scope and `now` reads Effect's Clock, so a test
 // steps one clock and waits for the engine's work to finish, and closing
@@ -9,7 +11,7 @@
 // touch the raw timers and clock (riker/no-raw-timer, riker/no-raw-clock)
 // or drop a promise (riker/no-raw-void).
 
-import type { Schedule } from "effect";
+import { Effect, FiberMap, Scope, type Schedule } from "effect";
 import { errorMessage, logger } from "./log";
 import { stepper } from "./schedule";
 
@@ -38,6 +40,15 @@ export interface Runner {
   // Work the caller awaits, counted as the engine's: idle waits for it and
   // the engine's stop interrupts it, which rejects the promise returned.
   track<T>(work: () => Promise<T>): Promise<T>;
+  // An Effect run to its end as work the caller awaits, on track's terms.
+  // It rejects with what the Effect failed or died with.
+  run<A, E>(effect: Effect.Effect<A, E>): Promise<A>;
+  // An Effect nobody awaits, on spawn's terms.
+  fork(label: string, effect: Effect.Effect<unknown, unknown>): void;
+  // Fibers kept by key, for as long as the runner: a key's fiber ends when
+  // its work does, or is interrupted by FiberMap.remove. The engine's stop
+  // interrupts them under its layer; the plain runner's live on.
+  fibers<K>(): FiberMap.FiberMap<K>;
   // Resolves once no spawned or tracked work runs, work it started
   // included. Loops and timeouts never end, so they are not counted.
   idle(): Promise<void>;
@@ -60,6 +71,15 @@ export function plainRunner(): Runner {
     const settled = work.then(done, done);
     running.add(settled);
     return work;
+  };
+  const scope = Scope.makeUnsafe();
+  const spawn = (label: string, work: () => Promise<unknown> | null) => {
+    const started = work();
+    if (started) {
+      count(started).catch((err: unknown) => {
+        log.error(`${label} failed`, { error: errorMessage(err) });
+      });
+    }
   };
   const after = (ms: number, fn: () => undefined) => {
     const t = setTimeout(() => {
@@ -92,16 +112,18 @@ export function plainRunner(): Runner {
       };
       run();
     },
-    spawn(label, work) {
-      const started = work();
-      if (started) {
-        count(started).catch((err: unknown) => {
-          log.error(`${label} failed`, { error: errorMessage(err) });
-        });
-      }
-    },
+    spawn,
     track(work) {
       return count(work());
+    },
+    run(effect) {
+      return count(Effect.runPromise(effect));
+    },
+    fork(label, effect) {
+      spawn(label, () => Effect.runPromise(effect));
+    },
+    fibers<K>() {
+      return Effect.runSync(Scope.provide(FiberMap.make<K>(), scope));
     },
     async idle() {
       while (running.size) {

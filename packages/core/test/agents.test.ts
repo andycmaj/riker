@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { AgentPool, codingLaunch, hookSettings } from "../src/agents";
 import { Drafts } from "../src/outbound";
@@ -105,7 +106,7 @@ describe("general agent turns", () => {
       config: withLimit(4),
       drafts,
     });
-    await pool.request(taskId, "test", "owner");
+    await Effect.runPromise(pool.request(taskId, "test", "owner"));
     const turn = store.turnsForTask(taskId).at(-1)!;
     expect(turn.role).toBe(TurnRole.agent);
     expect(turn.did).toContain("42 seats");
@@ -137,8 +138,8 @@ describe("general agent turns", () => {
       config: withLimit(4),
       drafts,
     });
-    await pool.request(taskId, "first", "owner");
-    await pool.request(taskId, "second", "owner");
+    await Effect.runPromise(pool.request(taskId, "first", "owner"));
+    await Effect.runPromise(pool.request(taskId, "second", "owner"));
     expect(calls[1].resume).toBe(calls[0].sessionId);
     const turns = store
       .turnsForTask(taskId)
@@ -154,11 +155,13 @@ describe("general agent turns", () => {
       next: "Which licence tier?",
       state: "asking",
     }));
-    await new AgentPool({
-      store,
-      seams: testSeams(),
-      config: withLimit(4),
-    }).request(taskId, "x", "owner");
+    await Effect.runPromise(
+      new AgentPool({
+        store,
+        seams: testSeams(),
+        config: withLimit(4),
+      }).request(taskId, "x", "owner"),
+    );
     const task = store.getTask(taskId)!;
     expect(task.agent_state).toBe(AgentState.waiting);
     expect(task.agent_says).toBe("Which licence tier?");
@@ -172,10 +175,14 @@ describe("general agent turns", () => {
       seams: testSeams(),
       config: withLimit(1),
     });
-    const first = pool.request(ids[0], "x", "riker");
-    expect(pool.request(ids[1], "x", "riker")).toBeNull();
+    const first = Effect.runPromise(pool.request(ids[0], "x", "riker"));
+    expect(await Effect.runPromise(pool.request(ids[1], "x", "riker"))).toBe(
+      false,
+    );
     expect(store.getTask(ids[1])!.agent_state).toBe(AgentState.queued);
-    expect(pool.request(ids[2], "x", "owner")).not.toBeNull();
+    expect(await Effect.runPromise(pool.request(ids[2], "x", "owner"))).toBe(
+      true,
+    );
     await first;
   });
 });

@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { afterEach, expect, test } from "bun:test";
 import { pressKeys } from "./support/keys";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -35,11 +36,12 @@ test("a start in flight shows on the rail and the Canvas, and s again is refused
   const driver = engine.drivers.for(task);
   let starts = 0;
   let letGo!: () => void;
-  driver.start = async (): Promise<StartResult> => {
-    starts++;
-    await new Promise<void>((r) => (letGo = r));
-    return { type: "failed", error: "no claude here" };
-  };
+  driver.start = () =>
+    Effect.promise(async (): Promise<StartResult> => {
+      starts++;
+      await new Promise<void>((r) => (letGo = r));
+      return { type: "failed", error: "no claude here" };
+    });
 
   const setup = await testRender(() => <App engine={engine} />, {
     width: 150,

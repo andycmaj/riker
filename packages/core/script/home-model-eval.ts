@@ -9,6 +9,7 @@
 // Only the Assistant's calls reach claude; a move that would start a task's
 // agent gets a canned answer.
 
+import { Effect } from "effect";
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -170,10 +171,12 @@ async function once(model: string, ask: string): Promise<Run> {
   });
   const simple = simpleAsk(store, store.turnsForTask(home.id));
   try {
-    await new AgentPool({ config, seams, store }).request(
-      home.id,
-      "the owner typed",
-      "owner",
+    await Effect.runPromise(
+      new AgentPool({ config, seams, store }).request(
+        home.id,
+        "the owner typed",
+        "owner",
+      ),
     );
   } finally {
     clearInterval(drain);

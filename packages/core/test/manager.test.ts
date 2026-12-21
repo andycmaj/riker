@@ -61,7 +61,7 @@ describe("a project's manager", () => {
     expect(store.managerOf(p.id)).toBeNull();
     expect(railProjects(store)[0]?.manager).toBeNull();
 
-    await engine.desk.sayToProject(p.id, "where are we?");
+    await engine.desk.run(engine.desk.sayToProject(p.id, "where are we?"));
     const manager = store.managerOf(p.id)!;
     expect(manager.kind).toBe(Kind.manager);
     expect(store.ensureManager(p.id).id).toBe(manager.id);
@@ -77,9 +77,8 @@ describe("a project's manager", () => {
     const p = project();
     store.updateProject(p.id, { brief: "Bill customers monthly." });
     const work = taskIn(p.id, "Invoice export");
-    await engine.desk.sayToProject(
-      p.id,
-      `what is left on @${taskRef(work.id)}?`,
+    await engine.desk.run(
+      engine.desk.sayToProject(p.id, `what is left on @${taskRef(work.id)}?`),
     );
     await until(
       () =>
@@ -340,7 +339,7 @@ describe("promoting a task to manager", () => {
       "the plan is A then B",
     );
 
-    expect((await engine.desk.undo()).ok).toBe(true);
+    expect((await engine.desk.run(engine.desk.undo())).ok).toBe(true);
     expect(store.getTask(overview.id)!.kind).toBe(Kind.general);
     expect(store.managerOf(p.id)).toBeNull();
   });

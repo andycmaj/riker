@@ -344,7 +344,7 @@ to grant".
 | `Write(./**)`, `Edit(./**)` | `workspace-write` on the task's work folder (`paths.work(taskId)`) with `excludeSlashTmp` and `excludeTmpdirEnvVar` on | verified: with `never`, a write in the work folder lands and one outside is refused. Without the two excludes, `/tmp` and `$TMPDIR` are writable too (verified) |
 | `Bash(ls:*)`, `Bash(cat:*)`, capability commands | `approvalPolicy: "untrusted"`: every command comes to Riker as `item/commandExecution/requestApproval` with `command` and the parsed `commandActions`; Riker answers `accept` when a role rule matches, else `decline` | verified: all of `ls`, `cat`, `echo`, `pwd`, `git status` asked (no trusted set skips approval in 0.172.0); a declined command ends `declined` and the model says so. **An accepted command runs outside the sandbox**: an accepted `touch` wrote under `read-only` and outside `writableRoots`, which `never` refused |
 | `denied:` / `grant:` steps | each declined request becomes a `denied` entry; `grantSteps` reads it unchanged | adapter work |
-| gh reads (`GH_READS`), `riker-tools gh-get` | need network | verified: `curl` and `gh api` fail with `networkAccess: false` and work with `true`; `gh` finds its token inside the sandbox. An accepted `gh` under `untrusted` runs unsandboxed, so network does not matter there |
+| gh reads (`GH_READS`), `riker-tools gh-get` | need network | verified: `curl` and `gh api` fail with `networkAccess: false` and work with `true`; `gh` finds its token inside the sandbox. An accepted `gh` under `untrusted` reaches the network either way |
 | `riker-tools` moves | write `~/.riker/riker.db`, outside the work folder, so the sandbox blocks them | served as a dynamic tool instead, below |
 | `WebSearch`, `WebFetch` | Codex's own web search item (`webSearch`) | schema; config key unverified |
 | claude.ai connectors (`slack.read`, `notion.*`, `docs.*`) | none. Codex has its own MCP servers (`config.toml` `mcp_servers`, maybe per thread through `ThreadStartParams.config`) and ChatGPT apps | not portable; a task whose role grants a connector stays on Claude |
@@ -363,11 +363,12 @@ Codex home and its default model.
 
 What the approval checks mean for the design (all verified on 0.172.0):
 
-- Under `untrusted`, accepting is escalating: the accepted command runs
-  unsandboxed. So Riker's role rules are the whole gate for what runs, the
-  same as `dontAsk` plus `--allowedTools` on Claude, which has no OS
-  sandbox either. The sandbox only shapes what the model would do on its
-  own, which under `untrusted` is nothing.
+- Under `untrusted`, accepting is escalating: the accepted command may
+  write past the writable roots. It still runs under Codex's seatbelt,
+  which on 0.177.0 keeps SQLite from writing (section 4, `riker-tools`),
+  but for files and the network Riker's role rules are the gate, the same
+  as `dontAsk` plus `--allowedTools` on Claude, which has no OS sandbox
+  either.
 - So Riker matches its rules against `commandActions` (Codex's parse of
   the command), not the raw string, which arrives wrapped (`/bin/zsh -lc
   'ls'`) and may chain commands. A command with any action Riker cannot
@@ -382,16 +383,18 @@ What the approval checks mean for the design (all verified on 0.172.0):
   `granular`, where the model runs sandboxed and asks only to escalate
   (**unverified** how often it asks).
 
-**`riker-tools` needs no new tool for the prototype.** An accepted
-command runs unsandboxed, so `riker-tools task …` and `riker-tools move …`
-over Bash, accepted by the general role's own rules (`agentToolRules`,
-`chatToolRules`), write Riker's database exactly as on Claude, and
-`riker-tools gh-get` reaches the network the same way. Whether Codex's
-`shell_environment_policy` passes `RIKER_TASK_ID` and the `riker-tools`
-env through to the command is **unverified**; the prototype's real check
-covers it. Client-side tools stay the better shape for later (the calling
-task known without env, no unsandboxed process), so the comparison below
-stands, now as a decision rather than a blocker.
+**`riker-tools` cannot run over Bash on Codex** (verified on 0.177.0,
+docs/proof runs 9 and 10). An accepted command may write past the
+writable roots (a `touch` anywhere lands, even through a script), but it
+still runs under Codex's seatbelt (`CODEX_SANDBOX=seatbelt` in its
+environment), and there SQLite can neither create a database nor write
+one: `sqlite3 new.db "create table t(x)"` fails with "unable to open
+database file", and `riker-tools task` fails opening `riker.db` ("attempt
+to write a readonly database", from the migrations every open runs). The
+same commands outside Codex work. `RIKER_TASK_ID` and the `riker-tools`
+`PATH` do reach the command (verified). So `riker-tools`, lookups and
+moves alike, must be served by Riker itself: client-side tools are on the
+prototype's path, and the comparison below decides only their transport.
 
 `riker-tools` and `gh-get` could also be given to Codex as **client-side tools**:
 `dynamicTools` on `thread/start` (experimental, needs `experimentalApi:
@@ -565,8 +568,8 @@ and recovery from the protocol) and the bigger risk.
     version bump is: regenerate, re-record, see what broke.
   - The same port takes the next runtime (opencode) as one more adapter
     behind its own door.
-- An accepted command runs unsandboxed (verified), so a rule that matches
-  too much over-grants with nothing behind it. Riker's matching on
+- An accepted command writes past the writable roots (verified), so a
+  rule that matches too much over-grants with little behind it. Riker's matching on
   `commandActions` must fail closed, and its tests must pin how Codex
   parses compound commands.
 - Spend: a cap on estimated dollars is only as good as the price table.
@@ -598,10 +601,18 @@ and recovery from the protocol) and the bigger risk.
    steps, interrupt, approvals from the allow rules, `APPROVALS_NOTE`,
    per-call usage. Moved to follow-up 8, with the wiring:
    `sessions.runtime` and the instructions hash on the session.
-Re-evaluated on the Effect architecture (the branch is on `f78bfb2`); the
-order changed because `riker-tools` works over Bash already (section 4):
+Re-evaluated on the Effect architecture (the branch is on `f78bfb2`), then
+again after the wiring's real check showed `riker-tools` cannot run over
+Bash on Codex (section 4):
 
-6. **Runtime per task, wired** (next): `tasks.runtime` and
+6. ~~**Runtime per task, wired**~~: done (`tasks.runtime`,
+   `runtimeFor`, `claudeOnly`, the `runtime` move, `sessions.runtime`,
+   `runtime_id` and `instructions_hash`, `rikerBrain()` at both entry
+   points, the pool's turn). Its real check (`packages/codex/script/
+   pool-check.ts`, docs/proof run 9) ran a general task's turn on Codex
+   through the pool with its thread kept on the session, and found that
+   `riker-tools` cannot run there (section 4). What it planned, for the
+   record: `tasks.runtime` and
    `runtimeFor(task, config)` over `runtime.general`, the `runtime` move;
    `sessions.runtime`, `sessions.runtime_id` and the instructions hash;
    `routeRuntimes(claudeRuntime, codexRuntimes())` as the brain in
@@ -613,9 +624,18 @@ order changed because `riker-tools` works over Bash already (section 4):
    one general task on Riker's own Codex home, including `RIKER_TASK_ID`
    reaching a `riker-tools` move; measure the prompt cache's lifetime there
    and file it in Knowledge.
-7. **Codex spend**: tokens per turn, estimated USD from `codex.prices`,
+7. **Client-side tools for `riker-tools`** (next): the lookups an agent
+   may make, `AGENT_MOVES` and `OWN_TASK_MOVES`, and `gh-get`, offered as
+   `dynamicTools` on `thread/start` and served in Riker's process on
+   `item/tool/call` (verified to work, run 6), the calling task taken from
+   the thread's session, never from env. One registry of these tools,
+   which an MCP server could serve later (section 4's decision). The
+   general turn's instructions then name the tools instead of the Bash
+   commands when it runs on Codex. Then the real check again, with a
+   move's `asked_by` the agent's.
+8. **Codex spend**: tokens per turn, estimated USD from `codex.prices`,
    the `usedPercent` hold, the Cost tab split.
-8. **Process model B as a layer**: a Riker-owned app-server is a scoped
+9. **Process model B as a layer**: a Riker-owned app-server is a scoped
    resource, so it fits Effect directly: acquired in a layer with its
    finalizer, restarted on a `Schedule`, its turns tracked work the
    engine's `idle()` waits for. The brain is a core service built before
@@ -624,8 +644,8 @@ order changed because `riker-tools` works over Bash already (section 4):
    decide which then. With it, `turns.runtime_turn_id` and
    `recoverAtBoot`'s `survives` for Codex sessions, so a turn outlives a
    Riker restart.
-9. **Decide dynamic tools or a Riker MCP server** (section 4), with Codex
-   coding agents and opencode in view; no longer on the prototype's path.
-10. **Decide Home on Codex** from the prototype's token figures.
-11. **Investigate Codex coding agents** (hooks in tmux vs. `codex --remote`
+10. **Decide dynamic tools or a Riker MCP server for the long term**
+    (section 4), with Codex coding agents and opencode in view.
+11. **Decide Home on Codex** from the prototype's token figures.
+12. **Investigate Codex coding agents** (hooks in tmux vs. `codex --remote`
     on a Riker-owned server).

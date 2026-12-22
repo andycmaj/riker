@@ -6,7 +6,7 @@ Live checks behind docs/codex-app-server-plan.md, run on 2026-12-07 against
 `--disable hooks --disable apps`. Paths under the scratch folder are shown
 as `<scratch>`.
 
-Five runs:
+Ten runs (runs 6 to 10 below their own headings):
 
 1. `probe.ts` (below) over stdio: a strict-schema turn, `account/usage/read`,
    `turn/interrupt` on a running `sleep 20`, a declined approval under
@@ -198,6 +198,50 @@ did:     "The numbers total **4**. Riker refused `rm numbers.txt`."
 usage:   {"input": 26552, "output": 401, "cacheRead": 34944, "cacheWrite": 0}
 spend:   one row, cost 0 (Codex reports no dollars), tokens recorded
 ```
+
+## Run 9: a general task on Codex through the pool
+
+`packages/codex/script/pool-check.ts --codex-home ~/.codex` on codex
+0.177.0: a scratch home, `config.runtime.general = "codex"`, an engine
+draining moves, the owner's line asking the task to look itself up and
+retitle itself with `riker-tools`.
+
+```
+turn:    done, "Both commands failed because the Riker database is read-only"
+steps:   ["Bash riker-tools task RIKER-0001",
+          "Bash riker-tools move retitle RIKER-0001 --title \"Seats counted\""]
+session: {"runtime": "codex", "runtime_id": "01a29b74-e017-7733-b278-9b7b5f6c933a",
+          "hash": "cc99f73b690b426f"}
+title:   "Count the seats" (unchanged)
+moves:   [] (none reached the engine)
+```
+
+The wiring held (the turn ran on Codex, its thread kept on the session);
+`riker-tools` did not.
+
+## Run 10: why riker-tools fails under Codex (0.177.0)
+
+A probe on the one door (`AppServerClient` over `spawnTransport`, the
+owner's Codex home, `untrusted`, workspace-write with the temp dirs
+excluded, every approval accepted), one command per tool call:
+
+| Command | Asked | Result |
+| --- | --- | --- |
+| `ls`, `cat a.txt`, `echo hi`, `touch b.txt`, `rm a.txt`, `git --version`, `sqlite3 --version` | all | all ran, exit 0 |
+| `touch <outside>/accepted.txt` | yes | written |
+| `sh w.sh` (writes `<outside>/hidden.txt`, a path the command does not name) | yes | written |
+| `printenv RIKER_TASK_ID` (and others passed in the app-server's env) | yes | printed |
+| `printenv CODEX_SANDBOX` | yes | `seatbelt` |
+| `sqlite3 <outside>/plain.db "create table t(x)"` | yes | "unable to open database file" |
+| `sqlite3 <outside>/wal.db "pragma journal_mode=wal; ..."` | yes | "unable to open database file" |
+| `sqlite3 <home>/riker.db "create table if not exists probe(x)"` | yes | "attempt to write a readonly database" |
+| `riker-tools task RIKER-0001` | yes | `SQLiteError: attempt to write a readonly database` at `migrate` (`db.ts`) |
+
+The same `sqlite3` write on the same `riker.db`, run outside Codex,
+succeeds. So an accepted command may write files past the writable roots
+but still runs under the seatbelt, where SQLite cannot open a database for
+writing. The probe script is not kept in the repo; its shape is run 6's
+`Server` replaced by `@riker/codex`'s client.
 
 ## probe.ts
 

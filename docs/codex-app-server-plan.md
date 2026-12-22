@@ -628,8 +628,15 @@ Bash on Codex (section 4):
    may make, `AGENT_MOVES` and `OWN_TASK_MOVES`, and `gh-get`, offered as
    `dynamicTools` on `thread/start` and served in Riker's process on
    `item/tool/call` (verified to work, run 6), the calling task taken from
-   the thread's session, never from env. One registry of these tools,
-   which an MCP server could serve later (section 4's decision). The
+   the thread's session, never from env. The Codex client lives in the
+   engine process that runs the pool, so the calls are served there and
+   this needs no server. Build it as one tool registry that a Riker server
+   takes over: with the headless engine (`riker serve`, decided in
+   RIKER-0483's Effect plan), `riker-tools` becomes a thin client that
+   sends its request to the server, and the TUI, `riker-tools`, Codex's
+   client-side tools and a Riker MCP server (section 4's decision) all go
+   through that one registry. No agent process opens SQLite then, whatever
+   sandbox its runtime puts it in. The
    general turn's instructions then name the tools instead of the Bash
    commands when it runs on Codex. Then the real check again, with a
    move's `asked_by` the agent's.

@@ -165,7 +165,7 @@ const RUNNER = "packages/core/src/runner.ts";
 // The one-door modules: each is the only way to its process or service.
 export const DOORS = [
   "packages/core/src/mux.ts",
-  "packages/core/src/brain.ts",
+  "packages/harness-claude/src/runtime.ts",
   "packages/core/src/proc.ts",
   "packages/core/src/embed.ts",
   "packages/github/src/client.ts",

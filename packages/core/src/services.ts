@@ -6,7 +6,7 @@
 // and never imports the module state behind them.
 
 import { Context, Data, Effect, Layer } from "effect";
-import { claudeRuntime, type AgentRuntime } from "./brain";
+import type { AgentRuntime } from "./brain";
 import type { ConfigSource } from "./config";
 import { isBusy, isPrHeld, openDb } from "./db";
 import { modelEmbedder, type LoadEmbedder } from "./embed";
@@ -80,7 +80,6 @@ export class Db extends Context.Service<Db, Store>()("riker/Db") {
 export class Brain extends Context.Service<Brain, AgentRuntime>()(
   "riker/Brain",
 ) {
-  static readonly live = Layer.succeed(Brain, claudeRuntime);
   static readonly layer = (impl: AgentRuntime) => Layer.succeed(Brain, impl);
 }
 
@@ -122,14 +121,18 @@ export class StraySource extends Context.Service<StraySource, StrayFinder>()(
 // Every seam the engine reaches: a layer missing one does not type-check.
 export type Seams = Brain | Mux | Sender | Embedder | StraySource;
 
-// Every seam the real one.
-export const liveSeams: Layer.Layer<Seams, never, Config> = Layer.mergeAll(
-  Brain.live,
-  Mux.live,
-  Sender.live,
-  Embedder.live,
-  StraySource.live,
-);
+// Every seam the real one, with the brain an entry point hands in (core
+// knows no runtime).
+export const liveSeams = (
+  brain: AgentRuntime,
+): Layer.Layer<Seams, never, Config> =>
+  Layer.mergeAll(
+    Brain.layer(brain),
+    Mux.live,
+    Sender.live,
+    Embedder.live,
+    StraySource.live,
+  );
 
 // A logger for a scope: riker.log unless a layer gives another.
 export const Log = Context.Reference<(scope: string) => Logger>("riker/Log", {

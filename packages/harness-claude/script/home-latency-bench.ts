@@ -16,23 +16,20 @@ import { Effect } from "effect";
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { AgentPool } from "../src/agents";
-import { removeAtExit, scratchHome } from "../src/scratch-home";
-import {
-  claudeRuntime,
-  type AgentRuntime,
-  type ThoughtResult,
-} from "../src/brain";
-import { DEFAULT_CONFIG, fixedConfig } from "../src/config";
-import { openDb } from "../src/db";
-import { ensureDocs } from "../src/docs";
-import { Engine } from "../src/engine";
-import { paths } from "../src/paths";
-import { liveSeams } from "../src/seams";
-import { setToolsCliPath } from "../src/self";
-import { makeStore } from "../src/store";
-import { Kind, SpendRole, TurnRole } from "../src/types";
-import { FakeMux } from "../test/support/fake-mux";
+import { AgentPool } from "@riker/core/agents";
+import { removeAtExit, scratchHome } from "@riker/core/scratch-home";
+import { type AgentRuntime, type ThoughtResult } from "@riker/core/brain";
+import { claudeRuntime } from "../src/runtime";
+import { DEFAULT_CONFIG, fixedConfig } from "@riker/core/config";
+import { openDb } from "@riker/core/db";
+import { ensureDocs } from "@riker/core/docs";
+import { Engine } from "@riker/core/engine";
+import { paths } from "@riker/core/paths";
+import { liveSeams } from "@riker/core/seams";
+import { setToolsCliPath } from "@riker/core/self";
+import { makeStore } from "@riker/core/store";
+import { Kind, SpendRole, TurnRole } from "@riker/core/types";
+import { FakeMux } from "@riker/core/test/support/fake-mux";
 
 const SAMPLE = [
   "what is waiting on me?",

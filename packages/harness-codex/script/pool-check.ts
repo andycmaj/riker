@@ -18,7 +18,7 @@ const { values } = parseArgs({
 });
 process.env.RIKER_HOME = mkdtempSync(join(tmpdir(), "riker-codex-pool-"));
 
-const { claudeRuntime, routeRuntimes } = await import("@riker/core/brain");
+const { BrainExited, routeRuntimes } = await import("@riker/core/brain");
 const { DEFAULT_CONFIG, fixedConfig } = await import("@riker/core/config");
 const { openDb } = await import("@riker/core/db");
 const { Engine } = await import("@riker/core/engine");
@@ -36,7 +36,11 @@ const config = fixedConfig({
   runtime: { general: "codex", models: {} },
 });
 const brain = routeRuntimes(
-  claudeRuntime,
+  // Only Codex thinks here; a stray claude call fails rather than spend.
+  () =>
+    Promise.reject(
+      new BrainExited({ code: null, stderr: "no claude in this check" }),
+    ),
   codexRuntimes({ codexHome: values["codex-home"] }),
 );
 const engine = new Engine({

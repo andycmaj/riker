@@ -56,7 +56,7 @@ where its cost goes.
      holds the moves that start or end work for the owner's yes there.
    - `system`: core's words plus each plugin's `assistant` lines (GitHub's
      gh reads, Slack's hold).
-5. **Run.** `think()` (`core/brain.ts`) runs `claude` with `claudeArgs(call)`
+5. **Run.** `think()` (`core/brain.ts`) runs `claude` with `claudeArgs(call)` (`@riker/harness-claude`)
    and `brainEnv(call)`, in `paths.work(taskId)`. Steps stream onto the turn
    row as they come. A move the Assistant makes goes through `riker-tools move`
    to the engine (`core/moves.ts`), which runs it on the desk.
@@ -98,7 +98,7 @@ happens to them depends on the Assistant's grant
   of every turn. Strict mode is all or nothing: one grant loads every
   connector the account has, and a tool runs only if a granted capability
   names it.
-- **Only the granted tools are shown** (`core/mcp-tools.ts`, RIKER-1006).
+- **Only the granted tools are shown** (`@riker/harness-claude` `mcp-tools.ts`, RIKER-1006).
   Every connector tool loaded is otherwise in the model's context, run or
   not: with Slack, Notion and Docs read granted that was 132 tools, 405 KB of
   schemas, 166k tokens before a word of the prompt, so Home's first turn was

@@ -9,17 +9,22 @@ import {
   ASSISTANT_TOOLS,
   assistantAllow,
   assistantSystem,
-} from "../src/assistant";
-import { claudeRuntime, think } from "../src/brain";
-import { openDb } from "../src/db";
-import { Engine } from "../src/engine";
-import { paths } from "../src/paths";
-import { toolsEnv } from "../src/self";
-import { ProposalStatus } from "../src/types";
-import { REAL_JOB } from "./support/doc-fixture";
-import { FakeMux } from "./support/fake-mux";
-import { freshHome, testConfig, config } from "./support/helpers";
-import { testSeams, useBrain, useMux } from "./support/seams";
+} from "@riker/core/assistant";
+import { think } from "@riker/core/brain";
+import { claudeRuntime } from "@riker/harness-claude/runtime";
+import { openDb } from "@riker/core/db";
+import { Engine } from "@riker/core/engine";
+import { paths } from "@riker/core/paths";
+import { toolsEnv } from "@riker/core/self";
+import { ProposalStatus } from "@riker/core/types";
+import { REAL_JOB } from "@riker/core/test/support/doc-fixture";
+import { FakeMux } from "@riker/core/test/support/fake-mux";
+import {
+  freshHome,
+  testConfig,
+  config,
+} from "@riker/core/test/support/helpers";
+import { testSeams, useBrain, useMux } from "@riker/core/test/support/seams";
 
 let store: Store;
 

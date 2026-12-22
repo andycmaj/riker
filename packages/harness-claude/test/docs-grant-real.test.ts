@@ -6,12 +6,17 @@ import type { Store } from "@riker/core/store";
 // Nothing here writes a doc: the write is only ever denied.
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { GENERAL_TOOLS, generalAllow, turnInstructions } from "../src/agents";
-import { claudeRuntime, think } from "../src/brain";
-import { grantSteps } from "../src/capabilities";
-import { DEFAULT_CONFIG, type RikerConfig } from "../src/config";
-import { freshHome } from "./support/helpers";
-import { testSeams, useBrain } from "./support/seams";
+import {
+  GENERAL_TOOLS,
+  generalAllow,
+  turnInstructions,
+} from "@riker/core/agents";
+import { think } from "@riker/core/brain";
+import { claudeRuntime } from "@riker/harness-claude/runtime";
+import { grantSteps } from "@riker/core/capabilities";
+import { DEFAULT_CONFIG, type RikerConfig } from "@riker/core/config";
+import { freshHome } from "@riker/core/test/support/helpers";
+import { testSeams, useBrain } from "@riker/core/test/support/seams";
 
 let store: Store;
 

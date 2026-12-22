@@ -1,5 +1,5 @@
 // What Riker reaches outside itself through, handed down from the entry
-// point: the brain (claude -p), the mux (tmux and wt), the sender a fixture
+// point: the brain (a harness package's runtime), the mux (tmux and wt), the sender a fixture
 // puts in front of every draft, the embedder and the claudes started
 // outside Riker. Where riker-tools is is not a seam: it calls nothing, and
 // every engine in a process names the same file (setToolsCliPath,
@@ -9,7 +9,7 @@
 // Code that holds a Seams reads a field when it uses it, never at
 // construction: a test may swap a fake in after the engine is made.
 
-import { claudeRuntime, type AgentRuntime } from "./brain";
+import type { AgentRuntime } from "./brain";
 import { modelEmbedder, type LoadEmbedder } from "./embed";
 import type { Mux } from "./mux";
 import type { Sender } from "./outbound";
@@ -25,10 +25,11 @@ export interface Seams {
 }
 
 // The real ones but for what only the entry point knows: which tmux
-// server.
-export function liveSeams(given: Pick<Seams, "mux"> & Partial<Seams>): Seams {
+// server, and the brain (a harness package's runtime; core knows none).
+export function liveSeams(
+  given: Pick<Seams, "mux" | "brain"> & Partial<Seams>,
+): Seams {
   return {
-    brain: claudeRuntime,
     sender: null,
     embedder: modelEmbedder,
     strays: realSource,

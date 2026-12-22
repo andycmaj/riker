@@ -9,11 +9,11 @@
 // send tool and whose only input is the owner's approved words.
 
 import type { Store } from "@riker/core/store";
+import { think } from "@riker/core/brain";
 import {
-  think,
   tokenUsage,
   type StreamEvent as BrainEvent,
-} from "@riker/core/brain";
+} from "@riker/harness-claude/runtime";
 import { errorMessage, type Logger } from "@riker/core/log";
 import type { Seams } from "@riker/core/seams";
 import { claudeEnv } from "@riker/core/self";

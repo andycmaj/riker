@@ -4,7 +4,8 @@
 // bug away; the generator keeps it in its own state.
 
 import type { Store } from "@riker/core/store";
-import { claudeRuntime, think } from "@riker/core/brain";
+import { think } from "@riker/core/brain";
+import { claudeRuntime } from "@riker/harness-claude";
 import { SpendRole } from "@riker/core/types";
 import type { Change } from "./target";
 

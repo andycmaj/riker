@@ -1,9 +1,17 @@
 import type { Store } from "@riker/core/store";
 import { beforeEach, describe, expect, test } from "bun:test";
-import { assistantCall } from "../src/assistant";
-import { claudeArgs, parseStreamLine, type StreamAcc } from "../src/brain";
-import { knownMcpTools, learnMcpTools, unusedMcpTools } from "../src/mcp-tools";
-import { freshHome, testConfig } from "./support/helpers";
+import { assistantCall } from "@riker/core/assistant";
+import {
+  claudeArgs,
+  parseStreamLine,
+  type StreamAcc,
+} from "@riker/harness-claude/runtime";
+import {
+  knownMcpTools,
+  learnMcpTools,
+  unusedMcpTools,
+} from "@riker/harness-claude/mcp-tools";
+import { freshHome, testConfig } from "@riker/core/test/support/helpers";
 
 let store: Store;
 

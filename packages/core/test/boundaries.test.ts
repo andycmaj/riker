@@ -14,11 +14,13 @@ const ALLOWED: Record<string, readonly string[]> = {
   core: ["code-review-plannotator"],
   triage: ["core"],
   github: ["core"],
-  slack: ["core"],
+  slack: ["core", "harness-claude"],
+  "harness-claude": ["core"],
   "harness-codex": ["core"],
-  fixtures: ["core", "triage", "github", "slack"],
+  fixtures: ["core", "harness-claude", "triage", "github", "slack"],
   tui: [
     "core",
+    "harness-claude",
     "harness-codex",
     "fixtures",
     "triage",
@@ -28,6 +30,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   ],
   cli: [
     "core",
+    "harness-claude",
     "harness-codex",
     "tui",
     "fixtures",

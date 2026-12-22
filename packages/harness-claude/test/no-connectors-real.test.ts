@@ -7,11 +7,12 @@
 //   RIKER_REAL_CLAUDE=1 bun test test/no-connectors-real.test.ts
 
 import { describe, expect, test } from "bun:test";
-import { ASSISTANT_TOOLS, assistantAllow } from "../src/assistant";
-import { brainEnv, claudeArgs, type Thought } from "../src/brain";
-import { DEFAULT_CONFIG, type RikerConfig } from "../src/config";
-import { claudeEnv } from "../src/self";
-import { freshHome } from "./support/helpers";
+import { ASSISTANT_TOOLS, assistantAllow } from "@riker/core/assistant";
+import type { Thought } from "@riker/core/brain";
+import { brainEnv, claudeArgs } from "@riker/harness-claude/runtime";
+import { DEFAULT_CONFIG, type RikerConfig } from "@riker/core/config";
+import { claudeEnv } from "@riker/core/self";
+import { freshHome } from "@riker/core/test/support/helpers";
 
 interface Init {
   tools: string[];

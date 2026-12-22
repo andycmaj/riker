@@ -14,7 +14,8 @@ by name, `@riker/core/store`, from its `src/` (each `exports` `"./*":
 "./src/*.ts"`), never by relative path across packages; nothing is built.
 One root `tsconfig.json` and one `bun test` cover them all. Dependencies run
 one way: cli → tui → fixtures → {triage, github, slack} → core →
-code-review-plannotator, and tui → harness-codex → core; the three
+code-review-plannotator, and the harnesses (`harness-claude`,
+`harness-codex`) → core, brought by tui, fixtures and slack; the three
 plugins never import each other, and
 `packages/core/test/boundaries.test.ts` fails on an import that goes the
 other way (a new package gets a line in its `ALLOWED`).
@@ -82,6 +83,12 @@ other way (a new package gets a line in its `ALLOWED`).
   From them the guide runs on sonnet at 100k by default;
   `actions.guide.model` and `actions.guide.batchChars` change them per
   deployment.
+- **`@riker/harness-claude`**: Claude as a harness
+  (docs/codex-app-server-plan.md, Harnesses): its runtime, a `Thought`
+  on headless `claude -p` (`runtime.ts`, the one door to that process:
+  arguments, the stream-json reader, steps, denials, cost), and the
+  connector tools a call is shown (`mcp-tools.ts`). Claude's coding agent
+  (interactive claude in tmux, its hooks) is still in core.
 - **`@riker/harness-codex`**: Codex as a second runtime. Riker's own Codex home
   (`home.ts`: a `CODEX_HOME` under `RIKER_HOME` with hooks, apps, plugins
   and memories off, so the owner's `~/.codex` never reaches a headless
@@ -151,12 +158,16 @@ Tests live beside their package (`packages/<name>/test/`).
   the engine that ties them together and runs its plugins. Triage and the
   connections are plugin packages. Unit-test it in `packages/core/test/` with
   `freshHome()` (which returns the test's store) and `fakeBrain()`.
-- **The brain is `claude -p`** (`core/brain.ts`), a seam (below): a fixture
-  hands in its own, a test `fakeBrain()` or `useBrain()`. A `Thought`
-  naming another `runtime` runs on the one an entry point handed in
-  (`routeRuntimes`, the brain over claude and the others; `@riker/harness-codex`),
-  and only claude's resumed totals are turned into a call's own cost. User settings are skipped (`--setting-sources ""`) so the
-  user's hooks never leak into what triage reads back.
+- **The brain is a seam** (`core/brain.ts`: `Thought`, `think()`,
+  `routeRuntimes`, the tagged errors; below): core knows no runtime. A
+  harness package brings one: `@riker/harness-claude`'s `claudeRuntime`
+  (`claude -p`, user settings skipped with `--setting-sources ""` so the
+  user's hooks never leak into what triage reads back) and
+  `@riker/harness-codex`'s. Every entry point hands its brain in: the TUI
+  and riker-tools `rikerBrain()` (`tui/src/plugins.ts`, both runtimes
+  through `routeRuntimes`), a fixture its own, a test `fakeBrain()` or
+  `useBrain()`. Only claude's resumed totals are turned into a call's own
+  cost.
 - **What Riker reaches outside itself through is `core/seams.ts`**: one
   `Seams` object (the brain, the mux, a sender in front of every draft,
   the embedder, the stray claudes) that the entry point makes
@@ -794,7 +805,7 @@ Tests live beside their package (`packages/<name>/test/`).
   p50/p95/max per op; each brain call adds `brain.init.<role>`,
   `brain.first-reply.<role>` and `brain.call.<role>`.
 - **A headless call sees only the connector tools it may run**
-  (`core/mcp-tools.ts`): claude.ai connectors load whole, so `claudeRuntime`
+  (`@riker/harness-claude` `mcp-tools.ts`): claude.ai connectors load whole, so `claudeRuntime`
   denies by name every `mcp__` tool an earlier init line listed that the
   allow list does not name (Home's context 166k to 34k tokens,
   `docs/assistant-lifecycle.md`).

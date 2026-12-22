@@ -10,11 +10,8 @@ import { slackConfig, slackPlugin } from "@riker/slack";
 import { watch } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  claudeRuntime,
-  type Thought,
-  type ThoughtResult,
-} from "@riker/core/brain";
+import type { Thought, ThoughtResult } from "@riker/core/brain";
+import { claudeRuntime } from "@riker/harness-claude";
 import { DEFAULT_CONFIG, fixedConfig } from "@riker/core/config";
 import { markNoticesSeen } from "@riker/core/notices";
 import { openDb } from "@riker/core/db";

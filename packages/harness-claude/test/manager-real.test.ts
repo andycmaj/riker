@@ -5,16 +5,16 @@
 //   RIKER_REAL_CLAUDE=1 bun test packages/core/test/manager-real.test.ts
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { claudeRuntime } from "../src/brain";
-import { DEFAULT_CONFIG } from "../src/config";
-import { openDb } from "../src/db";
-import { Engine } from "../src/engine";
-import { paths } from "../src/paths";
-import { makeStore, type Store, taskRef } from "../src/store";
-import { AgentState, Kind, TurnRole } from "../src/types";
-import { FakeMux } from "./support/fake-mux";
-import { freshHome, testConfig } from "./support/helpers";
-import { testSeams, useBrain, useMux } from "./support/seams";
+import { claudeRuntime } from "@riker/harness-claude/runtime";
+import { DEFAULT_CONFIG } from "@riker/core/config";
+import { openDb } from "@riker/core/db";
+import { Engine } from "@riker/core/engine";
+import { paths } from "@riker/core/paths";
+import { makeStore, type Store, taskRef } from "@riker/core/store";
+import { AgentState, Kind, TurnRole } from "@riker/core/types";
+import { FakeMux } from "@riker/core/test/support/fake-mux";
+import { freshHome, testConfig } from "@riker/core/test/support/helpers";
+import { testSeams, useBrain, useMux } from "@riker/core/test/support/seams";
 
 let store: Store;
 

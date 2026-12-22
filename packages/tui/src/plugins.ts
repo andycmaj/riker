@@ -3,11 +3,8 @@
 // the same one. No Solid here, so riker-tools loads it plain.
 
 import { codexRuntimes } from "@riker/harness-codex";
-import {
-  claudeRuntime,
-  routeRuntimes,
-  type AgentRuntime,
-} from "@riker/core/brain";
+import { routeRuntimes, type AgentRuntime } from "@riker/core/brain";
+import { claudeRuntime } from "@riker/harness-claude";
 import type { RikerPlugin } from "@riker/core/plugins";
 import { githubPlugin } from "@riker/github";
 import { slackPlugin } from "@riker/slack";

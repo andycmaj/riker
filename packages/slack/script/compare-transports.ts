@@ -7,7 +7,7 @@
 //
 //   SLACK_TOKEN=xoxp-... bun packages/slack/script/compare-transports.ts [--hours 6]
 
-import { claudeRuntime } from "@riker/core/brain";
+import { claudeRuntime } from "@riker/harness-claude";
 import { loadConfig } from "@riker/core/config";
 import { openDb } from "@riker/core/db";
 import { makeStore } from "@riker/core/store";

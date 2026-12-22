@@ -22,8 +22,7 @@ const { values } = parseArgs({
 });
 process.env.RIKER_HOME = mkdtempSync(join(tmpdir(), "riker-codex-smoke-"));
 
-const { claudeRuntime, routeRuntimes, think } =
-  await import("@riker/core/brain");
+const { BrainExited, routeRuntimes, think } = await import("@riker/core/brain");
 const { GENERAL_ALLOW, TURN_SCHEMA } = await import("@riker/core/agents");
 const { spentToday } = await import("@riker/core/spend");
 const { SpendRole } = await import("@riker/core/types");
@@ -33,7 +32,11 @@ const { codexRuntimes, CODEX_RUNTIME } = await import("@riker/harness-codex");
 
 const store = makeStore(openDb());
 const brain = routeRuntimes(
-  claudeRuntime,
+  // Only Codex thinks here; a stray claude call fails rather than spend.
+  () =>
+    Promise.reject(
+      new BrainExited({ code: null, stderr: "no claude in this check" }),
+    ),
   codexRuntimes({ codexHome: values["codex-home"] }),
 );
 const cwd = join(process.env.RIKER_HOME, "work", "1");

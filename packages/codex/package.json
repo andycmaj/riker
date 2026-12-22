@@ -1,0 +1,15 @@
+{
+  "name": "@riker/codex",
+  "version": "0.0.1",
+  "description": "Codex for Riker: Riker's own Codex home, the one door to `codex app-server`, and a runtime that thinks a Riker Thought on Codex. Core runs without knowing it.",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": "./src/index.ts",
+    "./test/*": "./test/*.ts",
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@riker/core": "workspace:*"
+  }
+}

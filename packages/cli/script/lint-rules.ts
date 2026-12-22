@@ -169,6 +169,7 @@ export const DOORS = [
   "packages/core/src/proc.ts",
   "packages/core/src/embed.ts",
   "packages/github/src/client.ts",
+  "packages/codex/src/client.ts",
   "packages/slack/src/token.ts",
   "packages/slack/src/claude-mcp.ts",
   "packages/tui/src/terminal/pty-session.ts",

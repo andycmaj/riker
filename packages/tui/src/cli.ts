@@ -16,6 +16,13 @@ import { openDb } from "@riker/core/db";
 import { timedMux, TmuxMux } from "@riker/core/mux";
 import { copyLegacyTags } from "@riker/core/projects";
 import { VERSION } from "@riker/core/version";
+import { signIn, signInState } from "@riker/codex/client";
+import {
+  codexConfigPath,
+  ConfigState,
+  configState,
+  writeConfig,
+} from "@riker/codex/home";
 
 export interface CLIConfig {
   // A built-in fixture name: no network, no AI, a fictional day.
@@ -244,7 +251,60 @@ const migrate = defineCommand({
   },
 });
 
-const SUBCOMMANDS = { hooks, install, uninstall, sim, migrate };
+// Riker's own Codex home (@riker/codex home.ts): its config.toml and one
+// sign-in, with the codex already on this machine. Riker never installs Codex.
+const configureCodex = defineCommand({
+  meta: {
+    name: "codex",
+    description:
+      "Set up Riker's own Codex home (no hooks, apps or memories) and sign it in once",
+  },
+  args: {
+    check: {
+      type: "boolean",
+      description: "say what is set up, change nothing",
+    },
+  },
+  async run({ args }) {
+    const state = configState();
+    if (args.check) {
+      console.log(`config: ${state} (${codexConfigPath()})`);
+    } else if (state === ConfigState.current) {
+      console.log(`config: up to date (${codexConfigPath()})`);
+    } else {
+      moveHomeFirst();
+      console.log(
+        `config: ${state === ConfigState.stale ? "rewritten" : "written"} (${writeConfig()})`,
+      );
+    }
+    if (args.check && state === ConfigState.missing) {
+      console.log("sign-in: none yet (riker configure codex)");
+      return;
+    }
+    const before = await signInState();
+    if (before.signedIn || args.check) {
+      console.log(`sign-in: ${before.says}`);
+      return;
+    }
+    console.log("sign-in: codex login, under Riker's Codex home");
+    const code = await signIn();
+    const after = await signInState();
+    console.log(`sign-in: ${after.says}`);
+    if (code !== 0 || !after.signedIn) {
+      process.exit(1);
+    }
+  },
+});
+
+const configure = defineCommand({
+  meta: {
+    name: "configure",
+    description: "Set up a tool Riker runs under its own home: codex",
+  },
+  subCommands: { codex: configureCodex },
+});
+
+const SUBCOMMANDS = { hooks, install, uninstall, sim, migrate, configure };
 
 const main = defineCommand({
   meta: {

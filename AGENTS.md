@@ -14,7 +14,8 @@ by name, `@riker/core/store`, from its `src/` (each `exports` `"./*":
 "./src/*.ts"`), never by relative path across packages; nothing is built.
 One root `tsconfig.json` and one `bun test` cover them all. Dependencies run
 one way: cli → tui → fixtures → {triage, github, slack} → core →
-code-review-plannotator; the three plugins never import each other, and
+code-review-plannotator, and tui → codex → core; the three plugins never
+import each other, and
 `packages/core/test/boundaries.test.ts` fails on an import that goes the
 other way (a new package gets a line in its `ALLOWED`).
 
@@ -81,6 +82,12 @@ other way (a new package gets a line in its `ALLOWED`).
   From them the guide runs on sonnet at 100k by default;
   `actions.guide.model` and `actions.guide.batchChars` change them per
   deployment.
+- **`@riker/codex`**: Codex as a second runtime. Riker's own Codex home
+  (`home.ts`: a `CODEX_HOME` under `RIKER_HOME` with hooks, apps, plugins
+  and memories off, so the owner's `~/.codex` never reaches a headless
+  turn; `riker configure codex` writes it and signs it in once through
+  `client.ts`, the one door to codex, which starts every codex process).
+  Riker never installs Codex (docs/codex-app-server-plan.md).
 - **`@riker/fixtures`**: the demo day, the offline GitHub sim and a fake
   claude.
 - **`@riker/tui`**: the UI (`index.tsx`, app, components, context, terminal,

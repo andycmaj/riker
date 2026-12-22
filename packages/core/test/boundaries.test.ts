@@ -15,9 +15,11 @@ const ALLOWED: Record<string, readonly string[]> = {
   triage: ["core"],
   github: ["core"],
   slack: ["core"],
+  codex: ["core"],
   fixtures: ["core", "triage", "github", "slack"],
   tui: [
     "core",
+    "codex",
     "fixtures",
     "triage",
     "github",
@@ -26,6 +28,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   ],
   cli: [
     "core",
+    "codex",
     "tui",
     "fixtures",
     "triage",

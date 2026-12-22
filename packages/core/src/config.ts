@@ -118,7 +118,7 @@ export interface RikerConfig {
   };
   // Which runtime a general task's chat turns run on when the task names
   // none (the runtime move): claude, or one the entry point handed in
-  // (@riker/codex's codex). models names the model per runtime, since
+  // (@riker/harness-codex's codex). models names the model per runtime, since
   // brain.agentModel is claude's; empty is that runtime's own default.
   runtime: {
     general: string;

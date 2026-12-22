@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { AppServerClient, AppServerError } from "@riker/codex/client";
+import { AppServerClient, AppServerError } from "@riker/harness-codex/client";
 import { FakeAppServer } from "./support/fake-server";
 
 const INFO = { name: "riker", title: null, version: "0" };

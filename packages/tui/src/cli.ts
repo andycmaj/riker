@@ -16,13 +16,13 @@ import { openDb } from "@riker/core/db";
 import { timedMux, TmuxMux } from "@riker/core/mux";
 import { copyLegacyTags } from "@riker/core/projects";
 import { VERSION } from "@riker/core/version";
-import { signIn, signInState } from "@riker/codex/client";
+import { signIn, signInState } from "@riker/harness-codex/client";
 import {
   codexConfigPath,
   ConfigState,
   configState,
   writeConfig,
-} from "@riker/codex/home";
+} from "@riker/harness-codex/home";
 
 export interface CLIConfig {
   // A built-in fixture name: no network, no AI, a fictional day.
@@ -251,7 +251,7 @@ const migrate = defineCommand({
   },
 });
 
-// Riker's own Codex home (@riker/codex home.ts): its config.toml and one
+// Riker's own Codex home (@riker/harness-codex home.ts): its config.toml and one
 // sign-in, with the codex already on this machine. Riker never installs Codex.
 const configureCodex = defineCommand({
   meta: {

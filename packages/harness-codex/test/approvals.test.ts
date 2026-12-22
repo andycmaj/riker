@@ -6,7 +6,7 @@ import {
   parseRules,
   splitCommand,
   unwrap,
-} from "@riker/codex/approvals";
+} from "@riker/harness-codex/approvals";
 
 const rules = parseRules([...GENERAL_ALLOW, "Bash(riker-tools move note:*)"]);
 const read = (path: string) =>

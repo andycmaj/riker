@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import { TURN_SCHEMA } from "@riker/core/agents";
-import { looseAnswer, parseAnswer, strictSchema } from "@riker/codex/schema";
+import {
+  looseAnswer,
+  parseAnswer,
+  strictSchema,
+} from "@riker/harness-codex/schema";
 
 test("every object is closed and every property required", () => {
   const strict = strictSchema(TURN_SCHEMA) as {

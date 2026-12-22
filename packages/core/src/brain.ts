@@ -147,7 +147,7 @@ function onClaude(call: Thought): boolean {
 
 // One brain over several runtimes: a thought that names one runs there,
 // any other on claude's. Core knows none but claude; an entry point hands
-// the others in (@riker/codex) and puts the result in its seams.
+// the others in (@riker/harness-codex) and puts the result in its seams.
 export function routeRuntimes(
   claude: AgentRuntime,
   others: Readonly<Record<string, AgentRuntime>>,

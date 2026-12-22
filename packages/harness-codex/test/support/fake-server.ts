@@ -3,8 +3,8 @@
 // approvals and tool calls), the way the real one did in
 // docs/proof/codex-app-server-probe.md.
 
-import type { Transport, TransportExit } from "@riker/codex/client";
-import type { RpcMessage } from "@riker/codex/protocol";
+import type { Transport, TransportExit } from "@riker/harness-codex/client";
+import type { RpcMessage } from "@riker/harness-codex/protocol";
 
 export interface FakeContext {
   notify(method: string, params: unknown): void;

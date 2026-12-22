@@ -5,7 +5,7 @@
 // agent's move must come in as the agent's, never the owner's). Costs one
 // real Codex turn.
 //
-//   bun packages/codex/script/pool-check.ts [--codex-home DIR]
+//   bun packages/harness-codex/script/pool-check.ts [--codex-home DIR]
 
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,7 +27,7 @@ const { setToolsCliPath } = await import("@riker/core/self");
 const { makeStore, taskRef } = await import("@riker/core/store");
 const { Kind, TurnRole } = await import("@riker/core/types");
 const { FakeMux } = await import("@riker/core/test/support/fake-mux");
-const { codexRuntimes } = await import("@riker/codex");
+const { codexRuntimes } = await import("@riker/harness-codex");
 
 setToolsCliPath(join(import.meta.dir, "../../cli/src/riker-tools.ts"));
 const store = makeStore(openDb());

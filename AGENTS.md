@@ -14,8 +14,8 @@ by name, `@riker/core/store`, from its `src/` (each `exports` `"./*":
 "./src/*.ts"`), never by relative path across packages; nothing is built.
 One root `tsconfig.json` and one `bun test` cover them all. Dependencies run
 one way: cli → tui → fixtures → {triage, github, slack} → core →
-code-review-plannotator, and tui → codex → core; the three plugins never
-import each other, and
+code-review-plannotator, and tui → harness-codex → core; the three
+plugins never import each other, and
 `packages/core/test/boundaries.test.ts` fails on an import that goes the
 other way (a new package gets a line in its `ALLOWED`).
 
@@ -82,7 +82,7 @@ other way (a new package gets a line in its `ALLOWED`).
   From them the guide runs on sonnet at 100k by default;
   `actions.guide.model` and `actions.guide.batchChars` change them per
   deployment.
-- **`@riker/codex`**: Codex as a second runtime. Riker's own Codex home
+- **`@riker/harness-codex`**: Codex as a second runtime. Riker's own Codex home
   (`home.ts`: a `CODEX_HOME` under `RIKER_HOME` with hooks, apps, plugins
   and memories off, so the owner's `~/.codex` never reaches a headless
   turn; `riker configure codex` writes it and signs it in once). `client.ts`
@@ -154,7 +154,7 @@ Tests live beside their package (`packages/<name>/test/`).
 - **The brain is `claude -p`** (`core/brain.ts`), a seam (below): a fixture
   hands in its own, a test `fakeBrain()` or `useBrain()`. A `Thought`
   naming another `runtime` runs on the one an entry point handed in
-  (`routeRuntimes`, the brain over claude and the others; `@riker/codex`),
+  (`routeRuntimes`, the brain over claude and the others; `@riker/harness-codex`),
   and only claude's resumed totals are turned into a call's own cost. User settings are skipped (`--setting-sources ""`) so the
   user's hooks never leak into what triage reads back.
 - **What Riker reaches outside itself through is `core/seams.ts`**: one

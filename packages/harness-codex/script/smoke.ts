@@ -2,7 +2,7 @@
 // its general allow rules, a command it allows and one it refuses, and the
 // spend row it leaves. Costs a few thousand tokens on the signed-in account.
 //
-//   bun packages/codex/script/smoke.ts [--codex-home DIR] [--model M]
+//   bun packages/harness-codex/script/smoke.ts [--codex-home DIR] [--model M]
 //
 // Runs on a scratch RIKER_HOME; without --codex-home it uses Riker's own
 // Codex home there, which then needs a sign-in (riker configure codex).
@@ -29,7 +29,7 @@ const { spentToday } = await import("@riker/core/spend");
 const { SpendRole } = await import("@riker/core/types");
 const { openDb } = await import("@riker/core/db");
 const { makeStore } = await import("@riker/core/store");
-const { codexRuntimes, CODEX_RUNTIME } = await import("@riker/codex");
+const { codexRuntimes, CODEX_RUNTIME } = await import("@riker/harness-codex");
 
 const store = makeStore(openDb());
 const brain = routeRuntimes(

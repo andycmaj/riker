@@ -10,8 +10,8 @@ import {
   ConfigState,
   configState,
   writeConfig,
-} from "@riker/codex/home";
-import { signInState } from "@riker/codex/client";
+} from "@riker/harness-codex/home";
+import { signInState } from "@riker/harness-codex/client";
 
 beforeEach(() => {
   freshHome();

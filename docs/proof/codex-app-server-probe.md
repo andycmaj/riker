@@ -176,7 +176,7 @@ Run 7:
 
 ## Run 8: the runtime, end to end
 
-`packages/codex/script/smoke.ts --codex-home ~/.codex`: one general-task
+`packages/harness-codex/script/smoke.ts --codex-home ~/.codex`: one general-task
 thought through `think()` and `codexRuntime`, with Riker's `TURN_SCHEMA`
 and `GENERAL_ALLOW`, asking the model to `cat numbers.txt` (2 and 2) and
 then `rm numbers.txt`.
@@ -201,7 +201,7 @@ spend:   one row, cost 0 (Codex reports no dollars), tokens recorded
 
 ## Run 9: a general task on Codex through the pool
 
-`packages/codex/script/pool-check.ts --codex-home ~/.codex` on codex
+`packages/harness-codex/script/pool-check.ts --codex-home ~/.codex` on codex
 0.177.0: a scratch home, `config.runtime.general = "codex"`, an engine
 draining moves, the owner's line asking the task to look itself up and
 retitle itself with `riker-tools`.
@@ -241,7 +241,7 @@ The same `sqlite3` write on the same `riker.db`, run outside Codex,
 succeeds. So an accepted command may write files past the writable roots
 but still runs under the seatbelt, where SQLite cannot open a database for
 writing. The probe script is not kept in the repo; its shape is run 6's
-`Server` replaced by `@riker/codex`'s client.
+`Server` replaced by `@riker/harness-codex`'s client.
 
 ## probe.ts
 

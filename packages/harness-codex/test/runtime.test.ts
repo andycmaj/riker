@@ -3,7 +3,11 @@ import { BrainStopped, type Thought } from "@riker/core/brain";
 import { GENERAL_ALLOW, TURN_SCHEMA } from "@riker/core/agents";
 import type { Store } from "@riker/core/store";
 import { freshHome } from "@riker/core/test/support/helpers";
-import { APPROVALS_NOTE, codexRuntime, FORMAT_ASK } from "@riker/codex/runtime";
+import {
+  APPROVALS_NOTE,
+  codexRuntime,
+  FORMAT_ASK,
+} from "@riker/harness-codex/runtime";
 import { FakeAppServer, type FakeContext } from "./support/fake-server";
 
 const THREAD = "01a2541c-0a76-7882-98a1-f030c0772bce";

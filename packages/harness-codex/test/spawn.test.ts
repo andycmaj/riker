@@ -3,8 +3,8 @@
 
 import { expect, test } from "bun:test";
 import { freshHome } from "@riker/core/test/support/helpers";
-import { AppServerClient, spawnTransport } from "@riker/codex/client";
-import { writeConfig } from "@riker/codex/home";
+import { AppServerClient, spawnTransport } from "@riker/harness-codex/client";
+import { writeConfig } from "@riker/harness-codex/home";
 
 test.skipIf(!Bun.which("codex"))(
   "a spawned app-server answers the handshake, and closing it ends the client",

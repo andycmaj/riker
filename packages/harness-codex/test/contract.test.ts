@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CONTRACT } from "@riker/codex/protocol";
+import { CONTRACT } from "@riker/harness-codex/protocol";
 
 const codex = Bun.which("codex");
 

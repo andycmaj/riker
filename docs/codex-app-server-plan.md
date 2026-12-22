@@ -162,7 +162,7 @@ protocol (abort kills the process), or keep a turn alive across a Riker
 restart (process model B).
 
 Built: a thin typed client of Riker's own over app-server
-(`packages/codex/src/client.ts`). Its types are the subset Riker speaks,
+(`packages/harness-codex/src/client.ts`). Its types are the subset Riker speaks,
 typed by hand from the bindings `codex app-server generate-ts` writes
 (`protocol.ts`), not the ~800 generated files checked in; `CONTRACT` there
 names every method and field Riker relies on, and
@@ -222,7 +222,7 @@ Riker agent turn.**
   `required`, optional ones (`action`) made nullable. A strict schema works
   (verified: the final `agentMessage` text is the JSON). Do not change
   `TURN_SCHEMA` for Claude; transform it in the adapter (built:
-  `packages/codex/src/schema.ts`).
+  `packages/harness-codex/src/schema.ts`).
 - **With a strict `outputSchema` the model runs no tools** (verified, 3 of
   3 real turns: "no command execution tool is available in this turn").
   Codex only passes the schema on to the model (`codex-rs/core/src/session/
@@ -383,7 +383,7 @@ to grant".
 | Claude Code plugins (`--plugin-dir`) | none; Codex has its own plugins and skills | not portable |
 
 **The model under `untrusted` with nobody to ask** (verified in real
-turns, `packages/codex/script/smoke.ts`): Codex tells the model commands
+turns, `packages/harness-codex/script/smoke.ts`): Codex tells the model commands
 need approval, and at `effort: low` it often ran nothing ("command
 execution requires approval in this environment"). A line in the
 developer instructions saying approvals are answered at once by Riker
@@ -651,18 +651,18 @@ and recovery from the protocol) and the bigger risk.
    docs/proof runs 6 and 7). Left **unverified**: a declined
    `requestUserInput` (no prompt made Codex ask), how `commandActions`
    splits pipes and `&&`, and `on-request` / `granular`.
-3. ~~**`riker configure codex`**~~: done, `ee2ed22` (new `@riker/codex`
+3. ~~**`riker configure codex`**~~: done, `ee2ed22` (new `@riker/harness-codex`
    package, `home.ts`, and `client.ts`, the one door to codex, a `DOORS`
    entry, since main's lint lets only a door start a process; the real codex reads its config with hooks, apps,
    plugins and memories off, and `--strict-config` passes). Not done:
    whether `auth.json` could be shared; the owner signs in once instead.
 4. ~~**Typed app-server client**~~: done, `7bdfec0`. The protocol is a
    hand-typed subset checked by a contract test (above), and the fake
-   app-server is in memory in `packages/codex/test/support/`, not in
-   `@riker/fixtures`: `@riker/codex`'s own tests cannot import a package
+   app-server is in memory in `packages/harness-codex/test/support/`, not in
+   `@riker/fixtures`: `@riker/harness-codex`'s own tests cannot import a package
    above it. Its scripts follow the probe's recorded traffic.
 5. ~~**`codexRuntime` adapter**~~: done, `736c280`
-   (`packages/codex/src/runtime.ts`): `Thought.runtime` and
+   (`packages/harness-codex/src/runtime.ts`): `Thought.runtime` and
    `routeRuntimes` in core, core's tagged brain errors, Codex's own turn
    durations (the runtime reads no clock), the strict-schema
    rewrite and plain-text fallback, the work turn and answer turn, items to
@@ -676,7 +676,7 @@ Bash on Codex (section 4):
 6. ~~**Runtime per task, wired**~~: done (`tasks.runtime`,
    `runtimeFor`, `claudeOnly`, the `runtime` move, `sessions.runtime`,
    `runtime_id` and `instructions_hash`, `rikerBrain()` at both entry
-   points, the pool's turn). Its real check (`packages/codex/script/
+   points, the pool's turn). Its real check (`packages/harness-codex/script/
    pool-check.ts`, docs/proof run 9) ran a general task's turn on Codex
    through the pool with its thread kept on the session, and found that
    `riker-tools` cannot run there (section 4). What it planned, for the

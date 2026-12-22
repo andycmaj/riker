@@ -2,7 +2,7 @@
 // riker-tools (a hook's `done --reply` builds its draft through them) read
 // the same one. No Solid here, so riker-tools loads it plain.
 
-import { codexRuntimes } from "@riker/codex";
+import { codexRuntimes } from "@riker/harness-codex";
 import {
   claudeRuntime,
   routeRuntimes,

@@ -85,6 +85,38 @@ suggested `claudeThought` for `claudeBrain`; the rename went with
 `claudeRuntime`, since a `Thought` is the request and the function runs
 one. One more rename commit changes it if the owner prefers.
 
+## Harnesses: a runtime and a coding agent
+
+A vendor Riker runs agents on is a harness package,
+`@riker/harness-<agent>` (`harness-claude`, `harness-codex`). A harness
+offers up to two interfaces, which are different contracts:
+
+| | Runtime (`AgentRuntime`, the brain) | Coding agent (`CodingHarness`) |
+| --- | --- | --- |
+| Who owns the loop | Riker: a thought in, an answer out | the agent: a long-lived interactive session the owner can attach to |
+| What Riker gets | text, structured answer, steps, denials, usage, per call | events: turn started and ended, tool used, asking, finished, ended |
+| What Riker sends | the thought; Stop as an abort | launch with the brief, resume, a line delivered, interrupt, close |
+| On a restart | the call in flight is lost; the turn reads as stopped | the session keeps running; Riker finds it again |
+| Also | resume by session id | strays and adopt, install (hooks, status line), the transcript (write-ups, forks) |
+| Used by | triage, the Assistant, managers, general tasks, task actions, the Advisor, learning, write-ups | coding tasks in tmux |
+
+Above both stays the seam that already exists, `AgentDriver`
+(`ChatDriver` runs the runtime, `TmuxDriver` the coding agent). Below both
+is one vendor: one binary, one sign-in, one home, so one package. A harness
+may offer only one interface (opencode might be a coding agent alone). A
+coding harness turns its vendor's events into the lifecycle's own
+transitions (`sessionActivity`, `turnEnded`, `sessionEnded`), so no hook
+payload crosses into core.
+
+Today `@riker/harness-claude` holds Claude's runtime and
+`@riker/harness-codex` Codex's. Claude's coding agent is still in core
+(`agents.ts` launch and hook settings, `hooks.ts`, `strays.ts`,
+`adopt.ts`, `install.ts`, the digest watcher, forks in `run-action.ts`);
+`CodingHarness` is defined with the Codex coding-agent investigation, so a
+second implementation shapes it, and both move into their packages then.
+Claude used as a tool rather than as Riker's agent (the Slack reader's
+persistent session, the guided review's `claudeAsk`) stays where it is.
+
 ## Codex app-server in one paragraph
 
 `codex app-server` speaks JSON-RPC 2.0 without the `jsonrpc` field,
@@ -693,5 +725,7 @@ Bash on Codex (section 4):
     client, and measure the schema cost before moving Claude's agents
     off Bash.
 11. **Decide Home on Codex** from the prototype's token figures.
-12. **Investigate Codex coding agents** (hooks in tmux vs. `codex --remote`
-    on a Riker-owned server).
+12. **Investigate Codex coding agents and define `CodingHarness`**
+    (section **Harnesses**): hooks in tmux vs. `codex --remote` on a
+    Riker-owned server, then move Claude's coding agent out of core into
+    `@riker/harness-claude` behind the same interface.

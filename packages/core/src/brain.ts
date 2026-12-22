@@ -32,6 +32,10 @@ export interface JsonSchema {
 }
 
 export interface Thought {
+  // Which runtime thinks it: unset is claude. Another name runs on what
+  // routeRuntimes was given for it. A session resumes only on the runtime
+  // that made it.
+  runtime?: string;
   prompt: string;
   // Appended to Claude Code's own system prompt.
   system?: string;
@@ -135,6 +139,36 @@ export type AgentRuntime = (
   store: Store,
 ) => Promise<ThoughtResult>;
 
+export const CLAUDE_RUNTIME = "claude";
+
+function onClaude(call: Thought): boolean {
+  return !call.runtime || call.runtime === CLAUDE_RUNTIME;
+}
+
+// One brain over several runtimes: a thought that names one runs there,
+// any other on claude's. Core knows none but claude; an entry point hands
+// the others in (@riker/codex) and puts the result in its seams.
+export function routeRuntimes(
+  claude: AgentRuntime,
+  others: Readonly<Record<string, AgentRuntime>>,
+): AgentRuntime {
+  return (call, store) => {
+    if (onClaude(call)) {
+      return claude(call, store);
+    }
+    const runtime = call.runtime ? others[call.runtime] : undefined;
+    return runtime
+      ? runtime(call, store)
+      : Promise.reject(
+          new BrainExited({
+            code: null,
+            stderr: "no such runtime here",
+            runtime: call.runtime,
+          }),
+        );
+  };
+}
+
 // Every model call is traced here, whichever brain answers it: the one in
 // the seams the caller was handed (core/seams.ts).
 export async function think(
@@ -151,8 +185,11 @@ export async function think(
   };
   log.trace("call", { ...fields, prompt: call.prompt.slice(0, 500) });
   const done = log.time("call done", fields);
-  const before = call.resume ? priorSessionCost(store, call.resume) : null;
-  if (call.resume && before === null && call.spend) {
+  // Only claude reports a resumed session's whole total; another runtime
+  // reports the call's own part.
+  const before =
+    call.resume && onClaude(call) ? priorSessionCost(store, call.resume) : null;
+  if (call.resume && onClaude(call) && before === null && call.spend) {
     log.warn(
       "resumed session's cost so far unknown: its whole total is recorded",
       {
@@ -197,8 +234,8 @@ function kept(
   return id ? { id, total: result.costUsd } : undefined;
 }
 
-// How a model call fails. Stopped: its signal aborted. Exited: claude
-// could not start (code null) or ended with no result line, stderr's last
+// How a model call fails. Stopped: its signal aborted. Exited: the
+// runtime (claude unless it says) could not start (code null) or ended with no result line, stderr's last
 // lines its reason. Failed: claude answered, marked as an error (a caller
 // that needs a good answer throws it; think() itself returns it).
 export class BrainStopped extends Data.TaggedError("BrainStopped") {
@@ -211,12 +248,15 @@ export class BrainExited extends Data.TaggedError("BrainExited")<{
   readonly code: number | null;
   readonly stderr: string;
   readonly cause?: unknown;
+  // What exited, when it was not claude.
+  readonly runtime?: string;
 }> {
   override get message(): string {
     const said = this.stderr.split("\n").slice(-3).join(" ") || "no result";
+    const who = this.runtime ?? CLAUDE_RUNTIME;
     return this.code === null
-      ? `claude could not start: ${said}`
-      : `claude exited ${this.code}: ${said}`;
+      ? `${who} could not start: ${said}`
+      : `${who} exited ${this.code}: ${said}`;
   }
 }
 

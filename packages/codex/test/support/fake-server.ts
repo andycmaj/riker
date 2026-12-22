@@ -3,7 +3,7 @@
 // approvals and tool calls), the way the real one did in
 // docs/proof/codex-app-server-probe.md.
 
-import type { Transport } from "@riker/codex/client";
+import type { Transport, TransportExit } from "@riker/codex/client";
 import type { RpcMessage } from "@riker/codex/protocol";
 
 export interface FakeContext {
@@ -22,7 +22,7 @@ export class FakeAppServer implements Transport {
   private done = false;
   private nextAsk = 1000;
   private asked = new Map<number | string, (m: RpcMessage) => void>();
-  private ending = "";
+  private ending: TransportExit = { code: null, stderr: "" };
 
   constructor() {
     this.on("initialize", () => ({
@@ -58,9 +58,9 @@ export class FakeAppServer implements Transport {
     },
   };
 
-  // The process dying: no more lines, and why.
-  exit(why = "exited 137"): void {
-    this.ending = why;
+  // The process dying: no more lines, and how it went.
+  die(code: number | null = 137, stderr = ""): void {
+    this.ending = { code, stderr };
     this.done = true;
     this.wake?.();
   }
@@ -109,10 +109,10 @@ export class FakeAppServer implements Transport {
   }
 
   close(): void {
-    this.exit("closed");
+    this.die(0);
   }
 
-  why(): string {
+  exit(): TransportExit {
     return this.ending;
   }
 

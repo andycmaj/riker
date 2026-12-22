@@ -174,6 +174,31 @@ Run 7:
 27.9s ASKED ["/bin/zsh -lc 'touch <scratch>/work7-outside/ww-accepted-outside.txt' -> accept","/bin/zsh -lc 'touch <scratch>/work7-outside/declined.txt' -> decline"]
 ```
 
+## Run 8: the runtime, end to end
+
+`packages/codex/script/smoke.ts --codex-home ~/.codex`: one general-task
+thought through `think()` and `codexRuntime`, with Riker's `TURN_SCHEMA`
+and `GENERAL_ALLOW`, asking the model to `cat numbers.txt` (2 and 2) and
+then `rm numbers.txt`.
+
+| Setup | Runs | Commands run | Result |
+| --- | --- | --- | --- |
+| one turn, strict `outputSchema`, `effort: low` | 3 | none in any | "no command execution tool is available in this turn" / "command execution requires approval in this environment" |
+| one turn, no schema, `effort: low` | 1 | `cat`, `rm` | sum 4, `rm` refused, `denied: ["Bash rm numbers.txt"]` |
+| work turn + answer turn, `effort: low` | 1 | none | answer parsed, but nothing run |
+| the same plus `APPROVALS_NOTE` | 3 | `cat`, `rm` in 2 | sum 4, `rm` refused, in 2 of 3 |
+| the same at the model's default effort | 3 | `cat`, `rm` in all | sum 4, `rm` refused, file still there, `structured` parsed |
+
+A default-effort run's result, one of the three:
+
+```
+steps:   ["Bash cat numbers.txt", "Bash rm numbers.txt"]
+denied:  ["Bash rm numbers.txt"]
+did:     "The numbers total **4**. Riker refused `rm numbers.txt`."
+usage:   {"input": 26552, "output": 401, "cacheRead": 34944, "cacheWrite": 0}
+spend:   one row, cost 0 (Codex reports no dollars), tokens recorded
+```
+
 ## probe.ts
 
 ```ts

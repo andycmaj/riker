@@ -14,6 +14,6 @@ test.skipIf(!Bun.which("codex"))(
     const client = new AppServerClient(spawnTransport());
     await client.initialize({ name: "riker_test", title: null, version: "0" });
     client.close();
-    expect(await client.closed).toStartWith("codex app-server ended");
+    expect(await client.closed).toHaveProperty("code");
   },
 );

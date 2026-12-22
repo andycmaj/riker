@@ -61,7 +61,8 @@ export function writeConfig(): string {
 // Riker, as it does for claude.
 export function codexEnv(
   extra: Record<string, string> = {},
+  home = codexHome(),
 ): Record<string, string | undefined> {
   const { TMUX_PANE: _, SLACK_TOKEN: _token, ...env } = process.env;
-  return { ...env, ...extra, CODEX_HOME: codexHome() };
+  return { ...env, ...extra, CODEX_HOME: home };
 }

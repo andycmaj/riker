@@ -91,8 +91,19 @@ other way (a new package gets a line in its `ALLOWED`).
   responses, the server's own requests through one handler). The protocol
   Riker speaks is typed by hand (`protocol.ts`), and its `CONTRACT`
   `test/contract.test.ts` checks against the installed codex's schema.
-  Tests script `test/support/fake-server.ts`, an app-server in memory.
-  Riker never installs Codex (docs/codex-app-server-plan.md).
+  `runtime.ts` thinks a `Thought` on it: one app-server per call, a thread
+  per session (its id is the session id), every command asked
+  (`untrusted`) and answered from the call's allow rules (`approvals.ts`:
+  a chain passes only when every command in it does, a redirect,
+  substitution or subshell never; an accepted command runs unsandboxed,
+  so the rules are the whole gate), declines returned as `denied`, nothing
+  asked of the owner, tokens but no dollars, failures as core's tagged
+  brain errors. A strict `outputSchema` stops the model running tools, so
+  a thought with tools works in one turn and answers in the schema
+  (`schema.ts`) in a second. `codexRuntimes()` is what an entry point
+  hands `routeRuntimes`. Tests script `test/support/fake-server.ts`, an
+  app-server in memory; `script/smoke.ts` is one real turn. Riker never
+  installs Codex (docs/codex-app-server-plan.md).
 - **`@riker/fixtures`**: the demo day, the offline GitHub sim and a fake
   claude.
 - **`@riker/tui`**: the UI (`index.tsx`, app, components, context, terminal,
@@ -131,7 +142,10 @@ Tests live beside their package (`packages/<name>/test/`).
   connections are plugin packages. Unit-test it in `packages/core/test/` with
   `freshHome()` (which returns the test's store) and `fakeBrain()`.
 - **The brain is `claude -p`** (`core/brain.ts`), a seam (below): a fixture
-  hands in its own, a test `fakeBrain()` or `useBrain()`. User settings are skipped (`--setting-sources ""`) so the
+  hands in its own, a test `fakeBrain()` or `useBrain()`. A `Thought`
+  naming another `runtime` runs on the one an entry point handed in
+  (`routeRuntimes`, the brain over claude and the others; `@riker/codex`),
+  and only claude's resumed totals are turned into a call's own cost. User settings are skipped (`--setting-sources ""`) so the
   user's hooks never leak into what triage reads back.
 - **What Riker reaches outside itself through is `core/seams.ts`**: one
   `Seams` object (the brain, the mux, a sender in front of every draft,

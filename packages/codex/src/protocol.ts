@@ -7,7 +7,7 @@
 //
 // The wire is JSON-RPC 2.0 without the "jsonrpc" field, one message a line.
 
-export const PINNED_VERSION = "0.172.0";
+export const PINNED_VERSION = "0.177.0";
 
 export interface RpcError {
   code: number;
@@ -136,6 +136,8 @@ export interface Turn {
   status: TurnStatus;
   error: TurnError | null;
   items: ThreadItem[];
+  // Codex's own measure, from the turn's start to its end.
+  durationMs: number | null;
 }
 
 export interface TurnResponse {
@@ -331,7 +333,7 @@ export const CONTRACT = {
       "outputSchema",
     ],
     TurnInterruptParams: ["threadId", "turnId"],
-    Turn: ["id", "status", "error", "items"],
+    Turn: ["id", "status", "error", "items", "durationMs"],
     TurnCompletedNotification: ["threadId", "turn"],
     ItemStartedNotification: ["threadId", "turnId", "item"],
     ItemCompletedNotification: ["threadId", "turnId", "item"],

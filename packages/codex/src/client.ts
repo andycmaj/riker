@@ -22,9 +22,20 @@ export interface Transport {
   send(line: string): void;
   lines: AsyncIterable<string>;
   close(): void;
-  // Why the far end went away, once it has (stderr's last lines, an exit
-  // code); empty until then.
-  why(): string;
+  // How the far end went away, once it has; code null until it is known.
+  exit(): TransportExit;
+}
+
+export interface TransportExit {
+  code: number | null;
+  // Its last lines, where a process puts its reason.
+  stderr: string;
+}
+
+export function describeExit(exit: TransportExit): string {
+  return [exit.code === null ? "" : `exited ${exit.code}`, exit.stderr]
+    .filter(Boolean)
+    .join(": ");
 }
 
 export class AppServerError extends Error {
@@ -56,7 +67,9 @@ export class AppServerClient {
   private listeners = new Set<NoticeListener>();
   private handler: RequestHandler | null = null;
   private ended: string | null = null;
-  readonly closed: Promise<string>;
+  private gone: TransportExit | null = null;
+  // Resolves once the server is gone, with how it went.
+  readonly closed: Promise<TransportExit>;
 
   constructor(private transport: Transport) {
     this.closed = this.read();
@@ -113,7 +126,12 @@ export class AppServerClient {
     }
   }
 
-  private async read(): Promise<string> {
+  // How the server went, once it has; null while it is up.
+  exited(): TransportExit | null {
+    return this.gone;
+  }
+
+  private async read(): Promise<TransportExit> {
     try {
       for await (const line of this.transport.lines) {
         if (line.trim()) {
@@ -123,7 +141,9 @@ export class AppServerClient {
     } catch (err) {
       log.warn("read failed", { err });
     }
-    const why = this.transport.why();
+    const exit = this.transport.exit();
+    this.gone = exit;
+    const why = describeExit(exit);
     this.ended = why
       ? `codex app-server ended: ${why}`
       : "codex app-server ended";
@@ -131,7 +151,7 @@ export class AppServerClient {
       waiting.reject(new AppServerError(this.ended));
     }
     this.pending.clear();
-    return this.ended;
+    return exit;
   }
 
   private receive(line: string): void {
@@ -201,6 +221,8 @@ export interface SpawnOptions {
   bin?: string;
   cwd?: string;
   env?: Record<string, string>;
+  // Another Codex home than Riker's own (a check against one signed in).
+  codexHome?: string;
 }
 
 // Hooks and apps are off in Riker's Codex home already; the flags keep them
@@ -218,7 +240,7 @@ const STDERR_KEPT = 2000;
 export function spawnTransport(opts: SpawnOptions = {}): Transport {
   const proc = Bun.spawn([opts.bin ?? CODEX_BIN, ...APP_SERVER_ARGS], {
     cwd: opts.cwd,
-    env: codexEnv(opts.env),
+    env: codexEnv(opts.env, opts.codexHome),
     stdin: "pipe",
     stdout: "pipe",
     stderr: "pipe",
@@ -267,11 +289,10 @@ export function spawnTransport(opts: SpawnOptions = {}): Transport {
       }
       proc.kill();
     },
-    why: () => {
-      const tail = stderr.trim().split("\n").slice(-3).join(" ");
-      const exit = exitCode === null ? "" : `exited ${exitCode}`;
-      return [exit, tail].filter(Boolean).join(": ");
-    },
+    exit: () => ({
+      code: exitCode,
+      stderr: stderr.trim().split("\n").slice(-3).join(" "),
+    }),
   };
 }
 

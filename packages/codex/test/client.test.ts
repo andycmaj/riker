@@ -90,13 +90,11 @@ test("when the server goes away, waiting requests fail with why", async () => {
   );
   const client = new AppServerClient(server);
   const waiting = client.request("turn/start", {});
-  server.exit("exited 137: killed");
+  server.die(137, "killed");
   await expect(waiting).rejects.toThrow(
     "codex app-server ended: exited 137: killed",
   );
-  expect(await client.closed).toBe(
-    "codex app-server ended: exited 137: killed",
-  );
+  expect(await client.closed).toEqual({ code: 137, stderr: "killed" });
   await expect(client.request("thread/start", {})).rejects.toBeInstanceOf(
     AppServerError,
   );

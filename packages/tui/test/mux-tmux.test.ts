@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import {
   chmodSync,
+  existsSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -33,8 +34,11 @@ function tmux(socket: string, ...args: string[]): string {
   return run.stdout.toString().trim();
 }
 
+// A name of its own each time: kill-server returns before the server is
+// gone, and a next test on the same socket would reach the dying one.
+let made = 0;
 function server(tag: string): string {
-  const name = `riker-test-${tag}-${process.pid}`;
+  const name = `riker-test-${tag}-${process.pid}-${++made}`;
   servers.push(name);
   return name;
 }
@@ -66,6 +70,10 @@ function clients(socket: string): { name: string; session: string }[] {
 afterEach(() => {
   for (const s of servers.splice(0)) {
     tmux(s, "kill-server");
+    // tmux leaves the socket file behind. Its path is made here, since a
+    // server that ended by itself cannot be asked.
+    const dir = process.env.TMUX_TMPDIR || "/tmp";
+    rmSync(`${dir}/tmux-${process.getuid!()}/${s}`, { force: true });
   }
 });
 
@@ -167,9 +175,11 @@ describe.skipIf(!hasTmux)("viewer session", () => {
       () => clients(s).find((c) => c.name === other)?.session !== "outer",
     );
     expect(clients(s).find((c) => c.name === other)?.session).toBe("proj");
-    expect(tmux(s, "display", "-p", "-c", other, "#{window_id}")).toBe(
-      windowId,
-    );
+    // tmux 3.8's `display -c` with no -t reads another window than the
+    // client's; list-clients reads each client's own.
+    expect(
+      tmux(s, "list-clients", "-F", "#{client_name} #{window_id}").split("\n"),
+    ).toContain(`${other} ${windowId}`);
   });
 
   // On tmux's default window-size (latest), a resize counts as the viewer's
@@ -953,6 +963,9 @@ describe.skipIf(!hasTmux)("long text", () => {
       `stty raw -echo; head -c 60001 > ${out}`,
     );
     const windowId = tmux(s, "display", "-p", "-t", "proj:", "#{window_id}");
+    // The shell makes the file once stty is done: a line sent before then is
+    // cut.
+    await until(() => existsSync(out));
     const text = "b".repeat(60000);
     await new TmuxMux(s).sendLine(windowId, text);
     await until(() => {

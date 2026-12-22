@@ -14,6 +14,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
 } from "node:fs";
@@ -33,7 +34,13 @@ const DEMO_PREFIXES = ["riker-demo-", "riker-sim-"];
 const SETTLE_MS = 3000;
 
 export const realTmp = tmpdir();
-const runs = join(realTmp, "riker-test-runs");
+// Each test home's database is made new, and its schema's commits each fsync:
+// about 1.5s a home on a Linux disk, next to nothing on tmpfs. /dev/shm is
+// tmpfs on Linux; macOS has none. Tests run scripts they write there, so a
+// noexec mount (Docker's default) is passed over. A TMPDIR the caller set is
+// kept.
+const base = !process.env.TMPDIR && shmRuns(mounts()) ? "/dev/shm" : realTmp;
+const runs = join(base, "riker-test-runs");
 mkdirSync(runs, { recursive: true });
 sweepStale(runs);
 const rikerBefore = new Set(rikerNames());
@@ -155,9 +162,10 @@ function isDemoHome(path: string): boolean {
 
 type Proc = { pid: number; command: string };
 
-// The run's own processes: everything under this one, and any orphan that
-// names a path in the run's folder (a helper that left its session, like
-// nvim's `--embed` server, is reparented to init).
+// The run's own processes: everything under this one, and any process that
+// names a path in the run's folder, whoever its parent is (a helper that left
+// its session, like nvim's `--embed` server, is reparented to init, or to a
+// subreaper such as systemd's user manager on Linux).
 function leftovers(): Proc[] {
   const ps = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid=,stat=,command="]);
   const rows = ps.stdout
@@ -184,14 +192,34 @@ function leftovers(): Proc[] {
   }
   return rows.filter(
     (row) =>
-      row.pid !== process.pid &&
-      (ours.has(row.pid) || (row.ppid === 1 && namesRun(row.command))),
+      row.pid !== process.pid && (ours.has(row.pid) || namesRun(row.command)),
   );
 }
 
 // macOS's tmpdir is /var/folders/..., which a program may print resolved.
 function namesRun(command: string): boolean {
   return command.includes(runDir) || command.includes(`/private${runDir}`);
+}
+
+// Empty on macOS, which has no /proc.
+function mounts(): string {
+  try {
+    return readFileSync("/proc/mounts", "utf8");
+  } catch {
+    return "";
+  }
+}
+
+// Whether /dev/shm is a tmpfs that runs scripts, by /proc/mounts' text.
+export function shmRuns(mounts: string): boolean {
+  return mounts.split("\n").some((line) => {
+    const [, mount, type, opts = ""] = line.split(" ");
+    return (
+      mount === "/dev/shm" &&
+      type === "tmpfs" &&
+      !opts.split(",").includes("noexec")
+    );
+  });
 }
 
 // A run stopped before its end left its folder: removed once its process is

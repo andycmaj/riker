@@ -34,7 +34,12 @@ async function boot(editor: string) {
   home = mkdtempSync(join(tmpdir(), "riker-compose-"));
   process.env.RIKER_HOME = home;
   const script = join(home, "fake-editor.sh");
-  writeFileSync(script, `#!/bin/sh\n${editor}\n`);
+  // An editor that quits at once can open and close between two looks, so
+  // this one stays open until compose() has seen the Canvas's header.
+  writeFileSync(
+    script,
+    `#!/bin/sh\nwhile [ ! -e "$0.go" ]; do sleep 0.02; done\n${editor}\n`,
+  );
   chmodSync(script, 0o755);
   delete process.env.VISUAL;
   process.env.EDITOR = script;
@@ -71,6 +76,7 @@ async function boot(editor: string) {
     setup.mockInput.pressKey("g", { ctrl: true });
     await until(() => frame().includes("save and quit the editor"));
     expect(frame()).toContain("save and quit the editor");
+    writeFileSync(`${process.env.EDITOR}.go`, "");
     await until(() => !frame().includes("save and quit the editor"));
     await settle();
   };

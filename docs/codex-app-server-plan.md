@@ -438,7 +438,9 @@ the move or the GET in its own process, with the caller already known (no
 `RIKER_TASK_ID` env, no sandbox hole for the database), and its answer is
 the tool result. The alternative, adding `RIKER_HOME` to `writableRoots`,
 gives the model write access to Riker's whole home and is not acceptable.
-Dynamic tools persist in the thread and come back on resume (docs).
+Dynamic tools persist in the thread and come back on resume (verified,
+docs/proof run 11), so a changed tool starts a new thread, as changed
+instructions do.
 
 **Decided: Riker's tools reach agents as MCP, hosted by a Riker server;
 dynamic tools until then.** Both transports keep the database out of the
@@ -692,23 +694,26 @@ Bash on Codex (section 4):
    one general task on Riker's own Codex home, including `RIKER_TASK_ID`
    reaching a `riker-tools` move; measure the prompt cache's lifetime there
    and file it in Knowledge.
-7. **Client-side tools for `riker-tools`** (next): the lookups an agent
-   may make, `AGENT_MOVES` and `OWN_TASK_MOVES`, and `gh-get`, offered as
-   `dynamicTools` on `thread/start` and served in Riker's process on
-   `item/tool/call` (verified to work, run 6), the calling task taken from
-   the thread's session, never from env. The Codex client lives in the
-   engine process that runs the pool, so the calls are served there and
-   this needs no server. Build it as one tool registry that a Riker server
-   takes over: with the headless engine (`riker serve`, decided in
+7. ~~**Client-side tools for `riker-tools`**~~: done
+   (`core/agent-tools.ts`, `Engine.tools`): `riker_lookup`, `riker_move
+   {verb, args}` over `AGENT_MOVES` and `OWN_TASK_MOVES`, and
+   `@riker/github`'s `gh_get`, offered as `dynamicTools` on `thread/start`
+   and served in Riker's process on `item/tool/call`, bound to the task
+   whose turn it is, never read from env. The Codex client lives in the
+   engine process that runs the pool, so this needs no server. The board's
+   `riker-tools note` is left out: a general agent has no rule for it, and
+   `riker_move note` reaches another task's agent. A Riker server takes
+   the registry over: with the headless engine (`riker serve`, decided in
    RIKER-0483's Effect plan), `riker-tools` becomes a thin client that
    sends its request to the server, and the TUI, `riker-tools`, Codex's
    client-side tools and a Riker MCP server (section 4's decision) all go
    through that one registry. No agent process opens SQLite then, whatever
    sandbox its runtime puts it in. The
-   general turn's instructions then name the tools instead of the Bash
-   commands when it runs on Codex. Then the real check again, with a
-   move's `asked_by` the agent's.
-8. **Codex spend**: tokens per turn, estimated USD from `codex.prices`,
+   general turn's instructions name the tools instead of the Bash
+   commands when it runs on Codex, and no allow rule lets `riker-tools`
+   through there. The real check passes, on a new thread and a resumed one
+   (docs/proof run 11), each move's `asked_by` the agent's.
+8. **Codex spend** (next): tokens per turn, estimated USD from `codex.prices`,
    the `usedPercent` hold, the Cost tab split.
 9. **Process model B as a layer**: a Riker-owned app-server is a scoped
    resource, so it fits Effect directly: acquired in a layer with its

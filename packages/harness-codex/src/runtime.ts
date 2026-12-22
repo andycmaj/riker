@@ -7,7 +7,8 @@
 //
 // Every command asks (`untrusted`) and Riker answers from the call's allow
 // rules (approvals.ts); declines come back as `denied`, the way claude's
-// permission denials do. Nothing asks the owner mid-turn: questions and
+// permission denials do. Riker's own tools (`served`) go on the thread as
+// dynamic tools and are answered here. Nothing asks the owner mid-turn: questions and
 // elicitations are declined. Stop interrupts the turn. Codex reports tokens,
 // never dollars, so `costUsd` stays unset and the call's usage is what the
 // thread's running total grew by during the turn.
@@ -44,12 +45,14 @@ import {
   Notice,
   ServerMethod,
   type CommandApprovalParams,
+  type DynamicToolCallParams,
   type DynamicToolCallResponse,
   type FileChangeApprovalParams,
   type ItemNotice,
   type SandboxPolicy,
   type ThreadItem,
   type ThreadResponse,
+  type ThreadStartParams,
   type TokenUsageBreakdown,
   type TokenUsageNotice,
   type Turn,
@@ -95,6 +98,16 @@ function sandbox(): SandboxPolicy {
   };
 }
 
+// A tool call's arguments as one line, names left out: `retitle RIKER-0001
+// Seats counted`.
+function words(value: unknown): string {
+  return typeof value === "object" && value !== null
+    ? Object.values(value).map(words).join(" ")
+    : typeof value === "string"
+      ? value
+      : (JSON.stringify(value) ?? "");
+}
+
 // One line per item, in the words claude's steps use.
 export function describeItem(item: ThreadItem): string | null {
   if (isCommand(item)) {
@@ -108,7 +121,7 @@ export function describeItem(item: ThreadItem): string | null {
     return `mcp__${item.server}__${item.tool}`;
   }
   if (isDynamicTool(item)) {
-    return item.tool;
+    return describeStep(item.tool, { command: words(item.arguments) });
   }
   if (isWebSearch(item)) {
     return describeStep("WebSearch", { query: item.query });
@@ -239,6 +252,28 @@ async function runThought(
     }
   });
 
+  // A call is the task's whose thought this is: its tools came bound to it,
+  // and its thread is the only one here.
+  const served = new Map((thought.served ?? []).map((t) => [t.name, t]));
+  const callTool = async (
+    p: DynamicToolCallParams,
+  ): Promise<DynamicToolCallResponse> => {
+    const tool = served.get(p.tool);
+    const answer =
+      stopped || p.threadId !== threadId
+        ? { ok: false, text: "Not run: this turn is over." }
+        : tool
+          ? await tool.call(p.arguments)
+          : {
+              ok: false,
+              text: `No such tool here: ${[...served.keys()].join(", ") || "none"}.`,
+            };
+    return {
+      contentItems: [{ type: "inputText", text: answer.text }],
+      success: answer.ok,
+    };
+  };
+
   client.setRequestHandler((method, params) => {
     switch (method) {
       case ServerMethod.commandApproval: {
@@ -267,10 +302,7 @@ async function runThought(
       case ServerMethod.elicitation:
         return { action: "decline", content: null, _meta: null };
       case ServerMethod.toolCall:
-        return {
-          contentItems: [{ type: "inputText", text: "No such tool here." }],
-          success: false,
-        } satisfies DynamicToolCallResponse;
+        return callTool(params as DynamicToolCallParams);
       default:
         throw new Error(`${method}: not served`);
     }
@@ -311,7 +343,16 @@ async function runThought(
           developerInstructions: [thought.system, APPROVALS_NOTE]
             .filter(Boolean)
             .join("\n\n"),
-        });
+          // The thread keeps these: a resume takes none.
+          dynamicTools: thought.served?.map(
+            ({ name, description, inputSchema }) => ({
+              type: "function",
+              name,
+              description,
+              inputSchema,
+            }),
+          ),
+        } satisfies ThreadStartParams);
     threadId = thread.thread.id;
     if (thought.signal?.aborted) {
       throw new BrainStopped();
@@ -357,7 +398,7 @@ async function runThought(
     // With a strict outputSchema the model runs no tools at all
     // (docs/codex-app-server-plan.md), so a thought that may use tools does
     // its work in one turn and gives its answer in the schema in a second.
-    const tools = (thought.allow?.length ?? 0) > 0;
+    const tools = (thought.allow?.length ?? 0) > 0 || served.size > 0;
     const schema = thought.schema ? strictSchema(thought.schema) : undefined;
     let ended = await runTurn(thought.prompt, tools ? undefined : schema);
     let worked: Turn | null = null;

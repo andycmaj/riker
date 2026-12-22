@@ -26,11 +26,14 @@ import {
 } from "@riker/core/digests";
 import {
   entryText,
+  knowledgeLine,
   liveVectors,
   relatedKnowledge,
+  relatedLines,
   SAME_MIN,
   SEARCH_NEW_VECTORS,
   searchKnowledge,
+  searchLines,
   similarKnowledge,
 } from "@riker/core/knowledge-search";
 import {
@@ -48,14 +51,14 @@ import { errorMessage, logger } from "@riker/core/log";
 import { GithubClient, whyNotGettable } from "@riker/github/client";
 import {
   findProject,
-  findTasks,
   projectDetail,
-  projectLine,
+  projectsText,
   relatedText,
   statusLine,
   subjectsBlock,
   taskDetail,
   taskLine,
+  tasksText,
 } from "@riker/core/lookup";
 import { fileLink } from "@riker/core/links";
 import { extraPositionals, MOVES, waitForMove } from "@riker/core/moves";
@@ -68,6 +71,7 @@ import { peopleText, personText } from "@riker/core/people";
 import {
   formatNotes,
   markNotesSeen,
+  notesBoard,
   unreadNotes,
 } from "@riker/core/task-notes";
 import { socketFromEnv, timedMux, TmuxMux } from "@riker/core/mux";
@@ -79,12 +83,7 @@ import { repoReport, reportText } from "@riker/core/repos";
 import { reportLines, spendReport } from "@riker/core/spend";
 import { parseTaskRef, taskRef, type Store } from "@riker/core/store";
 import { toolsCommand } from "@riker/core/self";
-import {
-  DigestOutcome,
-  MoveStatus,
-  NoteLabel,
-  type KnowledgeRow,
-} from "@riker/core/types";
+import { DigestOutcome, MoveStatus, NoteLabel } from "@riker/core/types";
 import { movePage, movesPage, type HelpArg, type HelpPage } from "./help";
 
 // What a leaf command adds to citty's: the example its help shows, the words
@@ -531,27 +530,13 @@ const notes = tool({
   meta: { name: "notes", description: "Read the live handoff board" },
   example: "riker-tools notes",
   run() {
-    const reader = author();
-    for (const n of store.listNotes(30).reverse()) {
-      console.log(
-        `${n.created_at.slice(0, 16)} ${n.author} [${n.label}] ${n.body}`,
-      );
-    }
-    store.markNotesRead(reader);
     const taskId = Number(envVar("TASK_ID")) || null;
-    if (taskId) {
-      printNotesLeft(taskId);
+    const text = notesBoard(store, author(), taskId);
+    if (text) {
+      console.log(text);
     }
   },
 });
-
-function knowledgeLine(e: KnowledgeRow, similarity?: number | null): string {
-  const close =
-    similarity === undefined || similarity === null
-      ? ""
-      : ` (${similarity.toFixed(2)})`;
-  return `#${e.id} [${e.topic}] ${e.title}${close}`;
-}
 
 const knowledgeAdd = tool({
   meta: { name: "add", description: "Add a durable discovery to Knowledge" },
@@ -642,23 +627,11 @@ const knowledgeSearch = tool({
     },
   },
   async run({ args }) {
-    const { hits, semantic } = await searchKnowledge(
-      store,
-      seams(),
-      String(args.query),
-      {
-        maxNew: SEARCH_NEW_VECTORS,
-      },
-    );
-    for (const h of hits) {
-      console.log(
-        `${knowledgeLine(h.entry, h.similarity)}\n  ${h.entry.body.replace(/\n/g, "\n  ")}`,
-      );
-    }
-    if (hits.length === 0) {
-      console.log("nothing in Knowledge matches");
-    }
-    if (!semantic) {
+    const found = await searchKnowledge(store, seams(), String(args.query), {
+      maxNew: SEARCH_NEW_VECTORS,
+    });
+    console.log(searchLines(found).join("\n"));
+    if (!found.semantic) {
       console.log(
         `(keywords only: the local model is not fetched yet; ${toolsCommand("knowledge", "index")} gets it)`,
       );
@@ -687,13 +660,7 @@ const knowledgeRelated = tool({
       process.exit(2);
     }
     const related = await relatedKnowledge(store, seams(), id);
-    console.log(knowledgeLine(entry));
-    for (const m of related) {
-      console.log(`  ${knowledgeLine(m.entry, m.similarity)}`);
-    }
-    if (related.length === 0) {
-      console.log("  nothing related (or no local model yet)");
-    }
+    console.log([knowledgeLine(entry), ...relatedLines(related)].join("\n"));
   },
 });
 
@@ -754,17 +721,13 @@ const tasks = tool({
     project: { type: "string", description: "only this project's tasks" },
   },
   run({ args }) {
-    const found = findTasks(store, {
-      all: args.all,
-      project: args.project,
-      query: args.query ? String(args.query) : undefined,
-    });
-    for (const t of found) {
-      console.log(taskLine(store, t));
-    }
-    if (found.length === 0) {
-      console.log("no tasks match");
-    }
+    console.log(
+      tasksText(store, {
+        all: args.all,
+        project: args.project,
+        query: args.query ? String(args.query) : undefined,
+      }),
+    );
   },
 });
 
@@ -868,15 +831,7 @@ const projectsList = tool({
   example: "riker-tools projects --all",
   args: { all: { type: "boolean", description: "include archived" } },
   run({ args }) {
-    const rows = store
-      .listProjects()
-      .filter((p) => args.all || p.status === "active");
-    for (const p of rows) {
-      console.log(projectLine(store, p));
-    }
-    if (rows.length === 0) {
-      console.log("no projects");
-    }
+    console.log(projectsText(store, args.all));
   },
 });
 

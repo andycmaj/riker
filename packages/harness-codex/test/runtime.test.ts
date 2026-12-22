@@ -295,10 +295,111 @@ test("nothing asks the owner: questions and elicitations are declined", async ()
     { answers: {} },
     { action: "decline", content: null, _meta: null },
     {
-      contentItems: [{ type: "inputText", text: "No such tool here." }],
+      contentItems: [
+        { type: "inputText", text: "Not run: this turn is over." },
+      ],
       success: false,
     },
   ]);
+});
+
+test("served tools go on a new thread, and its calls are answered from them", async () => {
+  const calls: unknown[] = [];
+  const answers: unknown[] = [];
+  const served = [
+    {
+      name: "riker_move",
+      description: "Make a move.",
+      inputSchema: { type: "object" },
+      call: async (args: unknown) => {
+        calls.push(args);
+        return { ok: calls.length === 1, text: `call ${calls.length}` };
+      },
+    },
+  ];
+  const fake = server(async (ctx, n) => {
+    if (n > 1) {
+      return { items: [message("{}")] };
+    }
+    const args = { verb: "retitle", args: { title: "Seats" } };
+    ctx.notify("item/started", {
+      threadId: THREAD,
+      turnId: TURN,
+      item: {
+        type: "dynamicToolCall",
+        id: "d1",
+        tool: "riker_move",
+        arguments: args,
+      },
+    });
+    for (const over of [
+      {},
+      {},
+      { tool: "rm" },
+      { threadId: "someone-else's" },
+    ]) {
+      const reply = await ctx.ask("item/tool/call", {
+        threadId: THREAD,
+        turnId: TURN,
+        callId: "c",
+        tool: "riker_move",
+        arguments: args,
+        ...over,
+      });
+      answers.push(reply.result);
+    }
+    return { items: [message("{}")] };
+  });
+  const t = thought(fake, { served });
+  await t.run();
+  expect(fake.paramsOf("thread/start")[0]).toMatchObject({
+    dynamicTools: [
+      {
+        type: "function",
+        name: "riker_move",
+        description: "Make a move.",
+        inputSchema: { type: "object" },
+      },
+    ],
+  });
+  expect(t.steps).toEqual(["riker_move retitle Seats"]);
+  expect(calls).toHaveLength(2);
+  const answer = (text: string, success: boolean) => ({
+    contentItems: [{ type: "inputText", text }],
+    success,
+  });
+  expect(answers).toEqual([
+    answer("call 1", true),
+    answer("call 2", false),
+    answer("No such tool here: riker_move.", false),
+    answer("Not run: this turn is over.", false),
+  ]);
+});
+
+test("a resumed thread is offered no tools again but its calls are answered", async () => {
+  let reply: unknown;
+  const fake = server(async (ctx, n) => {
+    if (n === 1) {
+      const asked = await ctx.ask("item/tool/call", {
+        threadId: THREAD,
+        turnId: TURN,
+        callId: "c",
+        tool: "look",
+        arguments: {},
+      });
+      reply = asked.result;
+    }
+    return { items: [message("{}")] };
+  });
+  const look = {
+    name: "look",
+    description: "",
+    inputSchema: {},
+    call: async () => ({ ok: true, text: "seen" }),
+  };
+  await thought(fake, { resume: THREAD, served: [look] }).run();
+  expect(fake.paramsOf("thread/resume")[0]).not.toHaveProperty("dynamicTools");
+  expect(reply).toMatchObject({ success: true });
 });
 
 test("usage is what the thread's total grew by during this turn", async () => {

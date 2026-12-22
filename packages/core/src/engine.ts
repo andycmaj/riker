@@ -38,7 +38,8 @@ import { parsePlan, readPlan, stepFor } from "./plan";
 import { errorMessage, logger } from "./log";
 import { count, measure, perfStart } from "./perf";
 import { holdForStart, recoverAtBoot } from "./lifecycle";
-import { drainMoves, runMove, type MoveOutcome } from "./moves";
+import { rikerTools, serveTools, type AgentTool } from "./agent-tools";
+import { drainMoves, makeMove, runMove, type MoveOutcome } from "./moves";
 import * as projects from "./projects";
 import type { Seams } from "./seams";
 import type { Store, NewMessage } from "./store";
@@ -162,6 +163,8 @@ export class Engine {
 
   private readonly judge: Triage | null;
   readonly store: Store;
+  // Riker's own tools and the plugins', which the pool binds to a task.
+  readonly tools: readonly AgentTool[];
 
   // Closes the plugins' layers this engine built itself.
   private readonly closePlugins: () => void;
@@ -207,12 +210,25 @@ export class Engine {
     }
     this.store = options.store;
     const drafts = Drafts.of(plugins, options.seams);
+    this.tools = [
+      ...rikerTools({
+        store: options.store,
+        seams: options.seams,
+        config,
+        move: (verb, args, by) =>
+          this.runner.track(() =>
+            makeMove(this.store, this.desk, verb, args, by),
+          ),
+      }),
+      ...plugins.flatMap((p) => p.tools ?? []),
+    ];
     this.pool = new AgentPool({
       config,
       store: options.store,
       seams: options.seams,
       drafts,
       assistantLines: (c) => plugins.flatMap((p) => p.assistant?.(c) ?? []),
+      tools: (task) => serveTools(this.tools, task),
       runner: this.runner,
     });
     this.drivers = new Drivers({

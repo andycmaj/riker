@@ -153,6 +153,18 @@ tool, and the rules each one keeps. `core/x.ts` means `packages/core/src/x.ts`.
   (`core/task-notes.ts`), in its brief or its `riker-tools feedback`, never
   typed into it or waking it. "Move" means this bus; the
   owner's keys are task actions.
+- **Riker's tools for an agent with no `riker-tools` are
+  `core/agent-tools.ts`** (a general turn on Codex, whose shell cannot
+  write SQLite): one registry, `Engine.tools`, each entry a name, an input
+  schema and a handler that takes the calling task. `riker_lookup` and
+  `riker_move` are core's, `gh_get` is `@riker/github`'s
+  (`PluginParts.tools`). `serveTools` binds them to one task for
+  `Thought.served`, so the caller is never read from the call or an env
+  var. A move goes through `makeMove`: a `moves` row claimed at once, then
+  `runMove` as `agent RIKER-0000`. Every schema rides every request, so a
+  new ability is a lookup or a verb, not a tool. `turnInstructions(config,
+  served)` names these tools and `generalAllow` leaves the `riker-tools`
+  rules out; Claude's agents keep `riker-tools` on Bash.
 - **Timers are `core/timers.ts`** (the `timers` table): a follow-up
   (once; `followup`, an agent's too), a schedule (a tiny rule: daily,
   weekdays or day names at a local time; `schedule`, the owner's and the

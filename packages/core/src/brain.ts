@@ -51,6 +51,9 @@ export interface Thought {
   tools?: string[];
   // Permission rules for those tools; anything else is denied, not asked.
   allow?: string[];
+  // Tools Riker answers itself, for a runtime that has no riker-tools on its
+  // shell (core/agent-tools.ts). Claude's calls take none.
+  served?: readonly ServedTool[];
   // Tools denied outright, even if a rule elsewhere would allow them.
   disallow?: string[];
   // Claude Code plugins to load for this call (core/capabilities.ts).
@@ -68,6 +71,21 @@ export interface Thought {
   // Who the call is for, so its cost lands on the right row (core/spend.ts).
   // Untagged calls are recorded as "other".
   spend?: SpendTag;
+}
+
+// One of Riker's tools bound to the task that calls it. `call` never
+// rejects: a failure is an answer the model reads.
+export interface ServedTool {
+  name: string;
+  description: string;
+  // A JSON schema for the arguments.
+  inputSchema: Readonly<Record<string, unknown>>;
+  call(args: unknown): Promise<ToolAnswer>;
+}
+
+export interface ToolAnswer {
+  ok: boolean;
+  text: string;
 }
 
 export interface ToolCall {

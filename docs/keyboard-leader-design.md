@@ -40,7 +40,7 @@ one mechanism outside the table (`rail-chord.ts`).
    of line), `ctrl+t` (claude's todo list).
 4. **A modal rule broken by the framework.** opentui-app's
    `modalNavBindings` binds `ctrl+j`/`ctrl+k`, which never reach Riker
-   inside tmux (newline, vim-tmux-navigator); AGENTS.md forbids them.
+   inside tmux (newline, vim-tmux-navigator); `docs/agents/tui.md` forbids them.
 5. **Twenty shifted letters** with no theme: `S` stop, `T` jump, `M`
    move, `W` wait on, `J` story switch, `V` story read, `I` info, `O`
    edit file, `P` ghdash, `D` docs, `C` status, `R` repos, `N` new task,

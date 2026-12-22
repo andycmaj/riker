@@ -10,7 +10,7 @@
 // the Engine with a runner whose loops, timeouts and spawned work are fibers
 // in the layer's scope: under TestClock a test steps time, `idle` waits for
 // the work it fired, and closing the scope stops the engine and interrupts
-// what is left. AGENTS.md, Effect, says which idioms Riker uses.
+// what is left. docs/agents/effect.md says which idioms Riker uses.
 
 import {
   Cause,

@@ -960,7 +960,8 @@ bun run docs:screenshots [name...]  # retake docs/screenshots from the demo (nee
 bun run bench:rail [--db path]      # time j/k, a write and read.rail on the real App (a large made-up home, or a copy of a riker.db)
 ```
 
-See [AGENTS.md](AGENTS.md) for the layout and conventions.
+See [AGENTS.md](AGENTS.md) and the topic docs it links in
+[docs/agents/](docs/agents/) for the layout and conventions.
 
 # Credit
 

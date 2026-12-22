@@ -498,7 +498,7 @@ $ bun run eval:review report evals/runs/&lt;name&gt;</pre>
     <div class="tbl ftree"><table><tbody id="ftree"></tbody></table></div>
   </section>
 
-  <footer class="stamp">Checked against andycmaj/riker at 4b31927. Published to GitHub Pages by <code>bun run docs:site</code>.</footer>
+  <footer class="stamp">Checked against andycmaj/riker at f78bfb2. Published to GitHub Pages by <code>bun run docs:site</code>.</footer>
 </div>
 
 <script>
@@ -570,7 +570,7 @@ const N = {
     rules:["Nothing above the driver branches on it.","A coding start that lacks something returns needs: repo | path | branch; the TUI turns it into a dialog, a move into words."] },
   pool: { c:3, r:3, layer:"agent", t:"Agent pool", s:"agents.ts · ChatDriver", files:["core/agents.ts","core/transcript.ts","core/spend.ts"],
     d:"General and reply tasks' agents, and Home's. Each turn is a headless claude -p resumed by session id, its steps streamed onto the turn, its answer three short sections plus maybe one action set up for one press.",
-    rules:["Each task's turn is a fiber in one FiberMap: Stop removes it, which interrupts the turn and aborts its brain call, and the engine's stop interrupts them all.","Bounded by maxActiveAgents; over the limit a task is queued with a reason.","Past config.spend's daily cap, Riker's own turns queue; yours still run.","A resumed turn sends only what it has not heard; a session idle past the cache hour is left for a new one."] },
+    rules:["Each task's turn is a fiber in one FiberMap: Stop removes it, which interrupts the turn and aborts its brain call, and the engine's stop interrupts them all.","A request while the task's turn runs is one more turn after it: a burst of messages or lines gets one, with the latest reason, and a stopped turn gets none.","Bounded by maxActiveAgents; over the limit a task is queued with a reason.","Past config.spend's daily cap, Riker's own turns queue; yours still run.","A resumed turn sends only what it has not heard; a session idle past the cache hour is left for a new one."] },
   capabilities: { c:3, r:4, layer:"core", t:"Capabilities", s:"capabilities.ts", files:["core/capabilities.ts"],
     d:"Maps names Riker owns (slack.read, docs.read, ...) to concrete tool names, per role (general for task agents, assistant for Home, manager for a project's manager; no role inherits another's), from config grants. Two write capabilities, both off unless granted: docs.write (Claude Docs) and notion.write (Notion pages and comments). A capability can also be a command (Bash(<cmd>:*)) or a Claude Code plugin loaded with --plugin-dir. A role can also take a writing style (capabilities.styles): a Claude Code output style, from an installed plugin or a file, whose text styles.ts lays at the end of that role's system prompt.",
     rules:["Fail closed: an unknown capability grants nothing, and any name that looks like a write is dropped.","Sessions run with --permission-mode dontAsk, so anything not allowed is denied without a prompt; a denied call names the config key to grant.","A plugin whose skills would widen the allow list is not loaded.","No role gets gh api: a prefix rule cannot keep -X POST or -f off it. Agents read the REST API with riker-tools gh-get, and files with Read, Grep and Glob."] },

@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import { AgentPool } from "../src/agents";
+import { SELF } from "../src/brand";
 import type { BrainCall, BrainResult } from "../src/brain";
+import { Engine } from "../src/engine";
 import { Engine as EngineService } from "../src/engine-layer";
+import { plainRunner } from "../src/runner";
 import { EndReason } from "../src/lifecycle";
 import type { Store } from "../src/store";
 import { UndoStack } from "../src/undo";
@@ -87,6 +90,123 @@ describe("the pool's turns are fibers", () => {
     await Effect.runPromise(pool.stop(id));
     await ran;
   });
+
+  test("requests while a turn runs get one more turn after it, with the latest reason", async () => {
+    const id = chatTask("Look into it");
+    let release = () => {};
+    const first = new Promise<void>((r) => (release = r));
+    let started = () => {};
+    const inFirst = new Promise<void>((r) => (started = r));
+    const calls: BrainCall[] = [];
+    useBrain(async (call) => {
+      calls.push(call);
+      if (calls.length === 1) {
+        started();
+        await first;
+      }
+      return {
+        text: `answer ${calls.length}`,
+        structured: null,
+        sessionId: call.sessionId ?? call.resume ?? null,
+        durationMs: 1,
+        isError: false,
+      };
+    });
+    const pool = new AgentPool({
+      store,
+      seams: testSeams(),
+      config: withLimit(2),
+    });
+    const ran = Effect.runPromise(pool.request(id, "go", "owner"));
+    await inFirst;
+    for (const reason of ["one came", "two came"]) {
+      expect(await Effect.runPromise(pool.request(id, reason, SELF))).toBe(
+        false,
+      );
+    }
+    release();
+    await ran;
+
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.prompt).toContain("two came");
+    expect(calls[1]!.prompt).not.toContain("one came");
+    expect(pool.isRunning(id)).toBe(false);
+  });
+
+  test("a stopped turn runs no follow-up for what came while it ran", async () => {
+    const id = chatTask("Look into it");
+    const brain = heldBrain();
+    const pool = new AgentPool({
+      store,
+      seams: testSeams(),
+      config: withLimit(2),
+    });
+    const ran = Effect.runPromise(pool.request(id, "go", "owner"));
+    await brain.first;
+    await Effect.runPromise(pool.request(id, "a message came", SELF));
+    await Effect.runPromise(pool.stop(id));
+    await ran;
+
+    expect(brain.calls).toHaveLength(1);
+    expect(pool.isRunning(id)).toBe(false);
+  });
+
+  // The owner's lines in Home, or in a project's chat, while its agent's
+  // headless turn runs: neither is in that turn, so one more reads both.
+  for (const where of ["Home", "a project's chat"] as const) {
+    test(`two lines typed in ${where} mid-turn get one turn after it that reads both`, async () => {
+      useMux(new FakeMux());
+      let release = () => {};
+      const first = new Promise<void>((r) => (release = r));
+      let started = () => {};
+      const inFirst = new Promise<void>((r) => (started = r));
+      const calls: BrainCall[] = [];
+      useBrain(async (call) => {
+        calls.push(call);
+        if (calls.length === 1) {
+          started();
+          await first;
+        }
+        return {
+          text: `answer ${calls.length}`,
+          structured: null,
+          sessionId: call.sessionId ?? call.resume ?? null,
+          durationMs: 1,
+          isError: false,
+        };
+      });
+      const runner = plainRunner();
+      const engine = new Engine({
+        store,
+        seams: testSeams(),
+        config: withLimit(2),
+        runner,
+      });
+      const project = store.createProject({
+        name: "Billing",
+        tmuxSession: "billing",
+        repos: [],
+      });
+      const say = (text: string) =>
+        engine.desk.run(
+          where === "Home"
+            ? engine.desk.say(store.homeTask().id, text)
+            : engine.desk.sayToProject(project.id, text),
+        );
+      await say("where are we?");
+      await inFirst;
+      await say("and the invoices?");
+      await say("and the refunds?");
+      expect(calls).toHaveLength(1);
+      release();
+      await runner.idle();
+
+      expect(calls).toHaveLength(2);
+      expect(calls[1]!.prompt).toContain("and the invoices?");
+      expect(calls[1]!.prompt).toContain("and the refunds?");
+      runner.stop();
+    });
+  }
 
   test("stopAll interrupts every turn", async () => {
     const [a, b] = [chatTask("A"), chatTask("B")];

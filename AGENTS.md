@@ -970,7 +970,8 @@ to use" and "Gotchas"; read them, not your memory of v3.
   only builds it.
 - **The pool's turns are a `FiberMap` keyed by task** (`core/agents.ts`,
   from `runner.fibers()`): `request` runs one turn to its end (false when
-  one runs or it waits its turn), Stop is `FiberMap.remove`, which
+  one runs or it waits its turn; one asked for while a turn runs is one
+  more turn after it, a burst's latest reason, never after a Stop), Stop is `FiberMap.remove`, which
   interrupts the turn and aborts its brain call, and the turn records
   itself stopped as it is interrupted (`Effect.onInterrupt`). The
   engine's stop interrupts every turn; under the layer the map closes

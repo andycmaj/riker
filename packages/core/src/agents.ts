@@ -5,7 +5,7 @@
 // terminal; this module builds its command line and brief, and the hooks it
 // fires (riker-tools hook) keep its state.
 
-import { Effect, Fiber, FiberMap } from "effect";
+import { Effect, Exit, Fiber, FiberMap } from "effect";
 import { envName, SELF } from "./brand";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -403,6 +403,8 @@ export function leaveSession(
   return null;
 }
 
+type Asker = "owner" | typeof SELF;
+
 interface Waiting {
   taskId: number;
   reason: string;
@@ -419,6 +421,10 @@ export class AgentPool {
   // working yet, but a slot is theirs.
   private starting = new Set<number>();
   private waiting: Waiting[] = [];
+  // A request that came while the task's turn ran: that turn may not have
+  // read what prompted it, so one more turn runs after it. A burst keeps
+  // the latest reason, and is the owner's if any of it was.
+  private again = new Map<number, { reason: string; by: Asker }>();
 
   private readonly drafts: Drafts;
   private readonly runner: Runner;
@@ -485,14 +491,16 @@ export class AgentPool {
   }
 
   // A turn for the task, run to its end: true when this ran one, false
-  // when one was already running or it waits its turn.
-  request(
-    taskId: number,
-    reason: string,
-    by: "owner" | typeof SELF,
-  ): Effect.Effect<boolean> {
+  // when one was already running (one more runs after it) or it waits its
+  // turn.
+  request(taskId: number, reason: string, by: Asker): Effect.Effect<boolean> {
     return Effect.suspend(() => {
       if (this.isRunning(taskId)) {
+        const was = this.again.get(taskId);
+        this.again.set(taskId, {
+          reason,
+          by: was?.by === "owner" ? "owner" : by,
+        });
         return Effect.succeed(false);
       }
       if (by === SELF && this.capped()) {
@@ -519,8 +527,31 @@ export class AgentPool {
     }).pipe(
       Effect.flatMap(Fiber.await),
       Effect.ensuring(Effect.sync(() => this.drain())),
+      Effect.flatMap((exit) => this.followUp(taskId, exit)),
       Effect.asVoid,
     );
+  }
+
+  // The one more turn a request during the last one asked for. A stopped
+  // turn runs none, and a turn that started since reads it all anyway.
+  private followUp(
+    taskId: number,
+    exit: Exit.Exit<unknown, unknown>,
+  ): Effect.Effect<unknown> {
+    return Effect.suspend(() => {
+      const next = this.again.get(taskId);
+      this.again.delete(taskId);
+      if (
+        !next ||
+        Exit.hasInterrupts(exit) ||
+        this.isRunning(taskId) ||
+        this.store.getTask(taskId)?.status !== TaskStatus.open
+      ) {
+        return Effect.void;
+      }
+      log.debug("follow-up turn", { task: taskId, reason: next.reason });
+      return this.request(taskId, next.reason, next.by);
+    });
   }
 
   // The owner's coding Start: it runs now while there is room, else waits
@@ -566,12 +597,16 @@ export class AgentPool {
   stop(taskId: number): Effect.Effect<void> {
     return Effect.suspend(() => {
       this.unqueue(taskId);
+      this.again.delete(taskId);
       return FiberMap.remove(this.turns, taskId);
     });
   }
 
   stopAll(): Effect.Effect<void> {
-    return FiberMap.clear(this.turns);
+    return Effect.suspend(() => {
+      this.again.clear();
+      return FiberMap.clear(this.turns);
+    });
   }
 
   // Run whatever waits while there is room. The engine calls it whenever

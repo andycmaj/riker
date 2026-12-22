@@ -246,7 +246,8 @@ export interface RemoteDeps {
   log?: Logger;
   // The desk's say: the line goes to Home as the owner's.
   say: (taskId: number, text: string, author: string) => Promise<boolean>;
-  // Runs Home's agent again: a line that came while it was mid-turn.
+  // Runs Home's agent for a line no turn read: one the pool's follow-up
+  // turn lost, since that lives in memory and a restart drops it.
   wake: (taskId: number) => void;
   // Makes a move the owner said yes to in Slack.
   runMove: (
@@ -554,7 +555,8 @@ export class Remote {
       .filter((t) => t.role === TurnRole.agent);
     let answered = 0;
     const done = new Set<string>();
-    // A line heard while a turn ran is not in that turn: run another.
+    // The pool runs one more turn for a line heard mid-turn; this answers
+    // one whose turn a restart cut, as the waiting lines outlive it.
     const idle = !agentTurns.some((t) => t.status === TurnStatus.running);
     const unheard = state.waiting.some(
       (w) => !agentTurns.some((t) => t.id > w.turnId),

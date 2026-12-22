@@ -96,7 +96,7 @@
     "no-raw-clock": 1
   },
   "packages/core/src/moves.ts": {
-    "no-raw-clock": 7,
+    "no-raw-clock": 3,
     "no-raw-timer": 1
   },
   "packages/core/src/mux.ts": {

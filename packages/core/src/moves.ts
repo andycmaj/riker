@@ -539,11 +539,11 @@ export const MOVES: Record<string, MoveSpec> = {
       }
       const at = timerArg(() =>
         args.in?.trim()
-          ? parseIn(args.in, new Date())
-          : parseAt(args.at!, new Date()),
+          ? parseIn(args.in, desk.now())
+          : parseAt(args.at!, desk.now()),
       );
       const timer = desk.followup(task!.id, at, args.note);
-      return `${timerRef(timer.id)}: ${ref(task)} ${timerLine(timer, new Date())}`;
+      return `${timerRef(timer.id)}: ${ref(task)} ${timerLine(timer, desk.now())}`;
     },
   },
   schedule: {
@@ -602,7 +602,7 @@ export const MOVES: Record<string, MoveSpec> = {
           args.note?.trim() || (args.brief?.trim() ?? ""),
         ),
       );
-      return `${timerRef(timer.id)}: ${ref(task)} ${timerLine(timer, new Date())}`;
+      return `${timerRef(timer.id)}: ${ref(task)} ${timerLine(timer, desk.now())}`;
     },
   },
   unschedule: {

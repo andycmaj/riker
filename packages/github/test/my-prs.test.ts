@@ -1,8 +1,15 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { EdgeKind } from "@riker/core/edges";
 import { Engine } from "@riker/core/engine";
 import { myOpenPrs } from "@riker/core/my-prs";
 import type { Store } from "@riker/core/store";
-import { PrChecks, PrReview, PrState } from "@riker/core/types";
+import {
+  Kind,
+  PrChecks,
+  PrReview,
+  PrState,
+  TaskStatus,
+} from "@riker/core/types";
 import { FakeMux } from "@riker/core/test/support/fake-mux";
 import { freshHome, testConfig } from "@riker/core/test/support/helpers";
 import type { GhRaw } from "../src/client";
@@ -130,6 +137,52 @@ describe("the owner's open PRs from GitHub's search", () => {
     expect(myOpenPrs(store).prs.map((p) => p.key)).toEqual([
       "github:acme/api#2",
     ]);
+  });
+});
+
+describe("a PR no task has, from a task's branch", () => {
+  const onBranch = (repo: string, branch: string) => {
+    const t = store.createTask({
+      title: "Fix it",
+      kind: Kind.coding,
+      channel: "owner",
+    });
+    store.updateTask(t.id, { repo, branch });
+    return t.id;
+  };
+  const listing =
+    (...nodes: GqlMyPr[]) =>
+    async () =>
+      readMyPrs(answer(...nodes));
+
+  test("is linked to the open task whose worktree pushed it", async () => {
+    const id = onBranch("acme/web", "b7");
+    await refreshMyPrs(store, listing(hit("acme/web", 7), hit("acme/api", 7)));
+    expect(store.openTaskWith("github:acme/web#7")?.id).toBe(id);
+    expect(store.getTask(id)?.url).toBe("https://github.com/acme/web/pull/7");
+    // The same branch name in another repo is another task's work.
+    expect(store.openTaskWith("github:acme/api#7")).toBeNull();
+  });
+
+  test("a PR another task has stays with it", async () => {
+    const holder = onBranch("acme/web", "other");
+    store.addEdge(
+      holder,
+      EdgeKind.worksOn,
+      "https://github.com/acme/web/pull/7",
+      "agent",
+    );
+    onBranch("acme/web", "b7");
+    await refreshMyPrs(store, listing(hit("acme/web", 7)));
+    expect(store.openTaskWith("github:acme/web#7")?.id).toBe(holder);
+  });
+
+  test("a closed task's branch takes nothing", async () => {
+    const id = onBranch("acme/web", "b7");
+    store.updateTask(id, { status: TaskStatus.done });
+    await refreshMyPrs(store, listing(hit("acme/web", 7)));
+    expect(store.openTaskWith("github:acme/web#7")).toBeNull();
+    expect(store.getTask(id)?.url).toBeNull();
   });
 });
 

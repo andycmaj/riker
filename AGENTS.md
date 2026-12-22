@@ -256,7 +256,9 @@ Tests live beside their package (`packages/<name>/test/`).
   the owner's open PRs, a heading per repo, oldest first. `@riker/github`
   `my-prs.ts` lists them with one GraphQL search a poll (`is:pr is:open
   author:@me`), writes each read to `pr_status` and the list whole to
-  kv. A PR an open task has (`store.openTaskWith`) is a copy of that
+  kv, and links a PR no open task has to the open task on its head
+  branch (`store.openTaskForBranch`), so one an agent never linked is
+  still its task's within a poll. A PR an open task has (`store.openTaskWith`) is a copy of that
   task's row (`t<id>@mine/<PR key>`, `pr` set, so its keys and Canvas are
   the task's); any other is a `pr` row (`m/<PR key>`). Enter goes back to
   the tasks on the task's PR row, or offers a coding task on the PR
@@ -404,7 +406,11 @@ Tests live beside their package (`packages/<name>/test/`).
   tests/tooling, never README/AGENTS.md or an edit); a connector by the URL
   its result names. `linkMadeArtifact` adds it as a `refs` edge once per
   Subject, so a rewrite links nothing new. A headless turn passes
-  `files: false` (its files are already What it made). A file no hook
+  `files: false` (its files are already What it made). A PR is the
+  task's work, not a link: a second PostToolUse entry fires `made` on
+  Bash only for `gh pr create` (Claude Code's `if`, `PR_CREATE_IF`), and
+  `madePrs` reads the URL gh printed into `linkPr`, as `riker-tools pr`
+  does (a PR another open task holds stays with it). A file no hook
   sees (a screenshot a browser tool saved, a test's log) is found by
   `linkFoundDocuments` at each Stop and session end: `foundDocuments`
   walks only the task's worktree and work folder for media, logs and

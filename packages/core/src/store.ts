@@ -1411,6 +1411,16 @@ export function makeStore(db: Database) {
     );
   }
 
+  // The open task whose worktree is on this branch: the PR it pushed is its
+  // work, linked or not.
+  function openTaskForBranch(repo: string, branch: string): TaskRow | null {
+    return one<TaskRow>(
+      `SELECT * FROM tasks WHERE repo = ? AND branch = ? AND status IN ('open','later') AND ${WORK} ORDER BY id DESC LIMIT 1`,
+      repo,
+      branch,
+    );
+  }
+
   function createProject(p: NewProject): ProjectRow {
     const at = now();
     const id = run(
@@ -3441,6 +3451,7 @@ export function makeStore(db: Database) {
     reviewsSince,
     setReviewsSince,
     taskForBranch,
+    openTaskForBranch,
     createProject,
     getProject,
     documentSources,

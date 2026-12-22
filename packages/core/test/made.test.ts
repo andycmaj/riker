@@ -3,8 +3,15 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hookSettings } from "../src/agents";
+import { EdgeKind } from "../src/edges";
 import { handleHook, linkMadeArtifact } from "../src/hooks";
-import { isDocument, isMadeTool, madeLink } from "../src/made";
+import {
+  isDocument,
+  isMadeTool,
+  madeLink,
+  madePrs,
+  PR_CREATE_IF,
+} from "../src/made";
 import { paths } from "../src/paths";
 import type { Store } from "../src/store";
 import { Kind } from "../src/types";
@@ -205,5 +212,78 @@ describe("connector documents", () => {
         tool_response: "ok",
       }),
     ).toBeNull();
+  });
+});
+
+describe("a PR an agent opens", () => {
+  beforeEach(() => {
+    store = freshHome();
+  });
+
+  const PR = "https://github.com/acme/web/pull/7";
+  const bash = (command: string, tool_response: unknown) => ({
+    tool_name: "Bash",
+    tool_input: { command },
+    tool_response,
+  });
+  const created = bash(
+    "cd web && gh pr create --draft --title 'Fix' --body-file -",
+    { stdout: `Creating draft pull request\n${PR}\n`, stderr: "" },
+  );
+
+  test("gh pr create's output names it, new or already open", () => {
+    expect(madePrs(created)).toEqual([PR]);
+    expect(
+      madePrs(
+        bash("gh pr create --fill", {
+          stdout: "",
+          stderr: `a pull request for branch "fix" into branch "main" already exists:\n${PR}`,
+        }),
+      ),
+    ).toEqual([PR]);
+    // A headless turn's result is the output as one string.
+    expect(madePrs(bash("gh pr create --fill", `${PR}\n`))).toEqual([PR]);
+  });
+
+  test("other commands, and URLs inside other lines, name none", () => {
+    expect(madePrs(bash("gh pr list", { stdout: `${PR}\n` }))).toEqual([]);
+    expect(
+      madePrs(bash("gh pr create --fill", { stdout: `see ${PR} first` })),
+    ).toEqual([]);
+    expect(madePrs({ ...created, tool_name: "Write" })).toEqual([]);
+  });
+
+  test("the hook links it as the task's work", () => {
+    const id = store.createTask({
+      title: "Fix",
+      kind: Kind.coding,
+      channel: "owner",
+    }).id;
+    handleHook(store, "made", created, { taskId: id, sessionId: "s1" });
+    expect(store.openTaskWith("github:acme/web#7")?.id).toBe(id);
+    expect(store.getTask(id)?.url).toBe(PR);
+    expect(store.linksForTask(id)).toEqual([]);
+  });
+
+  test("one another open task holds stays with it", () => {
+    const task = () =>
+      store.createTask({ title: "Fix", kind: Kind.coding, channel: "owner" })
+        .id;
+    const holder = task();
+    store.addEdge(holder, EdgeKind.worksOn, PR, "agent");
+    expect(linkMadeArtifact(store, task(), created)).toBe(false);
+    expect(store.openTaskWith("github:acme/web#7")?.id).toBe(holder);
+  });
+
+  test("the hook fires on gh pr create only, through Claude Code's if", () => {
+    const post = (
+      hookSettings().hooks as Record<
+        string,
+        { matcher: string; hooks: { if?: string }[] }[]
+      >
+    ).PostToolUse;
+    const bashHook = post.find((g) => g.matcher === "Bash");
+    expect(bashHook?.hooks[0]?.if).toBe(PR_CREATE_IF);
+    expect(new RegExp(post[0]!.matcher).test("Bash")).toBe(false);
   });
 });

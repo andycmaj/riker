@@ -5,7 +5,9 @@
 // waits, the desk claims it, runs it, and writes back one line of result.
 
 import type { NoiseRule } from "./config";
+import { runtimesOf } from "./brain";
 import type { Desk } from "./desk";
+import { inTmux } from "./driver";
 import { SwitchValue } from "./digests";
 import { DocName, head } from "./docs";
 import { docNamed, propose } from "./proposals";
@@ -808,6 +810,37 @@ export const MOVES: Record<string, MoveSpec> = {
       }
       desk.setPriority(task!.id, level);
       return `${ref(task)} is ${level}`;
+    },
+  },
+  runtime: {
+    help: "Run the task's chat turns on another runtime (claude, codex), or back on its role's default",
+    example: "RIKER-0012 --to codex",
+    task: true,
+    args: {
+      to: {
+        help: "a runtime this Riker has, or default",
+        required: true,
+      },
+    },
+    run(desk, task, args) {
+      const to = args.to.trim();
+      if (inTmux(desk.store, task!)) {
+        throw new MoveError(
+          `${ref(task)} runs as interactive claude in tmux, not in chat turns`,
+        );
+      }
+      if (to === "default") {
+        desk.setRuntime(task!.id, null);
+        return `${ref(task)} runs on its role's default (${desk.config().runtime.general})`;
+      }
+      const known = runtimesOf(desk.seams.brain);
+      if (!known.includes(to)) {
+        throw new MoveError(
+          `no ${to} runtime here: ${[...known, "default"].join(" | ")}`,
+        );
+      }
+      desk.setRuntime(task!.id, to);
+      return `${ref(task)} runs on ${to} from its next turn`;
     },
   },
   tell: {

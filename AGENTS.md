@@ -95,13 +95,23 @@ other way (a new package gets a line in its `ALLOWED`).
   per session (its id is the session id), every command asked
   (`untrusted`) and answered from the call's allow rules (`approvals.ts`:
   a chain passes only when every command in it does, a redirect,
-  substitution or subshell never; an accepted command runs unsandboxed,
-  so the rules are the whole gate), declines returned as `denied`, nothing
+  substitution or subshell never; an accepted command may write past
+  Codex's writable roots, so the rules are the gate, though it still runs
+  under Codex's seatbelt, where SQLite cannot write: `riker-tools` fails
+  there), declines returned as `denied`, nothing
   asked of the owner, tokens but no dollars, failures as core's tagged
   brain errors. A strict `outputSchema` stops the model running tools, so
   a thought with tools works in one turn and answers in the schema
-  (`schema.ts`) in a second. `codexRuntimes()` is what an entry point
-  hands `routeRuntimes`. Tests script `test/support/fake-server.ts`, an
+  (`schema.ts`) in a second. `codexRuntimes()` is what the TUI's and
+  riker-tools' brain (`rikerBrain()`, `tui/src/plugins.ts`) hands
+  `routeRuntimes`. Which runtime a general task's turns run on is
+  `runtimeFor` (`core/agents.ts`): its own (`tasks.runtime`, the `runtime`
+  move), else `config.runtime.general`; a role granted a connector or
+  plugin stays on claude (`claudeOnly`), and Home, managers and coding
+  agents always do. A chat session keeps its runtime, that runtime's id
+  for it (`sessions.runtime_id`, a Codex thread, which a resume names) and
+  its instructions' hash (a Codex thread keeps the ones it started with,
+  so a change starts a new session). Tests script `test/support/fake-server.ts`, an
   app-server in memory; `script/smoke.ts` is one real turn. Riker never
   installs Codex (docs/codex-app-server-plan.md).
 - **`@riker/fixtures`**: the demo day, the offline GitHub sim and a fake

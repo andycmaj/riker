@@ -116,6 +116,14 @@ export interface RikerConfig {
     idleMinutes: number;
     homeMaxTokens: number;
   };
+  // Which runtime a general task's chat turns run on when the task names
+  // none (the runtime move): claude, or one the entry point handed in
+  // (@riker/codex's codex). models names the model per runtime, since
+  // brain.agentModel is claude's; empty is that runtime's own default.
+  runtime: {
+    general: string;
+    models: Record<string, string>;
+  };
   // How long a message or Advisor idea stays in the Inbox, in days, from
   // when it arrived, whatever it led to. Past it the row is archived:
   // hidden, still under the Inbox's archived filter, never deleted, so a
@@ -229,6 +237,7 @@ export const DEFAULT_CONFIG: RikerConfig = {
   maxActiveAgents: 4,
   spend: { capEnabled: true, dailyUsd: 25 },
   chat: { idleMinutes: 55, homeMaxTokens: 60_000 },
+  runtime: { general: "claude", models: {} },
   inbox: { expireDays: 14 },
   worktreeCommand:
     "wt -C {repo_path} switch {create} {branch} --no-cd --format json -y",
@@ -303,6 +312,11 @@ export function mergeConfig(
     brain: { ...DEFAULT_CONFIG.brain, ...raw.brain },
     spend: { ...DEFAULT_CONFIG.spend, ...raw.spend },
     chat: { ...DEFAULT_CONFIG.chat, ...raw.chat },
+    runtime: {
+      ...DEFAULT_CONFIG.runtime,
+      ...raw.runtime,
+      models: { ...DEFAULT_CONFIG.runtime.models, ...raw.runtime?.models },
+    },
     inbox: { ...DEFAULT_CONFIG.inbox, ...raw.inbox },
     triage: {
       ...DEFAULT_CONFIG.triage,

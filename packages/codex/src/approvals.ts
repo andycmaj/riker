@@ -1,8 +1,8 @@
 // Riker's answer to Codex's approval requests, from the same allow rules a
 // claude call gets (`Read`, `Bash(gh pr view:*)`, `Write(./**)`). Under the
-// `untrusted` policy every command asks, and an accepted one runs outside
-// Codex's sandbox (docs/proof/codex-app-server-probe.md, runs 6 and 7), so
-// these rules are the whole gate. They fail closed: a chain (`&&`, `||`,
+// `untrusted` policy every command asks, and an accepted one may write past
+// Codex's writable roots (docs/proof/codex-app-server-probe.md, runs 6, 7
+// and 10), so these rules are the gate. They fail closed: a chain (`&&`, `||`,
 // `;`, `|`) passes only when every command in it does, anything else the
 // shell would act on (a redirect, `$`, a backtick, a subshell) is declined,
 // as is a command no rule names, and the decline is reported like a claude

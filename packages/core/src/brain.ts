@@ -152,7 +152,7 @@ export function routeRuntimes(
   claude: AgentRuntime,
   others: Readonly<Record<string, AgentRuntime>>,
 ): AgentRuntime {
-  return (call, store) => {
+  const routed: AgentRuntime = (call, store) => {
     if (onClaude(call)) {
       return claude(call, store);
     }
@@ -167,6 +167,16 @@ export function routeRuntimes(
           }),
         );
   };
+  served.set(routed, [CLAUDE_RUNTIME, ...Object.keys(others)]);
+  return routed;
+}
+
+const served = new WeakMap<AgentRuntime, readonly string[]>();
+
+// The runtimes a brain thinks on: what routeRuntimes was given, else
+// claude's alone.
+export function runtimesOf(brain: AgentRuntime): readonly string[] {
+  return served.get(brain) ?? [CLAUDE_RUNTIME];
 }
 
 // Every model call is traced here, whichever brain answers it: the one in

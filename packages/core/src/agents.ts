@@ -9,7 +9,7 @@ import { Effect, Fiber, FiberMap } from "effect";
 import { envName, SELF } from "./brand";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   assistantCall,
   movesHelp,
@@ -22,7 +22,7 @@ import {
   pictureKey,
   projectPicture,
 } from "./manager";
-import { think, type Thought } from "./brain";
+import { CLAUDE_RUNTIME, think, type Thought } from "./brain";
 import {
   capabilityAllow,
   capabilityGrant,
@@ -366,11 +366,43 @@ function chatResume(
   store: Store,
   taskId: number,
   history: TurnRow[],
+  runtime: string,
 ): string | undefined {
   const prior = store.latestSession(taskId);
-  return prior?.kind === SessionKind.chat && !lastDenials(history).length
+  return prior?.kind === SessionKind.chat &&
+    (prior.runtime ?? CLAUDE_RUNTIME) === runtime &&
+    !lastDenials(history).length
     ? prior.id
     : undefined;
+}
+
+// The runtime a task's chat turns run on: its own (the runtime move), else
+// its role's default (config.runtime). Home and a project's manager stay
+// on claude.
+export function runtimeFor(task: TaskRow, config: RikerConfig): string {
+  if (task.kind === Kind.home || task.kind === Kind.manager) {
+    return CLAUDE_RUNTIME;
+  }
+  return task.runtime || config.runtime.general || CLAUDE_RUNTIME;
+}
+
+// What keeps a general turn on claude whatever runtime it names: a
+// connector or a plugin granted to the role, which only claude loads.
+export function claudeOnly(config: RikerConfig): string | null {
+  const grant = capabilityGrant("general", config);
+  if (grant.pluginDirs.length) {
+    return "a plugin";
+  }
+  if (grant.allow.some((rule) => rule.startsWith("mcp__"))) {
+    return "a connector";
+  }
+  return null;
+}
+
+// A session on another runtime keeps the instructions it started with
+// (a Codex thread does), so a change to them starts a new one.
+export function instructionsHash(text: string): string {
+  return createHash("sha256").update(text).digest("hex").slice(0, 16);
 }
 
 // Why a turn leaves the session it would resume for a new one (config.chat),
@@ -604,7 +636,48 @@ export class AgentPool {
   }
 
   resumes(taskId: number): string | undefined {
-    return chatResume(this.store, taskId, this.store.turnsForTask(taskId));
+    const task = this.store.getTask(taskId);
+    return task
+      ? chatResume(
+          this.store,
+          taskId,
+          this.store.turnsForTask(taskId),
+          this.runtimeOf(task, this.options.config.get()).runtime,
+        )
+      : undefined;
+  }
+
+  // The runtime a task's next turn runs on, and why it is not the one the
+  // task names when it is not.
+  private runtimeOf(
+    task: TaskRow,
+    config: RikerConfig,
+  ): { runtime: string; kept: string | null } {
+    const wanted = runtimeFor(task, config);
+    const kept = wanted === CLAUDE_RUNTIME ? null : claudeOnly(config);
+    return kept
+      ? {
+          runtime: CLAUDE_RUNTIME,
+          kept: `runs on claude: the general role is granted ${kept}, which ${wanted} cannot load`,
+        }
+      : { runtime: wanted, kept: null };
+  }
+
+  // A general call as another runtime takes it: that runtime's model from
+  // config (brain.agentModel is claude's), or its own default.
+  private onRuntime(
+    runtime: string,
+    config: RikerConfig,
+    call: ReturnType<typeof generalCall>,
+  ): ReturnType<typeof generalCall> & Pick<Thought, "runtime"> {
+    if (runtime === CLAUDE_RUNTIME) {
+      return call;
+    }
+    return {
+      ...call,
+      runtime,
+      model: config.runtime.models[runtime] || undefined,
+    };
   }
 
   // One chat turn. Interrupted (Stop, or the engine's stop), its brain
@@ -631,11 +704,20 @@ export class AgentPool {
         ? this.store.getProject(task.project_id)
         : null;
     const runsRiker = home || project !== null;
-    const prior = chatResume(this.store, taskId, history);
+    const { runtime, kept } = this.runtimeOf(task, config);
+    const onClaude = runtime === CLAUDE_RUNTIME;
+    const prior = chatResume(this.store, taskId, history, runtime);
     const priorRow = prior ? this.store.getSession(prior) : null;
     const idle = priorRow
       ? leaveSession(priorRow, history, runsRiker, config)
       : null;
+    const instructions = onClaude
+      ? null
+      : instructionsHash(turnInstructions(config));
+    const changed =
+      instructions && priorRow && priorRow.instructions_hash !== instructions
+        ? "its instructions changed"
+        : null;
     // Home picks its model per turn; a session keeps the model it started on.
     const pick = home
       ? homeModel(
@@ -652,7 +734,7 @@ export class AgentPool {
       project && priorRow && !idle && was !== managerModel(config)
         ? `model ${was} to ${managerModel(config)}`
         : null;
-    const left = idle ?? pick?.leave ?? managerLeave;
+    const left = idle ?? pick?.leave ?? managerLeave ?? changed;
     if (left) {
       log.info("new session", { task: taskId, left: prior, why: left });
     }
@@ -670,6 +752,12 @@ export class AgentPool {
           cwd,
           startedBy: SELF,
         });
+        if (!resume && !onClaude) {
+          this.store.updateSession(sessionId, {
+            runtime,
+            instructions_hash: instructions,
+          });
+        }
         return this.store.addTurn({
           taskId,
           role: TurnRole.agent,
@@ -699,7 +787,10 @@ export class AgentPool {
       }
     };
 
-    const steps: string[] = [];
+    const steps: string[] = kept ? [kept] : [];
+    if (kept) {
+      this.store.updateTurn(turn.id, { steps: JSON.stringify(steps) });
+    }
     const lines = runsRiker
       ? (this.options.assistantLines?.(config) ?? [])
       : [];
@@ -732,13 +823,17 @@ export class AgentPool {
               where,
               lines,
             )
-          : generalCall(
-              this.store,
+          : this.onRuntime(
+              runtime,
               config,
-              task,
-              history,
-              reason,
-              Boolean(resume),
+              generalCall(
+                this.store,
+                config,
+                task,
+                history,
+                reason,
+                Boolean(resume),
+              ),
             );
       if (!resume && call.model) {
         this.store.updateSession(sessionId, { model: call.model });
@@ -754,7 +849,10 @@ export class AgentPool {
       const result = await think(this.store, this.options.seams, {
         ...call,
         cwd,
-        ...(resume ? { resume } : { sessionId }),
+        // Another runtime resumes by its own id for the session.
+        ...(resume
+          ? { resume: priorRow?.runtime_id ?? resume }
+          : { sessionId }),
         spend: {
           role: home
             ? SpendRole.assistant
@@ -784,6 +882,9 @@ export class AgentPool {
                 { files: false },
               ),
       });
+      if (!onClaude && result.sessionId) {
+        this.store.updateSession(sessionId, { runtime_id: result.sessionId });
+      }
       // Kept on the turn: the owner sees what was refused and, for a
       // connector, what to grant; the next turn's prompt names both.
       if (result.denied?.length) {

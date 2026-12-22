@@ -129,7 +129,7 @@
     "no-raw-clock": 5
   },
   "packages/core/src/timers.ts": {
-    "no-raw-clock": 2
+    "no-raw-clock": 1
   },
   "packages/core/src/turn-check.ts": {
     "no-raw-clock": 1

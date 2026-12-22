@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { Engine as EngineService } from "../src/engine-layer";
-import type { Store } from "../src/store";
+import { runMove } from "../src/moves";
+import { type Store, taskRef } from "../src/store";
 import { addFollowup } from "../src/timers";
 import { Channel, Kind } from "../src/types";
 import { frozenClock, TEST_NOW } from "./support/clock";
@@ -47,6 +48,36 @@ describe("the engine's due-timers look", () => {
         yield* TestClock.adjust("1 millis");
         yield* idle;
         expect(timerMessages()).toHaveLength(1);
+      }),
+    ));
+});
+
+describe("the schedule move", () => {
+  test("counts its first time, and says it, from the engine's clock", () =>
+    runEngine(
+      engineTest(store, fake),
+      Effect.gen(function* () {
+        const { engine } = yield* EngineService;
+        const task = engine.desk.newTask("Standup", Kind.general);
+        const slot = new Date(TEST_NOW.getTime() + 60_000);
+        const hhmm = [slot.getHours(), slot.getMinutes()]
+          .map((n) => String(n).padStart(2, "0"))
+          .join(":");
+        // Past today's slot on the engine's clock; Date stays before it.
+        yield* TestClock.adjust("2 minutes");
+        const outcome = yield* Effect.promise(() =>
+          runMove(
+            store,
+            engine.desk,
+            "schedule",
+            { rule: `daily ${hhmm}`, task: taskRef(task.id), note: "notes" },
+            "you",
+          ),
+        );
+        slot.setDate(slot.getDate() + 1);
+        const [timer] = store.timersForTask(task.id);
+        expect(timer?.due_at).toBe(slot.toISOString());
+        expect(outcome.result).toContain("(next in 23h)");
       }),
     ));
 });

@@ -235,7 +235,7 @@ export function addSchedule(
   rule: string,
   note: string,
   by: string,
-  from = new Date(),
+  from: Date,
 ): TimerRow {
   const text = ruleText(parseRule(rule));
   return store.addTimer({

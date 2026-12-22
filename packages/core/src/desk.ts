@@ -2229,7 +2229,7 @@ export class Desk {
     by = this.undos.by(),
   ): TimerRow {
     return this.onTask("schedule", taskId, () =>
-      addSchedule(this.store, taskId, rule, note, by),
+      addSchedule(this.store, taskId, rule, note, by, this.now()),
     );
   }
 

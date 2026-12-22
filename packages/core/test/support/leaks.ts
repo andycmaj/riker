@@ -14,6 +14,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
 } from "node:fs";
@@ -35,9 +36,10 @@ const SETTLE_MS = 3000;
 export const realTmp = tmpdir();
 // Each test home's database is made new, and its schema's commits each fsync:
 // about 1.5s a home on a Linux disk, next to nothing on tmpfs. /dev/shm is
-// tmpfs on Linux; macOS has none. A TMPDIR the caller set is kept.
-const base =
-  !process.env.TMPDIR && existsSync("/dev/shm") ? "/dev/shm" : realTmp;
+// tmpfs on Linux; macOS has none. Tests run scripts they write there, so a
+// noexec mount (Docker's default) is passed over. A TMPDIR the caller set is
+// kept.
+const base = !process.env.TMPDIR && shmRuns() ? "/dev/shm" : realTmp;
 const runs = join(base, "riker-test-runs");
 mkdirSync(runs, { recursive: true });
 sweepStale(runs);
@@ -197,6 +199,23 @@ function leftovers(): Proc[] {
 // macOS's tmpdir is /var/folders/..., which a program may print resolved.
 function namesRun(command: string): boolean {
   return command.includes(runDir) || command.includes(`/private${runDir}`);
+}
+
+function shmRuns(): boolean {
+  try {
+    return readFileSync("/proc/mounts", "utf8")
+      .split("\n")
+      .some((line) => {
+        const [, mount, type, opts = ""] = line.split(" ");
+        return (
+          mount === "/dev/shm" &&
+          type === "tmpfs" &&
+          !opts.split(",").includes("noexec")
+        );
+      });
+  } catch {
+    return false;
+  }
 }
 
 // A run stopped before its end left its folder: removed once its process is

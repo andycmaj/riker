@@ -257,6 +257,7 @@ const UPCOMING = 5;
 function Upcoming(props: { width: number }) {
   const theme = useTheme();
   const riker = useRiker();
+  const key = useKeyFor();
   const timers = () => riker.pendingTimers(UPCOMING + 1);
   return (
     <box flexDirection="column" flexShrink={0} paddingBottom={1}>
@@ -276,7 +277,9 @@ function Upcoming(props: { width: number }) {
         )}
       </For>
       <Show when={timers().length > UPCOMING}>
-        <text fg={theme.textMuted}>{"  … more on each task's header"}</text>
+        <text
+          fg={theme.textMuted}
+        >{`  … all of them on the Timers tab (${key(Commands.BOARD_TAB_7)})`}</text>
       </Show>
     </box>
   );

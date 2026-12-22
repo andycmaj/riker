@@ -1,5 +1,6 @@
 // The Board: the day's Wins first, then every agent by state (Columns),
-// Knowledge (what agents learned, by topic), the Inbox and Cost.
+// Knowledge (what agents learned, by topic), the Inbox, Cost, Docs and
+// Timers.
 
 import {
   createEffect,
@@ -43,6 +44,7 @@ import { boardTab, setBoardTab } from "./board-tab";
 import { CostTab } from "./cost-tab";
 import { useDocsTab } from "./docs-tab";
 import { useInboxTab } from "./inbox-tab";
+import { useTimersTab } from "./timers-tab";
 import { useWinsTab } from "./wins-tab";
 import { actionsFor } from "@riker/core/task-actions";
 import { PromptModal } from "./modals";
@@ -58,6 +60,7 @@ const TABS: { key: Tab; label: string; cmd: string }[] = [
   { key: "inbox", label: "Inbox", cmd: Commands.BOARD_TAB_4 },
   { key: "cost", label: "Cost", cmd: Commands.BOARD_TAB_5 },
   { key: "docs", label: "Docs", cmd: Commands.BOARD_TAB_6 },
+  { key: "timers", label: "Timers", cmd: Commands.BOARD_TAB_7 },
 ];
 
 const tab = boardTab;
@@ -99,6 +102,12 @@ export function BoardMode() {
 
   const docs = useDocsTab({
     active: () => tab() === Tab.docs,
+    actions: shell.actions,
+    dialogs: shell.dialogs,
+  });
+
+  const timers = useTimersTab({
+    active: () => tab() === Tab.timers,
     actions: shell.actions,
     dialogs: shell.dialogs,
   });
@@ -180,6 +189,9 @@ export function BoardMode() {
       case Tab.docs:
         docs.move(d);
         break;
+      case Tab.timers:
+        timers.move(d);
+        break;
       case Tab.cost:
         costScroll?.scrollBy(d * 2);
         break;
@@ -227,7 +239,9 @@ export function BoardMode() {
                 ? wins.move(-Infinity)
                 : tab() === Tab.docs
                   ? docs.move(-Infinity)
-                  : costScroll?.scrollTo(0),
+                  : tab() === Tab.timers
+                    ? timers.move(-Infinity)
+                    : costScroll?.scrollTo(0),
       [Commands.NAV_BOTTOM]: () => vertical(999),
       // One key, the tab's meaning: the first handler that takes it.
       [Commands.BOARD_LEFT]: first(
@@ -246,20 +260,28 @@ export function BoardMode() {
         inbox.commands[Commands.INBOX_GO],
         wins.commands[Commands.WINS_GO],
         docs.commands[Commands.DOCUMENTS_GO],
+        timers.commands[Commands.TIMERS_GO],
       ),
       ...inbox.commands,
       ...wins.commands,
       ...docs.commands,
+      ...timers.commands,
       [Commands.PROJECT_ADOPT]: () =>
         riker.spawn("adopt", () => shell.actions.adopt()),
       [Commands.MOVE_TO_PROJECT]: onTask(shell.actions.moveToProject),
-      // Enter on the Inbox, Wins and Docs opens the row in place.
+      // Enter on the Inbox, Wins, Docs and Timers opens the row in place.
       [Commands.OPEN]: first(
         inbox.commands[Commands.INBOX_EXPAND],
         wins.commands[Commands.WINS_EXPAND],
         docs.commands[Commands.DOCUMENTS_EXPAND],
+        timers.commands[Commands.TIMERS_EXPAND],
         () => {
-          if (tab() === Tab.inbox || tab() === Tab.wins || tab() === Tab.docs) {
+          if (
+            tab() === Tab.inbox ||
+            tab() === Tab.wins ||
+            tab() === Tab.docs ||
+            tab() === Tab.timers
+          ) {
             return false;
           }
           const t = target();
@@ -303,7 +325,7 @@ export function BoardMode() {
     if (t) {
       return `${taskRef(t.id)} ${t.title}`;
     }
-    const doc = docs.subject();
+    const doc = docs.subject() ?? timers.subject();
     if (doc) {
       return doc;
     }
@@ -336,6 +358,7 @@ export function BoardMode() {
       ...(tab() === Tab.inbox ? inbox.ctx() : {}),
       ...(tab() === Tab.wins ? wins.ctx() : {}),
       ...(tab() === Tab.docs ? docs.ctx() : {}),
+      ...(tab() === Tab.timers ? timers.ctx() : {}),
     };
   };
 
@@ -414,6 +437,9 @@ export function BoardMode() {
             </Match>
             <Match when={tab() === Tab.docs}>
               <docs.View width={dims().width} />
+            </Match>
+            <Match when={tab() === Tab.timers}>
+              <timers.View width={dims().width} />
             </Match>
             <Match when={tab() === Tab.cost}>
               <CostTab

@@ -283,6 +283,149 @@ export function timerLine(timer: TimerRow, now: Date): string {
   return timer.note ? `${head}: ${timer.note}` : head;
 }
 
+// ── changing one ─────────────────────────────────────────────────────────
+
+// A follow-up's or reminder's new time: "3h", "2d" from now, or a date
+// and time ("2026-11-24T09:00").
+export function parseWhen(text: string, from: Date): Date {
+  const t = text.trim();
+  return /^\d/.test(t) && !/^\d{4}-/.test(t)
+    ? parseIn(t, from)
+    : parseAt(t, from);
+}
+
+export const DAY_MS = 86_400_000;
+
+// Pushed back: a follow-up or reminder by `byMs` from when it was due (from
+// now, if that has passed); a schedule skips its next time.
+export function snoozedTo(timer: TimerRow, byMs: number, now: Date): string {
+  if (timer.kind === TimerKind.schedule && timer.rule) {
+    return nextAfter(timer.rule, new Date(timer.due_at)).toISOString();
+  }
+  if (byMs < 60_000) {
+    throw new TimerError("a snooze is at least a minute");
+  }
+  const from = Math.max(Date.parse(timer.due_at), now.getTime());
+  return new Date(from + byMs).toISOString();
+}
+
+export function kindWord(kind: TimerKind): string {
+  switch (kind) {
+    case TimerKind.followup:
+      return "follow-up";
+    case TimerKind.schedule:
+      return "schedule";
+    case TimerKind.remind:
+      return "reminder";
+  }
+}
+
+// ── the owner's list: everything set, and what rang ──────────────────────
+
+export const TimerStage = { pending: "pending", rang: "rang" } as const;
+export type TimerStage = (typeof TimerStage)[keyof typeof TimerStage];
+
+export interface TimerListRow {
+  // "T3" for a timer still to fire; "rang:<message id>" for one that fired
+  // and still rings (its task under the rail's Due).
+  key: string;
+  stage: TimerStage;
+  timerId: number;
+  kind: TimerKind;
+  taskId: number;
+  // Pending: when it fires next. Rang: when it fired.
+  at: string;
+  rule: string | null;
+  note: string;
+  by: string;
+  messageId: number | null;
+}
+
+// What rang first (newest first), then what is set (soonest first).
+export function timerRows(
+  pending: TimerRow[],
+  rang: MessageRow[],
+  timerOf: (id: number) => TimerRow | null,
+): TimerListRow[] {
+  const fired = rang.flatMap((m): TimerListRow[] => {
+    const meta = timerMeta(m);
+    if (!meta) {
+      return [];
+    }
+    return [
+      {
+        key: `rang:${m.id}`,
+        stage: TimerStage.rang,
+        timerId: meta.timer,
+        kind: meta.kind,
+        taskId: meta.task,
+        at: m.received_at,
+        rule: timerOf(meta.timer)?.rule ?? null,
+        note: m.body && m.body !== m.title ? m.body : "",
+        by: m.author,
+        messageId: m.id,
+      },
+    ];
+  });
+  const set = pending.map((t): TimerListRow => ({
+    key: timerRef(t.id),
+    stage: TimerStage.pending,
+    timerId: t.id,
+    kind: t.kind,
+    taskId: t.task_id,
+    at: t.due_at,
+    rule: t.rule,
+    note: t.note,
+    by: t.by,
+    messageId: null,
+  }));
+  return [...fired, ...set];
+}
+
+export const TimerFilter = {
+  all: "all",
+  followup: "followup",
+  schedule: "schedule",
+  remind: "remind",
+  rang: "rang",
+} as const;
+export type TimerFilter = (typeof TimerFilter)[keyof typeof TimerFilter];
+
+export const TIMER_FILTERS: { filter: TimerFilter; word: string }[] = [
+  { filter: TimerFilter.all, word: "all" },
+  { filter: TimerFilter.followup, word: "follow-ups" },
+  { filter: TimerFilter.schedule, word: "schedules" },
+  { filter: TimerFilter.remind, word: "reminders" },
+  { filter: TimerFilter.rang, word: "rang" },
+];
+
+export function inTimerFilter(row: TimerListRow, f: TimerFilter): boolean {
+  switch (f) {
+    case TimerFilter.all:
+      return true;
+    case TimerFilter.rang:
+      return row.stage === TimerStage.rang;
+    default:
+      return row.stage === TimerStage.pending && row.kind === f;
+  }
+}
+
+// When, as the list says it: "in 3h", "due now", "rang 2h ago".
+export function rowWhen(row: TimerListRow, now: Date): string {
+  if (row.stage === TimerStage.pending) {
+    return dueIn(row.at, now);
+  }
+  const min = Math.max(
+    0,
+    Math.floor((now.getTime() - Date.parse(row.at)) / 60_000),
+  );
+  return min < 60
+    ? `rang ${min}m ago`
+    : min < 60 * 24
+      ? `rang ${Math.floor(min / 60)}h ago`
+      : `rang ${Math.floor(min / (60 * 24))}d ago`;
+}
+
 // ── firing ───────────────────────────────────────────────────────────────
 
 export interface TimerMeta {
@@ -359,7 +502,7 @@ export function isTimerMessage(message: MessageRow): boolean {
   return message.channel === Channel.timer;
 }
 
-function timerMeta(message: MessageRow): TimerMeta | null {
+export function timerMeta(message: MessageRow): TimerMeta | null {
   try {
     const meta = JSON.parse(message.meta) as Partial<TimerMeta>;
     return typeof meta.timer === "number" &&

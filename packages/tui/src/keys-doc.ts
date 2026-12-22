@@ -271,6 +271,18 @@ const PLACES: {
     },
   },
   {
+    id: "board-timers",
+    title: "Board · Timers",
+    where: "Board, Timers (g T), on a follow-up still to fire",
+    scopes: ["board", "app"],
+    ctx: {
+      ...quiet,
+      item: "timer",
+      board: BoardTab.timers,
+      timerSnoozable: true,
+    },
+  },
+  {
     id: "board-cost",
     title: "Board · Cost",
     where: "Board, cost (g $)",

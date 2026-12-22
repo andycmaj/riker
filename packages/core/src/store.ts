@@ -3128,6 +3128,26 @@ export function makeStore(db: Database) {
     run("UPDATE timers SET state = ? WHERE id = ?", state, id);
   }
 
+  // A pending timer moved to another time (and a schedule to another rule).
+  function retimeTimer(id: number, dueAt: string, rule: string | null): void {
+    run(
+      "UPDATE timers SET due_at = ?, rule = ? WHERE id = ? AND state = 'pending'",
+      dueAt,
+      rule,
+      id,
+    );
+  }
+
+  // Fired timers the owner has not opened since, newest first: each is one
+  // line of the rail's Due.
+  function ringingTimerMessages(): MessageRow[] {
+    return all<MessageRow>(
+      `SELECT * FROM messages
+       WHERE channel = 'timer' AND read_at IS NULL AND task_id IS NOT NULL
+       ORDER BY received_at DESC, id DESC`,
+    );
+  }
+
   // Tasks a timer fired on that the owner has not opened since (its message
   // unread): the rail's Due section. Task id -> when the latest fired.
   function ringingTimers(): Map<number, string> {
@@ -3596,6 +3616,8 @@ export function makeStore(db: Database) {
     dueTimers,
     firedTimer,
     setTimerState,
+    retimeTimer,
+    ringingTimerMessages,
     ringingTimers,
     silenceTimers,
     cancelTimers,

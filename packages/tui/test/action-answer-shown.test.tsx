@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
-import type { Brain, BrainResult } from "@riker/core/brain";
+import type { AgentRuntime, ThoughtResult } from "@riker/core/brain";
 import type { Store } from "@riker/core/store";
 
 let store: Store;
@@ -30,7 +30,7 @@ const ANSWER = "- **Goal**: summary-marker-0240 made it to the owner";
 async function boot() {
   home = mkdtempSync(join(tmpdir(), "riker-answer-"));
   process.env.RIKER_HOME = home;
-  const brain: Brain = async (): Promise<BrainResult> => ({
+  const brain: AgentRuntime = async (): Promise<ThoughtResult> => ({
     text: ANSWER,
     structured: null,
     sessionId: null,

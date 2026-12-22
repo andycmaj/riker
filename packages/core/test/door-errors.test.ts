@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { BrainExited, claudeBrain, isBrainError } from "../src/brain";
+import { BrainExited, claudeRuntime, isBrainError } from "../src/brain";
 import { MuxFailed, TmuxMux } from "../src/mux";
 import { paths } from "../src/paths";
 import { ProcFailed } from "../src/proc";
@@ -24,7 +24,7 @@ const caught = (p: Promise<unknown>) =>
 describe("the brain's door", () => {
   test("claude that cannot start is BrainExited with no code", async () => {
     const err = await caught(
-      claudeBrain(
+      claudeRuntime(
         { prompt: "x", cwd: join(paths.home(), "no-such-dir") },
         store,
       ),

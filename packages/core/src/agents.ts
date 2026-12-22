@@ -22,7 +22,7 @@ import {
   pictureKey,
   projectPicture,
 } from "./manager";
-import { think, type BrainCall } from "./brain";
+import { think, type Thought } from "./brain";
 import {
   capabilityAllow,
   capabilityGrant,
@@ -209,7 +209,7 @@ export function generalAllow(config: RikerConfig): string[] {
   ];
 }
 
-export function turnSystem(config: RikerConfig): string {
+export function turnInstructions(config: RikerConfig): string {
   return [
     forPrompt(config, DocName.assistant),
     docsBlock(config, { persona: true, job: true, style: true, learned: true }),
@@ -250,7 +250,7 @@ export function generalCall(
   reason: string,
   resumed = false,
 ): Pick<
-  BrainCall,
+  Thought,
   | "prompt"
   | "system"
   | "schema"
@@ -263,7 +263,7 @@ export function generalCall(
   const grant = capabilityGrant("general", config);
   return {
     prompt: turnPrompt(store, task, turns, reason, resumed),
-    system: turnSystem(config),
+    system: turnInstructions(config),
     schema: TURN_SCHEMA,
     model: config.brain.agentModel,
     tools: [...GENERAL_TOOLS, ...grant.tools],

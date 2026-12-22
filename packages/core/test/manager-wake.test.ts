@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import type { BrainCall } from "../src/brain";
+import type { Thought } from "../src/brain";
 import { Engine } from "../src/engine";
 import { managerModel } from "../src/manager";
 import { managerAsker } from "../src/moves";
@@ -28,7 +28,7 @@ const T0 = TEST_NOW.getTime();
 const PR = "https://github.com/acme/api/pull/88";
 
 let engine: Engine;
-let calls: BrainCall[];
+let calls: Thought[];
 
 beforeEach(() => {
   store = freshHome({ repos: { "acme/api": "/src/api" } });

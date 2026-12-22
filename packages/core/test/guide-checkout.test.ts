@@ -13,7 +13,7 @@ import {
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ReviewSource, pluginOf } from "../src/plugins";
-import { type BrainResult } from "../src/brain";
+import { type ThoughtResult } from "../src/brain";
 import { Engine } from "../src/engine";
 import { guideOffer, reviewExit } from "../src/guide-turn";
 import { runMove } from "../src/moves";
@@ -60,7 +60,7 @@ beforeEach(() => {
   useMux(mux);
   calls = 0;
   saved = [];
-  useBrain(async (): Promise<BrainResult> => {
+  useBrain(async (): Promise<ThoughtResult> => {
     calls++;
     return {
       text: `\`\`\`json\n${JSON.stringify(ANSWER)}\n\`\`\``,
@@ -365,7 +365,7 @@ describe("the guide on a PR asked of the owner reads the PR and what changed sin
 
   function asked(source: ReviewSource) {
     prompts = [];
-    useBrain(async (req): Promise<BrainResult> => {
+    useBrain(async (req): Promise<ThoughtResult> => {
       prompts.push(req.prompt);
       return {
         text: `\`\`\`json\n${JSON.stringify(ANSWER)}\n\`\`\``,
@@ -495,7 +495,7 @@ describe("the guide reads the tickets the change is for, beside the PR", () => {
 
   function asked(
     over: { links?: string[]; branch?: string },
-    reader: () => BrainResult = () => ({
+    reader: () => ThoughtResult = () => ({
       text: TICKET,
       structured: null,
       sessionId: null,
@@ -505,7 +505,7 @@ describe("the guide reads the tickets the change is for, beside the PR", () => {
   ) {
     guideCalls = [];
     readerCalls = [];
-    useBrain(async (req): Promise<BrainResult> => {
+    useBrain(async (req): Promise<ThoughtResult> => {
       if (req.system?.includes("You read the tickets")) {
         readerCalls.push({
           prompt: req.prompt,

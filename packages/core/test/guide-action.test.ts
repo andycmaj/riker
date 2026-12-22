@@ -22,7 +22,7 @@ import {
   repo,
   sh,
 } from "@riker/code-review-plannotator/test/support/repo";
-import { type BrainResult } from "../src/brain";
+import { type ThoughtResult } from "../src/brain";
 import { Engine } from "../src/engine";
 import { OPEN_REVIEW_TITLE } from "../src/guide-turn";
 import { paths } from "../src/paths";
@@ -68,7 +68,7 @@ describe("the guide action", () => {
 
   function answering(text: string, denied?: string[]) {
     prompts = [];
-    useBrain(async (call): Promise<BrainResult> => {
+    useBrain(async (call): Promise<ThoughtResult> => {
       prompts.push(call.prompt);
       return {
         text,
@@ -158,7 +158,7 @@ describe("the guide action", () => {
     expect(engine.desk.hasGuideReview(task.id)).toBe(true);
 
     let asked = 0;
-    useBrain(async (): Promise<BrainResult> => {
+    useBrain(async (): Promise<ThoughtResult> => {
       asked++;
       return {
         text: "",
@@ -456,7 +456,7 @@ describe("the guide action", () => {
 
   test("a worktree that is gone is refused before the run spends anything", () => {
     let asked = 0;
-    useBrain(async (): Promise<BrainResult> => {
+    useBrain(async (): Promise<ThoughtResult> => {
       asked++;
       return {
         text: "",
@@ -507,7 +507,7 @@ describe("the guide action", () => {
         `${turn.status} | ${turn.progress} | ${actionRailWord(turn, NOW)!.text}`,
       );
     };
-    useBrain(async (call): Promise<BrainResult> => {
+    useBrain(async (call): Promise<ThoughtResult> => {
       look();
       await Bun.sleep(1);
       const job = /job: (.*)$/m.exec(call.prompt)![1]!;
@@ -566,7 +566,7 @@ describe("the guide action", () => {
   test("a failed guide keeps the stage it stopped at, and the rail says it failed", async () => {
     const dir = bigRepo(2);
     const { engine, task } = codingTask(dir);
-    useBrain(async (call): Promise<BrainResult> => {
+    useBrain(async (call): Promise<ThoughtResult> => {
       const job = /job: (.*)$/m.exec(call.prompt)![1]!;
       return {
         text: job.startsWith("notes")
@@ -607,7 +607,7 @@ describe("the guide action", () => {
     const dir = repo();
     const { engine, task } = codingTask(dir);
     const models: (string | undefined)[] = [];
-    useBrain(async (call): Promise<BrainResult> => {
+    useBrain(async (call): Promise<ThoughtResult> => {
       models.push(call.model);
       return {
         text: JSON.stringify(ANSWER),
@@ -654,7 +654,7 @@ describe("the guide action", () => {
     const dir = repo();
     const { engine, task } = codingTask(dir);
     const jobs: string[] = [];
-    useBrain(async (call): Promise<BrainResult> => {
+    useBrain(async (call): Promise<ThoughtResult> => {
       const job = /job: (.*)$/m.exec(call.prompt)![1]!;
       jobs.push(job);
       const text = job.startsWith("notes")
@@ -696,7 +696,7 @@ describe("the guide action", () => {
     const dir = bigRepo(2);
     const { engine, task } = codingTask(dir);
     const stages: (string | null)[] = [];
-    useBrain(async (call): Promise<BrainResult> => {
+    useBrain(async (call): Promise<ThoughtResult> => {
       stages.push(store.latestActionTurns().get(task.id)!.progress);
       const job = /job: (.*)$/m.exec(call.prompt)![1]!;
       const text = job.startsWith("notes")

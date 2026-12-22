@@ -15,7 +15,11 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { AgentPool } from "../src/agents";
 import { removeAtExit, scratchHome } from "../src/scratch-home";
-import { claudeBrain, type Brain, type BrainResult } from "../src/brain";
+import {
+  claudeRuntime,
+  type AgentRuntime,
+  type ThoughtResult,
+} from "../src/brain";
 import { DEFAULT_CONFIG, fixedConfig } from "../src/config";
 import { openDb } from "../src/db";
 import { ensureDocs } from "../src/docs";
@@ -124,7 +128,7 @@ interface Run {
   answer: string;
   steps: string[];
   costUsd: number | null;
-  usage: BrainResult["usage"] | null;
+  usage: ThoughtResult["usage"] | null;
   durationMs: number;
   denied: string[];
 }
@@ -145,8 +149,8 @@ async function once(model: string, ask: string): Promise<Run> {
     autostart: false,
     spend: { capEnabled: false, dailyUsd: 0 },
   });
-  let seen: BrainResult | null = null;
-  const brain: Brain = async (call) => {
+  let seen: ThoughtResult | null = null;
+  const brain: AgentRuntime = async (call) => {
     if (call.spend?.role !== SpendRole.assistant) {
       return {
         text: "on it",
@@ -156,7 +160,7 @@ async function once(model: string, ask: string): Promise<Run> {
         isError: false,
       };
     }
-    seen = await claudeBrain(call, store);
+    seen = await claudeRuntime(call, store);
     return seen;
   };
   const seams = liveSeams({ mux: new FakeMux(), brain });
@@ -185,7 +189,7 @@ async function once(model: string, ask: string): Promise<Run> {
   const turn = store
     .turnsForTask(home.id)
     .findLast((t) => t.role === TurnRole.agent);
-  const result = seen as BrainResult | null;
+  const result = seen as ThoughtResult | null;
   return {
     model,
     ask,

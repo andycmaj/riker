@@ -75,7 +75,7 @@ one that its runner backs.
 | `Config` | `core/config.ts` `ConfigSource` | `fileConfig()` | `fixedConfig()` |
 | `Db` | `db.ts` `shared` | open, migrate, refuse a newer schema; close in its finalizer | `freshHome()`'s database |
 | `Store` | `store.ts` functions | the same synchronous functions over `Db` | same, over a scratch `Db` |
-| `Brain` | `brain.ts` `impl`/`setBrain` | `claudeBrain`, with spend recording as a layer around it | `fakeBrain()`, a held brain (`Deferred` per call) |
+| `Brain` | `brain.ts` `impl`/`setBrain` | `claudeRuntime`, with spend recording as a layer around it | `fakeBrain()`, a held brain (`Deferred` per call) |
 | `Mux` | `mux.ts` `current`/`setMux` | `TmuxMux` wrapped in `timedMux` | `FakeMux` |
 | `Sender`, `Embedder`, `StraySource`, `Self` | `outbound.ts`, `embed.ts`, `strays.ts`, `self.ts` | today's defaults | today's fakes |
 | `Pool` | `agents.ts` `AgentPool` | its queue and reasons as they are; runs in a `FiberMap` keyed by task id, so stopping a task interrupts its fiber | same |

@@ -758,7 +758,7 @@ Tests live beside their package (`packages/<name>/test/`).
   p50/p95/max per op; each brain call adds `brain.init.<role>`,
   `brain.first-reply.<role>` and `brain.call.<role>`.
 - **A headless call sees only the connector tools it may run**
-  (`core/mcp-tools.ts`): claude.ai connectors load whole, so `claudeBrain`
+  (`core/mcp-tools.ts`): claude.ai connectors load whole, so `claudeRuntime`
   denies by name every `mcp__` tool an earlier init line listed that the
   allow list does not name (Home's context 166k to 34k tokens,
   `docs/assistant-lifecycle.md`).

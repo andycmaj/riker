@@ -7,7 +7,11 @@ import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import { setGuideTool } from "@riker/code-review-plannotator/guide";
 import { bigRepo } from "@riker/code-review-plannotator/test/support/repo";
-import { BrainStopped, type Brain, type BrainResult } from "@riker/core/brain";
+import {
+  BrainStopped,
+  type AgentRuntime,
+  type ThoughtResult,
+} from "@riker/core/brain";
 import { isRunning } from "@riker/core/action-runs";
 import type { Store } from "@riker/core/store";
 import { TurnRole } from "@riker/core/types";
@@ -33,7 +37,7 @@ test("a,x on a task cancels the guide running there", async () => {
   process.env.RIKER_HOME = home;
   // Every model call waits until it is aborted.
   let asked = 0;
-  const brain: Brain = async (call): Promise<BrainResult> => {
+  const brain: AgentRuntime = async (call): Promise<ThoughtResult> => {
     asked++;
     await new Promise<void>((r) =>
       call.signal?.addEventListener("abort", () => r()),

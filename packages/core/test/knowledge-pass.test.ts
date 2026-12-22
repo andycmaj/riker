@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import type { BrainCall } from "../src/brain";
+import type { Thought } from "../src/brain";
 import { runDocPass } from "../src/doc-pass";
 import {
   citedPaths,
@@ -30,7 +30,7 @@ const files: RepoFiles = (path) =>
     ? new Set(["engine.ts", "store.ts", "README.md"])
     : null;
 
-const isKnowledgeCall = (c: BrainCall) =>
+const isKnowledgeCall = (c: Thought) =>
   c.system?.startsWith("You keep Knowledge") ?? false;
 
 function codingTask(title: string): number {

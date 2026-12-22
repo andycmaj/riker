@@ -9,14 +9,14 @@
 // Code that holds a Seams reads a field when it uses it, never at
 // construction: a test may swap a fake in after the engine is made.
 
-import { claudeBrain, type Brain } from "./brain";
+import { claudeRuntime, type AgentRuntime } from "./brain";
 import { modelEmbedder, type LoadEmbedder } from "./embed";
 import type { Mux } from "./mux";
 import type { Sender } from "./outbound";
 import { realSource, type StrayFinder } from "./strays";
 
 export interface Seams {
-  readonly brain: Brain;
+  readonly brain: AgentRuntime;
   readonly mux: Mux;
   // null: each draft goes out through the plugin whose kind it is.
   readonly sender: Sender | null;
@@ -28,7 +28,7 @@ export interface Seams {
 // server.
 export function liveSeams(given: Pick<Seams, "mux"> & Partial<Seams>): Seams {
   return {
-    brain: claudeBrain,
+    brain: claudeRuntime,
     sender: null,
     embedder: modelEmbedder,
     strays: realSource,

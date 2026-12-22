@@ -10,7 +10,7 @@ import {
   codingBrief,
   turnPrompt,
 } from "../src/agents";
-import { think, type BrainCall } from "../src/brain";
+import { think, type Thought } from "../src/brain";
 import { migrate } from "../src/db";
 import { fixedConfig, type RikerConfig } from "../src/config";
 import { runDocPass } from "../src/doc-pass";
@@ -181,7 +181,7 @@ describe("recording spend", () => {
 
 // claude -p --resume restores the session's cost state, so each resumed
 // call reports the session's whole total so far, as claude really does.
-function runningTotals(turns: number[]): (call: BrainCall) => number {
+function runningTotals(turns: number[]): (call: Thought) => number {
   const totals = new Map<string, number>();
   let i = 0;
   return (call) => {

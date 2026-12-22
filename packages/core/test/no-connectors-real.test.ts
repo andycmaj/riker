@@ -8,7 +8,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { ASSISTANT_TOOLS, assistantAllow } from "../src/assistant";
-import { brainEnv, claudeArgs, type BrainCall } from "../src/brain";
+import { brainEnv, claudeArgs, type Thought } from "../src/brain";
 import { DEFAULT_CONFIG, type RikerConfig } from "../src/config";
 import { claudeEnv } from "../src/self";
 import { freshHome } from "./support/helpers";
@@ -18,7 +18,7 @@ interface Init {
   mcp_servers: { name: string; status: string }[];
 }
 
-async function init(call: BrainCall): Promise<Init> {
+async function init(call: Thought): Promise<Init> {
   const proc = Bun.spawn(["claude", ...claudeArgs(call)], {
     stdin: "pipe",
     stdout: "pipe",
@@ -46,7 +46,7 @@ async function init(call: BrainCall): Promise<Init> {
   throw new Error("claude gave no init line");
 }
 
-function assistantCall(config: RikerConfig): BrainCall {
+function assistantCall(config: RikerConfig): Thought {
   return {
     prompt: "Say ok.",
     model: "haiku",

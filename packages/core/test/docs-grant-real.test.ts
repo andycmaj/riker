@@ -6,8 +6,8 @@ import type { Store } from "@riker/core/store";
 // Nothing here writes a doc: the write is only ever denied.
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { GENERAL_TOOLS, generalAllow, turnSystem } from "../src/agents";
-import { claudeBrain, think } from "../src/brain";
+import { GENERAL_TOOLS, generalAllow, turnInstructions } from "../src/agents";
+import { claudeRuntime, think } from "../src/brain";
 import { grantSteps } from "../src/capabilities";
 import { DEFAULT_CONFIG, type RikerConfig } from "../src/config";
 import { freshHome } from "./support/helpers";
@@ -28,7 +28,7 @@ async function run(config: RikerConfig, prompt: string) {
   const steps: string[] = [];
   const result = await think(store, testSeams(), {
     prompt,
-    system: turnSystem(config),
+    system: turnInstructions(config),
     model: "haiku",
     tools: GENERAL_TOOLS,
     allow: generalAllow(config),
@@ -67,7 +67,7 @@ describe.skipIf(!process.env.RIKER_REAL_CLAUDE)(
 
     test("ungranted, a doc's create never runs and the turn says what to grant", async () => {
       store = freshHome();
-      useBrain(claudeBrain);
+      useBrain(claudeRuntime);
       // Some connector grant: with no mcp__ rule at all no
       // connector loads (--strict-mcp-config) and the tool is absent, not denied.
       const config = granted(["slack.read"]);
@@ -80,7 +80,7 @@ describe.skipIf(!process.env.RIKER_REAL_CLAUDE)(
 
     test("docs.read granted, guide runs and a write still never does", async () => {
       store = freshHome();
-      useBrain(claudeBrain);
+      useBrain(claudeRuntime);
       const config = granted(["docs.read"]);
       const got = await run(
         config,

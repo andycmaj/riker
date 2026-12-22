@@ -10,7 +10,7 @@ import {
   assistantAllow,
   assistantSystem,
 } from "../src/assistant";
-import { claudeBrain, think } from "../src/brain";
+import { claudeRuntime, think } from "../src/brain";
 import { openDb } from "../src/db";
 import { Engine } from "../src/engine";
 import { paths } from "../src/paths";
@@ -37,7 +37,7 @@ describe.skipIf(!process.env.RIKER_REAL_CLAUDE)(
       // riker-tools runs in its own process: it must see this database.
       store = makeStore(openDb(paths.db()));
       useMux(new FakeMux());
-      useBrain(claudeBrain);
+      useBrain(claudeRuntime);
       const engine = new Engine({
         store,
         seams: testSeams(),

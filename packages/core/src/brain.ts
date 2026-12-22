@@ -1,6 +1,8 @@
-// The brain: headless `claude -p`. One call shape for triage (no tools, a
-// JSON schema), the assistant (same), and a general agent's turn (read-only
-// tools, resumable session, steps streamed live).
+// The brain: every headless model call is a Thought that think() runs on an
+// AgentRuntime and records the spend of. The runtime is `claude -p`
+// (claudeRuntime). One shape for triage (no tools, a JSON schema), the
+// assistant (same), and a general agent's turn (read-only tools, resumable
+// session, steps streamed live).
 //
 // User settings are skipped (`--setting-sources ""`): their hooks and output
 // styles would leak into what triage and drafts read back. Auth still comes
@@ -29,7 +31,7 @@ export interface JsonSchema {
   readonly required?: readonly string[];
 }
 
-export interface BrainCall {
+export interface Thought {
   prompt: string;
   // Appended to Claude Code's own system prompt.
   system?: string;
@@ -75,7 +77,7 @@ export interface ToolCall {
   response: unknown;
 }
 
-export interface BrainResult {
+export interface ThoughtResult {
   text: string;
   structured: unknown;
   sessionId: string | null;
@@ -89,11 +91,11 @@ export interface BrainResult {
   // Tokens the last request carried (input, cache read and cache write):
   // the session's context as the call left it.
   context?: number;
-  // Where the time went, from the spawn (claudeBrain only).
-  timings?: BrainTimings;
+  // Where the time went, from the spawn (claudeRuntime only).
+  timings?: ThoughtTimings;
 }
 
-export interface BrainTimings {
+export interface ThoughtTimings {
   // Until claude's init line: process start, plugins, connectors connected.
   initMs?: number;
   // Until the first model reply (the first request's whole round trip,
@@ -128,15 +130,18 @@ export function tokenUsage(
 
 // The store is the caller's: the real brain keeps which connector tools a
 // session listed there.
-export type Brain = (call: BrainCall, store: Store) => Promise<BrainResult>;
+export type AgentRuntime = (
+  call: Thought,
+  store: Store,
+) => Promise<ThoughtResult>;
 
 // Every model call is traced here, whichever brain answers it: the one in
 // the seams the caller was handed (core/seams.ts).
 export async function think(
   store: Store,
   seams: Pick<Seams, "brain">,
-  call: BrainCall,
-): Promise<BrainResult> {
+  call: Thought,
+): Promise<ThoughtResult> {
   const fields = {
     model: call.model ?? null,
     resume: call.resume ?? call.sessionId ?? null,
@@ -182,8 +187,8 @@ export async function think(
 // The session a call leaves to resume, with claude's total for it, so the
 // next turn records only its own part. A fork or a one-shot keeps none.
 function kept(
-  call: BrainCall,
-  result: BrainResult,
+  call: Thought,
+  result: ThoughtResult,
 ): { id: string; total: number } | undefined {
   if (call.fork || result.costUsd === undefined) {
     return undefined;
@@ -240,20 +245,20 @@ export function isBrainError(err: unknown): err is BrainError {
   );
 }
 
-export function wantsMcp(call: BrainCall): boolean {
+export function wantsMcp(call: Thought): boolean {
   return call.allow?.some((rule) => rule.startsWith("mcp__")) ?? false;
 }
 
 // Under -p, claude.ai connectors connect in the background and the first
 // request goes out before they're up, so a granted connector tool simply isn't
 // there. When the call is allowed any MCP tool, make claude wait for them.
-export function brainEnv(call: BrainCall): Record<string, string> {
+export function brainEnv(call: Thought): Record<string, string> {
   return wantsMcp(call)
     ? { MCP_CONNECTION_NONBLOCKING: "false", ...call.env }
     : { ...call.env };
 }
 
-export function claudeArgs(call: BrainCall): string[] {
+export function claudeArgs(call: Thought): string[] {
   const args = [
     "-p",
     "--output-format",
@@ -498,7 +503,7 @@ export function parseStreamLine(
 
 // The connector tools this call denies so the model is not shown them
 // (core/mcp-tools.ts). None when it loads no connectors.
-function hiddenMcpTools(store: Store, call: BrainCall): string[] {
+function hiddenMcpTools(store: Store, call: Thought): string[] {
   if (!wantsMcp(call)) {
     return [];
   }
@@ -510,10 +515,10 @@ function hiddenMcpTools(store: Store, call: BrainCall): string[] {
   }
 }
 
-export async function claudeBrain(
-  call: BrainCall,
+export async function claudeRuntime(
+  call: Thought,
   store: Store,
-): Promise<BrainResult> {
+): Promise<ThoughtResult> {
   const started = Date.now();
   const hidden = hiddenMcpTools(store, call);
   const args = claudeArgs(
@@ -572,7 +577,7 @@ export async function claudeBrain(
       log.warn("connector tool names not kept", { err });
     }
   }
-  const timings: BrainTimings = {
+  const timings: ThoughtTimings = {
     initMs: acc.initAt === undefined ? undefined : acc.initAt - started,
     firstReplyMs:
       acc.firstReplyAt === undefined || acc.initAt === undefined

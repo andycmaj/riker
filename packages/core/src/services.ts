@@ -6,7 +6,7 @@
 // and never imports the module state behind them.
 
 import { Context, Data, Effect, Layer } from "effect";
-import { claudeBrain, type Brain as BrainFn } from "./brain";
+import { claudeRuntime, type AgentRuntime } from "./brain";
 import type { ConfigSource } from "./config";
 import { isBusy, isPrHeld, openDb } from "./db";
 import { modelEmbedder, type LoadEmbedder } from "./embed";
@@ -77,9 +77,11 @@ export class Db extends Context.Service<Db, Store>()("riker/Db") {
     );
 }
 
-export class Brain extends Context.Service<Brain, BrainFn>()("riker/Brain") {
-  static readonly live = Layer.succeed(Brain, claudeBrain);
-  static readonly layer = (impl: BrainFn) => Layer.succeed(Brain, impl);
+export class Brain extends Context.Service<Brain, AgentRuntime>()(
+  "riker/Brain",
+) {
+  static readonly live = Layer.succeed(Brain, claudeRuntime);
+  static readonly layer = (impl: AgentRuntime) => Layer.succeed(Brain, impl);
 }
 
 // The live tmux is the server config names, timed like every real call.

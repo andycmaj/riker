@@ -5,7 +5,7 @@
 //   RIKER_REAL_CLAUDE=1 bun test packages/core/test/manager-real.test.ts
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { claudeBrain } from "../src/brain";
+import { claudeRuntime } from "../src/brain";
 import { DEFAULT_CONFIG } from "../src/config";
 import { openDb } from "../src/db";
 import { Engine } from "../src/engine";
@@ -34,7 +34,7 @@ describe.skipIf(!process.env.RIKER_REAL_CLAUDE)(
       // riker-tools runs in its own process: it must see this database.
       store = makeStore(openDb(paths.db()));
       useMux(new FakeMux());
-      useBrain(claudeBrain);
+      useBrain(claudeRuntime);
       const engine = new Engine({
         store,
         seams: testSeams(),

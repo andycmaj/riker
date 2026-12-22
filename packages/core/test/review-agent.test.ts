@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { setGuideTool } from "@riker/code-review-plannotator/guide";
 import { repo } from "@riker/code-review-plannotator/test/support/repo";
 import { codingLaunch } from "../src/agents";
-import { type BrainResult } from "../src/brain";
+import { type ThoughtResult } from "../src/brain";
 import { EdgeKind } from "../src/edges";
 import { Engine } from "../src/engine";
 import { guideOffer } from "../src/guide-turn";
@@ -67,7 +67,7 @@ beforeEach(() => {
   useMux(mux);
   calls = 0;
   saved = 0;
-  useBrain(async (): Promise<BrainResult> => {
+  useBrain(async (): Promise<ThoughtResult> => {
     calls++;
     return {
       text: "",

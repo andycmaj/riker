@@ -106,7 +106,7 @@ happens to them depends on the Assistant's grant
   re-sent all of it (a cold write of it took up to 8s before the first
   reply). A deny rule takes a tool out of the model's list, but only by its
   exact name (a server-wide one would take the granted reads too), so
-  `claudeBrain` keeps the `mcp__` names each init line lists (kv
+  `claudeRuntime` keeps the `mcp__` names each init line lists (kv
   `mcp.tools`, never forgetting one) and passes `--disallowedTools` for every
   known one the call's allow list does not name. The same grants then come to
   about 34k tokens, and Home resumes its session. A connector added on
@@ -162,7 +162,7 @@ brief nobody asked for to a task it made.
 
 ## Where a turn's time goes
 
-`claudeBrain` logs `call timings` (debug) and perf ops per role:
+`claudeRuntime` logs `call timings` (debug) and perf ops per role:
 `brain.init.<role>` (spawn to claude's init line), `brain.first-reply.<role>`
 (init to the first reply: the first request's round trip, a cold cache write
 included) and `brain.call.<role>`; `riker-tools perf` shows them.

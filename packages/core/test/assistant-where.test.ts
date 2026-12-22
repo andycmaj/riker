@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { beforeEach, describe, expect, test } from "bun:test";
-import { type BrainCall } from "../src/brain";
+import { type Thought } from "../src/brain";
 import { AgentPool } from "../src/agents";
 import {
   assistantPrompt,
@@ -14,7 +14,7 @@ import { testSeams, useBrain } from "./support/seams";
 
 let store: Store;
 
-let calls: BrainCall[];
+let calls: Thought[];
 
 beforeEach(() => {
   store = freshHome();

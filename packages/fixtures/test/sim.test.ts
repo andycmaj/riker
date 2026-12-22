@@ -479,3 +479,36 @@ test("a PR's files include the ones it deletes, which take no line comments", ()
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+describe("a PR's files", () => {
+  test("a renamed file is listed by its new name, as GitHub lists it", () => {
+    const repo = mkdtempSync(join(tmpdir(), "riker-sim-rename-"));
+    const git = (...args: string[]) =>
+      Bun.spawnSync(["git", "-C", repo, ...args], {
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: "t",
+          GIT_AUTHOR_EMAIL: "t@riker.invalid",
+          GIT_COMMITTER_NAME: "t",
+          GIT_COMMITTER_EMAIL: "t@riker.invalid",
+        },
+      });
+    try {
+      git("init", "-q", "-b", "main");
+      writeFileSync(join(repo, "old.ts"), "export const a = 1;\n");
+      writeFileSync(join(repo, "kept.ts"), "export const b = 1;\n");
+      git("add", ".");
+      git("commit", "-q", "-m", "base");
+      git("checkout", "-q", "-b", "pr");
+      git("mv", "old.ts", "renamed.ts");
+      writeFileSync(join(repo, "kept.ts"), "export const b = 2;\n");
+      git("commit", "-q", "-am", "rename and edit");
+      expect(diffLines(repo, "main", "pr").files.sort()).toEqual([
+        "kept.ts",
+        "renamed.ts",
+      ]);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});

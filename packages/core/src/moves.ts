@@ -348,7 +348,7 @@ async function answerPath(
     }
     if (args.clone === "yes") {
       if (repos.checkMapped(store, desk.seams, desk.config(), repo)) {
-        await desk.cloneRepo(repo);
+        await desk.run(desk.cloneRepo(repo));
       }
       return;
     }
@@ -412,12 +412,14 @@ async function start(
     branch: args.branch?.trim() || undefined,
     noWorktree: args.scratch === "yes",
   };
-  let result = await desk.startAgent(task.id, opts);
+  let result = await desk.run(desk.startAgent(task.id, opts));
   if (result.type === "needs" && result.need.what === "branch") {
-    result = await desk.startAgent(task.id, {
-      ...opts,
-      branch: result.need.suggested,
-    });
+    result = await desk.run(
+      desk.startAgent(task.id, {
+        ...opts,
+        branch: result.need.suggested,
+      }),
+    );
   }
   switch (result.type) {
     case "started": {
@@ -475,8 +477,8 @@ export const MOVES: Record<string, MoveSpec> = {
     // moves on the owner's words, so it closes, and names what its PR or
     // branch says is not merged for the owner to hear.
     async run(desk, task) {
-      const why = (await desk.unmergedWork(task!.id))?.why;
-      const r = await desk.close(task!.id);
+      const why = (await desk.run(desk.unmergedWork(task!.id)))?.why;
+      const r = await desk.run(desk.close(task!.id));
       const warnings = [
         ...(why ? [`${why}; reopen undoes it`] : []),
         ...r.warnings,
@@ -632,7 +634,7 @@ export const MOVES: Record<string, MoveSpec> = {
     task: true,
     args: {},
     async run(desk, task) {
-      await desk.stopAgent(task!.id);
+      await desk.run(desk.stopAgent(task!.id));
       return `stopped ${ref(task)}'s agent`;
     },
   },
@@ -664,7 +666,7 @@ export const MOVES: Record<string, MoveSpec> = {
     task: true,
     args: { why: { help: "why to ignore it, said on the task" } },
     async run(desk, task, args) {
-      await desk.ignore(task!.id, args.why ?? "");
+      await desk.run(desk.ignore(task!.id, args.why ?? ""));
       return `${ref(task)}: ignored`;
     },
   },
@@ -736,7 +738,7 @@ export const MOVES: Record<string, MoveSpec> = {
     task: true,
     args: { text: { help: "the line", required: true } },
     async run(desk, task, args) {
-      return (await desk.say(task!.id, args.text))
+      return (await desk.run(desk.say(task!.id, args.text)))
         ? `told ${ref(task)}'s agent`
         : `${ref(task)}'s agent is not running: it hears this when it starts`;
     },
@@ -869,7 +871,7 @@ export const MOVES: Record<string, MoveSpec> = {
       if (actionNamed(desk.config(), name)?.via === ActionVia.pane) {
         throw new MoveError(`${name} needs the TUI: press . on ${ref(task)}`);
       }
-      const started = await desk.launchAction(task!.id, name);
+      const started = await desk.run(desk.launchAction(task!.id, name));
       if (started.type === "failed") {
         throw new MoveError(started.error);
       }
@@ -930,7 +932,9 @@ export const MOVES: Record<string, MoveSpec> = {
       file: { help: "a file holding it", fileInto: "output" },
     },
     async run(desk, task, args) {
-      const said = await desk.agentReviewClosed(task!.id, args.output);
+      const said = await desk.run(
+        desk.agentReviewClosed(task!.id, args.output),
+      );
       if (said.failed) {
         throw new MoveError(said.text);
       }
@@ -1002,7 +1006,7 @@ export const MOVES: Record<string, MoveSpec> = {
     async run(desk, task, args) {
       const { store } = desk;
       const project = projectNamed(store, args.project);
-      await desk.moveTask(task!.id, project.id);
+      await desk.run(desk.moveTask(task!.id, project.id));
       return `${ref(task)} is in project ${project.name}`;
     },
   },
@@ -1241,7 +1245,9 @@ export const MOVES: Record<string, MoveSpec> = {
         throw new MoveError(`there is already a project ${taken.name}`);
       }
       const repo = args.repo ? checkRepo(args.repo) : null;
-      const project = await desk.createProject(args.name.trim(), repo);
+      const project = await desk.run(
+        desk.createProject(args.name.trim(), repo),
+      );
       return `made ${projectLine(store, project)}`;
     },
   },
@@ -1259,7 +1265,7 @@ export const MOVES: Record<string, MoveSpec> = {
     async run(desk, _task, args) {
       const { store } = desk;
       const project = projectNamed(store, args.project);
-      const strays = await desk.strays();
+      const strays = await desk.run(desk.strays());
       if (!args.claude?.trim()) {
         return strays.length
           ? `strays: ${strays.map((s) => `${strayRef(s)} (${strayLabel(s)})`).join("; ")}. Pass --claude <id>.`
@@ -1271,7 +1277,7 @@ export const MOVES: Record<string, MoveSpec> = {
       } catch (err) {
         throw new MoveError(err instanceof Error ? err.message : String(err));
       }
-      const task = await desk.adoptStray(stray, project.id);
+      const task = await desk.run(desk.adoptStray(stray, project.id));
       return stray.pane
         ? `adopted ${strayLabel(stray)} as ${ref(task)} in ${project.name}; its window moved into the project's session`
         : `adopted ${strayLabel(stray)} as ${ref(task)} in ${project.name}; quit that claude, then start ${ref(task)} to continue it in tmux`;
@@ -1342,7 +1348,7 @@ export const MOVES: Record<string, MoveSpec> = {
           repo = desk.renameRepo(repo, args.rename);
         }
         if (args.clone === "yes") {
-          await desk.cloneRepo(repo, args.path);
+          await desk.run(desk.cloneRepo(repo, args.path));
         } else if (args.path) {
           desk.mapRepo(repo, args.path);
         }
@@ -1353,7 +1359,7 @@ export const MOVES: Record<string, MoveSpec> = {
       } catch (err) {
         throw new MoveError(err instanceof Error ? err.message : String(err));
       }
-      const state = (await desk.repoReport()).repos.find(
+      const state = (await desk.run(desk.repoReport())).repos.find(
         (r) => r.repo === repo,
       );
       return state ? repos.repoStateLine(state) : `${repo}: no path`;
@@ -1373,7 +1379,7 @@ export const MOVES: Record<string, MoveSpec> = {
       const project = projectNamed(store, args.project);
       let renamed;
       try {
-        renamed = await desk.renameProject(project.id, args.name);
+        renamed = await desk.run(desk.renameProject(project.id, args.name));
       } catch (err) {
         throw new MoveError(err instanceof Error ? err.message : String(err));
       }
@@ -1414,7 +1420,7 @@ export const MOVES: Record<string, MoveSpec> = {
           `${project.name} has ${open.length} open task${open.length === 1 ? "" : "s"} (${open.map((t) => ref(t)).join(", ")}); archiving ends their agents. Ask the owner, then pass --force yes.`,
         );
       }
-      await desk.archiveProject(project.id);
+      await desk.run(desk.archiveProject(project.id));
       return `archived ${project.name}`;
     },
   },

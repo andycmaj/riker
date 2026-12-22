@@ -389,8 +389,8 @@ describe("telling a coding agent", () => {
 
   test("lines typed before the first start go in with the brief", async () => {
     const task = engine.desk.newTask("Add a flag", Kind.coding);
-    await engine.desk.say(task.id, "use the new parser");
-    await engine.desk.say(task.id, "and keep the old flag");
+    await engine.desk.run(engine.desk.say(task.id, "use the new parser"));
+    await engine.desk.run(engine.desk.say(task.id, "and keep the old flag"));
     await engine.runMove("start", {
       task: taskRef(task.id),
       repo: "acme/api",
@@ -415,9 +415,8 @@ describe("telling a coding agent", () => {
 
 describe("making and placing tasks", () => {
   test("a coding task made from another, in a named project, takes its repo", async () => {
-    const project = await engine.desk.createProject(
-      "aug-bootstrap",
-      "acme/api",
+    const project = await engine.desk.run(
+      engine.desk.createProject("aug-bootstrap", "acme/api"),
     );
     const parent = engine.desk.newTask("JOB.md is empty", Kind.general);
     const out = await engine.runMove(
@@ -452,7 +451,7 @@ describe("making and placing tasks", () => {
   });
 
   test("a project that does not exist is named back with the ones that do", async () => {
-    await engine.desk.createProject("riker-mvp");
+    await engine.desk.run(engine.desk.createProject("riker-mvp"));
     const out = await engine.runMove("new", {
       title: "x",
       project: "aug-bootstrap",
@@ -476,7 +475,7 @@ describe("making and placing tasks", () => {
   });
 
   test("an unstarted task joins a project without waking its session", async () => {
-    const project = await engine.desk.createProject("api");
+    const project = await engine.desk.run(engine.desk.createProject("api"));
     const task = engine.desk.newTask("Add a flag", Kind.coding);
     // You killed the session; nothing about this task needs it back yet.
     fake.sessions = [];
@@ -610,7 +609,7 @@ describe("making and placing tasks", () => {
     );
     // done again (close after the agent closed it) says nothing new
     const count = store.turnsForTask(parent.id).length;
-    await engine.desk.close(made.id);
+    await engine.desk.run(engine.desk.close(made.id));
     expect(store.turnsForTask(parent.id)).toHaveLength(count);
   });
 
@@ -633,7 +632,7 @@ describe("making and placing tasks", () => {
       `${taskRef(made.id)} finished: Fill in JOB.md\nResult: JOB.md written; 3 sections`,
     );
     const count = store.turnsForTask(parent.id).length;
-    await engine.desk.close(made.id);
+    await engine.desk.run(engine.desk.close(made.id));
     expect(store.turnsForTask(parent.id)).toHaveLength(count);
   });
 
@@ -654,7 +653,7 @@ describe("making and placing tasks", () => {
     expect(last().body).toBe(
       `${taskRef(made.id)} finished; it waits for the owner: Fill in JOB.md\nResult: PR opened`,
     );
-    await engine.desk.close(made.id);
+    await engine.desk.run(engine.desk.close(made.id));
     expect(last().body).toBe(
       `${taskRef(made.id)} marked done by you: Fill in JOB.md\nResult: PR opened`,
     );
@@ -665,7 +664,7 @@ describe("making and placing tasks", () => {
     const before = store
       .listTasks()
       .flatMap((t) => store.turnsForTask(t.id)).length;
-    await engine.desk.close(made.id);
+    await engine.desk.run(engine.desk.close(made.id));
     expect(
       store.listTasks().flatMap((t) => store.turnsForTask(t.id)).length,
     ).toBe(before);
@@ -690,7 +689,7 @@ describe("projects", () => {
   });
 
   test("archiving a project with open tasks needs force", async () => {
-    const project = await engine.desk.createProject("web");
+    const project = await engine.desk.run(engine.desk.createProject("web"));
     engine.desk.newTask("open one", Kind.general, "", {
       projectId: project.id,
     });
@@ -791,7 +790,7 @@ describe("what an agent may ask for", () => {
     // --project, then put right by the agent that made it.
     const mine = engine.desk.newTask("mine", Kind.general);
     const other = engine.desk.newTask("other", Kind.general);
-    const lib = await engine.desk.createProject("lib");
+    const lib = await engine.desk.run(engine.desk.createProject("lib"));
     const by = `agent ${taskRef(mine.id)}`;
     const made = await engine.runMove(
       "new",
@@ -969,7 +968,7 @@ describe("what an agent may ask for", () => {
       "assistant",
     );
     expect(store.timersForTask(task.id)).toHaveLength(1);
-    const undone = await engine.desk.undo();
+    const undone = await engine.desk.run(engine.desk.undo());
     expect(undone.ok).toBe(true);
     expect(store.timersForTask(task.id)).toEqual([]);
   });
@@ -1435,8 +1434,8 @@ describe("link --as", () => {
       "follows",
       "works_on",
     ]);
-    expect((await engine.desk.undo()).ok).toBe(true);
-    expect((await engine.desk.undo()).ok).toBe(true);
+    expect((await engine.desk.run(engine.desk.undo())).ok).toBe(true);
+    expect((await engine.desk.run(engine.desk.undo())).ok).toBe(true);
     expect(store.edgesOfTask(t.id)).toEqual([]);
     expect(store.linkedThreads(t.id)).toEqual([]);
   });

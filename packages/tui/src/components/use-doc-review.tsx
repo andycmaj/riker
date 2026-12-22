@@ -99,7 +99,7 @@ export function useDocReview() {
         }
         showToast("redrafting from your notes…", 3000);
         riker.spawn("redraftDocs", () =>
-          riker.desk.redraftDocs(task.id, notes).then((line) => {
+          riker.run(riker.desk.redraftDocs(task.id, notes)).then((line) => {
             showToast(line, 4000);
           }),
         );

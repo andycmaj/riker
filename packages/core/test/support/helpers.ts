@@ -1,6 +1,8 @@
 import { mkdtempSync } from "node:fs";
+import { Effect, FiberMap } from "effect";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { AgentPool } from "../../src/agents";
 import { openDb } from "../../src/db";
 import { taskPrStatus } from "../../src/pr";
 import { makeStore, type Store } from "../../src/store";
@@ -79,4 +81,12 @@ export function withLimit(maxActiveAgents: number): ConfigSource {
 export function prStatusOf(store: Store, taskId: number): PrStatusRow | null {
   const task = store.getTask(taskId);
   return task ? (taskPrStatus(store, task)?.status ?? null) : null;
+}
+
+// A turn that runs on the task until the function returned ends it, as
+// though its agent were mid-turn.
+export function holdTurn(pool: AgentPool, taskId: number): () => void {
+  const turns = (pool as unknown as { turns: FiberMap.FiberMap<number> }).turns;
+  const fiber = Effect.runSync(FiberMap.run(turns, taskId, Effect.never));
+  return () => fiber.interruptUnsafe();
 }

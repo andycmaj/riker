@@ -122,7 +122,9 @@ describe("Start on a review task", () => {
   test("starts the agent with the review skill, and Riker's guide never runs", async () => {
     const { engine, task } = reviewTask();
     // The branch dialog's answer, as the start move gives it.
-    const started = await engine.desk.startAgent(task.id, { branch: "pr:40" });
+    const started = await engine.desk.run(
+      engine.desk.startAgent(task.id, { branch: "pr:40" }),
+    );
     expect(started).toMatchObject({ type: "started" });
     expect(calls).toBe(0);
     expect(saved).toBe(0);
@@ -331,7 +333,7 @@ describe("review_closed with Request Changes", () => {
 
   test("keeps the task and its agent open, waiting on the PR's author", async () => {
     const { engine, task } = started();
-    await engine.desk.startAgent(task.id, { branch: "pr:40" });
+    await engine.desk.run(engine.desk.startAgent(task.id, { branch: "pr:40" }));
     expect(mux.windows).toHaveLength(1);
     const r = await closed(engine, task.id, CHANGES);
     expect(r.ok).toBe(true);
@@ -372,7 +374,7 @@ describe("review_closed with Request Changes", () => {
 
   test("a push wakes the agent to continue the review, once", async () => {
     const { engine, task } = started();
-    await engine.desk.startAgent(task.id, { branch: "pr:40" });
+    await engine.desk.run(engine.desk.startAgent(task.id, { branch: "pr:40" }));
     await closed(engine, task.id, CHANGES);
     // A read with the head unchanged is no push.
     read("a".repeat(40));
@@ -408,7 +410,7 @@ describe("review_closed with Request Changes", () => {
   test("a closed review stops waiting", async () => {
     const { engine, task } = started();
     await closed(engine, task.id, CHANGES);
-    await engine.desk.close(task.id);
+    await engine.desk.run(engine.desk.close(task.id));
     read("b".repeat(40));
     expect(authorPushes(store)).toEqual([]);
     expect(awaitsAuthor(store, task.id)).toBeNull();

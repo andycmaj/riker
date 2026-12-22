@@ -58,7 +58,9 @@ test("building the runtime starts the engine; riker.run is its work", async () =
   const { engine, riker } = await boot();
   expect(engine.store.homeTask()).toBeDefined();
   let answer = (_n: number) => {};
-  const asked = riker.run(() => new Promise<number>((r) => (answer = r)));
+  const asked = riker.run(
+    Effect.promise(() => new Promise<number>((r) => (answer = r))),
+  );
   let quiet = false;
   const waited = idle().then(() => {
     quiet = true;
@@ -74,7 +76,7 @@ test("building the runtime starts the engine; riker.run is its work", async () =
 test("disposing it stops the engine and rejects a desk call still in flight", async () => {
   const { engine, riker } = await boot();
   const stop = spyOn(engine, "stop");
-  const asked = riker.run(() => new Promise<never>(() => {}));
+  const asked = riker.run(Effect.promise(() => new Promise<never>(() => {})));
   await runtime!.dispose();
   runtime = undefined;
   expect(stop).toHaveBeenCalledTimes(1);

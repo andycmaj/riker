@@ -12,6 +12,7 @@
 // compare. Only the Assistant's calls reach claude; a move that would start a
 // task's agent gets a canned answer.
 
+import { Effect } from "effect";
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -145,7 +146,7 @@ for (const ask of asks) {
   const drain = setInterval(() => void engine.drainMoves(), 100);
   const started = Date.now();
   try {
-    await pool.request(home.id, "the owner typed", "owner");
+    await Effect.runPromise(pool.request(home.id, "the owner typed", "owner"));
   } finally {
     clearInterval(drain);
   }

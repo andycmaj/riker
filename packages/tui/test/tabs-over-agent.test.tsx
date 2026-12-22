@@ -3,6 +3,7 @@
 // agent, attached, from any tab; a,s leaves the tab where it is. Pressed
 // through the real App with a stand-in agent.
 
+import { Effect } from "effect";
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -47,10 +48,11 @@ async function boot({ running = true } = {}) {
   const isLive = engine.desk.isLive.bind(engine.desk);
   let up = running;
   engine.desk.isLive = (t) => (up && t.id === csv.id) || isLive(t);
-  engine.drivers.for(csv).start = async (): Promise<StartResult> => {
-    up = true;
-    return { type: "started", project: null };
-  };
+  engine.drivers.for(csv).start = () =>
+    Effect.promise(async (): Promise<StartResult> => {
+      up = true;
+      return { type: "started", project: null };
+    });
   engine.desk.viewer = async () => ({ argv: agent(log) });
   engine.desk.vimFocused = async () => false;
 

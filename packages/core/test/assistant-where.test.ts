@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { type BrainCall } from "../src/brain";
 import { AgentPool } from "../src/agents";
@@ -147,19 +148,19 @@ describe("Where things stand", () => {
       config: withLimit(4),
     });
     say(home.id, "first");
-    await pool.request(home.id, "typed", "owner");
+    await Effect.runPromise(pool.request(home.id, "typed", "owner"));
     expect(calls[0].prompt).toContain("Open work: 0 tasks");
     const session = calls[0].sessionId!;
     expect(heardWhere(store, session)).toBe(whereThingsStand(store));
 
     say(home.id, "second");
-    await pool.request(home.id, "typed", "owner");
+    await Effect.runPromise(pool.request(home.id, "typed", "owner"));
     expect(calls[1].resume).toBe(session);
     expect(calls[1].prompt).toContain("unchanged since your last turn");
 
     task("new work");
     say(home.id, "third");
-    await pool.request(home.id, "typed", "owner");
+    await Effect.runPromise(pool.request(home.id, "typed", "owner"));
     expect(calls[2].prompt).toContain("+ Open work: 1 task (1 open");
     expect(heardWhere(store, "another-session")).toBeNull();
   });

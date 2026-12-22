@@ -201,7 +201,7 @@ describe("a coding start", () => {
     fake.checkouts.set("/src/api", { kind: "worktree", main: "/w/api" });
     fake.checkouts.set("/w/api", { kind: "checkout", repos: ["acme/api"] });
     const task = codingTask("acme/api");
-    const need = await engine.desk.startAgent(task.id);
+    const need = await engine.desk.run(engine.desk.startAgent(task.id));
     expect(need).toMatchObject({
       type: "needs",
       need: {
@@ -233,13 +233,15 @@ describe("a coding start", () => {
 
   test("a worktree removed by hand is made again on its branch", async () => {
     const task = codingTask("acme/api");
-    const first = await engine.desk.startAgent(task.id, { branch: "flag" });
+    const first = await engine.desk.run(
+      engine.desk.startAgent(task.id, { branch: "flag" }),
+    );
     expect(first.type).toBe("started");
     const made = store.getTask(task.id)!.worktree!;
-    await engine.desk.stopAgent(task.id);
+    await engine.desk.run(engine.desk.stopAgent(task.id));
     fake.gone.add(made);
     fake.branches.add("flag");
-    const again = await engine.desk.startAgent(task.id);
+    const again = await engine.desk.run(engine.desk.startAgent(task.id));
     expect(again.type).toBe("started");
     expect(fake.worktrees).toHaveLength(2);
     expect(fake.worktrees[1]).toMatchObject({ branch: "flag", create: false });

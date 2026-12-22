@@ -190,7 +190,7 @@ describe("switches", () => {
       (await engine.runMove("story", { task: ref, to: "on" })).result,
     ).toContain("story: on (task)");
     expect(store.getTask(task.id)!.story).toBe(1);
-    await engine.desk.undo();
+    await engine.desk.run(engine.desk.undo());
     expect(store.getTask(task.id)!.story).toBeNull();
 
     expect(

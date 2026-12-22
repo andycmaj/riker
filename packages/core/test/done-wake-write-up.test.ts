@@ -113,7 +113,7 @@ describe("a planned task marked done by the owner, its agent never having called
     ran(task.id, said("retrying"), bash("git commit -m 'retry charges'"));
     const calls = fakeBrain(() => WATCHER);
 
-    await engine.desk.close(task.id);
+    await engine.desk.run(engine.desk.close(task.id));
     expect(engine.wakeManagers(T0)).toEqual([]);
     expect(triggers(manager.id)).toEqual([]);
 
@@ -144,7 +144,7 @@ describe("a planned task marked done by the owner, its agent never having called
     try {
       await Bun.sleep(300);
       ran(task.id, said("retrying"), bash("git commit -m 'retry charges'"));
-      await engine.desk.close(task.id);
+      await engine.desk.run(engine.desk.close(task.id));
       const start = performance.now();
       while (!triggers(manager.id).length) {
         if (performance.now() - start > 5000) {
@@ -168,7 +168,7 @@ describe("a planned task marked done by the owner, its agent never having called
     ran(task.id, said("looked around"), read("/w/a.ts"));
     const calls = fakeBrain(() => WATCHER);
 
-    await engine.desk.close(task.id);
+    await engine.desk.run(engine.desk.close(task.id));
     expect(engine.wakeManagers(T0)).toEqual([]);
     await engine.writeJournals();
     expect(calls).toHaveLength(0);
@@ -184,7 +184,7 @@ describe("a planned task marked done by the owner, its agent never having called
     ran(task.id, said("retrying"), bash("git commit -m x"));
     fakeBrain(() => WATCHER);
 
-    await engine.desk.close(task.id);
+    await engine.desk.run(engine.desk.close(task.id));
     expect(engine.wakeManagers(T0)).toEqual([]);
     expect(engine.wakeManagers(T0 + 60_000)).toEqual([]);
     expect(engine.wakeManagers(T0 + 121_000)).toEqual([manager.id]);
@@ -204,7 +204,7 @@ describe("a planned task marked done by the owner, its agent never having called
       undefined,
       testConfig().get(),
     );
-    await engine.desk.close(task.id);
+    await engine.desk.run(engine.desk.close(task.id));
     expect(engine.wakeManagers(T0)).toEqual([manager.id]);
     expect(triggers(manager.id)[0]).toContain("Next:\n- Emails");
   });

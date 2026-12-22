@@ -134,7 +134,8 @@ beforeEach(async () => {
     store,
     link,
     config: testConfig(),
-    say: (id, text, author) => engine.desk.say(id, text, author),
+    say: (id, text, author) =>
+      engine.desk.run(engine.desk.say(id, text, author)),
     wake: (id) => {
       const home = store.getTask(id);
       if (home) {
@@ -251,7 +252,7 @@ describe("the Slack remote", () => {
       };
     });
     const home = store.homeTask();
-    await engine.desk.say(home.id, "typed in the terminal");
+    await engine.desk.run(engine.desk.say(home.id, "typed in the terminal"));
     link.messages = [owner("and also this")];
     await remote.tick();
     expect(calls).toHaveLength(1);
@@ -437,7 +438,7 @@ describe("held moves from Slack", () => {
     await askedInSlack("hi");
     expect(calls[0]?.env?.RIKER_ASKED_BY).toBe(SLACK_ASKER);
     const home = store.homeTask();
-    await engine.desk.say(home.id, "from the terminal");
+    await engine.desk.run(engine.desk.say(home.id, "from the terminal"));
     await settled();
     expect(calls[1]?.env?.RIKER_ASKED_BY).toBe("assistant");
   });

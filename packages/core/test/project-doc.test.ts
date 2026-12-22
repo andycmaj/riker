@@ -449,12 +449,14 @@ describe("renaming a project", () => {
     const text = engine.desk.projectDoc(p.id)!;
     expect(parseProjectDoc(text).name).toBe("Ledger");
     store.updateProject(p.id, { brief: "Brief." });
-    const said = await engine.desk.editProject(
-      p.id,
-      engine.desk
-        .projectDoc(p.id)!
-        .replace("# Ledger", "# Books")
-        .replace("Brief.\n", ""),
+    const said = await engine.desk.run(
+      engine.desk.editProject(
+        p.id,
+        engine.desk
+          .projectDoc(p.id)!
+          .replace("# Ledger", "# Books")
+          .replace("Brief.\n", ""),
+      ),
     );
     expect(said).toBe("Ledger is now Books; brief dropped");
     expect(store.getProject(p.id)).toMatchObject({
@@ -463,7 +465,9 @@ describe("renaming a project", () => {
       brief: "",
     });
     expect(
-      await engine.desk.editProject(p.id, engine.desk.projectDoc(p.id)!),
+      await engine.desk.run(
+        engine.desk.editProject(p.id, engine.desk.projectDoc(p.id)!),
+      ),
     ).toBe("");
   });
 });

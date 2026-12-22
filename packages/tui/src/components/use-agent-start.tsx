@@ -71,7 +71,7 @@ export function useAgentStart(
     if (coding) {
       showToast(`Starting ${taskRef(taskId)}...`);
     }
-    const result = await riker.run(() => desk.startAgent(taskId, start));
+    const result = await riker.run(desk.startAgent(taskId, start));
     switch (result.type) {
       case "needs":
         switch (result.need.what) {

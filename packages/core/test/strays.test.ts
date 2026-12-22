@@ -193,7 +193,9 @@ describe("adopting a stray", () => {
       name: "Ledger",
     });
     const [stray] = await findStrays(store, testSeams());
-    const task = await engine.desk.adoptStray(stray, project.id);
+    const task = await engine.desk.run(
+      engine.desk.adoptStray(stray, project.id),
+    );
 
     expect(task.title).toBe("fix-bom");
     expect(task.project_id).toBe(project.id);
@@ -218,9 +220,11 @@ describe("adopting a stray", () => {
     const project = await createProject(store, testSeams(), config(), {
       name: "Ledger",
     });
-    const task = await engine.desk.adoptStray(
-      (await findStrays(store, testSeams()))[0],
-      project.id,
+    const task = await engine.desk.run(
+      engine.desk.adoptStray(
+        (await findStrays(store, testSeams()))[0],
+        project.id,
+      ),
     );
     const env = await adoptHook(
       store,
@@ -242,9 +246,11 @@ describe("adopting a stray", () => {
     const project = await createProject(store, testSeams(), config(), {
       name: "Ledger",
     });
-    const task = await engine.desk.adoptStray(
-      (await findStrays(store, testSeams()))[0],
-      project.id,
+    const task = await engine.desk.run(
+      engine.desk.adoptStray(
+        (await findStrays(store, testSeams()))[0],
+        project.id,
+      ),
     );
     expect(task.title).toBe("beanstream");
     expect(task.branch).toBeNull();
@@ -266,15 +272,17 @@ describe("adopting a stray", () => {
     const project = await createProject(store, testSeams(), config(), {
       name: "Ledger",
     });
-    const task = await engine.desk.adoptStray(
-      (await findStrays(store, testSeams()))[0],
-      project.id,
+    const task = await engine.desk.run(
+      engine.desk.adoptStray(
+        (await findStrays(store, testSeams()))[0],
+        project.id,
+      ),
     );
     expect(task.title).toBe("ledger export");
     expect(task.agent_state).toBe(AgentState.stopped);
 
     claudes = [];
-    const result = await engine.desk.startAgent(task.id);
+    const result = await engine.desk.run(engine.desk.startAgent(task.id));
     expect(result.type).toBe("started");
     const window = fake.windows.find((w) => w.taskId === task.id)!;
     expect(window.cwd).toBe("/src/ledger");
@@ -291,7 +299,9 @@ describe("adopting a stray", () => {
     });
     const [stray] = await findStrays(store, testSeams());
     fake.windows = [];
-    await expect(engine.desk.adoptStray(stray, project.id)).rejects.toThrow();
+    await expect(
+      engine.desk.run(engine.desk.adoptStray(stray, project.id)),
+    ).rejects.toThrow();
     expect(
       store
         .listTasks()

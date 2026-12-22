@@ -411,7 +411,7 @@ describe("the guide on a PR pushed to since its worktree was made", () => {
     expect(result.terminal!.comments!.list.length).toBeGreaterThan(0);
 
     const head = w.more();
-    const again = await engine.desk.guideReview(task.id);
+    const again = await engine.desk.run(engine.desk.guideReview(task.id));
     if ("error" in again) {
       throw new Error(again.error);
     }
@@ -424,7 +424,7 @@ describe("the guide on a PR pushed to since its worktree was made", () => {
     // Run again, the guide is written against the new head, and reopens
     // with its notes.
     await guide(engine, task.id);
-    const fresh = await engine.desk.guideReview(task.id);
+    const fresh = await engine.desk.run(engine.desk.guideReview(task.id));
     if ("error" in fresh) {
       throw new Error(fresh.error);
     }
@@ -435,7 +435,7 @@ describe("the guide on a PR pushed to since its worktree was made", () => {
   test("reopened with the PR unchanged: its notes as before", async () => {
     const { engine, task } = asked(hubHead(w.hub).head);
     const { result } = await guide(engine, task.id);
-    const again = await engine.desk.guideReview(task.id);
+    const again = await engine.desk.run(engine.desk.guideReview(task.id));
     if ("error" in again) {
       throw new Error(again.error);
     }
@@ -455,7 +455,7 @@ describe("the guide on a PR pushed to since its worktree was made", () => {
     });
     await guide(engine, task.id);
     fail = true;
-    const again = await engine.desk.guideReview(task.id);
+    const again = await engine.desk.run(engine.desk.guideReview(task.id));
     if ("error" in again) {
       throw new Error(again.error);
     }

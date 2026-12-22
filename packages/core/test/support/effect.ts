@@ -20,6 +20,7 @@ import type { Mux as MuxImpl } from "../../src/mux";
 import type { Store } from "../../src/store";
 import { TEST_NOW } from "./clock";
 import { testConfig } from "./helpers";
+import { testSeams } from "./seams";
 
 // A TestClock that reads `at` before anything is built on it.
 const clockAt = (at: Date) =>
@@ -41,16 +42,17 @@ export function engineTest(
   },
   at: Date = TEST_NOW,
 ) {
+  const seams = testSeams();
   return engineLayer(options).pipe(
     Layer.provide(
       Layer.mergeAll(
         Config.layer(testConfig()),
         Db.layer(store),
-        Brain.live,
+        Brain.layer(seams.brain),
         Mux.layer(mux),
-        Sender.live,
-        Embedder.live,
-        StraySource.live,
+        Sender.layer(seams.sender),
+        Embedder.layer(seams.embedder),
+        StraySource.layer(seams.strays),
       ),
     ),
     Layer.provideMerge(clockAt(at)),

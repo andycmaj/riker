@@ -3,6 +3,7 @@
 // the choices for one repo's checkout, which a coding Start offers too when
 // the checkout will not do. Nothing is mapped unless the owner picks it.
 
+import type { Effect } from "effect";
 import { useToast } from "../context/toast";
 import { useRiker } from "../context/riker";
 import { errorMessage } from "@riker/core/log";
@@ -91,8 +92,8 @@ export function useRepos(dialogs: Dialogs) {
         run: () => {
           showToast(`Cloning ${repo}...`);
           riker.spawn("desk", () =>
-            desk
-              .cloneRepo(repo)
+            riker
+              .run(desk.cloneRepo(repo))
               .then(done, (err) =>
                 showToast(
                   `Could not clone: ${errorMessage(err)}`,
@@ -139,9 +140,9 @@ export function useRepos(dialogs: Dialogs) {
   }
 
   async function showRepos(fresh = false) {
-    let report: Awaited<ReturnType<typeof desk.repoReport>>;
+    let report: Effect.Success<ReturnType<typeof desk.repoReport>>;
     try {
-      report = await riker.run(() => desk.repoReport(fresh));
+      report = await riker.run(desk.repoReport(fresh));
     } catch (err) {
       showToast(`Could not list repos: ${errorMessage(err)}`, 4000, "error");
       return;

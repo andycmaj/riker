@@ -134,7 +134,9 @@ describe("the guide on a review with no worktree", () => {
 
   test("the owner's run makes the pr worktree with no agent, then the guide runs there (their own PR: reviewed locally)", async () => {
     const { engine, task } = review();
-    const ready = await engine.desk.prepareAction(task.id, "guide");
+    const ready = await engine.desk.run(
+      engine.desk.prepareAction(task.id, "guide"),
+    );
     expect(ready).toEqual({ type: "ready" });
 
     expect(mux.worktrees).toHaveLength(1);
@@ -188,7 +190,7 @@ describe("the guide on a review with no worktree", () => {
       "https://github.com/acme/api/pull/40",
       "triage",
     );
-    await engine.desk.prepareAction(task.id, "guide");
+    await engine.desk.run(engine.desk.prepareAction(task.id, "guide"));
     const started = engine.desk.runAction(task.id, "guide");
     if ("error" in started) {
       throw new Error(started.error);
@@ -206,7 +208,7 @@ describe("the guide on a review with no worktree", () => {
     expect(run.comments!.list.length).toBeGreaterThan(0);
 
     // Opened again with no run: the same PR mode.
-    const again = await engine.desk.guideReview(task.id);
+    const again = await engine.desk.run(engine.desk.guideReview(task.id));
     if ("error" in again) {
       throw new Error(again.error);
     }
@@ -226,7 +228,7 @@ describe("the guide on a review with no worktree", () => {
         "https://github.com/acme/api/pull/40",
         "triage",
       );
-      await engine.desk.prepareAction(task.id, "guide");
+      await engine.desk.run(engine.desk.prepareAction(task.id, "guide"));
       const started = engine.desk.runAction(task.id, "guide");
       if ("error" in started) {
         throw new Error(started.error);
@@ -241,8 +243,10 @@ describe("the guide on a review with no worktree", () => {
 
   test("a second run reuses the worktree", async () => {
     const { engine, task } = review();
-    await engine.desk.prepareAction(task.id, "guide");
-    expect(await engine.desk.prepareAction(task.id, "guide")).toEqual({
+    await engine.desk.run(engine.desk.prepareAction(task.id, "guide"));
+    expect(
+      await engine.desk.run(engine.desk.prepareAction(task.id, "guide")),
+    ).toEqual({
       type: "ready",
     });
     expect(mux.worktrees).toHaveLength(1);
@@ -250,7 +254,9 @@ describe("the guide on a review with no worktree", () => {
 
   test("an unmapped repo asks where it is, and makes nothing", async () => {
     const { engine, task } = review("acme/web");
-    const ready = await engine.desk.prepareAction(task.id, "guide");
+    const ready = await engine.desk.run(
+      engine.desk.prepareAction(task.id, "guide"),
+    );
     expect(ready).toMatchObject({
       type: "needs",
       need: { what: "path", repo: "acme/web", problem: { kind: "unmapped" } },
@@ -261,7 +267,9 @@ describe("the guide on a review with no worktree", () => {
 
   test("a branch that does not exist yet is refused before a worktree is made", async () => {
     const { engine, task } = review("acme/api", "add-div");
-    const ready = await engine.desk.prepareAction(task.id, "guide");
+    const ready = await engine.desk.run(
+      engine.desk.prepareAction(task.id, "guide"),
+    );
     expect(ready).toMatchObject({ type: "failed" });
     expect((ready as { error: string }).error).toContain(
       "nothing to review yet",
@@ -272,7 +280,9 @@ describe("the guide on a review with no worktree", () => {
   test("a branch that exists is checked out as is", async () => {
     mux.branches.add("add-div");
     const { engine, task } = review("acme/api", "add-div");
-    expect(await engine.desk.prepareAction(task.id, "guide")).toEqual({
+    expect(
+      await engine.desk.run(engine.desk.prepareAction(task.id, "guide")),
+    ).toEqual({
       type: "ready",
     });
     expect(mux.worktrees[0]).toMatchObject({
@@ -339,8 +349,8 @@ describe("the guide on a review with no worktree", () => {
 
 test("Start after the guide made the worktree starts in it, and its project gets the repo", async () => {
   const { engine, task } = review();
-  await engine.desk.prepareAction(task.id, "guide");
-  const started = await engine.desk.startAgent(task.id);
+  await engine.desk.run(engine.desk.prepareAction(task.id, "guide"));
+  const started = await engine.desk.run(engine.desk.startAgent(task.id));
   expect(started.type).toBe("started");
   expect(mux.worktrees).toHaveLength(1);
   expect(mux.windows[0]!.cwd).toBe(checkout);
@@ -387,7 +397,7 @@ describe("the guide on a PR asked of the owner reads the PR and what changed sin
   }
 
   async function guide(engine: Engine, taskId: number, whole = false) {
-    await engine.desk.prepareAction(taskId, "guide");
+    await engine.desk.run(engine.desk.prepareAction(taskId, "guide"));
     const started = engine.desk.runAction(taskId, "guide", { whole });
     if ("error" in started) {
       throw new Error(started.error);
@@ -553,7 +563,7 @@ describe("the guide reads the tickets the change is for, beside the PR", () => {
     }));
 
   async function guide(engine: Engine, taskId: number) {
-    await engine.desk.prepareAction(taskId, "guide");
+    await engine.desk.run(engine.desk.prepareAction(taskId, "guide"));
     const started = engine.desk.runAction(taskId, "guide");
     if ("error" in started) {
       throw new Error(started.error);
@@ -787,8 +797,10 @@ describe("when the review closes", () => {
 
   test("posted to GitHub: the review task closes and its worktree goes", async () => {
     const { engine, task } = review();
-    await engine.desk.prepareAction(task.id, "guide");
-    const said = await engine.desk.finishReview(task.id, "github", POSTED);
+    await engine.desk.run(engine.desk.prepareAction(task.id, "guide"));
+    const said = await engine.desk.run(
+      engine.desk.finishReview(task.id, "github", POSTED),
+    );
     expect(said!.text).toBe(
       `${taskRef(task.id)}: Pull request reviewed on GitHub: https://github.com/acme/api/pull/40; closed`,
     );
@@ -798,13 +810,15 @@ describe("when the review closes", () => {
   test("posted as Request Changes: the review task stays open, waiting on the author", async () => {
     const { engine, task } = review();
     store.addEdge(task.id, EdgeKind.reviews, task.url!, "triage");
-    await engine.desk.prepareAction(task.id, "guide");
-    const said = await engine.desk.finishReview(
-      task.id,
-      "github",
-      record(
-        "annotated",
-        "Changes requested on GitHub: https://github.com/acme/api/pull/40",
+    await engine.desk.run(engine.desk.prepareAction(task.id, "guide"));
+    const said = await engine.desk.run(
+      engine.desk.finishReview(
+        task.id,
+        "github",
+        record(
+          "annotated",
+          "Changes requested on GitHub: https://github.com/acme/api/pull/40",
+        ),
       ),
     );
     expect(said!.text).toBe(
@@ -820,14 +834,18 @@ describe("when the review closes", () => {
 
   test("not posted: the review task stays open", async () => {
     const { engine, task } = review();
-    const said = await engine.desk.finishReview(task.id, "github", DISMISSED);
+    const said = await engine.desk.run(
+      engine.desk.finishReview(task.id, "github", DISMISSED),
+    );
     expect(said!.text).toContain("Nothing was posted to GitHub");
     expect(store.getTask(task.id)!.status).toBe("open");
   });
 
   test("a bare Approve says so on the task and starts nothing", async () => {
     const { engine, task } = review();
-    await engine.desk.finishReview(task.id, undefined, APPROVED);
+    await engine.desk.run(
+      engine.desk.finishReview(task.id, undefined, APPROVED),
+    );
     const last = store.turnsForTask(task.id).at(-1)!;
     expect(last).toMatchObject({
       role: TurnRole.trigger,
@@ -838,8 +856,10 @@ describe("when the review closes", () => {
 
   test("notes for an agent that is not running start it with them", async () => {
     const { engine, task } = review();
-    await engine.desk.prepareAction(task.id, "guide");
-    const said = await engine.desk.finishReview(task.id, undefined, NOTES);
+    await engine.desk.run(engine.desk.prepareAction(task.id, "guide"));
+    const said = await engine.desk.run(
+      engine.desk.finishReview(task.id, undefined, NOTES),
+    );
     expect(said!.text).toBe(
       `${taskRef(task.id)}'s agent resumed with your review notes`,
     );

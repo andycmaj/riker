@@ -6,10 +6,9 @@
 // defect: logged as the job's failure, never swallowed.
 
 import { Cause, Effect } from "effect";
-import { isBrainError, type BrainError } from "./brain";
+import { Door, through } from "./doors";
 import { Job, type JobOutcome } from "./jobs";
 import { errorMessage, logger } from "./log";
-import { MuxFailed, type MuxError } from "./mux";
 
 const log = logger("engine");
 
@@ -19,21 +18,15 @@ type Handled<T> = Effect.Effect<JobOutcome<T>>;
 const failed = { ok: false } as const;
 
 // The work's rejection as the door's error when it is one, else a defect.
-function through<E>(is: (err: unknown) => err is E) {
-  return <T>(work: Work<T>): Effect.Effect<JobOutcome<T>, E> =>
-    Effect.tryPromise({
-      try: work,
-      catch: (cause) => {
-        if (is(cause)) {
-          return cause;
-        }
-        throw cause;
-      },
-    }).pipe(Effect.map((value) => ({ ok: true, value }) as const));
-}
+const outcome =
+  <D extends Door>(door: D) =>
+  <T>(work: Work<T>) =>
+    through(door)(work).pipe(
+      Effect.map((value) => ({ ok: true, value }) as const),
+    );
 
-const brain = through((err): err is BrainError => isBrainError(err));
-const mux = through((err): err is MuxError => err instanceof MuxFailed);
+const brain = outcome(Door.brain);
+const mux = outcome(Door.mux);
 
 const note = (
   level: "debug" | "warn" | "error",

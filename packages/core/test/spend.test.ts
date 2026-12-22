@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -136,8 +137,8 @@ describe("recording spend", () => {
       seams: testSeams(),
       config: fixedConfig(capped(100)),
     });
-    await pool.request(general, "x", "owner");
-    await pool.request(home.id, "x", "owner");
+    await Effect.runPromise(pool.request(general, "x", "owner"));
+    await Effect.runPromise(pool.request(home.id, "x", "owner"));
     await runAdvisor(store, testSeams(), config(), NOW, true);
     await runDocPass(store, testSeams(), config(), NOW, true);
     expect(store.taskSpend(general)).toMatchObject({ calls: 1 });
@@ -288,7 +289,7 @@ describe("a resumed session's turns", () => {
         author: "you",
         body: words,
       });
-      await pool.request(home.id, "x", "owner");
+      await Effect.runPromise(pool.request(home.id, "x", "owner"));
     }
     const rows = rowsOf(home.id);
     expect(rows.map((r) => r.cost_usd)).toEqual([
@@ -307,14 +308,14 @@ describe("a resumed session's turns", () => {
       seams: testSeams(),
       config: fixedConfig(capped(100)),
     });
-    await pool.request(t, "x", "owner");
+    await Effect.runPromise(pool.request(t, "x", "owner"));
     store.addTurn({
       taskId: t,
       role: TurnRole.you,
       author: "you",
       body: "and the renewals?",
     });
-    await pool.request(t, "x", "owner");
+    await Effect.runPromise(pool.request(t, "x", "owner"));
     expect(rowsOf(t).map((r) => r.cost_usd)).toEqual([
       0.2,
       expect.closeTo(0.05),
@@ -487,13 +488,15 @@ describe("the daily cap", () => {
     recordSpend(store, { role: SpendRole.general }, null, { costUsd: 2 });
     const source = fixedConfig(capped(1));
     const pool = new AgentPool({ store, seams: testSeams(), config: source });
-    expect(pool.request(augs, "autostart", "riker")).toBeNull();
+    expect(
+      await Effect.runPromise(pool.request(augs, "autostart", "riker")),
+    ).toBe(false);
     const held = store.getTask(augs)!;
     expect(held.agent_state).toBe(AgentState.queued);
     expect(held.queue_reason).toContain(
       "daily spend cap reached ($2.00 of $1.00)",
     );
-    await pool.request(mine, "the owner typed", "owner");
+    await Effect.runPromise(pool.request(mine, "the owner typed", "owner"));
     expect(calls).toHaveLength(1);
     // Still capped: draining leaves it waiting.
     pool.drain();
@@ -514,7 +517,9 @@ describe("the daily cap", () => {
       seams: testSeams(),
       config: fixedConfig(capped(1, false)),
     });
-    expect(pool.request(t, "autostart", "riker")).not.toBeNull();
+    expect(await Effect.runPromise(pool.request(t, "autostart", "riker"))).toBe(
+      true,
+    );
   });
 
   test("the owner's coding Start still goes when the cap holds chat turns", async () => {
@@ -526,14 +531,27 @@ describe("the daily cap", () => {
       seams: testSeams(),
       config: fixedConfig({ ...capped(1), maxActiveAgents: 1 }),
     });
-    expect(pool.request(chat, "autostart", "riker")).toBeNull();
+    expect(
+      await Effect.runPromise(pool.request(chat, "autostart", "riker")),
+    ).toBe(false);
     let release: () => void = () => {};
-    const blocker = pool.claim(
-      9999,
-      () => new Promise<void>((r) => (release = r)),
+    const blocker = Effect.runPromise(
+      pool.claim(
+        9999,
+        Effect.promise(() => new Promise<void>((r) => (release = r))),
+      ),
     );
     let started = false;
-    expect(pool.claim(coding, async () => void (started = true))).toBeNull();
+    expect(
+      await Effect.runPromise(
+        pool.claim(
+          coding,
+          Effect.sync(() => {
+            started = true;
+          }),
+        ),
+      ),
+    ).toBeNull();
     release();
     await blocker;
     expect(started).toBe(true);
@@ -569,14 +587,14 @@ describe("what a turn re-sends", () => {
       seams: testSeams(),
       config: fixedConfig(capped(100)),
     });
-    await pool.request(t, "first", "owner");
+    await Effect.runPromise(pool.request(t, "first", "owner"));
     store.addTurn({
       taskId: t,
       role: TurnRole.you,
       author: "you",
       body: "and the renewal date?",
     });
-    await pool.request(t, "second", "owner");
+    await Effect.runPromise(pool.request(t, "second", "owner"));
     expect(calls[1].resume).toBe(calls[0].sessionId);
     expect(calls[0].prompt).toContain("ask about seat count");
     expect(calls[1].prompt).not.toContain("ask about seat count");

@@ -73,7 +73,7 @@ export function useViewer() {
     }
     attaching.add(taskId);
     try {
-      const viewer = await riker.run(() => desk.viewer(taskId));
+      const viewer = await riker.track(() => desk.viewer(taskId));
       markViewable(taskId, Boolean(viewer && !("refused" in viewer)));
       if (viewer && "refused" in viewer) {
         if (!refused.has(taskId)) {

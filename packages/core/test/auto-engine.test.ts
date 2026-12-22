@@ -127,7 +127,7 @@ describe("the engine starts the next ready step", () => {
     engine.checkAllAuto();
     expect(await tick()).toEqual([]);
 
-    await engine.desk.close(a.id);
+    await engine.desk.run(engine.desk.close(a.id));
     // The wake runs first; the check waits for its turn to end.
     expect(await tick()).toEqual([]);
     await until(() => !engine.pool.isRunning(manager.id));
@@ -178,9 +178,10 @@ describe("the engine starts the next ready step", () => {
 
     // The owner's start clears it.
     engine.desk.setTaskRepo(a.id, "acme/api");
-    expect((await engine.desk.startAgent(a.id, { branch: "poll" })).type).toBe(
-      "started",
-    );
+    expect(
+      (await engine.desk.run(engine.desk.startAgent(a.id, { branch: "poll" })))
+        .type,
+    ).toBe("started");
     expect(autoFailed(store, a.id)).toBeNull();
     expect(startedBy(a)).toEqual(["owner"]);
   });

@@ -935,8 +935,9 @@ the parts work together.
 
 The engine's runtime shell is on Effect (`effect`, pinned at 4.2.1 in
 core and the TUI; docs/effect-architecture.md). `core/engine-layer.ts` is
-the layer; the TUI's entry point and its context run it. Everything else
-stays plain TypeScript, and Effect calls it. Models know v3 better than
+the layer; the TUI's entry point and its context run it. The desk, the
+pool and the drivers hand back Effects for what reaches outside Riker's
+rows. Everything else stays plain TypeScript, and Effect calls it. Models know v3 better than
 v4: v3's `Context.Tag` is v4's `Context.Service`, `Effect.fork` is
 `Effect.forkChild`, and `TestClock` comes from `effect/testing`. Each
 module's doc comments (`node_modules/effect/src/<Module>.ts`) carry "When
@@ -946,16 +947,53 @@ to use" and "Gotchas"; read them, not your memory of v3.
   takes a plain TypeScript interface and never imports `effect` (a door
   module does, for its tagged errors and its Effect form, and a retry
   policy is a `Schedule` value); the
-  layer implements it with fibers and Effect's `Clock`. The engine, the
-  desk, the pool and the drivers stay plain this way, and a test still
-  steps them on one virtual clock.
+  layer implements it with fibers and Effect's `Clock`. The engine stays
+  plain this way, and a test still steps it on one virtual clock.
+- **A desk method that reaches outside Riker's rows returns an `Effect`**
+  (`core/desk.ts`): it starts, stops, tells or closes an agent, calls
+  tmux, git or the brain, or sends. Nothing happens until it runs:
+  `desk.run(effect)` runs one to its end as the engine's work,
+  `desk.fork(label, effect)` without awaiting it, and the TUI's
+  `riker.run`/`riker.fork` do the same through its runtime. A method
+  that only reads or writes rows stays plain, and so do `runAction`'s
+  `done`, `actionsSettled` and the attached terminal's `viewer` and
+  `vimFocused`. A driver's `start`, `stop`, `close` and `deliver` are
+  Effects too. Each names the doors whose failures it passes on, in its
+  type (`Effect<CloseResult, MuxError>`, a start's `StartError`), so a
+  caller handles them with `catchTag`. Where a body still awaits plain
+  Promise code (projects.ts, a door), the desk's
+  `reach(Door.mux, ...)(work)` wraps it (`core/doors.ts` `through`): a
+  rejection that is a named door's tagged error fails the Effect with
+  it, anything else is a defect. A door left out is quieter, not wrong.
+  Test the same way:
+  `await desk.run(desk.close(id))`, never `await desk.close(id)`, which
+  only builds it.
+- **The pool's turns are a `FiberMap` keyed by task** (`core/agents.ts`,
+  from `runner.fibers()`): `request` runs one turn to its end (false when
+  one runs or it waits its turn), Stop is `FiberMap.remove`, which
+  interrupts the turn and aborts its brain call, and the turn records
+  itself stopped as it is interrupted (`Effect.onInterrupt`). The
+  engine's stop interrupts every turn; under the layer the map closes
+  with the engine's scope. A test that needs a turn mid-flight holds one
+  with `holdTurn(pool, id)`.
+- **The move under way follows a desk Effect** (`core/undo.ts`): who
+  asks, and whether a desk method recorded the move, ride in Node's
+  async context through awaits and in the fiber's context through an
+  Effect. Effect's scheduler runs many fibers from one callback, so a
+  fiber never reads the async context: `desk.run` carries the move into
+  the fiber (`undos.carry`), the desk's `reach(...)` carries it back
+  out (`undos.within`), and `undos.trackEffect` records an Effect as
+  one move.
 - **What the engine does not await goes through its `Runner`**
   (`core/runner.ts`): `every(label, ms, fn)` for a loop, `repeat(label,
   schedule, fn)` for one on a `Schedule`, `after(ms, fn)`
   for a timeout (it returns the cancel), `spawn(label, () => promise)`
   for work fired and forgotten, `track(() => promise)` for work a caller
   awaits that the engine still answers for, `idle()` for when no spawned
-  or tracked work runs, and `now()` for the time. A body for `every` or
+  or tracked work runs, and `now()` for the time. `run(effect)` and
+  `fork(label, effect)` are track and spawn for an Effect (a desk
+  call's), and `fibers()` a FiberMap that lives as long as the runner.
+  A body for `every` or
   `after` returns nothing (`() => undefined`): write
   `() => { this.fireTimers(); }`, not `() => this.fireTimers()`. A body
   that returns a Promise, an Effect or a value is a type error, because a
@@ -963,7 +1001,7 @@ to use" and "Gotchas"; read them, not your memory of v3.
   never goes through `core/runner.ts`, which runs no Effect but steps a
   `Schedule` by hand: run it in the layer (`Effect.repeat`, `FiberSet.run`). The engine hands its
   runner to the pool, the desk and the drivers; code they reach takes
-  `this.runner` (the desk's `spawn` for a move), never `setInterval`,
+  `this.runner` (the desk's `spawn` or `fork` for a move), never `setInterval`,
   `setTimeout` or `void promise`. `plainRunner()` is for an engine built
   without its layer (most tests); `engineLayer` forks each loop and
   timeout into one `FiberSet` and each spawned or tracked work into
@@ -999,9 +1037,11 @@ to use" and "Gotchas"; read them, not your memory of v3.
   the engine's options (`engineRuntime(setup)`; the demo's is
   `fixtureSetup`, the sim's `simSetup`), which starts the engine, and
   disposes it at exit. `App` hands it to `context/riker.tsx`, whose
-  `riker.run(() => desk.x())` (awaited) and `riker.spawn(label, ...)`
-  (not) run a key's desk call as the engine's work. A component never
-  sees an `Effect` and never writes `void`. A test's `new Engine` (or
+  `riker.run(desk.x())` (awaited) and `riker.fork(label, desk.x())`
+  (not) run a key's desk call as the engine's work; `riker.track` and
+  `riker.spawn` do the same for a promise. A component hands the Effect
+  a desk method returns straight to one of them: it never builds or
+  composes one, and never writes `void`. A test's `new Engine` (or
   `installFixture`) gets a runtime over its own runner (`runtimeOf`).
   A test never makes a `ManagedRuntime` of its own but to test this one.
 - **A seam is a service.** `class Brain extends Context.Service<Brain,

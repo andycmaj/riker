@@ -139,7 +139,9 @@ describe("the guide action", () => {
     answering(`\`\`\`json\n${JSON.stringify(ANSWER)}\n\`\`\``);
     const { engine, task } = codingTask(dir);
     expect(engine.desk.hasGuideReview(task.id)).toBe(false);
-    expect(await engine.desk.guideReview(task.id)).toHaveProperty("error");
+    expect(
+      await engine.desk.run(engine.desk.guideReview(task.id)),
+    ).toHaveProperty("error");
     const started = engine.desk.runAction(task.id, "guide");
     if ("error" in started) {
       throw new Error(started.error);
@@ -166,7 +168,7 @@ describe("the guide action", () => {
         isError: false,
       };
     });
-    const again = await engine.desk.guideReview(task.id);
+    const again = await engine.desk.run(engine.desk.guideReview(task.id));
     if ("error" in again) {
       throw new Error(again.error);
     }
@@ -210,7 +212,7 @@ describe("the guide action", () => {
     const notes = '{"decision":"annotated","feedback":"b of 0"}\n';
     writeFileSync(feedback, notes);
 
-    const again = await engine.desk.guideReview(task.id);
+    const again = await engine.desk.run(engine.desk.guideReview(task.id));
     if ("error" in again) {
       throw new Error(again.error);
     }
@@ -262,7 +264,7 @@ describe("the guide action", () => {
 
     // div is taken out again: math.ts is no longer in the change.
     sh(dir, "git", "checkout", "main", "--", "math.ts");
-    const later = await engine.desk.guideReview(task.id);
+    const later = await engine.desk.run(engine.desk.guideReview(task.id));
     if ("error" in later) {
       throw new Error(later.error);
     }
@@ -374,7 +376,7 @@ describe("the guide action", () => {
       expect(prompts[0]).toContain("base parent");
       expect(readFindings(paths.work(task.id))!.base).toBe("parent");
       // Opened again later, it refits against the same base.
-      const again = await engine.desk.guideReview(task.id);
+      const again = await engine.desk.run(engine.desk.guideReview(task.id));
       if ("error" in again) {
         throw new Error(again.error);
       }

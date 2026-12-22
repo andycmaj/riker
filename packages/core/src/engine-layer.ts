@@ -18,10 +18,12 @@ import {
   Context,
   Effect,
   Fiber,
+  FiberMap,
   FiberSet,
   Layer,
   ManagedRuntime,
   Schedule,
+  Scope,
 } from "effect";
 import { jobEffect } from "./engine-jobs";
 import { Engine as RikerEngine, type EngineOptions } from "./engine";
@@ -68,6 +70,8 @@ export interface EngineService {
   // Work the caller awaits, in the engine's work set: idle waits for it and
   // closing the scope interrupts it.
   readonly track: <T>(work: () => Promise<T>) => Effect.Effect<T>;
+  // An Effect run in the same work set, on track's terms.
+  readonly run: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<A, E>;
 }
 
 export class Engine extends Context.Service<Engine, EngineService>()(
@@ -112,6 +116,7 @@ export const engineLayer = (
       const forkWork = yield* FiberSet.runtime(work)();
       const awaitWork = yield* FiberSet.runtimePromise(work)();
       const clock = yield* Clock.Clock;
+      const scope = yield* Effect.scope;
       // A rejection stays the caller's to handle: it comes back as is.
       const tracked = <T>(run: () => Promise<T>) =>
         Effect.tryPromise({ try: run, catch: (cause) => cause });
@@ -147,6 +152,16 @@ export const engineLayer = (
         },
         spawn,
         track: (run) => awaitWork(tracked(run)),
+        run: (effect) => awaitWork(effect),
+        fork(label, effect) {
+          forkWork(
+            effect.pipe(Effect.asVoid, Effect.catchCause(logged(label))),
+          );
+        },
+        // Made in the layer's scope, after the sets, so it closes first:
+        // its fibers are interrupted before the work that awaits them.
+        fibers: <K>() =>
+          Effect.runSync(Scope.provide(FiberMap.make<K>(), scope)),
         idle: () => Effect.runPromise(FiberSet.awaitEmpty(work)),
         stop() {
           Effect.runFork(FiberSet.clear(loops));
@@ -181,7 +196,9 @@ export const engineLayer = (
           Effect.flatMap(Fiber.join),
           Effect.orDie,
         );
-      return { engine, idle: FiberSet.awaitEmpty(work), spawn, track };
+      const run = <A, E>(effect: Effect.Effect<A, E>) =>
+        FiberSet.run(work, effect).pipe(Effect.flatMap(Fiber.join));
+      return { engine, idle: FiberSet.awaitEmpty(work), spawn, track, run };
     }),
   );
 
@@ -225,5 +242,6 @@ export const runtimeOf = (engine: RikerEngine): EngineRuntime =>
       idle: Effect.promise(() => engine.idle()),
       spawn: (label, work) => engine.spawn(label, work),
       track: (work) => Effect.promise(() => engine.track(work)),
+      run: (effect) => Effect.promise(() => engine.run(effect)),
     }),
   );

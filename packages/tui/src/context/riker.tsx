@@ -68,11 +68,16 @@ export type ViewMode = (typeof ViewMode)[keyof typeof ViewMode];
 // riker.turns(id), riker.pendingAction(id).
 interface RikerContextValue extends ReadModel {
   engine: Engine;
-  // A desk call the owner's key made, run through the TUI's one runtime as
-  // the engine's work: idle waits for it and the runtime's dispose at exit
-  // interrupts it. Its rejection comes back as is.
-  run: <T>(work: () => Promise<T>) => Promise<T>;
-  // The same for work no one awaits: a rejection is logged.
+  // A desk call the owner's key made (the Effect a desk method returns), run
+  // through the TUI's one runtime as the engine's work: idle waits for it
+  // and the runtime's dispose at exit interrupts it. It rejects with what
+  // the Effect failed or died with.
+  run: <A, E>(effect: Effect.Effect<A, E>) => Promise<A>;
+  // The same for an Effect no one awaits: a failure is logged.
+  fork: (label: string, effect: Effect.Effect<unknown, unknown>) => void;
+  // run and fork for a promise: a desk read of the world (the viewer's
+  // command line) or the TUI's own work (a copy to the clipboard).
+  track: <T>(work: () => Promise<T>) => Promise<T>;
   spawn: (label: string, work: () => Promise<unknown> | null) => void;
   // The engine's store, for the few views that write through no desk move.
   store: Store;
@@ -203,7 +208,12 @@ export function RikerProvider(
       runtime.dispose().catch(() => undefined);
     });
   }
-  const run = <T,>(work: () => Promise<T>): Promise<T> =>
+  const run = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
+    runtime.runPromise(EngineService.use((e) => e.run(effect)));
+  const fork = (label: string, effect: Effect.Effect<unknown, unknown>) => {
+    spawn(label, () => run(effect));
+  };
+  const trackWork = <T,>(work: () => Promise<T>): Promise<T> =>
     runtime.runPromise(EngineService.use((e) => e.track(work)));
   const spawn = (label: string, work: () => Promise<unknown> | null) => {
     runtime.runSync(
@@ -780,6 +790,8 @@ export function RikerProvider(
         ...reads,
         engine,
         run,
+        fork,
+        track: trackWork,
         spawn,
         store,
         desk: engine.desk,

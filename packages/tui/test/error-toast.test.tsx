@@ -3,6 +3,7 @@
 // An attached agent still gets Esc; the toast says to detach first. Info
 // toasts go on their own.
 
+import { Effect } from "effect";
 import { afterEach, expect, test } from "bun:test";
 import { pressKeys } from "./support/keys";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -107,7 +108,7 @@ async function boot(opts: { undoSays?: string } = {}) {
   engine.desk.viewer = async () => ({ argv: agent(log) });
   const said = opts.undoSays;
   if (said) {
-    engine.desk.undo = async () => ({ ok: false, text: said });
+    engine.desk.undo = () => Effect.succeed({ ok: false, text: said });
   }
 
   const setup = await testRender(() => <App engine={engine} />, {

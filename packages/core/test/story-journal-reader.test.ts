@@ -158,7 +158,9 @@ describe("the story as markdown", () => {
       text: `${ref}: story unchanged`,
     });
     expect(engine.desk.editStory(task.id, "oops").ok).toBe(false);
-    expect((await engine.desk.undo()).text).toContain("story edit");
+    expect((await engine.desk.run(engine.desk.undo())).text).toContain(
+      "story edit",
+    );
   });
 });
 

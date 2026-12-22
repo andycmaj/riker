@@ -67,7 +67,7 @@ test("a,x on a task cancels the guide running there", async () => {
   setup.mockInput.pressEnter();
   await settle();
 
-  const started = await engine.desk.launchAction(ID, "guide");
+  const started = await engine.desk.run(engine.desk.launchAction(ID, "guide"));
   if (started.type !== "started") {
     throw new Error(`not started: ${JSON.stringify(started)}`);
   }

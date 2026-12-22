@@ -290,7 +290,8 @@ export interface RemoteDeps {
   log?: Logger;
   // The desk's say: the line goes to Home as the owner's.
   say: (taskId: number, text: string, author: string) => Promise<boolean>;
-  // Runs Home's agent again: a line that came while it was mid-turn.
+  // Runs a chat task's agent for a line no turn read: one the pool's
+  // follow-up turn lost, since that lives in memory and a restart drops it.
   wake: (taskId: number) => void;
   // Makes a move the owner said yes to in Slack.
   runMove: (
@@ -771,7 +772,8 @@ export class Remote {
       turnsOf.set(taskId, turns);
       return turns;
     };
-    // A line heard while a chat turn ran is not in that turn: run another.
+    // The pool runs one more turn for a line heard mid-turn; this answers
+    // one whose turn a restart cut, as the waiting lines outlive it.
     for (const id of new Set(state.waiting.map((w) => w.taskId ?? homeId))) {
       const task = store.getTask(id);
       if (!task || inTmux(store, task)) {

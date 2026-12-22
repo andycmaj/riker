@@ -8,7 +8,8 @@ Claude runtime stays as it is.
 Evidence levels used below:
 
 - **verified**: seen in a live probe against `codex-cli 0.172.0` on this
-  machine (docs/proof/codex-app-server-probe.md has the script and the
+  machine (the runtime's real turns and the contract test since on
+  0.177.0) (docs/proof/codex-app-server-probe.md has the script and the
   log lines).
 - **schema**: read in the protocol bindings that version generates
   (`codex app-server generate-ts --out DIR`, and `--experimental` for the
@@ -20,20 +21,24 @@ Evidence levels used below:
 
 ## How Claude is wired today
 
-- One seam for model calls: `AgentRuntime = (call: Thought) =>
-  Promise<ThoughtResult>` (`packages/core/src/brain.ts:128`), swapped with
-  `setRuntime` (`:132`), run through `think()` (`:137`), which also records
-  spend. `claudeRuntime` (`:464`) spawns `claude -p --output-format
-  stream-json`, one process per call, and parses the stream
-  (`parseStreamLine`). These are the names after the rename under
-  **Naming**.
-- A general task's turn is `AgentPool.run` (`packages/core/src/agents.ts:526`):
-  picks the session to resume (`chatResume`, `:338`; `leaveSession`, `:350`),
-  writes the session and the running turn (`sessionStarted`, `addTurn`),
-  builds the call (`generalCall`, `:234`: `TURN_SCHEMA`, `turnSystem`,
+- One seam for model calls: `AgentRuntime = (call: Thought, store: Store)
+  => Promise<ThoughtResult>` (`packages/core/src/brain.ts:137`), the
+  `brain` of the `Seams` an entry point builds (`core/seams.ts`, held by
+  the engine as the `Brain` Effect service) and run through `think(store,
+  seams, call)` (`:174`), which also records spend. `claudeRuntime`
+  (`:558`) spawns `claude -p --output-format stream-json`, one process per
+  call, and parses the stream (`parseStreamLine`). Failures are tagged:
+  `BrainStopped`, `BrainExited`, `BrainFailed`. These are the names after
+  the rename under **Naming**.
+- A general task's turn is the pool's `turnNow`, an Effect
+  (`packages/core/src/agents.ts:615`): picks the session to resume
+  (`chatResume`, `:364`; `leaveSession`, `:380`), writes the session and
+  the running turn (`sessionStarted`, `:665`), builds the call
+  (`generalCall`, `:244`: `TURN_SCHEMA`, `turnInstructions`,
   `GENERAL_TOOLS`, `generalAllow`, plugin dirs, `RIKER_TASK_ID`), then calls
-  `think()` (`:651`) with `onStep` (live steps), `onTool` (link made
-  artifacts) and an `AbortSignal` (Stop). The answer is `TURN_SCHEMA`'s
+  `think()` (`:753`) with `onStep` (live steps), `onTool` (link made
+  artifacts) and an `AbortSignal` (Stop: interrupting the turn's fiber
+  aborts it). The answer is `TURN_SCHEMA`'s
   structured output when Claude returns one: Claude enforces
   `--json-schema`, and Riker only casts `result.structured` to
   `TurnAnswer` without checking its shape. When there is no structured
@@ -43,7 +48,7 @@ Evidence levels used below:
   `sessions.id` is that id (`packages/core/src/db.ts:105`).
 - Stop is `pool.stop` (`agents.ts`) aborting the signal, which kills the
   process. A turn cut off by a Riker restart is ended by `recoverAtBoot`
-  (`packages/core/src/lifecycle.ts:407`) and reads "stopped", with Continue.
+  (`packages/core/src/lifecycle.ts:493`) and reads "stopped", with Continue.
   `recoverAtBoot` already takes a `survives(session)` callback, used today for
   coding agents in tmux.
 - Tools: fail closed. `--permission-mode dontAsk` plus `--allowedTools`
@@ -60,21 +65,21 @@ Evidence levels used below:
 
 With two runtimes, the names should say what they are: one Brain that
 thinks, in more than one runtime. Done as one rename commit with no change
-in behavior (`9ab7062`; the same 6 tests fail before and after it, all
-already failing on main):
+in behavior (`e932c3e`, redone on the Effect architecture; 2399 pass, 0
+fail):
 
 | Was | Now | Why |
 | --- | --- | --- |
 | `BrainCall` | `Thought` | what the Brain is asked to think; `think(thought)` reads as it does |
 | `BrainResult` | `ThoughtResult` | follows `Thought` |
-| `Brain` (`(call) => Promise<result>`) | `AgentRuntime` | the thing that runs a thought: Claude or Codex |
+| `Brain` (the function type) | `AgentRuntime` | the thing that runs a thought: Claude or Codex; the `Brain` Effect service keeps its name, as what holds it |
 | `claudeBrain` | `claudeRuntime` | one runtime among several |
 | (new) | `codexRuntime` | the adapter this plan is about |
-| `setBrain` | `setRuntime` | the test seam keeps its shape |
-| `think()` | `think()` | stays the one entry: picks the runtime by `thought.runtime`, records spend |
+| (new) | `routeRuntimes` | one brain over claude's runtime and the others an entry point hands in, picked by `thought.runtime` |
+| `think()` | `think()` | stays the one entry: runs the seams' brain, records spend |
 | `turnSystem` | `turnInstructions` | it is the turn's instructions on either runtime: `--append-system-prompt` on Claude, `developerInstructions` on Codex |
 
-`BrainError` and `fakeBrain()` keep their names: the Brain is still the
+`BrainStopped`, `BrainExited`, `BrainFailed` and `fakeBrain()` keep their names: the Brain is still the
 whole that thinks, and the fake stands in for all of it. The owner
 suggested `claudeThought` for `claudeBrain`; the rename went with
 `claudeRuntime`, since a `Thought` is the request and the function runs
@@ -142,12 +147,15 @@ Codex version takes those away.
 Riker agent turn.**
 
 - Codex makes the thread id (UUIDv7) on `thread/start`; the client cannot
-  choose it (schema: `ThreadStartParams` has no id). Riker today makes its
-  session id first. The adapter starts the thread, then calls
-  `sessionStarted` with `id = thread.id`. UUIDv7 fits `sessions.id TEXT`.
+  choose it (schema: `ThreadStartParams` has no id). The pool writes its
+  session row before it thinks (`sessionStarted`, with Riker's own id), so
+  the session keeps both: `sessions.id` stays Riker's, and a new
+  `sessions.runtime_id` holds the thread id the result hands back
+  (`ThoughtResult.sessionId`). A resume passes `resume: runtime_id`.
 - `sessions` needs a `runtime` column (`claude` | `codex`), so `chatResume`
-  resumes a session only on the runtime that made it, and `priorSessionCost`
-  / `sessionLogCost` (which read Claude's JSONL) skip Codex sessions.
+  resumes a session only on the runtime that made it. `think()` already
+  skips `priorSessionCost` (Claude's JSONL) for a thought on another
+  runtime.
 - The Codex turn id comes back from `turn/start` at once (verified). The
   adapter holds it in memory for Stop (`turn/interrupt {threadId,
   turnId}`); nothing stores it in the prototype. Storing it is phase 2
@@ -195,7 +203,7 @@ Riker agent turn.**
 - The answer, as on Claude: `JSON.parse` the final message as
   `TURN_SCHEMA` and use it as `structured`; when parsing fails, the answer
   is the plain text (`structured: null`, `text` the message), so
-  `AgentPool.run` takes the same plain-text path it takes for Claude.
+  the pool's turn takes the same plain-text path it takes for Claude.
   The rewrite's `null` for an absent `action` is turned back into a
   missing field before the cast.
 - The final answer is the last `agentMessage` item with
@@ -252,8 +260,8 @@ Mapping onto `BrainCall`:
 Interrupt (verified): the abort signal sends `turn/interrupt {threadId,
 turnId}`; the reply is `{}` and `turn/completed {status: "interrupted"}`
 follows within milliseconds, with a running `sleep 20` command cut short.
-The adapter then throws `BrainError("stopped")`, the same as Claude, so
-`AgentPool.run`'s catch path is unchanged. Whether the killed command's
+The adapter then throws `BrainStopped`, the same as Claude, so the pool
+turn's handling of it is unchanged. Whether the killed command's
 child processes are reaped is **unverified**.
 
 `turn/steer` (schema, docs) adds input to a running turn. Riker has no use
@@ -374,7 +382,18 @@ What the approval checks mean for the design (all verified on 0.172.0):
   `granular`, where the model runs sandboxed and asks only to escalate
   (**unverified** how often it asks).
 
-`riker-tools` and `gh-get` are best given to Codex as **client-side tools**:
+**`riker-tools` needs no new tool for the prototype.** An accepted
+command runs unsandboxed, so `riker-tools task …` and `riker-tools move …`
+over Bash, accepted by the general role's own rules (`agentToolRules`,
+`chatToolRules`), write Riker's database exactly as on Claude, and
+`riker-tools gh-get` reaches the network the same way. Whether Codex's
+`shell_environment_policy` passes `RIKER_TASK_ID` and the `riker-tools`
+env through to the command is **unverified**; the prototype's real check
+covers it. Client-side tools stay the better shape for later (the calling
+task known without env, no unsandboxed process), so the comparison below
+stands, now as a decision rather than a blocker.
+
+`riker-tools` and `gh-get` could also be given to Codex as **client-side tools**:
 `dynamicTools` on `thread/start` (experimental, needs `experimentalApi:
 true`), served by Riker on `item/tool/call` (verified: the model called a
 `riker_task` tool, the request carried the `threadId`, and Riker's
@@ -463,11 +482,12 @@ Scope:
 - A `codex` config section: `bin`, `model`, `effort`, `prices`,
   `usedPercentHold`.
 - The rename under **Naming** lands first, on its own.
-- A `codexRuntime(thought: Thought): Promise<ThoughtResult>` beside
-  `claudeRuntime`, process model A, on Riker's own typed app-server client
-  (**Client library**). `think()` dispatches on a new `Thought.runtime`;
-  `claudeRuntime`, `claudeArgs` and the stream parser do not change. Only
-  `AgentPool.run` for a general task sets `runtime`.
+- A `codexRuntime` (an `AgentRuntime`) beside `claudeRuntime`, process
+  model A, on Riker's own typed app-server client (**Client library**).
+  The seams' brain is `routeRuntimes(claudeRuntime, codexRuntimes())`,
+  which runs a thought on the runtime its `runtime` names; `claudeRuntime`,
+  `claudeArgs` and the stream parser do not change. Only the pool's
+  `turnNow` for a general task sets `runtime`.
 - In the adapter: strict-schema rewrite of `TURN_SCHEMA`, and the
   plain-text fallback when the answer does not parse; session id from
   `thread/start`; `turnInstructions` as `developerInstructions`, its hash on
@@ -555,43 +575,57 @@ and recovery from the protocol) and the bigger risk.
 
 ## Follow-up tasks, in order
 
-1. ~~**Rename** (**Naming**)~~: done, `9ab7062`.
+1. ~~**Rename** (**Naming**)~~: done, `e932c3e`.
 2. ~~**Prove the approval and sandbox mapping**~~: done (section 4,
    docs/proof runs 6 and 7). Left **unverified**: a declined
    `requestUserInput` (no prompt made Codex ask), how `commandActions`
    splits pipes and `&&`, and `on-request` / `granular`.
-3. ~~**`riker configure codex`**~~: done, `d3dbe4f` (new `@riker/codex`
-   package, `home.ts`; the real codex reads its config with hooks, apps,
+3. ~~**`riker configure codex`**~~: done, `ee2ed22` (new `@riker/codex`
+   package, `home.ts`, and `client.ts`, the one door to codex, a `DOORS`
+   entry, since main's lint lets only a door start a process; the real codex reads its config with hooks, apps,
    plugins and memories off, and `--strict-config` passes). Not done:
    whether `auth.json` could be shared; the owner signs in once instead.
-4. ~~**Typed app-server client**~~: done, `71da083`. The protocol is a
+4. ~~**Typed app-server client**~~: done, `7bdfec0`. The protocol is a
    hand-typed subset checked by a contract test (above), and the fake
    app-server is in memory in `packages/codex/test/support/`, not in
    `@riker/fixtures`: `@riker/codex`'s own tests cannot import a package
    above it. Its scripts follow the probe's recorded traffic.
-5. ~~**`codexRuntime` adapter**~~: done (`packages/codex/src/runtime.ts`):
-   `Thought.runtime` and `registerRuntime` in core, the strict-schema
+5. ~~**`codexRuntime` adapter**~~: done, `736c280`
+   (`packages/codex/src/runtime.ts`): `Thought.runtime` and
+   `routeRuntimes` in core, core's tagged brain errors, Codex's own turn
+   durations (the runtime reads no clock), the strict-schema
    rewrite and plain-text fallback, the work turn and answer turn, items to
    steps, interrupt, approvals from the allow rules, `APPROVALS_NOTE`,
    per-call usage. Moved to follow-up 8, with the wiring:
    `sessions.runtime` and the instructions hash on the session.
-6. **Dynamic tools for `riker-tools` lookups, `AGENT_MOVES` and `gh-get`**,
-   run in Riker's process, from one tool registry an MCP server could
-   serve later.
+Re-evaluated on the Effect architecture (the branch is on `f78bfb2`); the
+order changed because `riker-tools` works over Bash already (section 4):
+
+6. **Runtime per task, wired** (next): `tasks.runtime` and
+   `runtimeFor(task, config)` over `runtime.general`, the `runtime` move;
+   `sessions.runtime`, `sessions.runtime_id` and the instructions hash;
+   `routeRuntimes(claudeRuntime, codexRuntimes())` as the brain in
+   `liveSeams` at the TUI's and riker-tools' entry points (`index.tsx`,
+   `cli/src/tools.ts`; the fixture day and the sim keep claude's); the
+   pool's `turnNow` passes `runtime` and `resume: runtime_id`, refuses
+   Codex for a task whose grants need connectors or plugins, and runs it
+   at no lower than the model's default effort. Then the real check on
+   one general task on Riker's own Codex home, including `RIKER_TASK_ID`
+   reaching a `riker-tools` move; measure the prompt cache's lifetime there
+   and file it in Knowledge.
 7. **Codex spend**: tokens per turn, estimated USD from `codex.prices`,
    the `usedPercent` hold, the Cost tab split.
-8. **Runtime per task**: `tasks.runtime`, `runtimeFor(task, config)` over
-   `runtime.general`, the `runtime` move, `sessions.runtime` and the
-   instructions hash; `registerCodex()` at the entry point; wire it into
-   `AgentPool.run`, refuse tasks
-   whose grants need connectors or plugins, and run the real check on one
-   general task. Measure the prompt cache's lifetime there and file it in
-   Knowledge.
-9. **Process model B**: a Riker-owned app-server, `turns.runtime_turn_id`,
-   and `recoverAtBoot`'s `survives` for Codex sessions, so a turn outlives
-   a Riker restart.
+8. **Process model B as a layer**: a Riker-owned app-server is a scoped
+   resource, so it fits Effect directly: acquired in a layer with its
+   finalizer, restarted on a `Schedule`, its turns tracked work the
+   engine's `idle()` waits for. The brain is a core service built before
+   plugins, so the runtime reaches the shared server through what the
+   entry point builds with it, or core lets a plugin hand in a runtime;
+   decide which then. With it, `turns.runtime_turn_id` and
+   `recoverAtBoot`'s `survives` for Codex sessions, so a turn outlives a
+   Riker restart.
+9. **Decide dynamic tools or a Riker MCP server** (section 4), with Codex
+   coding agents and opencode in view; no longer on the prototype's path.
 10. **Decide Home on Codex** from the prototype's token figures.
-11. **Decide dynamic tools or a Riker MCP server** (section 4), with Codex
-    coding agents and opencode in view.
-12. **Investigate Codex coding agents** (hooks in tmux vs. `codex --remote`
+11. **Investigate Codex coding agents** (hooks in tmux vs. `codex --remote`
     on a Riker-owned server).

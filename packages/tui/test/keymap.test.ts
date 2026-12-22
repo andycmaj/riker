@@ -324,10 +324,16 @@ test("a project's Canvas footer lists only the prefixes that act on it", () => {
     inProject: true,
   };
   const keys = shown(["canvas", "app"], project);
-  // A task's tabs and o,o's link picker find nothing on a project.
+  // A task's tabs find nothing on a project, and o,o nothing on one with
+  // no links.
   for (const k of ["g,b", "g,n", "g,u", "o,o"]) {
     expect(keys.has(k)).toBe(false);
   }
+  const linked = shown(["canvas", "app"], {
+    ...project,
+    linkTitles: ["Runbook"],
+  });
+  expect(linked.get("o,o")).toBe(Commands.OPEN_URL);
   const f = footer(["canvas", "app"], project);
   expect(f.get("p")).toBe("project");
   expect(f.get("xa")).toBe("archive");

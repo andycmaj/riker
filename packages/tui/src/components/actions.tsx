@@ -1487,8 +1487,8 @@ export function useActions(dialogs: Dialogs) {
     }
   }
 
-  // o: the link, or a pick of the thread, the links attached to the task,
-  // and what the agent made.
+  // o: the link, or a pick of the thread, the links attached to the task or
+  // project, and what the agent made.
   function openLink(item: RailItem) {
     // A PR or thread nested under the task: that one.
     const nested =
@@ -1502,14 +1502,12 @@ export function useActions(dialogs: Dialogs) {
       return;
     }
     const url = item.type === "task" ? item.task.url : null;
-    // Its nested PRs and threads first, then what else it links: each
-    // address once.
+    // Its nested PRs and threads first, then what else it links (the same
+    // links as l and a digit): each address once.
     const nestedRows =
       item.type === "task" ? nestedLinks(riker.items(), item.task.id) : [];
     const seen = new Set(nestedRows.map((n) => n.url));
-    const links = (
-      item.type === "task" ? riker.taskLinks(item.task.id) : []
-    ).filter((l) => !seen.has(l.url));
+    const links = rowLinks(item, riker).filter((l) => !seen.has(l.url));
     const short = (u: string) => u.replace(/^https?:\/\//, "").slice(0, 30);
     const choices = [
       ...nestedRows.map((n) => ({

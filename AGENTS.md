@@ -85,8 +85,13 @@ other way (a new package gets a line in its `ALLOWED`).
 - **`@riker/codex`**: Codex as a second runtime. Riker's own Codex home
   (`home.ts`: a `CODEX_HOME` under `RIKER_HOME` with hooks, apps, plugins
   and memories off, so the owner's `~/.codex` never reaches a headless
-  turn; `riker configure codex` writes it and signs it in once through
-  `client.ts`, the one door to codex, which starts every codex process).
+  turn; `riker configure codex` writes it and signs it in once). `client.ts`
+  is the one door to codex, which starts every codex process: the sign-in,
+  and `codex app-server` (JSONL over a `Transport`, requests paired with
+  responses, the server's own requests through one handler). The protocol
+  Riker speaks is typed by hand (`protocol.ts`), and its `CONTRACT`
+  `test/contract.test.ts` checks against the installed codex's schema.
+  Tests script `test/support/fake-server.ts`, an app-server in memory.
   Riker never installs Codex (docs/codex-app-server-plan.md).
 - **`@riker/fixtures`**: the demo day, the offline GitHub sim and a fake
   claude.

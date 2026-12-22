@@ -408,8 +408,9 @@ the tool result. The alternative, adding `RIKER_HOME` to `writableRoots`,
 gives the model write access to Riker's whole home and is not acceptable.
 Dynamic tools persist in the thread and come back on resume (docs).
 
-**Open: dynamic tools or a Riker MCP server.** Both keep the database
-out of the sandbox; they differ in reach.
+**Decided: Riker's tools reach agents as MCP, hosted by a Riker server;
+dynamic tools until then.** Both transports keep the database out of the
+agent's process; they differ in reach.
 
 | | Dynamic tools | Riker MCP server |
 | --- | --- | --- |
@@ -419,13 +420,48 @@ out of the sandbox; they differ in reach.
 | Stability | experimental (`experimentalApi`) | MCP is a stable, shared protocol |
 | Fit with today | new path beside `riker-tools` on Bash | could replace `riker-tools` on Bash for every agent, Claude's too |
 
-The prototype keeps dynamic tools: least setup, and the calling task comes
-for free. Riker means to run coding agents on Codex and to add other
-runtimes (opencode), and every one of those can reach an MCP server while
-only app-server has dynamic tools; so a Riker MCP server may well be the
-long-term answer. Put the tools behind one Riker-side registry (name,
-schema, handler taking the calling task) so either transport serves the
-same handlers, and decide after the prototype.
+Why MCP for the long term:
+
+- One surface for every runtime: Claude Code, Codex and opencode all speak
+  MCP, where today each needs its own path (Bash allow rules on Claude,
+  dynamic tools on Codex).
+- No shell between the agent and Riker. The Bash path is where the
+  friction has been: prefix rules (`Bash(riker-tools move note:*)`),
+  shell quoting, `--file` for long text and Markdown headings that cannot
+  ride a command line, and now Codex's seatbelt keeping SQLite closed.
+  Typed arguments end all of it.
+- Riker decides who is asking: the server knows the calling session, so
+  `AGENT_MOVES` and own-task checks run there, not by matching command
+  strings or trusting an env var.
+- It is what a Riker server hosts (the headless engine, `riker serve`,
+  decided in RIKER-0483): MCP over local HTTP, a per-session token naming
+  the caller, so no agent process opens SQLite.
+
+What it costs, and how to keep that down:
+
+- Context: every MCP tool's schema rides every request, and a resumed
+  session whose tool list changes misses the prompt cache (Knowledge #26;
+  hiding unused connector tools took Home from 166k to 34k tokens).
+  `riker-tools` over Bash costs only prompt text. So a few coarse tools,
+  not one per verb: `riker_lookup`, `riker_move {verb, args}`,
+  `riker_note`, `riker_done`. Whether headless Claude and Codex defer an
+  MCP tool's schema until it is used is **unverified**.
+- Hooks stay commands: Claude Code hooks run a shell command, so
+  `riker-tools hook` stays, and so does the CLI for the owner and scripts.
+- Without a server, a stdio MCP server per agent would still open SQLite
+  itself (and whether Codex sandboxes an MCP server it starts is
+  **unverified**), which only moves the problem.
+
+So, in order:
+
+1. Now, for the Codex prototype: dynamic tools served by the engine, which
+   already holds the Codex client. Build them as one registry (name,
+   schema, a handler that takes the calling task).
+2. With `riker serve`: the server exposes that registry as MCP over local
+   HTTP, and `riker-tools` becomes a thin client of the same server.
+3. Before moving Claude's agents off Bash: measure the schema tokens and
+   cache misses on a real Home turn and a general turn, and move only if
+   the coarse set costs about what the Bash rules do.
 
 `item/tool/requestUserInput` and `mcpServer/elicitation/request` must be
 answered at once (decline / cancel): a headless turn has nobody to ask. The
@@ -651,8 +687,11 @@ Bash on Codex (section 4):
    decide which then. With it, `turns.runtime_turn_id` and
    `recoverAtBoot`'s `survives` for Codex sessions, so a turn outlives a
    Riker restart.
-10. **Decide dynamic tools or a Riker MCP server for the long term**
-    (section 4), with Codex coding agents and opencode in view.
+10. **Riker's tools as MCP on the Riker server** (section 4, decided):
+    once RIKER-0483's headless engine exists, serve the registry as MCP
+    over local HTTP with a per-session token, make `riker-tools` its
+    client, and measure the schema cost before moving Claude's agents
+    off Bash.
 11. **Decide Home on Codex** from the prototype's token figures.
 12. **Investigate Codex coding agents** (hooks in tmux vs. `codex --remote`
     on a Riker-owned server).

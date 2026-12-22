@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import {
   chmodSync,
+  existsSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -962,6 +963,9 @@ describe.skipIf(!hasTmux)("long text", () => {
       `stty raw -echo; head -c 60001 > ${out}`,
     );
     const windowId = tmux(s, "display", "-p", "-t", "proj:", "#{window_id}");
+    // The shell makes the file once stty is done: a line sent before then is
+    // cut.
+    await until(() => existsSync(out));
     const text = "b".repeat(60000);
     await new TmuxMux(s).sendLine(windowId, text);
     await until(() => {

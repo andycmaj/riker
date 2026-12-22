@@ -554,6 +554,7 @@ export function Canvas(props: {
                     <PlanTab
                       projectId={shown().id}
                       reading={shown().reading}
+                      width={width()}
                       scrollRef={(r) => (scrollRef = r)}
                       onOpen={(taskId) => riker.select(`t${taskId}`)}
                     />

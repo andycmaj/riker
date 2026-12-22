@@ -7,8 +7,10 @@
 // step under the cursor, p,z every step; a done step starts folded. A
 // step marked riker:hold says `hold`: it waits for the owner's start. With
 // auto-start on, a line over the plan says what goes next or where it
-// waits, and a step whose turn it is but cannot go says why. A bucket has
-// no plan, so no tabs.
+// waits, and a step whose turn it is but cannot go says why. A bar over it
+// all fills with the steps done, counted as the project row counts them
+// (the reading's `done`); it gives up width before the count does. A
+// bucket has no plan, so no tabs.
 //
 // The tab, the cursor and what is unfolded are kept per project for the
 // session; a project not yet switched opens on its chat.
@@ -246,9 +248,68 @@ export function ProjectTabBar(props: { projectId: number; counts: string }) {
   );
 }
 
+// Past this the bar reads no better, and short of the least it is noise.
+const BAR_MAX = 40;
+const BAR_MIN = 4;
+
+// The bar's cells and the count beside it, in `width` columns. A plan with
+// no steps has neither; a narrow one keeps the count and drops the bar.
+// Some but not all done never draws empty or full.
+export function planProgress(
+  done: number,
+  total: number,
+  width: number,
+): { filled: string; empty: string; count: string } | null {
+  if (total <= 0) {
+    return null;
+  }
+  const count = `${done}/${total} steps done`;
+  const cells = Math.min(BAR_MAX, width - count.length - 1);
+  if (cells < BAR_MIN) {
+    return { filled: "", empty: "", count };
+  }
+  const lit =
+    done <= 0
+      ? 0
+      : done >= total
+        ? cells
+        : Math.min(cells - 1, Math.max(1, Math.round((done / total) * cells)));
+  return {
+    filled: "█".repeat(lit),
+    empty: "░".repeat(cells - lit),
+    count,
+  };
+}
+
+function PlanProgress(props: { reading: PlanReading; width: number }) {
+  const theme = useTheme();
+  const bar = () =>
+    planProgress(
+      props.reading.done,
+      props.reading.work.length,
+      props.width - 4,
+    );
+  return (
+    <Show when={bar()}>
+      {(b: () => NonNullable<ReturnType<typeof planProgress>>) => (
+        <box paddingLeft={2} paddingRight={2} paddingTop={1} flexShrink={0}>
+          <text>
+            <span style={{ fg: theme.success }}>{b().filled}</span>
+            <span style={{ fg: theme.textMuted }}>{b().empty}</span>
+            <span style={{ fg: theme.text }}>
+              {b().filled || b().empty ? ` ${b().count}` : b().count}
+            </span>
+          </text>
+        </box>
+      )}
+    </Show>
+  );
+}
+
 export function PlanTab(props: {
   projectId: number;
   reading: PlanReading;
+  width: number;
   scrollRef: (r: ScrollBoxRenderable) => void;
   onOpen: (taskId: number) => void;
 }) {
@@ -294,86 +355,92 @@ export function PlanTab(props: {
   const autoLine = () => auto.latest?.line ?? null;
 
   return (
-    <scrollbox
-      ref={(r: ScrollBoxRenderable) => {
-        scroll = r;
-        props.scrollRef(r);
-      }}
-      flexGrow={1}
-      flexBasis={0}
-      paddingLeft={2}
-      paddingRight={2}
-      paddingTop={1}
-    >
-      <Show when={autoLine()}>
-        {(line: () => string) => (
-          <text fg={theme.accent} wrapMode="word" marginBottom={1}>
-            {line()}
-          </text>
-        )}
-      </Show>
-      <For each={lines()}>
-        {(l) => (
-          <PlanLineView
-            line={l.line}
-            why={auto.latest?.why.get(l.line.line) ?? ""}
-            open={
-              l.line.kind === "step" && stepOpen(props.projectId, l.line.work)
-            }
-            id={stepId(props.projectId, l.step)}
-            cursor={l.step >= 0 && l.step === cursor()}
-            focused={isPaneFocused("canvas")}
-            chips={(w) => chips(w, theme)}
-            onPress={() => {
-              if (l.step < 0) {
-                return;
+    <box flexDirection="column" flexGrow={1} flexBasis={0}>
+      <PlanProgress reading={props.reading} width={props.width} />
+      <scrollbox
+        ref={(r: ScrollBoxRenderable) => {
+          scroll = r;
+          props.scrollRef(r);
+        }}
+        flexGrow={1}
+        flexBasis={0}
+        paddingLeft={2}
+        paddingRight={2}
+        paddingTop={1}
+      >
+        <Show when={autoLine()}>
+          {(line: () => string) => (
+            <text fg={theme.accent} wrapMode="word" marginBottom={1}>
+              {line()}
+            </text>
+          )}
+        </Show>
+        <For each={lines()}>
+          {(l) => (
+            <PlanLineView
+              line={l.line}
+              why={auto.latest?.why.get(l.line.line) ?? ""}
+              open={
+                l.line.kind === "step" && stepOpen(props.projectId, l.line.work)
               }
-              if (l.step === cursor()) {
-                const t = stepTask(props.reading, props.projectId);
-                if (t) {
-                  props.onOpen(t.id);
+              id={stepId(props.projectId, l.step)}
+              cursor={l.step >= 0 && l.step === cursor()}
+              focused={isPaneFocused("canvas")}
+              chips={(w) => chips(w, theme)}
+              onPress={() => {
+                if (l.step < 0) {
+                  return;
                 }
-                return;
-              }
-              setPlanCursor(props.projectId, l.step);
-            }}
+                if (l.step === cursor()) {
+                  const t = stepTask(props.reading, props.projectId);
+                  if (t) {
+                    props.onOpen(t.id);
+                  }
+                  return;
+                }
+                setPlanCursor(props.projectId, l.step);
+              }}
+            />
+          )}
+        </For>
+        <Show when={unplanned().length > 0}>
+          <box flexDirection="column" marginTop={1}>
+            <text fg={theme.warning}>Open tasks no step links</text>
+            <For each={unplanned()}>
+              {(t) => (
+                <text
+                  fg={theme.textMuted}
+                  wrapMode="word"
+                  onMouseDown={onPress(() => props.onOpen(t.id))}
+                >{`  ${taskRef(t.id)} ${t.title}`}</text>
+              )}
+            </For>
+          </box>
+        </Show>
+        <box paddingLeft={1} marginTop={1}>
+          <KeyHints
+            hints={[
+              ["enter", "select the step's task"],
+              [key(Commands.CANVAS_UNFOLD), "fold / unfold the step"],
+              [key(Commands.PLAN_FOLD_ALL), "fold / unfold all"],
+              [key(Commands.PLAN_EDIT), "edit the plan"],
+              [key(Commands.AUTO_START), "auto-start on/off"],
+              [key(Commands.PROJECT_TALK), "chat"],
+            ]}
           />
-        )}
-      </For>
-      <Show when={unplanned().length > 0}>
-        <box flexDirection="column" marginTop={1}>
-          <text fg={theme.warning}>Open tasks no step links</text>
-          <For each={unplanned()}>
-            {(t) => (
-              <text
-                fg={theme.textMuted}
-                wrapMode="word"
-                onMouseDown={onPress(() => props.onOpen(t.id))}
-              >{`  ${taskRef(t.id)} ${t.title}`}</text>
-            )}
-          </For>
         </box>
-      </Show>
-      <box paddingLeft={1} marginTop={1}>
-        <KeyHints
-          hints={[
-            ["enter", "select the step's task"],
-            [key(Commands.CANVAS_UNFOLD), "fold / unfold the step"],
-            [key(Commands.PLAN_FOLD_ALL), "fold / unfold all"],
-            [key(Commands.PLAN_EDIT), "edit the plan"],
-            [key(Commands.AUTO_START), "auto-start on/off"],
-            [key(Commands.PROJECT_TALK), "chat"],
-          ]}
-        />
-      </box>
-      <Show when={riker.project(props.projectId)}>
-        {(p: () => ProjectRow) => (
-          <text fg={theme.textMuted} marginTop={1}>
-            {planFile(riker.store, p()).replace(process.env.HOME ?? "\0", "~")}
-          </text>
-        )}
-      </Show>
-    </scrollbox>
+        <Show when={riker.project(props.projectId)}>
+          {(p: () => ProjectRow) => (
+            <text fg={theme.textMuted} marginTop={1}>
+              {planFile(riker.store, p()).replace(
+                process.env.HOME ?? "\0",
+                "~",
+              )}
+            </text>
+          )}
+        </Show>
+      </scrollbox>
+    </box>
   );
 }
 

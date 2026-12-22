@@ -11,5 +11,8 @@
   },
   "dependencies": {
     "@riker/core": "workspace:*"
+  },
+  "devDependencies": {
+    "effect": "4.2.1"
   }
 }

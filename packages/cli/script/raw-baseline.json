@@ -110,7 +110,7 @@
     "no-raw-timer": 1
   },
   "packages/core/src/perf.ts": {
-    "no-raw-clock": 17,
+    "no-raw-clock": 15,
     "no-raw-timer": 3
   },
   "packages/core/src/plan.ts": {

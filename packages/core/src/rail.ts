@@ -377,9 +377,6 @@ export function rowFor(items: RailItem[], key: string | null): RailItem | null {
   );
 }
 
-// Each row once: a task's copies left out.
-export const isCopy = (item: RailItem) => item.type === "task" && item.copy;
-
 export interface RailSection {
   section: Section;
   // Said instead of the section's own title (a repo in the PR lens).

@@ -262,9 +262,6 @@ export type ReadModel = { [K in ReadName]: Reads[K][1] };
 // run per row (an N+1) names itself. Counted only while perf is on.
 let runs = 0;
 const runsByName = new Map<string, number>();
-export function readsRun(): number {
-  return runs;
-}
 
 // Starts a tally of the reads run from now; call the result to get how many
 // ran and the most-run few, as "name×n" (latestActionTurns×111).

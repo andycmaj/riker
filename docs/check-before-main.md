@@ -9,7 +9,7 @@ explains how the parts work together.
 
 | Part | Where it is | What it does |
 |---|---|---|
-| The check | `bun run check` (`packages/cli/script/check.ts`) | Runs `bun run typecheck`, `bun run lint` and `bun test`. |
+| The check | `bun run check` (`packages/cli/script/check.ts`) | Runs `bun run typecheck`, `bun run lint`, `bun run deadcode` and `bun test`. |
 | The pass record | `<git common dir>/riker-check/<tree hash>` | Records that one exact set of files passed. |
 | The git hooks | `.githooks/pre-commit`, `.githooks/pre-push` | Run the check before a commit and before a push. |
 | The hook install | the `prepare` script in `package.json` | On `bun install`, points git at `.githooks`. |
@@ -40,14 +40,16 @@ sequenceDiagram
 
 ## 1. The local check
 
-`bun run check` runs three steps in order and stops at the first one that
+`bun run check` runs four steps in order and stops at the first one that
 fails:
 
 1. `bun run typecheck`, which is `tsc --noEmit`.
 2. `bun run lint`, which is oxlint, then `oxfmt --check`.
-3. `bun test`, about three and a half minutes.
+3. `bun run deadcode`, which is fallow. It fails only on dead code that is
+   not in its baseline ([codebase-health.md](codebase-health.md)).
+4. `bun test`, about three and a half minutes.
 
-`bun run check --fast` runs only the first two steps, in about four
+`bun run check --fast` runs only the first three steps, in about five
 seconds.
 
 The check removes git's repository variables (`GIT_DIR`, `GIT_INDEX_FILE`
@@ -81,8 +83,8 @@ worktree uses the hooks. git resolves the relative path against each
 worktree's root. The script does nothing under CI, outside a git checkout,
 or when `core.hooksPath` already names another folder.
 
-`pre-commit` runs `bun run check --fast`. A type error or a lint error
-stops the commit.
+`pre-commit` runs `bun run check --fast`. A type error, a lint error or
+new dead code stops the commit.
 
 `pre-push` reads the branches that git is about to push. For each one,
 it does one of three things:

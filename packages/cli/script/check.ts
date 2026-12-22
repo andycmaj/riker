@@ -1,11 +1,11 @@
 #!/usr/bin/env bun
 // The one check a change passes before it reaches main: type check, lint,
-// then the tests. There is no CI, so git hooks run it (.githooks, which
-// `bun install`'s prepare points git at), and a pass is posted to GitHub as
-// the `riker/check` commit status, which main's ruleset requires before a PR
-// merges (.github/rulesets/main.json).
+// dead code (fallow, new findings only), then the tests. There is no CI, so
+// git hooks run it (.githooks, which `bun install`'s prepare points git at),
+// and a pass is posted to GitHub as the `riker/check` commit status, which
+// main's ruleset requires before a PR merges (.github/rulesets/main.json).
 //
-//   check [--fast]  run it (--fast: type check and lint, the pre-commit hook)
+//   check [--fast]  run it (--fast: all but the tests, the pre-commit hook)
 //   check --sign    post riker/check on HEAD, running the check first unless
 //                   HEAD's tree already passed
 //   push [args]     the check, `git push args`, then the sign
@@ -23,11 +23,19 @@ import { join } from "node:path";
 export const STATUS_CONTEXT = "riker/check";
 export const HOOKS_PATH = ".githooks";
 
-type Step = { name: string; cmd: string[] };
+// A hint is said when the step fails: what to do about it.
+type Step = { name: string; cmd: string[]; hint?: string };
 
 export const FAST_STEPS: Step[] = [
   { name: "typecheck", cmd: ["bun", "run", "typecheck"] },
   { name: "lint", cmd: ["bun", "run", "lint"] },
+  {
+    name: "dead code",
+    cmd: ["bun", "run", "deadcode"],
+    hint:
+      "delete what nothing uses, or see docs/codebase-health.md for a " +
+      "false positive; never re-save the baseline to get past it",
+  },
 ];
 export const FULL_STEPS: Step[] = [
   ...FAST_STEPS,
@@ -126,6 +134,9 @@ export async function runSteps(
       stdio: ["ignore", "inherit", "inherit"],
     });
     if ((await proc.exited) !== 0) {
+      if (step.hint) {
+        console.error(`check: ${step.name}: ${step.hint}`);
+      }
       return step.name;
     }
   }

@@ -94,8 +94,6 @@ import {
   type TurnRow,
 } from "./types";
 
-export { transcript };
-
 // ── the general agent's turn ─────────────────────────────────────────────
 
 export const TURN_SCHEMA = {

@@ -130,10 +130,6 @@ export function docPath(name: string): string {
   return join(paths.docs(), name);
 }
 
-export function docExists(name: DocName): boolean {
-  return existsSync(docPath(name));
-}
-
 export function ensureDocs(): void {
   ensureHome();
   for (const name of Object.values(DocName)) {

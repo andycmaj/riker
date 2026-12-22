@@ -64,7 +64,7 @@ export class GhEmpty extends Data.TaggedError("GhEmpty")<{
 
 export type GhError = GhThrottled | GhFailed | GhEmpty;
 
-export { GhThrottled, throttledWords } from "./gate";
+export { GhThrottled } from "./gate";
 
 // What an agent may GET: a REST path, never GraphQL (a query can mutate)
 // and never anything gh would read as a flag. Null when it is fine, else

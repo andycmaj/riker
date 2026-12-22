@@ -12,6 +12,7 @@ import { TmuxMux } from "@riker/core/mux";
 import { Drafts } from "@riker/core/outbound";
 import { pluginsNow } from "@riker/core/plugins";
 import { liveSeams } from "@riker/core/seams";
+import { claudeRuntime } from "@riker/harness-claude";
 import { githubPlugin } from "@riker/github";
 import { slackPlugin } from "@riker/slack";
 import { makeStore } from "@riker/core/store";
@@ -77,7 +78,7 @@ for await (const line of rl) {
     const plugins = pluginsNow([githubPlugin(), slackPlugin()], {
       config: fixedConfig(),
       store,
-      seams: liveSeams({ mux: new TmuxMux() }),
+      seams: liveSeams({ mux: new TmuxMux(), brain: claudeRuntime }),
     });
     console.log(
       handleDone(

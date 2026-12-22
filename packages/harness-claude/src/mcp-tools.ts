@@ -12,7 +12,7 @@
 // connectors denies every known one its allow list does not name. A connector
 // added on claude.ai shows in full once, then is known.
 
-import type { Store } from "./store";
+import type { Store } from "@riker/core/store";
 
 const KEY = "mcp.tools";
 

@@ -49,6 +49,7 @@
       "dependencies": {
         "@riker/core": "workspace:*",
         "@riker/github": "workspace:*",
+        "@riker/harness-claude": "workspace:*",
         "@riker/slack": "workspace:*",
         "@riker/triage": "workspace:*",
         "citty": "^0.2.2",
@@ -62,11 +63,26 @@
         "effect": "4.2.1",
       },
     },
+    "packages/harness-claude": {
+      "name": "@riker/harness-claude",
+      "version": "0.0.1",
+      "dependencies": {
+        "@riker/core": "workspace:*",
+      },
+    },
+    "packages/harness-codex": {
+      "name": "@riker/harness-codex",
+      "version": "0.0.1",
+      "dependencies": {
+        "@riker/core": "workspace:*",
+      },
+    },
     "packages/slack": {
       "name": "@riker/slack",
       "version": "0.0.1",
       "dependencies": {
         "@riker/core": "workspace:*",
+        "@riker/harness-claude": "workspace:*",
         "effect": "4.2.1",
       },
     },
@@ -88,6 +104,8 @@
         "@riker/core": "workspace:*",
         "@riker/fixtures": "workspace:*",
         "@riker/github": "workspace:*",
+        "@riker/harness-claude": "workspace:*",
+        "@riker/harness-codex": "workspace:*",
         "@riker/slack": "workspace:*",
         "@riker/triage": "workspace:*",
         "citty": "^0.2.2",
@@ -318,6 +336,10 @@
     "@riker/fixtures": ["@riker/fixtures@workspace:packages/fixtures"],
 
     "@riker/github": ["@riker/github@workspace:packages/github"],
+
+    "@riker/harness-claude": ["@riker/harness-claude@workspace:packages/harness-claude"],
+
+    "@riker/harness-codex": ["@riker/harness-codex@workspace:packages/harness-codex"],
 
     "@riker/slack": ["@riker/slack@workspace:packages/slack"],
 

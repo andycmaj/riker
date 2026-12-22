@@ -6,7 +6,7 @@ import { envVar } from "@riker/core/brand";
 import { App } from "./app";
 import { CrashGuard } from "./components/crash-guard";
 import { parseCLI } from "./cli";
-import { rikerPlugins } from "./plugins";
+import { rikerBrain, rikerPlugins } from "./plugins";
 import { fileConfig } from "@riker/core/config";
 import {
   Engine as EngineService,
@@ -70,7 +70,7 @@ if (cli.sim) {
   // a scratch one of its own.
   setup = {
     config,
-    seams: liveSeams({ mux: tmux }),
+    seams: liveSeams({ mux: tmux, brain: rikerBrain() }),
     store: makeStore(openDb()),
     plugins: rikerPlugins(),
   };

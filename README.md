@@ -215,6 +215,7 @@ The configuration file is `~/.riker/config.json`. Every key is optional. The
   "maxActiveAgents": 4,
   "spend": { "capEnabled": true, "dailyUsd": 25 },
   "chat": { "idleMinutes": 55, "homeMaxTokens": 60000 },
+  "runtime": { "general": "claude", "models": { "codex": "" } },
   "inbox": { "expireDays": 14 },
   "worktreeCommand": "wt -C {repo_path} switch {create} {branch} --no-cd --format json -y",
   "autostart": true,
@@ -286,6 +287,16 @@ hour. If a session last answered more than `idleMinutes` ago, the next turn
 starts a new session that reads the conversation back. That costs less than
 writing the whole old session to the cache again. Home also starts over after
 its context passes `homeMaxTokens`. `0` turns either limit off.
+
+`runtime` picks what a general task's chat turns run on. `general` is the
+default for every general task: `claude`, or `codex` once you have run
+`riker configure codex` (Riker's own Codex home, signed in once). One task
+can differ: `move runtime RIKER-0012 --to codex`, and `--to default` puts it
+back. `models` names the model per runtime, since `brain.agentModel` is a
+claude model; empty lets that runtime pick its own. A task stays on claude
+when the general role is granted a connector or a plugin, which only claude
+loads, and its turn says so. Home, project managers and coding agents always
+run on claude.
 
 `inbox.expireDays` is how long a message or Advisor idea stays in the Inbox.
 Riker counts from its arrival, whatever it led to. After that, Riker archives

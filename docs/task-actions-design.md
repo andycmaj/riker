@@ -12,7 +12,7 @@ Status: approved by the owner (2026-11-20), and built (Build order, steps 1-8). 
   + `run(desk, task, args, by)`. Triage is a rule chain (`TRIAGE_RULES`) that
   returns effects. Both are the registry shape to copy.
 - Ways Riker already runs work for a task, which actions reuse:
-  - headless `claude -p` (`brain.think`, `BrainCall`): prompt, system, model,
+  - headless `claude -p` (`brain.think`, `Thought`): prompt, system, model,
     tools, allow, `pluginDirs`, `resume`;
   - telling the task's own agent (`driver.deliver`, `projects.tell`);
   - a program on the table (`useDocReview` runs revdiff with `terminals.open`)
@@ -83,7 +83,7 @@ One runner per `via`, behind `desk.runAction(taskId, name, by)`, the way
   general role's allow list plus `capability`, cwd = the worktree or
   `paths.work(id)`. The prompt is `/<skill> <args>`.
 - **fork**: as headless, plus `resume: <the agent's session>` and a new
-  `BrainCall.fork` that adds `--fork-session`. The run sees everything the
+  `Thought.fork` that adds `--fork-session`. The run sees everything the
   agent saw and cannot disturb it. To check while building: a coding session
   ran with the user's settings in the worktree, so the fork must run in the
   same cwd for claude to find the transcript. With no session, it falls back
@@ -205,7 +205,7 @@ Done (steps 1-3):
   `actions`), `whyNot`/`actionsFor`, the arg template, Riker's plugin under
   `RIKER_HOME/plugin`, skill resolution (Riker's plugin, or the plugin the
   action's `capability` grants).
-- `core/run-action.ts`: the headless and fork runners (`BrainCall.fork` adds
+- `core/run-action.ts`: the headless and fork runners (`Thought.fork` adds
   `--fork-session --no-session-persistence`); `desk.runAction`; the `agent`
   via says the invocation to the agent.
 - An action's answer is its own turn role, `TurnRole.action`, so nothing

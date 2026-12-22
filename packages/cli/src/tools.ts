@@ -43,7 +43,7 @@ import {
 import { fixedConfig, loadConfig } from "@riker/core/config";
 import { Drafts } from "@riker/core/outbound";
 import { pluginsNow } from "@riker/core/plugins";
-import { rikerPlugins } from "@riker/tui/plugins";
+import { rikerBrain, rikerPlugins } from "@riker/tui/plugins";
 import { errorMessage, logger } from "@riker/core/log";
 import { GithubClient, whyNotGettable } from "@riker/github/client";
 import {
@@ -120,6 +120,7 @@ let made: Seams | null = null;
 function seams(): Seams {
   made ??= liveSeams({
     mux: timedMux(new TmuxMux(socketFromEnv() ?? loadConfig().tmuxSocket)),
+    brain: rikerBrain(),
   });
   return made;
 }

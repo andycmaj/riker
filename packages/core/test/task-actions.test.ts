@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { claudeArgs, type BrainCall, type BrainResult } from "../src/brain";
+import type { Thought, ThoughtResult } from "../src/brain";
 import { SHELL_HOWTO } from "../src/capabilities";
 import { DEFAULT_CONFIG, mergeConfig } from "../src/config";
 import { Engine } from "../src/engine";
@@ -52,14 +52,14 @@ let store: Store;
 
 let engine: Engine;
 let mux: FakeMux;
-let calls: BrainCall[];
-let answer: (call: BrainCall) => Partial<BrainResult>;
+let calls: Thought[];
+let answer: (call: Thought) => Partial<ThoughtResult>;
 
 beforeEach(() => {
   store = freshHome({ autostart: false });
   calls = [];
   answer = () => ({ text: "**Goal**: fix it.\n**Done**: fixed." });
-  useBrain(async (call): Promise<BrainResult> => {
+  useBrain(async (call): Promise<ThoughtResult> => {
     calls.push(call);
     return {
       text: "",
@@ -321,7 +321,6 @@ describe("running one", () => {
     expect(call.resume).toBe("sess-1");
     expect(call.fork).toBe(true);
     expect(call.cwd).toBe(cwd);
-    expect(claudeArgs(call)).toContain("--fork-session");
   });
 
   test("a failure is kept on its turn", async () => {

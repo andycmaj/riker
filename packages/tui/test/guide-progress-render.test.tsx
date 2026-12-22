@@ -10,7 +10,7 @@ import {
   bigAnswer,
   bigRepo,
 } from "@riker/code-review-plannotator/test/support/repo";
-import type { Brain, BrainResult } from "@riker/core/brain";
+import type { AgentRuntime, ThoughtResult } from "@riker/core/brain";
 import type { Store } from "@riker/core/store";
 
 let store: Store;
@@ -37,7 +37,7 @@ test("a guide in batches shows its stage on the rail and the Canvas", async () =
   const waiting: (() => void)[] = [];
   const held = () => new Promise<void>((r) => waiting.push(r));
   const letGo = () => waiting.splice(0).forEach((r) => r());
-  const brain: Brain = async (call): Promise<BrainResult> => {
+  const brain: AgentRuntime = async (call): Promise<ThoughtResult> => {
     // The issue the task came from is read before the batches, unheld.
     if (call.system?.includes("You read the tickets")) {
       return {

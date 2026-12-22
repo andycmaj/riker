@@ -14,7 +14,7 @@ import type { Engine } from "@riker/core/engine";
 import { type Store, taskRef } from "@riker/core/store";
 import { fireDue, routeTimer, TimerFilter, timerRef } from "@riker/core/timers";
 import { Kind, TaskStatus, TimerKind, TimerState } from "@riker/core/types";
-import type { Brain, BrainCall } from "@riker/core/brain";
+import type { AgentRuntime, Thought } from "@riker/core/brain";
 import { localStamp, sayWhen } from "@riker/core/timer-words";
 import { setBoardTab } from "../src/components/board-tab";
 import { setTimersFilter } from "../src/components/timers-tab";
@@ -41,9 +41,9 @@ afterEach(() => {
 });
 
 // The scheduler model: each call kept, answered by the test's `answer`.
-let calls: BrainCall[] = [];
-let answer: (call: BrainCall) => unknown = () => null;
-const brain: Brain = async (call) => {
+let calls: Thought[] = [];
+let answer: (call: Thought) => unknown = () => null;
+const brain: AgentRuntime = async (call) => {
   calls.push(call);
   return {
     text: "",

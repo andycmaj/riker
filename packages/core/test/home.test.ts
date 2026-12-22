@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { pluginOf } from "../src/plugins";
-import { type BrainCall } from "../src/brain";
+import { type Thought } from "../src/brain";
 import { AgentPool } from "../src/agents";
 import { buildRail } from "../src/rail";
 import { type Store, taskRef } from "../src/store";
@@ -19,7 +19,7 @@ let store: Store;
 
 const NOW = frozenClock();
 
-let calls: BrainCall[];
+let calls: Thought[];
 
 beforeEach(() => {
   store = freshHome();
@@ -202,9 +202,9 @@ test("riker-tools on a headless agent's PATH runs riker-tools", async () => {
 });
 
 test("a general agent is told it has gh and how to write shell commands that are allowed", async () => {
-  const { turnSystem } = await import("../src/agents");
+  const { turnInstructions } = await import("../src/agents");
   const { SHELL_HOWTO } = await import("../src/capabilities");
-  const system = turnSystem(config());
+  const system = turnInstructions(config());
   expect(system).toContain("gh pr view");
   expect(system).toContain(SHELL_HOWTO);
 });

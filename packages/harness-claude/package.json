@@ -1,0 +1,15 @@
+{
+  "name": "@riker/harness-claude",
+  "version": "0.0.1",
+  "description": "Claude for Riker: its runtime, a Riker Thought thought on headless claude -p. Core runs without knowing it.",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": "./src/index.ts",
+    "./test/*": "./test/*.ts",
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@riker/core": "workspace:*"
+  }
+}

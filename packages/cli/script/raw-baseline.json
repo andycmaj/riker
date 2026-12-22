@@ -41,7 +41,7 @@
     "no-raw-clock": 1
   },
   "packages/core/src/brain.ts": {
-    "no-raw-clock": 7
+    "no-raw-clock": 1
   },
   "packages/core/src/coalesce.ts": {
     "no-raw-timer": 1
@@ -189,6 +189,9 @@
   "packages/github/src/pr-status.ts": {
     "no-raw-clock": 3,
     "no-raw-world": 2
+  },
+  "packages/harness-claude/src/runtime.ts": {
+    "no-raw-clock": 6
   },
   "packages/slack/src/claude-mcp.ts": {
     "no-raw-clock": 1,

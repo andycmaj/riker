@@ -93,6 +93,9 @@ export interface TaskRow {
   priority: Priority;
   // A hand-set priority is never raised again by triage.
   priority_pinned: number;
+  // The runtime its chat turns run on (the runtime move); null is its
+  // role's default (config.runtime).
+  runtime: string | null;
   remind_at: string | null;
   waiting_on: string | null;
   repo: string | null;
@@ -395,6 +398,12 @@ export interface SessionRow {
   commits_read_to: number | null;
   // When the scan of its work dirs for files the agent made last ran.
   made_scanned_at: string | null;
+  // A chat session's runtime (null: claude), its id there when that is
+  // not this row's (a Codex thread), and a hash of the instructions it
+  // started with.
+  runtime: string | null;
+  runtime_id: string | null;
+  instructions_hash: string | null;
 }
 
 export const NoteLabel = {

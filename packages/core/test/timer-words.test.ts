@@ -14,7 +14,7 @@ import {
   TimerKind,
   type TimerRow,
 } from "../src/types";
-import type { BrainCall } from "../src/brain";
+import type { Thought } from "../src/brain";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { testSeams, useMux } from "./support/seams";
@@ -26,7 +26,7 @@ const HOUR = 3_600_000;
 
 let store: Store;
 let engine: Engine;
-let calls: BrainCall[];
+let calls: Thought[];
 let answer: unknown;
 
 beforeEach(() => {

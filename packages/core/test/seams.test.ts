@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { Glob } from "bun";
 import { join } from "node:path";
 import { Effect, Layer } from "effect";
-import { think, type Brain as BrainFn } from "../src/brain";
+import { think, type AgentRuntime } from "../src/brain";
 import { fixedEmbedder } from "../src/embed";
 import { Engine as RikerEngine } from "../src/engine";
 import {
@@ -123,7 +123,7 @@ describe("an engine's seams", () => {
   test("are its own: two engines in one process each ask their own brain", async () => {
     const asked: string[] = [];
     const brain =
-      (name: string): BrainFn =>
+      (name: string): AgentRuntime =>
       () => {
         asked.push(name);
         return Promise.resolve({

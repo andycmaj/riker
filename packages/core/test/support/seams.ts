@@ -8,7 +8,7 @@
 // since the code under test may have swallowed the throw.
 
 import { fileURLToPath } from "node:url";
-import type { Brain } from "../../src/brain";
+import type { AgentRuntime } from "../../src/brain";
 import {
   fixedEmbedder,
   type Embedder as EmbedderImpl,
@@ -32,7 +32,7 @@ function refuse(what: string, helper: string): never {
   throw new Error(message);
 }
 
-const noBrain: Brain = () =>
+const noBrain: AgentRuntime = () =>
   Promise.resolve(refuse("brain", "fakeBrain() or useBrain()"));
 
 // Any property is a method that refuses; `then` is left off so an awaited
@@ -79,7 +79,7 @@ export function refusedCalls(): readonly string[] {
   return refused;
 }
 
-export function useBrain(brain: Brain): Brain {
+export function useBrain(brain: AgentRuntime): AgentRuntime {
   seams.brain = brain;
   return brain;
 }

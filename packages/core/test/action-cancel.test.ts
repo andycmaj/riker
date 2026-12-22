@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { setGuideTool } from "@riker/code-review-plannotator/guide";
 import { repo } from "@riker/code-review-plannotator/test/support/repo";
-import { BrainStopped, type BrainCall, type BrainResult } from "../src/brain";
+import { BrainStopped, type Thought, type ThoughtResult } from "../src/brain";
 import { Engine } from "../src/engine";
 import { isRunning } from "../src/action-runs";
 import { runMove } from "../src/moves";
@@ -37,14 +37,14 @@ class PrMux extends FakeMux {
 
 let mux: PrMux;
 let checkout: string;
-let calls: BrainCall[];
+let calls: Thought[];
 // Resolved once the model has been asked.
 let asked: Promise<void>;
 
 function waitingBrain() {
   let heard!: () => void;
   asked = new Promise((r) => (heard = r));
-  useBrain(async (call): Promise<BrainResult> => {
+  useBrain(async (call): Promise<ThoughtResult> => {
     calls.push(call);
     heard();
     await new Promise<void>((r) => {

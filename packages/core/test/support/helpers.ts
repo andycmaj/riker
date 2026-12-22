@@ -7,7 +7,7 @@ import { openDb } from "../../src/db";
 import { taskPrStatus } from "../../src/pr";
 import { makeStore, type Store } from "../../src/store";
 import type { PrStatusRow } from "../../src/types";
-import type { BrainCall, BrainResult } from "../../src/brain";
+import type { Thought, ThoughtResult } from "../../src/brain";
 import {
   DEFAULT_CONFIG,
   fixedConfig,
@@ -45,11 +45,11 @@ export function config(): RikerConfig {
 // costUsd: what each call reports it cost (none by default, so no spend row);
 // a function gives each call its own, as a resumed session's growing total.
 export function fakeBrain(
-  answer: (call: BrainCall) => unknown,
-  opts: { costUsd?: number | ((call: BrainCall) => number) } = {},
-): BrainCall[] {
-  const calls: BrainCall[] = [];
-  useBrain(async (call): Promise<BrainResult> => {
+  answer: (call: Thought) => unknown,
+  opts: { costUsd?: number | ((call: Thought) => number) } = {},
+): Thought[] {
+  const calls: Thought[] = [];
+  useBrain(async (call): Promise<ThoughtResult> => {
     calls.push(call);
     const structured = answer(call);
     return {

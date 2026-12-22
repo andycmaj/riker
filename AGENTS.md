@@ -14,7 +14,9 @@ by name, `@riker/core/store`, from its `src/` (each `exports` `"./*":
 "./src/*.ts"`), never by relative path across packages; nothing is built.
 One root `tsconfig.json` and one `bun test` cover them all. Dependencies run
 one way: cli → tui → fixtures → {triage, github, slack} → core →
-code-review-plannotator; the three plugins never import each other, and
+code-review-plannotator, and the harnesses (`harness-claude`,
+`harness-codex`) → core, brought by tui, fixtures and slack; the three
+plugins never import each other, and
 `packages/core/test/boundaries.test.ts` fails on an import that goes the
 other way (a new package gets a line in its `ALLOWED`).
 
@@ -81,6 +83,44 @@ other way (a new package gets a line in its `ALLOWED`).
   From them the guide runs on sonnet at 100k by default;
   `actions.guide.model` and `actions.guide.batchChars` change them per
   deployment.
+- **`@riker/harness-claude`**: Claude as a harness
+  (docs/codex-app-server-plan.md, Harnesses): its runtime, a `Thought`
+  on headless `claude -p` (`runtime.ts`, the one door to that process:
+  arguments, the stream-json reader, steps, denials, cost), and the
+  connector tools a call is shown (`mcp-tools.ts`). Claude's coding agent
+  (interactive claude in tmux, its hooks) is still in core.
+- **`@riker/harness-codex`**: Codex as a second runtime. Riker's own Codex home
+  (`home.ts`: a `CODEX_HOME` under `RIKER_HOME` with hooks, apps, plugins
+  and memories off, so the owner's `~/.codex` never reaches a headless
+  turn; `riker configure codex` writes it and signs it in once). `client.ts`
+  is the one door to codex, which starts every codex process: the sign-in,
+  and `codex app-server` (JSONL over a `Transport`, requests paired with
+  responses, the server's own requests through one handler). The protocol
+  Riker speaks is typed by hand (`protocol.ts`), and its `CONTRACT`
+  `test/contract.test.ts` checks against the installed codex's schema.
+  `runtime.ts` thinks a `Thought` on it: one app-server per call, a thread
+  per session (its id is the session id), every command asked
+  (`untrusted`) and answered from the call's allow rules (`approvals.ts`:
+  a chain passes only when every command in it does, a redirect,
+  substitution or subshell never; an accepted command may write past
+  Codex's writable roots, so the rules are the gate, though it still runs
+  under Codex's seatbelt, where SQLite cannot write: `riker-tools` fails
+  there), declines returned as `denied`, nothing
+  asked of the owner, tokens but no dollars, failures as core's tagged
+  brain errors. A strict `outputSchema` stops the model running tools, so
+  a thought with tools works in one turn and answers in the schema
+  (`schema.ts`) in a second. `codexRuntimes()` is what the TUI's and
+  riker-tools' brain (`rikerBrain()`, `tui/src/plugins.ts`) hands
+  `routeRuntimes`. Which runtime a general task's turns run on is
+  `runtimeFor` (`core/agents.ts`): its own (`tasks.runtime`, the `runtime`
+  move), else `config.runtime.general`; a role granted a connector or
+  plugin stays on claude (`claudeOnly`), and Home, managers and coding
+  agents always do. A chat session keeps its runtime, that runtime's id
+  for it (`sessions.runtime_id`, a Codex thread, which a resume names) and
+  its instructions' hash (a Codex thread keeps the ones it started with,
+  so a change starts a new session). Tests script `test/support/fake-server.ts`, an
+  app-server in memory; `script/smoke.ts` is one real turn. Riker never
+  installs Codex (docs/codex-app-server-plan.md).
 - **`@riker/fixtures`**: the demo day, the offline GitHub sim and a fake
   claude.
 - **`@riker/tui`**: the UI (`index.tsx`, app, components, context, terminal,
@@ -118,9 +158,16 @@ Tests live beside their package (`packages/<name>/test/`).
   the engine that ties them together and runs its plugins. Triage and the
   connections are plugin packages. Unit-test it in `packages/core/test/` with
   `freshHome()` (which returns the test's store) and `fakeBrain()`.
-- **The brain is `claude -p`** (`core/brain.ts`), a seam (below): a fixture
-  hands in its own, a test `fakeBrain()` or `useBrain()`. User settings are skipped (`--setting-sources ""`) so the
-  user's hooks never leak into what triage reads back.
+- **The brain is a seam** (`core/brain.ts`: `Thought`, `think()`,
+  `routeRuntimes`, the tagged errors; below): core knows no runtime. A
+  harness package brings one: `@riker/harness-claude`'s `claudeRuntime`
+  (`claude -p`, user settings skipped with `--setting-sources ""` so the
+  user's hooks never leak into what triage reads back) and
+  `@riker/harness-codex`'s. Every entry point hands its brain in: the TUI
+  and riker-tools `rikerBrain()` (`tui/src/plugins.ts`, both runtimes
+  through `routeRuntimes`), a fixture its own, a test `fakeBrain()` or
+  `useBrain()`. Only claude's resumed totals are turned into a call's own
+  cost.
 - **What Riker reaches outside itself through is `core/seams.ts`**: one
   `Seams` object (the brain, the mux, a sender in front of every draft,
   the embedder, the stray claudes) that the entry point makes
@@ -758,7 +805,7 @@ Tests live beside their package (`packages/<name>/test/`).
   p50/p95/max per op; each brain call adds `brain.init.<role>`,
   `brain.first-reply.<role>` and `brain.call.<role>`.
 - **A headless call sees only the connector tools it may run**
-  (`core/mcp-tools.ts`): claude.ai connectors load whole, so `claudeBrain`
+  (`@riker/harness-claude` `mcp-tools.ts`): claude.ai connectors load whole, so `claudeRuntime`
   denies by name every `mcp__` tool an earlier init line listed that the
   allow list does not name (Home's context 166k to 34k tokens,
   `docs/assistant-lifecycle.md`).

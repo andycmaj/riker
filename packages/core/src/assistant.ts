@@ -37,7 +37,7 @@ import {
   placeHeard,
   type TurnRow,
 } from "./types";
-import type { BrainCall } from "./brain";
+import type { Thought } from "./brain";
 
 export const READS = ["Read", "Grep", "Glob", "WebSearch", "WebFetch"];
 
@@ -304,7 +304,7 @@ export function assistantCall(
   // The model homeModel picked for this turn.
   model: string = config.brain.assistantModel,
 ): Pick<
-  BrainCall,
+  Thought,
   | "prompt"
   | "system"
   | "model"

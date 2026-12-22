@@ -16,6 +16,8 @@
     "@riker/core": "workspace:*",
     "@riker/fixtures": "workspace:*",
     "@riker/github": "workspace:*",
+    "@riker/harness-claude": "workspace:*",
+    "@riker/harness-codex": "workspace:*",
     "@riker/slack": "workspace:*",
     "@riker/triage": "workspace:*",
     "citty": "^0.2.2",

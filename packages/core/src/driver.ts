@@ -2,8 +2,15 @@
 // agent is a chat: headless claude turns run by the AgentPool. A coding
 // task's agent is interactive claude in a tmux window (projects.ts). The
 // engine, the moves and the TUI ask the task's driver to start, stop, close
-// or tell it, and never branch on the kind themselves.
+// or tell it, and never branch on the kind themselves. What reaches the
+// agent (start, stop, close, deliver) is an Effect: nothing happens until
+// it runs, and the desk hands it to whoever runs it.
 
+import { Effect } from "effect";
+import { Door, through } from "./doors";
+import type { MuxError } from "./mux";
+import type { ProcError } from "./proc";
+import type { Store } from "./store";
 import { SELF } from "./brand";
 import type { AgentPool, CodingLaunch } from "./agents";
 import type { RikerConfig, ConfigSource } from "./config";
@@ -11,9 +18,9 @@ import { startCancelled } from "./lifecycle";
 import { logger } from "./log";
 import type { ReviewStart } from "./pr-head";
 import * as projects from "./projects";
+import type { Seams } from "./seams";
 import { onboardingTask } from "./proposals";
 import { checkMapped, pathNeed, repoChoices, type PathNeed } from "./repos";
-import * as store from "./store";
 import {
   Kind,
   SessionKind,
@@ -22,6 +29,7 @@ import {
   type ProjectRow,
   type TaskRow,
 } from "./types";
+import { plainRunner, type Runner } from "./runner";
 
 export interface StartOptions {
   // A line for the agent, typed with Start.
@@ -55,15 +63,22 @@ export type StartResult =
 
 export type CloseResult = projects.CloseResult;
 
+// A coding start fails as tmux, wt or git does (the mux), or as the git
+// that brings a review's worktree to its PR's head does (a process).
+export type StartError = MuxError | ProcError;
+
 export interface AgentDriver {
-  start(task: TaskRow, opts?: StartOptions): Promise<StartResult>;
+  start(
+    task: TaskRow,
+    opts?: StartOptions,
+  ): Effect.Effect<StartResult, StartError>;
   // The owner's Stop: whatever is running ends, and Start resumes it.
-  stop(task: TaskRow): Promise<void>;
+  stop(task: TaskRow): Effect.Effect<void, MuxError>;
   // After the task is closed: its processes and their leavings go.
-  close(task: TaskRow): Promise<CloseResult>;
+  close(task: TaskRow): Effect.Effect<CloseResult, MuxError>;
   // Hands the task's pending owner lines to the agent. True when it has
   // them now; false when they wait for the next start.
-  deliver(task: TaskRow): Promise<boolean>;
+  deliver(task: TaskRow): Effect.Effect<boolean, MuxError>;
   // Something arrived on the thread: Riker runs the agent by itself, within
   // the pool's limit. A coding agent reads its thread when it asks to.
   wake(task: TaskRow, reason: string): void;
@@ -76,19 +91,23 @@ export interface AgentDriver {
 
 export interface DriverOptions {
   pool: AgentPool;
+  seams: Seams;
+  store: Store;
   // Read at each start, so a repo mapped mid-start is seen on the retry.
   config: ConfigSource;
   // Fixture mode has no checkouts: coding windows open in scratch.
   noWorktrees?: boolean;
   // Replaces the coding agent's command line (fixture mode's fake claude).
   launchOverride?: (task: TaskRow, launch: CodingLaunch) => CodingLaunch;
+  // Runs the turns a chat start, deliver or wake fires and does not await.
+  runner?: Runner;
 }
 
 // Whose agent is interactive claude in a tmux window: a coding task's, and
 // the onboarding interview's on its System task (the owner answers it
 // there, with their own settings, connectors and permission prompts).
 // Asked of the session too, so a closed interview's window still closes.
-export function inTmux(task: TaskRow): boolean {
+export function inTmux(store: Store, task: TaskRow): boolean {
   if (task.kind === Kind.coding) {
     return true;
   }
@@ -96,7 +115,7 @@ export function inTmux(task: TaskRow): boolean {
     return false;
   }
   return (
-    onboardingTask()?.id === task.id ||
+    onboardingTask(store)?.id === task.id ||
     store.latestSession(task.id)?.kind === SessionKind.tmux
   );
 }
@@ -106,9 +125,20 @@ const log = logger("driver");
 
 // Headless claude turns: general, reply, task, and Home (the Assistant).
 export class ChatDriver implements AgentDriver {
-  constructor(private pool: AgentPool) {}
+  constructor(
+    private pool: AgentPool,
+    private runner: Runner = plainRunner(),
+  ) {}
 
-  async start(task: TaskRow, opts: StartOptions = {}): Promise<StartResult> {
+  private get store(): Store {
+    return this.pool.store;
+  }
+
+  start(task: TaskRow, opts: StartOptions = {}): Effect.Effect<StartResult> {
+    return Effect.sync(() => this.startNow(task, opts));
+  }
+
+  private startNow(task: TaskRow, opts: StartOptions): StartResult {
     // Home's agent answers what the owner says; Start would run it with
     // nothing new to answer.
     if (task.kind === Kind.home) {
@@ -116,7 +146,7 @@ export class ChatDriver implements AgentDriver {
     }
     const note = opts.note?.trim();
     if (note) {
-      store.addTurn({
+      this.store.addTurn({
         taskId: task.id,
         role: TurnRole.you,
         author: "you",
@@ -124,34 +154,40 @@ export class ChatDriver implements AgentDriver {
       });
     }
     this.heard(task);
-    void this.pool.request(
-      task.id,
-      note ? "the owner sent it with a note" : "the owner pressed Start",
-      "owner",
-    );
+    const reason = note
+      ? "the owner sent it with a note"
+      : "the owner pressed Start";
+    this.runner.fork("chat start", this.pool.request(task.id, reason, "owner"));
     return { type: "started", project: null };
   }
 
-  async stop(task: TaskRow): Promise<void> {
-    this.pool.stop(task.id);
-    startCancelled(task.id);
+  stop(task: TaskRow): Effect.Effect<void> {
+    return this.pool
+      .stop(task.id)
+      .pipe(
+        Effect.andThen(Effect.sync(() => startCancelled(this.store, task.id))),
+      );
   }
 
-  async close(task: TaskRow): Promise<CloseResult> {
-    this.pool.stop(task.id);
-    return NO_RESULT;
+  close(task: TaskRow): Effect.Effect<CloseResult> {
+    return this.pool.stop(task.id).pipe(Effect.as(NO_RESULT));
   }
 
   // A chat turn reads the whole conversation, so a line is heard as soon as
   // the next turn runs; typing starts one.
-  async deliver(task: TaskRow): Promise<boolean> {
-    this.heard(task);
-    void this.pool.request(task.id, "the owner typed in the chat", "owner");
-    return true;
+  deliver(task: TaskRow): Effect.Effect<boolean> {
+    return Effect.sync(() => {
+      this.heard(task);
+      this.runner.fork(
+        "chat deliver",
+        this.pool.request(task.id, "the owner typed in the chat", "owner"),
+      );
+      return true;
+    });
   }
 
   wake(task: TaskRow, reason: string): void {
-    void this.pool.request(task.id, reason, SELF);
+    this.runner.fork("chat wake", this.pool.request(task.id, reason, SELF));
   }
 
   isLive(task: TaskRow): boolean {
@@ -163,8 +199,8 @@ export class ChatDriver implements AgentDriver {
   }
 
   private heard(task: TaskRow): void {
-    store.setPending(
-      store.pendingTurns(task.id).map((t) => t.id),
+    this.store.setPending(
+      this.store.pendingTurns(task.id).map((t) => t.id),
       false,
     );
   }
@@ -174,6 +210,10 @@ export class ChatDriver implements AgentDriver {
 export class TmuxDriver implements AgentDriver {
   constructor(private options: DriverOptions) {}
 
+  private get store(): Store {
+    return this.options.store;
+  }
+
   private get pool(): AgentPool {
     return this.options.pool;
   }
@@ -182,34 +222,52 @@ export class TmuxDriver implements AgentDriver {
     return this.options.config.get();
   }
 
-  async start(task: TaskRow, opts: StartOptions = {}): Promise<StartResult> {
+  start(
+    task: TaskRow,
+    opts: StartOptions = {},
+  ): Effect.Effect<StartResult, StartError> {
+    return Effect.suspend(() => this.startNow(task, opts));
+  }
+
+  private startNow(
+    task: TaskRow,
+    opts: StartOptions,
+  ): Effect.Effect<StartResult, StartError> {
     const config = this.config();
     const resume = this.resumes(task);
     const noWorktree = opts.noWorktree || Boolean(this.options.noWorktrees);
     // Resuming never asks again: the first start settled repo and branch.
     if (!noWorktree && !resume && !task.worktree) {
       if (!task.repo) {
-        return {
+        return Effect.succeed({
           type: "needs",
-          need: { what: "repo", choices: repoChoices(config, task) },
-        };
+          need: {
+            what: "repo",
+            choices: repoChoices(this.store, config, task),
+          },
+        });
       }
-      const problem = checkMapped(config, task.repo);
+      const problem = checkMapped(
+        this.store,
+        this.options.seams,
+        config,
+        task.repo,
+      );
       if (problem) {
-        return {
-          type: "needs",
-          need: await pathNeed(config, task.repo, problem),
-        };
+        const repo = task.repo;
+        return through(Door.mux)(() =>
+          pathNeed(this.options.seams, config, repo, problem),
+        ).pipe(Effect.map((need): StartResult => ({ type: "needs", need })));
       }
       if (opts.branch === undefined) {
-        return {
+        return Effect.succeed({
           type: "needs",
           need: {
             what: "branch",
             repo: task.repo,
             suggested: task.branch ?? projects.defaultBranch(task),
           },
-        };
+        });
       }
     }
     // A claude already running only hears the note: no new agent, no slot.
@@ -219,38 +277,53 @@ export class TmuxDriver implements AgentDriver {
     // Past Agents at once it waits its turn. The note waits as a pending
     // line, which the start that runs later sends in.
     let waited = false;
-    const run = this.pool.claim(task.id, async () => {
-      if (!waited) {
-        return this.launch(task, opts, noWorktree, resume);
-      }
-      const result = await this.launch(
+    const later = Effect.suspend(() =>
+      this.launch(
         task,
         { ...opts, note: undefined },
         noWorktree,
         this.resumes(task),
+      ),
+    ).pipe(
+      Effect.tap((result) =>
+        Effect.sync(() => {
+          if (result.type !== "started") {
+            this.startFailed(task, result);
+          } else {
+            this.store.addTaskEvent(
+              task.id,
+              TaskEventKind.started,
+              opts.by ?? "owner",
+            );
+          }
+        }),
+      ),
+    );
+    const now = this.launch(task, opts, noWorktree, resume);
+    return this.pool
+      .claim(
+        task.id,
+        Effect.suspend(() => (waited ? later : now)),
+      )
+      .pipe(
+        Effect.map((result): StartResult => {
+          if (result) {
+            return result;
+          }
+          waited = true;
+          const note = opts.note?.trim();
+          if (note) {
+            this.store.addTurn({
+              taskId: task.id,
+              role: TurnRole.you,
+              author: "you",
+              body: note,
+              pending: true,
+            });
+          }
+          return { type: "queued", reason: this.pool.waitReason() };
+        }),
       );
-      if (result.type !== "started") {
-        this.startFailed(task, result);
-      } else {
-        store.addTaskEvent(task.id, TaskEventKind.started, opts.by ?? "owner");
-      }
-      return result;
-    });
-    if (run) {
-      return run;
-    }
-    waited = true;
-    const note = opts.note?.trim();
-    if (note) {
-      store.addTurn({
-        taskId: task.id,
-        role: TurnRole.you,
-        author: "you",
-        body: note,
-        pending: true,
-      });
-    }
-    return { type: "queued", reason: this.pool.waitReason() };
   }
 
   // A start that waited its turn has no one to answer: what stopped it goes
@@ -263,36 +336,54 @@ export class TmuxDriver implements AgentDriver {
           ? `it needs a ${result.need.what}`
           : "";
     log.error("queued start failed", { task: task.id, why });
-    startCancelled(task.id);
-    store.addTurn({
+    startCancelled(this.store, task.id);
+    this.store.addTurn({
       taskId: task.id,
       role: TurnRole.trigger,
       body: `Could not start after waiting its turn: ${why}. Press Start to try again.`,
     });
   }
 
-  private async launch(
+  private launch(
+    task: TaskRow,
+    opts: StartOptions,
+    noWorktree: boolean,
+    resume: string | undefined,
+  ): Effect.Effect<StartResult, StartError> {
+    return through(
+      Door.mux,
+      Door.proc,
+    )(() => this.launchNow(task, opts, noWorktree, resume));
+  }
+
+  private async launchNow(
     task: TaskRow,
     opts: StartOptions,
     noWorktree: boolean,
     resume: string | undefined,
   ): Promise<StartResult> {
     // What the owner typed while claude was not running goes in with the note.
-    const pending = store.pendingTurns(task.id);
+    const pending = this.store.pendingTurns(task.id);
     const note = [...pending.map((t) => t.body), opts.note?.trim()]
       .filter(Boolean)
       .join("\n\n");
-    const result = await projects.startTask(this.config(), task.id, {
-      note: note || undefined,
-      branch: opts.branch?.trim() || undefined,
-      noWorktree,
-      resume,
-      launchOverride: this.options.launchOverride,
-      ...(opts.review ? { review: opts.review } : {}),
-    });
+    const result = await projects.startTask(
+      this.store,
+      this.options.seams,
+      this.config(),
+      task.id,
+      {
+        note: note || undefined,
+        branch: opts.branch?.trim() || undefined,
+        noWorktree,
+        resume,
+        launchOverride: this.options.launchOverride,
+        ...(opts.review ? { review: opts.review } : {}),
+      },
+    );
     switch (result.type) {
       case "started":
-        store.setPending(
+        this.store.setPending(
           pending.map((t) => t.id),
           false,
         );
@@ -309,38 +400,76 @@ export class TmuxDriver implements AgentDriver {
   }
 
   // A start still waiting its turn is taken back, as a chat's is.
-  async stop(task: TaskRow): Promise<void> {
-    if (this.pool.isWaiting(task.id)) {
-      this.pool.stop(task.id);
-      startCancelled(task.id);
-    }
-    await projects.stopTask(task.id);
+  stop(task: TaskRow): Effect.Effect<void, MuxError> {
+    return Effect.suspend(() =>
+      this.pool.isWaiting(task.id)
+        ? this.pool
+            .stop(task.id)
+            .pipe(
+              Effect.andThen(
+                Effect.sync(() => startCancelled(this.store, task.id)),
+              ),
+            )
+        : Effect.void,
+    ).pipe(
+      Effect.andThen(
+        through(Door.mux)(() =>
+          projects.stopTask(this.store, this.options.seams, task.id),
+        ),
+      ),
+      Effect.asVoid,
+    );
   }
 
-  close(task: TaskRow): Promise<CloseResult> {
-    this.pool.stop(task.id);
-    return projects.closeTask(this.config(), task.id);
+  close(task: TaskRow): Effect.Effect<CloseResult, MuxError> {
+    return this.pool
+      .stop(task.id)
+      .pipe(
+        Effect.andThen(
+          through(Door.mux)(() =>
+            projects.closeTask(
+              this.store,
+              this.options.seams,
+              this.config(),
+              task.id,
+            ),
+          ),
+        ),
+      );
   }
 
   // Claimed before sending, so two lines typed at once are sent once.
-  async deliver(task: TaskRow): Promise<boolean> {
-    if (!(await projects.claudeWindow(task.id))) {
+  deliver(task: TaskRow): Effect.Effect<boolean, MuxError> {
+    return through(Door.mux)(() => this.deliverNow(task));
+  }
+
+  private async deliverNow(task: TaskRow): Promise<boolean> {
+    if (
+      !(await projects.claudeWindow(this.store, this.options.seams, task.id))
+    ) {
       return false;
     }
-    const turns = store.pendingTurns(task.id);
+    const turns = this.store.pendingTurns(task.id);
     if (turns.length === 0) {
       return true;
     }
     const ids = turns.map((t) => t.id);
-    store.setPending(ids, false);
+    this.store.setPending(ids, false);
     try {
-      if (await projects.tell(task.id, turns.map((t) => t.body).join("\n\n"))) {
+      if (
+        await projects.tell(
+          this.store,
+          this.options.seams,
+          task.id,
+          turns.map((t) => t.body).join("\n\n"),
+        )
+      ) {
         return true;
       }
     } catch {
       // The window went between the check and the send: the lines wait.
     }
-    store.setPending(ids, true);
+    this.store.setPending(ids, true);
     return false;
   }
 
@@ -348,12 +477,12 @@ export class TmuxDriver implements AgentDriver {
   wake(): void {}
 
   isLive(task: TaskRow): boolean {
-    const latest = store.latestSession(task.id);
+    const latest = this.store.latestSession(task.id);
     return latest?.kind === SessionKind.tmux && !latest.ended_at;
   }
 
   resumes(task: TaskRow): string | undefined {
-    const prior = store.latestSession(task.id);
+    const prior = this.store.latestSession(task.id);
     return prior?.kind === SessionKind.tmux ? prior.id : undefined;
   }
 }
@@ -361,13 +490,15 @@ export class TmuxDriver implements AgentDriver {
 export class Drivers {
   private chat: ChatDriver;
   private tmux: TmuxDriver;
+  private store: Store;
 
   constructor(options: DriverOptions) {
-    this.chat = new ChatDriver(options.pool);
+    this.store = options.store;
+    this.chat = new ChatDriver(options.pool, options.runner);
     this.tmux = new TmuxDriver(options);
   }
 
   for(task: TaskRow): AgentDriver {
-    return inTmux(task) ? this.tmux : this.chat;
+    return inTmux(this.store, task) ? this.tmux : this.chat;
   }
 }

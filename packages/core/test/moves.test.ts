@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Database, type SQLQueryBindings } from "bun:sqlite";
-import { db } from "../src/db";
 import { mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DEFAULT_CONFIG, fileConfig, loadConfig } from "../src/config";
@@ -17,25 +16,31 @@ import {
   waitForMove,
 } from "../src/moves";
 import { EdgeKind } from "../src/edges";
-import { setMux } from "../src/mux";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import { handleDone } from "../src/hooks";
 import { Kind, MoveStatus, SessionKind, TaskStatus } from "../src/types";
+import { Effect } from "effect";
+import { TestClock } from "effect/testing";
+import { Engine as EngineService } from "../src/engine-layer";
 import { FakeMux } from "./support/fake-mux";
+import { engineTest, runEngine } from "./support/effect";
 import { fakeBrain, freshHome, testConfig, config } from "./support/helpers";
 import { TEST_NOW, withClock } from "./support/clock";
+import { testSeams, useMux } from "./support/seams";
+
+let store: Store;
 
 let engine: Engine;
 let fake: FakeMux;
 
 beforeEach(() => {
-  freshHome({
+  store = freshHome({
     repos: { "acme/api": "/src/api" },
   });
   fakeBrain(() => null);
   fake = new FakeMux();
-  setMux(fake);
-  engine = new Engine({ config: testConfig() });
+  useMux(fake);
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
 });
 
 function ask(verb: string, args: Record<string, string>) {
@@ -45,12 +50,12 @@ function ask(verb: string, args: Record<string, string>) {
 describe("the moves bus", () => {
   test("a pending move runs once and records its result", async () => {
     const task = engine.desk.newTask("Fix the build", Kind.general);
-    const move = ask("done", { task: store.taskRef(task.id) });
+    const move = ask("done", { task: taskRef(task.id) });
     expect(await engine.drainMoves()).toBe(1);
     expect(await engine.drainMoves()).toBe(0);
     const row = store.getMove(move.id)!;
     expect(row.status).toBe(MoveStatus.done);
-    expect(row.result).toBe(`${store.taskRef(task.id)} marked done`);
+    expect(row.result).toBe(`${taskRef(task.id)} marked done`);
     expect(store.getTask(task.id)!.status).toBe(TaskStatus.done);
   });
 
@@ -73,10 +78,10 @@ describe("the moves bus", () => {
       fetched_at: "",
       error: null,
     });
-    const move = ask("done", { task: store.taskRef(task.id) });
+    const move = ask("done", { task: taskRef(task.id) });
     await engine.drainMoves();
     expect(store.getMove(move.id)!.result).toBe(
-      `${store.taskRef(task.id)} marked done; PR #7 is open, not merged; reopen undoes it`,
+      `${taskRef(task.id)} marked done; PR #7 is open, not merged; reopen undoes it`,
     );
     expect(store.getTask(task.id)!.status).toBe(TaskStatus.done);
   });
@@ -90,16 +95,16 @@ describe("the moves bus", () => {
       branch: "deck",
     });
     fake.ahead.set("deck", 4);
-    const move = ask("done", { task: store.taskRef(task.id) });
+    const move = ask("done", { task: taskRef(task.id) });
     await engine.drainMoves();
     expect(store.getMove(move.id)!.result).toBe(
-      `${store.taskRef(task.id)} marked done; Branch deck has 4 commits not merged; reopen undoes it`,
+      `${taskRef(task.id)} marked done; Branch deck has 4 commits not merged; reopen undoes it`,
     );
   });
 
   test("two drains at once never run a move twice", async () => {
     const task = engine.desk.newTask("Ping Sam", Kind.general);
-    ask("tell", { task: store.taskRef(task.id), text: "hello" });
+    ask("tell", { task: taskRef(task.id), text: "hello" });
     const [a, b] = await Promise.all([
       engine.drainMoves(),
       engine.drainMoves(),
@@ -111,7 +116,7 @@ describe("the moves bus", () => {
     const task = engine.desk.newTask("Ping Sam", Kind.general);
     const noTask = ask("done", { task: "RIKER-0999" });
     const noVerb = ask("explode", {});
-    const noArg = ask("remind", { task: store.taskRef(task.id) });
+    const noArg = ask("remind", { task: taskRef(task.id) });
     await engine.drainMoves();
     expect(store.getMove(noTask.id)!.result).toBe("no task RIKER-0999");
     expect(store.getMove(noVerb.id)!.result).toStartWith("no move explode");
@@ -124,30 +129,45 @@ describe("the moves bus", () => {
   test("a move older than a minute expires instead of running", () =>
     withClock(TEST_NOW, async () => {
       const task = engine.desk.newTask("Old ask", Kind.general);
-      const move = ask("done", { task: store.taskRef(task.id) });
-      await drainMoves(engine.desk, TEST_NOW.getTime() + MOVE_STALE_MS + 1);
+      const move = ask("done", { task: taskRef(task.id) });
+      await drainMoves(
+        store,
+        engine.desk,
+        TEST_NOW.getTime() + MOVE_STALE_MS + 1,
+      );
       expect(store.getMove(move.id)!.status).toBe(MoveStatus.failed);
       expect(store.getTask(task.id)!.status).toBe(TaskStatus.open);
     }));
 
   test("waiting gives up on a move nobody picks up, so it never runs later", async () => {
     const task = engine.desk.newTask("Nobody home", Kind.general);
-    const move = ask("done", { task: store.taskRef(task.id) });
-    const row = await waitForMove(move.id, { pickupMs: 20, pollMs: 5 });
+    const move = ask("done", { task: taskRef(task.id) });
+    const row = await waitForMove(store, move.id, { pickupMs: 20, pollMs: 5 });
     expect(row.status).toBe(MoveStatus.failed);
     expect(row.result).toContain("is riker running");
     await engine.drainMoves();
     expect(store.getTask(task.id)!.status).toBe(TaskStatus.open);
   });
 
-  test("waiting returns the result once the engine has run it", async () => {
-    const task = engine.desk.newTask("Later", Kind.general);
-    const move = ask("remind", { task: store.taskRef(task.id), days: "2" });
-    setTimeout(() => void engine.drainMoves(), 10);
-    const row = await waitForMove(move.id, { pollMs: 5 });
-    expect(row.status).toBe(MoveStatus.done);
-    expect(row.result).toStartWith(`${store.taskRef(task.id)} back on `);
-  });
+  test("waiting returns the result once the engine's next look has run it", () =>
+    runEngine(
+      engineTest(store, fake),
+      Effect.gen(function* () {
+        const { engine, idle } = yield* EngineService;
+        const task = engine.desk.newTask("Later", Kind.general);
+        const move = ask("remind", { task: taskRef(task.id), days: "2" });
+        const waiting = waitForMove(store, move.id, { pollMs: 5 });
+        yield* TestClock.adjust("249 millis");
+        yield* idle;
+        expect(store.getMove(move.id)!.status).toBe(MoveStatus.pending);
+        yield* TestClock.adjust("1 millis");
+        yield* idle;
+        expect(store.getMove(move.id)!.status).toBe(MoveStatus.done);
+        const row = yield* Effect.promise(() => waiting);
+        expect(row.status).toBe(MoveStatus.done);
+        expect(row.result).toStartWith(`${taskRef(task.id)} back on `);
+      }),
+    ));
 });
 
 // bun 1.3 reports rows changed by triggers in `.run().changes` (bun 1.4 does
@@ -188,7 +208,7 @@ describe("the moves bus when changes counts trigger rows (bun 1.3)", () => {
 
   test("the emulation counts the trigger's row", () => {
     const move = ask("done", { task: "RIKER-0001" });
-    const result = db()
+    const result = store.db
       .query("UPDATE moves SET result = 'x' WHERE id = ?")
       .run(move.id);
     expect(result.changes).toBe(2);
@@ -196,7 +216,7 @@ describe("the moves bus when changes counts trigger rows (bun 1.3)", () => {
 
   test("a pending move still runs once and finishes", async () => {
     const task = engine.desk.newTask("Fix the build", Kind.general);
-    const move = ask("done", { task: store.taskRef(task.id) });
+    const move = ask("done", { task: taskRef(task.id) });
     expect(await engine.drainMoves()).toBe(1);
     expect(store.getMove(move.id)!.status).toBe(MoveStatus.done);
     expect(store.getTask(task.id)!.status).toBe(TaskStatus.done);
@@ -204,7 +224,7 @@ describe("the moves bus when changes counts trigger rows (bun 1.3)", () => {
 
   test("two drains at once still never run a move twice", async () => {
     const task = engine.desk.newTask("Ping Sam", Kind.general);
-    ask("tell", { task: store.taskRef(task.id), text: "hello" });
+    ask("tell", { task: taskRef(task.id), text: "hello" });
     const [a, b] = await Promise.all([
       engine.drainMoves(),
       engine.drainMoves(),
@@ -214,8 +234,8 @@ describe("the moves bus when changes counts trigger rows (bun 1.3)", () => {
 
   test("waiting still gives up on a move nobody picks up", async () => {
     const task = engine.desk.newTask("Nobody home", Kind.general);
-    const move = ask("done", { task: store.taskRef(task.id) });
-    const row = await waitForMove(move.id, {
+    const move = ask("done", { task: taskRef(task.id) });
+    const row = await waitForMove(store, move.id, {
       pickupMs: 20,
       runMs: 200,
       pollMs: 5,
@@ -228,12 +248,12 @@ describe("the moves bus when changes counts trigger rows (bun 1.3)", () => {
 describe("waiting on a move another claimer took", () => {
   test("sleeps between polls instead of spinning", async () => {
     const task = engine.desk.newTask("Taken", Kind.general);
-    const move = ask("done", { task: store.taskRef(task.id) });
+    const move = ask("done", { task: taskRef(task.id) });
     // The waiter reads it pending, then loses the race to abandon it.
     const abandon = spyOn(store, "abandonMove").mockImplementation(() => false);
     const reads = spyOn(store, "getMove");
     try {
-      const row = await waitForMove(move.id, {
+      const row = await waitForMove(store, move.id, {
         pickupMs: 0,
         runMs: 50,
         pollMs: 10,
@@ -251,7 +271,7 @@ describe("waiting on a move another claimer took", () => {
 describe("start", () => {
   test("a coding task with no repo asks which, naming the known ones", async () => {
     const task = engine.desk.newTask("Add a flag", Kind.coding);
-    const out = await engine.runMove("start", { task: store.taskRef(task.id) });
+    const out = await engine.runMove("start", { task: taskRef(task.id) });
     expect(out.ok).toBe(false);
     expect(out.result).toContain("needs repo");
     expect(out.result).toContain("acme/api");
@@ -260,7 +280,7 @@ describe("start", () => {
   test("an unmapped repo asks where it is checked out", async () => {
     const task = engine.desk.newTask("Add a flag", Kind.coding);
     const out = await engine.runMove("start", {
-      task: store.taskRef(task.id),
+      task: taskRef(task.id),
       repo: "acme/web",
     });
     expect(out.ok).toBe(false);
@@ -271,13 +291,13 @@ describe("start", () => {
   test("a coding task with a mapped repo starts in a worktree", async () => {
     const task = engine.desk.newTask("Add a flag", Kind.coding);
     const out = await engine.runMove("start", {
-      task: store.taskRef(task.id),
+      task: taskRef(task.id),
       repo: "acme/api",
     });
     expect(out).toEqual({
       ok: true,
       result: expect.stringContaining(
-        `started ${store.taskRef(task.id)}'s coding agent`,
+        `started ${taskRef(task.id)}'s coding agent`,
       ),
     });
     expect(store.getTask(task.id)!.worktree).toBeTruthy();
@@ -286,7 +306,7 @@ describe("start", () => {
   test("--path never moves a repo whose checkout is still there", async () => {
     const task = engine.desk.newTask("Add a flag", Kind.coding);
     const out = await engine.runMove("start", {
-      task: store.taskRef(task.id),
+      task: taskRef(task.id),
       repo: "acme/api",
       path: "/src/api.some-worktree",
     });
@@ -297,7 +317,7 @@ describe("start", () => {
   test("a mapped checkout that is gone asks for a path, and --path replaces it", async () => {
     fake.gone.add("/src/api");
     const task = engine.desk.newTask("Add a flag", Kind.coding);
-    const ref = store.taskRef(task.id);
+    const ref = taskRef(task.id);
     const out = await engine.runMove("start", { task: ref, repo: "acme/api" });
     expect(out.ok).toBe(false);
     expect(out.result).toContain("needs path");
@@ -313,7 +333,7 @@ describe("start", () => {
   test("scratch starts with no repo at all", async () => {
     const task = engine.desk.newTask("Try a thing", Kind.coding);
     const out = await engine.runMove("start", {
-      task: store.taskRef(task.id),
+      task: taskRef(task.id),
       scratch: "yes",
     });
     expect(out.ok).toBe(true);
@@ -325,7 +345,7 @@ describe("telling a coding agent", () => {
   async function started(title = "Add a flag") {
     const task = engine.desk.newTask(title, Kind.coding);
     await engine.runMove("start", {
-      task: store.taskRef(task.id),
+      task: taskRef(task.id),
       repo: "acme/api",
     });
     return task;
@@ -339,10 +359,10 @@ describe("telling a coding agent", () => {
   test("a line for a running claude is typed into its window", async () => {
     const task = await started();
     const out = await engine.runMove("tell", {
-      task: store.taskRef(task.id),
+      task: taskRef(task.id),
       text: "also check s",
     });
-    expect(out.result).toBe(`told ${store.taskRef(task.id)}'s agent`);
+    expect(out.result).toBe(`told ${taskRef(task.id)}'s agent`);
     expect(fake.sent).toEqual([
       { windowId: fake.windows[0].id, text: "also check s" },
     ]);
@@ -352,27 +372,27 @@ describe("telling a coding agent", () => {
     const task = await started();
     stopClaude(task.id);
     const out = await engine.runMove("tell", {
-      task: store.taskRef(task.id),
+      task: taskRef(task.id),
       text: "can't re-attach with s",
     });
     expect(out.result).toContain("when it starts");
     expect(fake.sent).toEqual([]);
 
-    await engine.runMove("start", { task: store.taskRef(task.id) });
+    await engine.runMove("start", { task: taskRef(task.id) });
     expect(fake.windows[0].argv).toContain("--resume");
     expect(fake.windows[0].argv.at(-1)).toBe("can't re-attach with s");
 
     stopClaude(task.id);
-    await engine.runMove("start", { task: store.taskRef(task.id) });
+    await engine.runMove("start", { task: taskRef(task.id) });
     expect(fake.windows[0].argv).not.toContain("can't re-attach with s");
   });
 
   test("lines typed before the first start go in with the brief", async () => {
     const task = engine.desk.newTask("Add a flag", Kind.coding);
-    await engine.desk.say(task.id, "use the new parser");
-    await engine.desk.say(task.id, "and keep the old flag");
+    await engine.desk.run(engine.desk.say(task.id, "use the new parser"));
+    await engine.desk.run(engine.desk.say(task.id, "and keep the old flag"));
     await engine.runMove("start", {
-      task: store.taskRef(task.id),
+      task: taskRef(task.id),
       repo: "acme/api",
     });
     const first = fake.windows[0].argv.at(-1)!;
@@ -383,7 +403,7 @@ describe("telling a coding agent", () => {
   test("start's note reaches a claude that is already running", async () => {
     const task = await started();
     await engine.runMove("start", {
-      task: store.taskRef(task.id),
+      task: taskRef(task.id),
       note: "look at #12 too",
     });
     expect(fake.windows).toHaveLength(1);
@@ -395,9 +415,8 @@ describe("telling a coding agent", () => {
 
 describe("making and placing tasks", () => {
   test("a coding task made from another, in a named project, takes its repo", async () => {
-    const project = await engine.desk.createProject(
-      "aug-bootstrap",
-      "acme/api",
+    const project = await engine.desk.run(
+      engine.desk.createProject("aug-bootstrap", "acme/api"),
     );
     const parent = engine.desk.newTask("JOB.md is empty", Kind.general);
     const out = await engine.runMove(
@@ -407,14 +426,14 @@ describe("making and placing tasks", () => {
         kind: "coding",
         project: "AUG Bootstrap",
         brief: "Write JOB.md from the thread in RIKER-0001",
-        from: store.taskRef(parent.id),
+        from: taskRef(parent.id),
       },
       "agent RIKER-0001",
     );
     expect(out.ok).toBe(true);
     const made = store.listTasks().find((t) => t.title === "Fill in JOB.md")!;
     expect(out.result).toStartWith(
-      `${store.taskRef(made.id)} made (coding in project aug-bootstrap, repo acme/api)`,
+      `${taskRef(made.id)} made (coding in project aug-bootstrap, repo acme/api)`,
     );
     expect(made).toMatchObject({
       kind: Kind.coding,
@@ -424,15 +443,15 @@ describe("making and placing tasks", () => {
       summary: "Write JOB.md from the thread in RIKER-0001",
     });
     expect(store.turnsForTask(made.id)[0].body).toBe(
-      `Made from ${store.taskRef(parent.id)} by agent RIKER-0001`,
+      `Made from ${taskRef(parent.id)} by agent RIKER-0001`,
     );
     expect(store.turnsForTask(parent.id).at(-1)!.body).toContain(
-      `agent RIKER-0001 made ${store.taskRef(made.id)} (coding in aug-bootstrap)`,
+      `agent RIKER-0001 made ${taskRef(made.id)} (coding in aug-bootstrap)`,
     );
   });
 
   test("a project that does not exist is named back with the ones that do", async () => {
-    await engine.desk.createProject("riker-mvp");
+    await engine.desk.run(engine.desk.createProject("riker-mvp"));
     const out = await engine.runMove("new", {
       title: "x",
       project: "aug-bootstrap",
@@ -456,12 +475,12 @@ describe("making and placing tasks", () => {
   });
 
   test("an unstarted task joins a project without waking its session", async () => {
-    const project = await engine.desk.createProject("api");
+    const project = await engine.desk.run(engine.desk.createProject("api"));
     const task = engine.desk.newTask("Add a flag", Kind.coding);
     // You killed the session; nothing about this task needs it back yet.
     fake.sessions = [];
     const out = await engine.runMove("project", {
-      task: store.taskRef(task.id),
+      task: taskRef(task.id),
       project: "api",
     });
     expect(out.ok).toBe(true);
@@ -471,7 +490,7 @@ describe("making and placing tasks", () => {
 
   test("retitle, kind and wait_on edit the task", async () => {
     const task = engine.desk.newTask("old", Kind.general);
-    const t = store.taskRef(task.id);
+    const t = taskRef(task.id);
     await engine.runMove("retitle", { task: t, title: "new" });
     await engine.runMove("kind", { task: t, kind: "coding" });
     await engine.runMove("wait_on", { task: t, who: "Sam" });
@@ -488,7 +507,7 @@ describe("making and placing tasks", () => {
       Kind.coding,
       "add --dry-run",
     );
-    const t = store.taskRef(task.id);
+    const t = taskRef(task.id);
     const out = await engine.runMove("brief", {
       task: t,
       text: "  add --dry-run to sync, and test it\n",
@@ -518,7 +537,7 @@ describe("making and placing tasks", () => {
 
   test("a task made coding work keeps its brief open until its coding agent starts", async () => {
     const task = engine.desk.newTask("Add a flag", Kind.general, "a chat");
-    const t = store.taskRef(task.id);
+    const t = taskRef(task.id);
     store.createSession({
       id: "chat1",
       taskId: task.id,
@@ -559,7 +578,7 @@ describe("making and placing tasks", () => {
   test("an empty brief is refused", async () => {
     const task = engine.desk.newTask("Add a flag", Kind.general, "keep me");
     const out = await engine.runMove("brief", {
-      task: store.taskRef(task.id),
+      task: taskRef(task.id),
       text: "   ",
     });
     expect(out.ok).toBe(false);
@@ -573,7 +592,7 @@ describe("making and placing tasks", () => {
       {
         title: "Fill in JOB.md",
         kind: "coding",
-        from: store.taskRef(parent.id),
+        from: taskRef(parent.id),
       },
       by,
     );
@@ -583,14 +602,14 @@ describe("making and placing tasks", () => {
 
   test("the task it was made from hears back when it is marked done", async () => {
     const { parent, made, last } = await child("JOB.md is empty");
-    await engine.runMove("done", { task: store.taskRef(made.id) });
+    await engine.runMove("done", { task: taskRef(made.id) });
     expect(last().role).toBe("trigger");
     expect(last().body).toBe(
-      `${store.taskRef(made.id)} marked done by you: Fill in JOB.md`,
+      `${taskRef(made.id)} marked done by you: Fill in JOB.md`,
     );
     // done again (close after the agent closed it) says nothing new
     const count = store.turnsForTask(parent.id).length;
-    await engine.desk.close(made.id);
+    await engine.desk.run(engine.desk.close(made.id));
     expect(store.turnsForTask(parent.id)).toHaveLength(count);
   });
 
@@ -604,15 +623,16 @@ describe("making and placing tasks", () => {
       startedBy: "riker",
     });
     handleDone(
+      store,
       { taskId: made.id, sessionId: "s1" },
       { summary: "JOB.md written; 3 sections" },
     );
     expect(store.getTask(made.id)!.status).toBe(TaskStatus.done);
     expect(last().body).toBe(
-      `${store.taskRef(made.id)} finished: Fill in JOB.md\nResult: JOB.md written; 3 sections`,
+      `${taskRef(made.id)} finished: Fill in JOB.md\nResult: JOB.md written; 3 sections`,
     );
     const count = store.turnsForTask(parent.id).length;
-    await engine.desk.close(made.id);
+    await engine.desk.run(engine.desk.close(made.id));
     expect(store.turnsForTask(parent.id)).toHaveLength(count);
   });
 
@@ -625,13 +645,17 @@ describe("making and placing tasks", () => {
       cwd: "/w",
       startedBy: "owner",
     });
-    handleDone({ taskId: made.id, sessionId: "s1" }, { summary: "PR opened" });
-    expect(last().body).toBe(
-      `${store.taskRef(made.id)} finished; it waits for the owner: Fill in JOB.md\nResult: PR opened`,
+    handleDone(
+      store,
+      { taskId: made.id, sessionId: "s1" },
+      { summary: "PR opened" },
     );
-    await engine.desk.close(made.id);
     expect(last().body).toBe(
-      `${store.taskRef(made.id)} marked done by you: Fill in JOB.md\nResult: PR opened`,
+      `${taskRef(made.id)} finished; it waits for the owner: Fill in JOB.md\nResult: PR opened`,
+    );
+    await engine.desk.run(engine.desk.close(made.id));
+    expect(last().body).toBe(
+      `${taskRef(made.id)} marked done by you: Fill in JOB.md\nResult: PR opened`,
     );
   });
 
@@ -640,7 +664,7 @@ describe("making and placing tasks", () => {
     const before = store
       .listTasks()
       .flatMap((t) => store.turnsForTask(t.id)).length;
-    await engine.desk.close(made.id);
+    await engine.desk.run(engine.desk.close(made.id));
     expect(
       store.listTasks().flatMap((t) => store.turnsForTask(t.id)).length,
     ).toBe(before);
@@ -665,7 +689,7 @@ describe("projects", () => {
   });
 
   test("archiving a project with open tasks needs force", async () => {
-    const project = await engine.desk.createProject("web");
+    const project = await engine.desk.run(engine.desk.createProject("web"));
     engine.desk.newTask("open one", Kind.general, "", {
       projectId: project.id,
     });
@@ -686,12 +710,12 @@ describe("what an agent may ask for", () => {
   test("it makes tasks, and edits only its own", async () => {
     const mine = engine.desk.newTask("mine", Kind.general);
     const other = engine.desk.newTask("other", Kind.general);
-    const by = `agent ${store.taskRef(mine.id)}`;
+    const by = `agent ${taskRef(mine.id)}`;
     expect(
       (
         await engine.runMove(
           "new",
-          { title: "follow-up", from: store.taskRef(mine.id) },
+          { title: "follow-up", from: taskRef(mine.id) },
           by,
         )
       ).ok,
@@ -700,26 +724,26 @@ describe("what an agent may ask for", () => {
       (
         await engine.runMove(
           "wait_on",
-          { task: store.taskRef(mine.id), who: "Sam" },
+          { task: taskRef(mine.id), who: "Sam" },
           by,
         )
       ).ok,
     ).toBe(true);
     const theirs = await engine.runMove(
       "priority",
-      { task: store.taskRef(other.id), level: "urgent" },
+      { task: taskRef(other.id), level: "urgent" },
       by,
     );
     expect(theirs).toEqual({
       ok: false,
-      result: `an agent changes only its own task (${store.taskRef(mine.id)}), or one it made`,
+      result: `an agent changes only its own task (${taskRef(mine.id)}), or one it made`,
     });
   });
 
   test("it edits and reminds a task it made, never one it did not", async () => {
     const mine = engine.desk.newTask("mine", Kind.general);
     const other = engine.desk.newTask("other", Kind.general);
-    const by = `agent ${store.taskRef(mine.id)}`;
+    const by = `agent ${taskRef(mine.id)}`;
     // No --from: an agent's task is made from its own.
     const made = await engine.runMove(
       "new",
@@ -731,7 +755,7 @@ describe("what an agent may ask for", () => {
       .listTasks()
       .find((t) => t.title === "check back on the rollout")!;
     expect(child.from_task_id).toBe(mine.id);
-    const ref = store.taskRef(child.id);
+    const ref = taskRef(child.id);
     expect(
       (await engine.runMove("remind", { task: ref, days: "3" }, by)).ok,
     ).toBe(true);
@@ -750,12 +774,12 @@ describe("what an agent may ask for", () => {
     ).toBe(true);
     const refused = await engine.runMove(
       "remind",
-      { task: store.taskRef(other.id), days: "3" },
+      { task: taskRef(other.id), days: "3" },
       by,
     );
     expect(refused).toEqual({
       ok: false,
-      result: `an agent changes only its own task (${store.taskRef(mine.id)}), or one it made`,
+      result: `an agent changes only its own task (${taskRef(mine.id)}), or one it made`,
     });
     // Starting and closing what it made stay the owner's.
     expect((await engine.runMove("done", { task: ref }, by)).ok).toBe(false);
@@ -766,18 +790,18 @@ describe("what an agent may ask for", () => {
     // --project, then put right by the agent that made it.
     const mine = engine.desk.newTask("mine", Kind.general);
     const other = engine.desk.newTask("other", Kind.general);
-    const lib = await engine.desk.createProject("lib");
-    const by = `agent ${store.taskRef(mine.id)}`;
+    const lib = await engine.desk.run(engine.desk.createProject("lib"));
+    const by = `agent ${taskRef(mine.id)}`;
     const made = await engine.runMove(
       "new",
-      { title: "split out the library", from: store.taskRef(mine.id) },
+      { title: "split out the library", from: taskRef(mine.id) },
       by,
     );
     expect(made.ok).toBe(true);
     const child = store
       .listTasks()
       .find((t) => t.title === "split out the library")!;
-    const ref = store.taskRef(child.id);
+    const ref = taskRef(child.id);
     expect(
       (await engine.runMove("project", { task: ref, project: "lib" }, by)).ok,
     ).toBe(true);
@@ -786,7 +810,7 @@ describe("what an agent may ask for", () => {
       (
         await engine.runMove(
           "block_on",
-          { task: ref, on: store.taskRef(mine.id) },
+          { task: ref, on: taskRef(mine.id) },
           by,
         )
       ).ok,
@@ -804,11 +828,11 @@ describe("what an agent may ask for", () => {
 
     const refusal = {
       ok: false,
-      result: `an agent changes only its own task (${store.taskRef(mine.id)}), or one it made`,
+      result: `an agent changes only its own task (${taskRef(mine.id)}), or one it made`,
     };
     const unrelated = await engine.runMove(
       "project",
-      { task: store.taskRef(other.id), project: "lib" },
+      { task: taskRef(other.id), project: "lib" },
       by,
     );
     expect(unrelated).toEqual(refusal);
@@ -821,7 +845,7 @@ describe("what an agent may ask for", () => {
     expect(store.getTask(cousin.id)!.from_task_id).toBe(other.id);
     const theirs = await engine.runMove(
       "block_on",
-      { task: store.taskRef(cousin.id), on: store.taskRef(mine.id) },
+      { task: taskRef(cousin.id), on: taskRef(mine.id) },
       by,
     );
     expect(theirs).toEqual(refusal);
@@ -830,7 +854,7 @@ describe("what an agent may ask for", () => {
 
   test("new --remind puts the task away in the same move", async () => {
     const mine = engine.desk.newTask("mine", Kind.general);
-    const by = `agent ${store.taskRef(mine.id)}`;
+    const by = `agent ${taskRef(mine.id)}`;
     const made = await engine.runMove(
       "new",
       { title: "nudge Sam", remind: "3" },
@@ -850,11 +874,11 @@ describe("what an agent may ask for", () => {
 
   test("it sets a follow-up on its own task, but not a schedule", async () => {
     const mine = engine.desk.newTask("mine", Kind.general);
-    const by = `agent ${store.taskRef(mine.id)}`;
+    const by = `agent ${taskRef(mine.id)}`;
     const set = await engine.runMove(
       "followup",
       {
-        task: store.taskRef(mine.id),
+        task: taskRef(mine.id),
         in: "1d",
         note: "check the PR again and report",
       },
@@ -866,7 +890,7 @@ describe("what an agent may ask for", () => {
     );
     const schedule = await engine.runMove(
       "schedule",
-      { rule: "weekdays 09:00", task: store.taskRef(mine.id) },
+      { rule: "weekdays 09:00", task: taskRef(mine.id) },
       by,
     );
     expect(schedule.ok).toBe(false);
@@ -875,7 +899,7 @@ describe("what an agent may ask for", () => {
 
   test("followup needs one of --in and --at, and words it understands", async () => {
     const task = engine.desk.newTask("t", Kind.general);
-    const ref = store.taskRef(task.id);
+    const ref = taskRef(task.id);
     const neither = await engine.runMove("followup", { task: ref, note: "x" });
     expect(neither.result).toBe("followup needs --in or --at, not both");
     const bad = await engine.runMove("followup", {
@@ -926,7 +950,7 @@ describe("what an agent may ask for", () => {
 
   test("unschedule cancels follow-ups and schedules, not the reminder", async () => {
     const task = engine.desk.newTask("t", Kind.general);
-    const ref = store.taskRef(task.id);
+    const ref = taskRef(task.id);
     await engine.runMove("followup", { task: ref, in: "2h", note: "a" });
     await engine.runMove("schedule", { rule: "daily 07:00", task: ref });
     await engine.runMove("remind", { task: ref, days: "2" });
@@ -940,11 +964,11 @@ describe("what an agent may ask for", () => {
     const task = engine.desk.newTask("t", Kind.general);
     await engine.runMove(
       "followup",
-      { task: store.taskRef(task.id), in: "1h", note: "a" },
+      { task: taskRef(task.id), in: "1h", note: "a" },
       "assistant",
     );
     expect(store.timersForTask(task.id)).toHaveLength(1);
-    const undone = await engine.desk.undo();
+    const undone = await engine.desk.run(engine.desk.undo());
     expect(undone.ok).toBe(true);
     expect(store.timersForTask(task.id)).toEqual([]);
   });
@@ -952,18 +976,18 @@ describe("what an agent may ask for", () => {
   test("a task's timers show in what riker-tools task prints", async () => {
     const task = engine.desk.newTask("t", Kind.general);
     await engine.runMove("followup", {
-      task: store.taskRef(task.id),
+      task: taskRef(task.id),
       in: "3h",
       note: "look again",
     });
-    expect(taskDetail(store.getTask(task.id)!)).toMatch(
+    expect(taskDetail(store, store.getTask(task.id)!)).toMatch(
       /Timer T\d+: follow-up in [23]h: look again/,
     );
   });
 
   test("it makes a project and a task in it", async () => {
     const mine = engine.desk.newTask("mine", Kind.general);
-    const by = `agent ${store.taskRef(mine.id)}`;
+    const by = `agent ${taskRef(mine.id)}`;
     const project = await engine.runMove(
       "project_new",
       { name: "2027-scaling-plan" },
@@ -975,7 +999,7 @@ describe("what an agent may ask for", () => {
       {
         title: "create initial scaling challenges doc",
         project: "2027-scaling-plan",
-        from: store.taskRef(mine.id),
+        from: taskRef(mine.id),
       },
       by,
     );
@@ -990,19 +1014,19 @@ describe("what an agent may ask for", () => {
       const mine = engine.desk.newTask("mine", kind);
       const out = await engine.runMove(
         "done",
-        { task: store.taskRef(mine.id) },
-        `agent ${store.taskRef(mine.id)}`,
+        { task: taskRef(mine.id) },
+        `agent ${taskRef(mine.id)}`,
       );
       expect(out.ok).toBe(false);
       expect(out.result).toStartWith("done is the owner's move");
       expect(store.getTask(mine.id)!.status).toBe(TaskStatus.open);
     }
     const mine = engine.desk.newTask("mine", Kind.general);
-    const by = `agent ${store.taskRef(mine.id)}`;
+    const by = `agent ${taskRef(mine.id)}`;
     await engine.runMove("project_new", { name: "x" });
     for (const [verb, args] of [
-      ["done", { task: store.taskRef(mine.id) }],
-      ["start", { task: store.taskRef(mine.id) }],
+      ["done", { task: taskRef(mine.id) }],
+      ["start", { task: taskRef(mine.id) }],
       ["project_archive", { project: "x" }],
     ] as const) {
       const out = await engine.runMove(verb, args, by);
@@ -1016,17 +1040,17 @@ describe("what an agent may ask for", () => {
 describe("a task's chat acts on its own task", () => {
   test("brief only on its own task, never one it made", async () => {
     const mine = engine.desk.newTask("mine", Kind.general);
-    const by = `agent ${store.taskRef(mine.id)}`;
+    const by = `agent ${taskRef(mine.id)}`;
     await engine.runMove("new", { title: "made" }, by);
     const made = store.listTasks().find((t) => t.title === "made")!;
     const out = await engine.runMove(
       "brief",
-      { task: store.taskRef(made.id), text: "new" },
+      { task: taskRef(made.id), text: "new" },
       by,
     );
     expect(out).toEqual({
       ok: false,
-      result: `brief is the owner's move on any task but your own (${store.taskRef(mine.id)})`,
+      result: `brief is the owner's move on any task but your own (${taskRef(mine.id)})`,
     });
   });
 
@@ -1039,7 +1063,7 @@ describe("a task's chat acts on its own task", () => {
       cwd: "/w",
       startedBy: "owner",
     });
-    const ref = store.taskRef(mine.id);
+    const ref = taskRef(mine.id);
     // The owner from outside: the agent started from it.
     expect((await engine.runMove("brief", { task: ref, text: "x" })).ok).toBe(
       false,
@@ -1056,16 +1080,16 @@ describe("a task's chat acts on its own task", () => {
   test("wait_on refuses a task and points at block_on", async () => {
     const mine = engine.desk.newTask("mine", Kind.general);
     const other = engine.desk.newTask("other", Kind.general);
-    const ref = store.taskRef(mine.id);
+    const ref = taskRef(mine.id);
     await engine.runMove("wait_on", { task: ref, who: "Sam" });
     const out = await engine.runMove(
       "wait_on",
-      { task: ref, who: store.taskRef(other.id) },
+      { task: ref, who: taskRef(other.id) },
       `agent ${ref}`,
     );
     expect(out).toEqual({
       ok: false,
-      result: `${store.taskRef(other.id)} is a task: to wait for it, move block_on ${ref} --on ${store.taskRef(other.id)}`,
+      result: `${taskRef(other.id)} is a task: to wait for it, move block_on ${ref} --on ${taskRef(other.id)}`,
     });
     expect(store.getTask(mine.id)!.waiting_on).toBe("Sam");
   });
@@ -1089,7 +1113,7 @@ describe("links", () => {
 
   test("link attaches a URL, and again only retitles it", async () => {
     const task = engine.desk.newTask("Plan the launch", Kind.general);
-    const ref = store.taskRef(task.id);
+    const ref = taskRef(task.id);
     const first = await engine.runMove("link", { task: ref, url: ` ${doc} ` });
     expect(first).toEqual({ ok: true, result: `linked ${doc} to ${ref}` });
     const again = await engine.runMove("link", {
@@ -1107,7 +1131,7 @@ describe("links", () => {
 
   test("http and https attach, any case, kept as their Subject's address", async () => {
     const task = engine.desk.newTask("Plan the launch", Kind.general);
-    const ref = store.taskRef(task.id);
+    const ref = taskRef(task.id);
     const urls = [
       "http://intranet.test/spec",
       "https://github.com/andycmaj/riker/pull/40",
@@ -1138,7 +1162,7 @@ describe("links", () => {
 
   test("a file on disk attaches, by path or file: URL, as one link", async () => {
     const task = engine.desk.newTask("Prove the fix", Kind.general);
-    const ref = store.taskRef(task.id);
+    const ref = taskRef(task.id);
     const proof = join(paths.home(), "work", "proof.md");
     mkdirSync(dirname(proof), { recursive: true });
     writeFileSync(proof, "red, then green");
@@ -1167,7 +1191,7 @@ describe("links", () => {
     process.env.HOME = join(paths.home(), "me");
     try {
       const task = engine.desk.newTask("Prove the fix", Kind.general);
-      const ref = store.taskRef(task.id);
+      const ref = taskRef(task.id);
       const proof = join(paths.home(), "me", "proof.txt");
       mkdirSync(dirname(proof), { recursive: true });
       writeFileSync(proof, "red, then green");
@@ -1211,13 +1235,13 @@ describe("links", () => {
     ];
     for (const url of bad) {
       const out = await engine.runMove("link", {
-        task: store.taskRef(task.id),
+        task: taskRef(task.id),
         url,
       });
       expect(out.ok).toBe(false);
     }
     const out = await engine.runMove("link", {
-      task: store.taskRef(task.id),
+      task: taskRef(task.id),
       url: "javascript:alert(1)",
     });
     expect(out.result).toBe(
@@ -1251,7 +1275,7 @@ describe("links", () => {
 
   test("unlink takes it off, and names the links when the URL is not one", async () => {
     const task = engine.desk.newTask("Plan the launch", Kind.general);
-    const ref = store.taskRef(task.id);
+    const ref = taskRef(task.id);
     await engine.runMove("link", { task: ref, url: doc });
     const miss = await engine.runMove("unlink", {
       task: ref,
@@ -1269,17 +1293,17 @@ describe("links", () => {
   test("an agent links its own task only", async () => {
     const mine = engine.desk.newTask("mine", Kind.general);
     const other = engine.desk.newTask("other", Kind.general);
-    const by = `agent ${store.taskRef(mine.id)}`;
+    const by = `agent ${taskRef(mine.id)}`;
     const own = await engine.runMove(
       "link",
-      { task: store.taskRef(mine.id), url: doc },
+      { task: taskRef(mine.id), url: doc },
       by,
     );
     expect(own.ok).toBe(true);
     expect(store.linksForTask(mine.id)[0].added_by).toBe(by);
     const theirs = await engine.runMove(
       "link",
-      { task: store.taskRef(other.id), url: doc },
+      { task: taskRef(other.id), url: doc },
       by,
     );
     expect(theirs.ok).toBe(false);
@@ -1299,9 +1323,9 @@ describe("links", () => {
       `- refs url:${doc} "the plan"`,
       "- works_on github:acme/app#7 https://github.com/acme/app/pull/7",
     ].join("\n");
-    expect(taskDetail(task)).toContain(block);
-    expect(codingBrief(config(), task)).toContain(block);
-    expect(codingBrief(config(), task)).not.toContain("Link:");
+    expect(taskDetail(store, task)).toContain(block);
+    expect(codingBrief(store, config(), task)).toContain(block);
+    expect(codingBrief(store, config(), task)).not.toContain("Link:");
     expect(movesHelp()).toContain(
       "- move link RIKER-0000 <url> [--title <what it is, in a few words>] [--as <how the task has it: refs a doc or ticket, follows a thread, works_on or reviews a PR (one of: refs | follows | works_on | reviews; default: refs)>]",
     );
@@ -1315,8 +1339,8 @@ describe("link --as", () => {
   test("works_on holds a PR, and another task is refused with the holder", async () => {
     const a = engine.desk.newTask("ship it", Kind.coding);
     const b = engine.desk.newTask("also ship it", Kind.coding);
-    const ra = store.taskRef(a.id);
-    const rb = store.taskRef(b.id);
+    const ra = taskRef(a.id);
+    const rb = taskRef(b.id);
     expect(
       await engine.runMove("link", { task: ra, url: pr, as: "works_on" }),
     ).toEqual({ ok: true, result: `linked ${pr} to ${ra} as works_on` });
@@ -1337,17 +1361,17 @@ describe("link --as", () => {
     const a = engine.desk.newTask("ship it", Kind.coding);
     const b = engine.desk.newTask("read about it", Kind.general);
     store.addEdge(a.id, EdgeKind.worksOn, pr, "you");
-    const rb = store.taskRef(b.id);
+    const rb = taskRef(b.id);
     expect(await engine.runMove("link", { task: rb, url: pr })).toEqual({
       ok: true,
-      result: `linked ${pr} to ${rb}; held by ${store.taskRef(a.id)}`,
+      result: `linked ${pr} to ${rb}; held by ${taskRef(a.id)}`,
     });
     expect(store.openTaskForThread("github:acme/app#12")?.id).toBe(a.id);
   });
 
   test("follows a Slack thread: its messages route to the task", async () => {
     const t = engine.desk.newTask("watch the rollout", Kind.general);
-    const ref = store.taskRef(t.id);
+    const ref = taskRef(t.id);
     const out = await engine.runMove("link", {
       task: ref,
       url: thread,
@@ -1369,7 +1393,7 @@ describe("link --as", () => {
 
   test("each kind takes only what it can hold", async () => {
     const t = engine.desk.newTask("t", Kind.general);
-    const ref = store.taskRef(t.id);
+    const ref = taskRef(t.id);
     for (const [as, url, why] of [
       ["works_on", doc(), "--as works_on takes a GitHub pull request URL"],
       ["reviews", thread, "--as reviews takes a GitHub pull request URL"],
@@ -1403,15 +1427,15 @@ describe("link --as", () => {
 
   test("ctrl+z takes back a thread it followed and a PR it worked on", async () => {
     const t = engine.desk.newTask("t", Kind.coding);
-    const ref = store.taskRef(t.id);
+    const ref = taskRef(t.id);
     await engine.runMove("link", { task: ref, url: thread, as: "follows" });
     await engine.runMove("link", { task: ref, url: pr, as: "works_on" });
     expect(store.edgesOfTask(t.id).map((e) => e.kind)).toEqual([
       "follows",
       "works_on",
     ]);
-    expect((await engine.desk.undo()).ok).toBe(true);
-    expect((await engine.desk.undo()).ok).toBe(true);
+    expect((await engine.desk.run(engine.desk.undo())).ok).toBe(true);
+    expect((await engine.desk.run(engine.desk.undo())).ok).toBe(true);
     expect(store.edgesOfTask(t.id)).toEqual([]);
     expect(store.linkedThreads(t.id)).toEqual([]);
   });
@@ -1421,7 +1445,7 @@ describe("the noise move", () => {
   // Against config.json itself: the move writes it, and what the engine
   // reads next is the file as it is now.
   beforeEach(() => {
-    engine = new Engine({ config: fileConfig() });
+    engine = new Engine({ store, seams: testSeams(), config: fileConfig() });
   });
 
   test("appends a rule triage reads, and saves it to config", async () => {
@@ -1471,7 +1495,7 @@ describe("the noise move", () => {
 
 describe("config the engine reads", () => {
   test("an edit to config.json while Riker runs is seen by the next move", async () => {
-    engine = new Engine({ config: fileConfig() });
+    engine = new Engine({ store, seams: testSeams(), config: fileConfig() });
     const file = paths.config();
     writeFileSync(file, JSON.stringify({ autostart: false }));
     utimesSync(file, 1_000, 1_000);

@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { db } from "../src/db";
 import { migrate } from "../src/db";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import { taskClosed, taskDropped } from "../src/lifecycle";
 import {
   addFollowup,
@@ -16,6 +15,8 @@ import {
 } from "../src/timers";
 import { Channel, Kind, TimerKind, TimerState } from "../src/types";
 import { freshHome } from "./support/helpers";
+
+let store: Store;
 
 // Local times: a rule is the owner's clock. 2026-11-20 is a Friday.
 const local = (day: number, h: number, m = 0) => new Date(2026, 10, day, h, m);
@@ -79,7 +80,9 @@ describe("follow-up times", () => {
 });
 
 describe("firing", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   test("a due follow-up becomes one message on the inbox and is done", () => {
     const task = store.createTask({
@@ -88,13 +91,14 @@ describe("firing", () => {
       channel: "owner",
     });
     const timer = addFollowup(
+      store,
       task.id,
       local(21, 9),
       "look at the review",
       "agent RIKER-0001",
     );
-    expect(fireDue(local(21, 8, 59))).toEqual([]);
-    const fired = fireDue(local(21, 9, 0));
+    expect(fireDue(store, local(21, 8, 59))).toEqual([]);
+    const fired = fireDue(store, local(21, 9, 0));
     expect(fired).toHaveLength(1);
     const m = fired[0]!;
     expect(m.channel).toBe(Channel.timer);
@@ -108,7 +112,7 @@ describe("firing", () => {
       kind: "followup",
     });
     expect(store.getTimer(timer.id)!.state).toBe(TimerState.done);
-    expect(fireDue(local(25, 9))).toEqual([]);
+    expect(fireDue(store, local(25, 9))).toEqual([]);
   });
 
   test("a schedule moves to its next time when it fires", () => {
@@ -118,6 +122,7 @@ describe("firing", () => {
       channel: "owner",
     });
     const timer = addSchedule(
+      store,
       task.id,
       "weekdays 09:00",
       "summarize my open PRs",
@@ -125,7 +130,7 @@ describe("firing", () => {
       local(20, 10),
     );
     expect(timer.due_at).toBe(local(23, 9).toISOString());
-    expect(fireDue(local(23, 9, 1))).toHaveLength(1);
+    expect(fireDue(store, local(23, 9, 1))).toHaveLength(1);
     const after = store.getTimer(timer.id)!;
     expect(after.state).toBe(TimerState.pending);
     expect(after.due_at).toBe(local(24, 9).toISOString());
@@ -138,12 +143,19 @@ describe("firing", () => {
       kind: Kind.general,
       channel: "owner",
     });
-    const timer = addSchedule(task.id, "daily 09:00", "", "you", local(16, 10));
+    const timer = addSchedule(
+      store,
+      task.id,
+      "daily 09:00",
+      "",
+      "you",
+      local(16, 10),
+    );
     expect(timer.due_at).toBe(local(17, 9).toISOString());
     // Closed from the 16th to the 20th at 10:00: four slots went by.
-    expect(fireDue(local(20, 10))).toHaveLength(1);
+    expect(fireDue(store, local(20, 10))).toHaveLength(1);
     expect(store.getTimer(timer.id)!.due_at).toBe(local(21, 9).toISOString());
-    expect(fireDue(local(20, 11))).toEqual([]);
+    expect(fireDue(store, local(20, 11))).toEqual([]);
   });
 
   test("a timer whose task is gone is cancelled, not fired", () => {
@@ -152,10 +164,10 @@ describe("firing", () => {
       kind: Kind.general,
       channel: "owner",
     });
-    const timer = addFollowup(task.id, local(21, 9), "", "you");
-    db().query("PRAGMA foreign_keys = OFF").run();
-    db().query("DELETE FROM tasks WHERE id = ?").run(task.id);
-    expect(fireDue(local(22, 9))).toEqual([]);
+    const timer = addFollowup(store, task.id, local(21, 9), "", "you");
+    store.db.query("PRAGMA foreign_keys = OFF").run();
+    store.db.query("DELETE FROM tasks WHERE id = ?").run(task.id);
+    expect(fireDue(store, local(22, 9))).toEqual([]);
     expect(store.getTimer(timer.id)!.state).toBe(TimerState.cancelled);
   });
 
@@ -165,10 +177,10 @@ describe("firing", () => {
       kind: Kind.general,
       channel: "owner",
     });
-    addFollowup(a.id, local(21, 9), "", "you");
-    addSchedule(a.id, "daily 09:00", "", "you", local(20, 10));
+    addFollowup(store, a.id, local(21, 9), "", "you");
+    addSchedule(store, a.id, "daily 09:00", "", "you", local(20, 10));
     store.remindAt(a.id, local(22, 7).toISOString());
-    taskClosed(a.id);
+    taskClosed(store, a.id);
     expect(store.timersForTask(a.id).map((t) => t.kind)).toEqual([
       TimerKind.schedule,
     ]);
@@ -177,8 +189,8 @@ describe("firing", () => {
       kind: Kind.general,
       channel: "owner",
     });
-    addSchedule(b.id, "daily 09:00", "", "you", local(20, 10));
-    taskDropped(b.id);
+    addSchedule(store, b.id, "daily 09:00", "", "you", local(20, 10));
+    taskDropped(store, b.id);
     expect(store.timersForTask(b.id)).toEqual([]);
   });
 
@@ -188,10 +200,17 @@ describe("firing", () => {
       kind: Kind.general,
       channel: "owner",
     });
-    const f = addFollowup(task.id, local(21, 9), "check CI", "you");
+    const f = addFollowup(store, task.id, local(21, 9), "check CI", "you");
     expect(timerLine(f, local(20, 9))).toBe("follow-up in 1d: check CI");
     expect(timerLine(f, local(21, 8, 30))).toBe("follow-up in 30m: check CI");
-    const s = addSchedule(task.id, "weekdays 09:00", "", "you", local(20, 10));
+    const s = addSchedule(
+      store,
+      task.id,
+      "weekdays 09:00",
+      "",
+      "you",
+      local(20, 10),
+    );
     expect(timerLine(s, local(23, 6))).toBe(
       "every weekday at 09:00 (next in 3h)",
     );
@@ -199,7 +218,9 @@ describe("firing", () => {
 });
 
 describe("reminders from before timers", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   test("a task put away keeps its day as one remind timer, once", () => {
     const task = store.createTask({
@@ -209,8 +230,8 @@ describe("reminders from before timers", () => {
     });
     const day = local(25, 7).toISOString();
     store.updateTask(task.id, { status: "later", remind_at: day });
-    migrate(db());
-    migrate(db());
+    migrate(store.db);
+    migrate(store.db);
     const timers = store.timersForTask(task.id);
     expect(timers).toHaveLength(1);
     expect(timers[0]).toMatchObject({ kind: TimerKind.remind, due_at: day });

@@ -6,9 +6,9 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openDb, useDb } from "@riker/core/db";
+import { openDb } from "@riker/core/db";
 import { paths } from "@riker/core/paths";
-import * as store from "@riker/core/store";
+import { makeStore } from "@riker/core/store";
 
 const TOOLS = join(import.meta.dir, "../src/riker-tools.ts");
 
@@ -31,8 +31,12 @@ function run(home: string, args: string[], stdin?: string) {
 
 function notes(home: string) {
   process.env.RIKER_HOME = home;
-  useDb(openDb(paths.db()));
-  return store.listNotes(10).map((n) => ({ label: n.label, body: n.body }));
+  const db = openDb(paths.db());
+  const out = makeStore(db)
+    .listNotes(10)
+    .map((n) => ({ label: n.label, body: n.body }));
+  db.close();
+  return out;
 }
 
 const tricky = `ready: "quoted", $HOME and \`ticks\`\nsecond line`;
@@ -103,6 +107,10 @@ function firstMove(db: string): { verb: string; args: string } | null {
 describe("riker-tools move note --file", () => {
   test("the file's text rides the move as its text, quotes and $ intact", async () => {
     const home = mkdtempSync(join(tmpdir(), "riker-note-"));
+    // The database exists first, so riker-tools and the test never both
+    // migrate a new one at once.
+    process.env.RIKER_HOME = home;
+    const store = makeStore(openDb(paths.db()));
     const file = join(home, "note.txt");
     writeFileSync(file, tricky);
     const proc = Bun.spawn(
@@ -129,7 +137,6 @@ describe("riker-tools move note --file", () => {
       task: "RIKER-0310",
       text: tricky,
     });
-    useDb(openDb(paths.db()));
     store.abandonMove(store.pendingMoves()[0].id, "the test is not Riker");
     expect(await proc.exited).toBe(1);
   }, 30_000);

@@ -14,8 +14,7 @@ import {
   inFilter,
   rowMessages,
 } from "@riker/core/inbox";
-import { setMux } from "@riker/core/mux";
-import * as store from "@riker/core/store";
+import { type Store, taskRef } from "@riker/core/store";
 import { escalation, triage } from "../src/triage";
 import { Kind, type MessageRow } from "@riker/core/types";
 import { FakeMux } from "@riker/core/test/support/fake-mux";
@@ -25,6 +24,9 @@ import {
   freshHome,
   testConfig,
 } from "@riker/core/test/support/helpers";
+import { testSeams, useMux } from "@riker/core/test/support/seams";
+
+let store: Store;
 
 let n = 0;
 function gh(
@@ -80,28 +82,35 @@ const rules = (extra: Partial<typeof DEFAULT_CONFIG.triage.escalate> = {}) => ({
 const none: string[] = [];
 
 describe("what escalates", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   test("GitHub: assigned, mentioned or asked to review by name", () => {
-    expect(escalation(gh({ reason: "assign" }), rules(), none)).toBe(
+    expect(escalation(store, gh({ reason: "assign" }), rules(), none)).toBe(
       "assigned to you",
     );
-    expect(escalation(gh({ reason: "mention" }), rules(), none)).toBe(
+    expect(escalation(store, gh({ reason: "mention" }), rules(), none)).toBe(
       "mentions you",
     );
     expect(
       escalation(
+        store,
         gh({ reason: "review_requested", requested: { me: true, teams: [] } }),
         rules(),
         none,
       ),
     ).toBe("review requested of you");
     // Who was asked is unknown (the item read was a comment): it escalates.
-    expect(escalation(gh({ reason: "review_requested" }), rules(), none)).toBe(
-      "review requested of you",
-    );
-    expect(escalation(gh({ reason: "comment" }), rules(), none)).toBeNull();
-    expect(escalation(gh({ reason: "author" }), rules(), none)).toBeNull();
+    expect(
+      escalation(store, gh({ reason: "review_requested" }), rules(), none),
+    ).toBe("review requested of you");
+    expect(
+      escalation(store, gh({ reason: "comment" }), rules(), none),
+    ).toBeNull();
+    expect(
+      escalation(store, gh({ reason: "author" }), rules(), none),
+    ).toBeNull();
   });
 
   // On a PR these are the review ask rule's; on an issue they reach here.
@@ -110,26 +119,27 @@ describe("what escalates", () => {
       reason: "review_requested",
       requested: { me: false, teams: ["acme/payroll"] },
     });
-    expect(escalation(teamAsked, rules(), none)).toBeNull();
-    expect(escalation(teamAsked, rules(), ["acme/payroll"])).toBe(
+    expect(escalation(store, teamAsked, rules(), none)).toBeNull();
+    expect(escalation(store, teamAsked, rules(), ["acme/payroll"])).toBe(
       "review requested of acme/payroll",
     );
     const teamMention = gh(
       { reason: "team_mention", type: "Issue" },
       "@acme/payroll can you check this?",
     );
-    expect(escalation(teamMention, rules(), none)).toBeNull();
-    expect(escalation(teamMention, rules(), ["payroll"])).toBe(
+    expect(escalation(store, teamMention, rules(), none)).toBeNull();
+    expect(escalation(store, teamMention, rules(), ["payroll"])).toBe(
       "mentions acme/payroll",
     );
-    expect(escalation(teamMention, rules(), ["acme/infra"])).toBeNull();
+    expect(escalation(store, teamMention, rules(), ["acme/infra"])).toBeNull();
   });
 
   test("GitHub: a watched repo's issue only when triage.escalate.github lists it", () => {
     const watched = gh({ reason: "watched", type: "Issue" });
-    expect(escalation(watched, rules(), none)).toBeNull();
+    expect(escalation(store, watched, rules(), none)).toBeNull();
     expect(
       escalation(
+        store,
         watched,
         rules({
           github: [...DEFAULT_CONFIG.triage.escalate.github, "watched"],
@@ -140,13 +150,20 @@ describe("what escalates", () => {
   });
 
   test("Slack: a DM or a mention of you", () => {
-    expect(escalation(slack({ dm: true }), rules(), none)).toBe("a DM to you");
-    expect(escalation(slack({ mention: true }), rules(), none)).toBe(
+    expect(escalation(store, slack({ dm: true }), rules(), none)).toBe(
+      "a DM to you",
+    );
+    expect(escalation(store, slack({ mention: true }), rules(), none)).toBe(
       "mentions you",
     );
-    expect(escalation(slack({}), rules(), none)).toBeNull();
+    expect(escalation(store, slack({}), rules(), none)).toBeNull();
     expect(
-      escalation(slack({ mention: true }), rules({ slack: ["dm"] }), none),
+      escalation(
+        store,
+        slack({ mention: true }),
+        rules({ slack: ["dm"] }),
+        none,
+      ),
     ).toBeNull();
   });
 
@@ -163,25 +180,31 @@ describe("what escalates", () => {
 });
 
 describe("work no rule names is held for you", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   test("the model calls it work, but no task is made", async () => {
     work();
     const m = gh({ reason: "comment" });
-    const out = await triage(m, { config: config() });
+    const out = await triage(store, m, {
+      seams: testSeams(),
+      config: config(),
+    });
     expect(out).toMatchObject({ verdict: "held", taskId: null });
     expect(store.listTasks()).toHaveLength(0);
-    const row = inboxRows().find((r) => r.key === `m${m.id}`)!;
+    const row = inboxRows(store).find((r) => r.key === `m${m.id}`)!;
     expect(row.result).toBe(InboxResult.held);
     expect(inFilter(row, InboxFilter.attention)).toBe(true);
-    expect(inboxCount()).toBe(1);
+    expect(inboxCount(store)).toBe(1);
     const [run] = store.triageRunsFor(m.id);
     expect(run!.rule).toBe("escalation");
   });
 
   test("a watched repo's issue says how to make such issues tasks", async () => {
     work();
-    const out = await triage(gh({ reason: "watched", type: "Issue" }), {
+    const out = await triage(store, gh({ reason: "watched", type: "Issue" }), {
+      seams: testSeams(),
       config: config(),
     });
     expect(out).toMatchObject({ verdict: "held", taskId: null });
@@ -190,7 +213,8 @@ describe("work no rule names is held for you", () => {
 
   test("an escalated one still becomes a task", async () => {
     work();
-    const out = await triage(gh({ reason: "review_requested" }), {
+    const out = await triage(store, gh({ reason: "review_requested" }), {
+      seams: testSeams(),
       config: config(),
     });
     expect(out.verdict).toBe("coding");
@@ -198,27 +222,31 @@ describe("work no rule names is held for you", () => {
   });
 
   test("m makes the task its verdict describes, and it leaves needs-you", async () => {
-    setMux(new FakeMux());
+    useMux(new FakeMux());
     const engine = new Engine({
+      store,
+      seams: testSeams(),
       config: testConfig(),
       plugins: [triagePlugin()],
     });
     work();
     const m = gh({ reason: "comment" });
-    await triage(m, { config: config() });
+    await triage(store, m, { seams: testSeams(), config: config() });
     const task = engine.desk.heldToTask(m.id)!;
     expect(task.title).toBe("Review the toggle PR");
     expect(task.kind).toBe(Kind.coding);
     expect(task.priority).toBe("important");
-    const row = inboxRows().find((r) => r.key === `m${m.id}`)!;
+    const row = inboxRows(store).find((r) => r.key === `m${m.id}`)!;
     expect(row.result).toBe(InboxResult.task);
     expect(row.taskId).toBe(task.id);
-    expect(inboxCount()).toBe(0);
+    expect(inboxCount(store)).toBe(0);
   });
 });
 
 describe("joined messages fold into one row per task", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   test("the newest carries the rest, and is read only when all are", () => {
     const task = store.createTask({
@@ -228,16 +256,11 @@ describe("joined messages fold into one row per task", () => {
     });
     const joined = [1, 2, 3].map(() => {
       const m = slack({ mention: true });
-      store.fileMessage(
-        m.id,
-        null,
-        `joined ${store.taskRef(task.id)}`,
-        task.id,
-      );
+      store.fileMessage(m.id, null, `joined ${taskRef(task.id)}`, task.id);
       return m;
     });
     const other = slack({ dm: true });
-    const rows = inboxRows().filter(
+    const rows = inboxRows(store).filter(
       (r) => r.type === "message" && r.result === InboxResult.attached,
     );
     expect(rows).toHaveLength(1);
@@ -246,14 +269,14 @@ describe("joined messages fold into one row per task", () => {
     expect(rowMessages(row!).map((m) => m.id)).toEqual(
       joined.map((m) => m.id).reverse(),
     );
-    expect(inboxRows().some((r) => r.key === `m${other.id}`)).toBe(true);
+    expect(inboxRows(store).some((r) => r.key === `m${other.id}`)).toBe(true);
 
     store.markMessageRead(joined[2]!.id);
-    expect(inboxRows().find((r) => r.key === row!.key)!.read).toBe(false);
+    expect(inboxRows(store).find((r) => r.key === row!.key)!.read).toBe(false);
     for (const m of joined) {
       store.markMessageRead(m.id);
     }
-    const read = inboxRows().find((r) => r.key === row!.key)!;
+    const read = inboxRows(store).find((r) => r.key === row!.key)!;
     expect(read.read).toBe(true);
     expect(inFilter(read, InboxFilter.actionable)).toBe(false);
   });

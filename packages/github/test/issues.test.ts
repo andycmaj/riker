@@ -5,10 +5,10 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { fixedConfig } from "@riker/core/config";
 import { Engine } from "@riker/core/engine";
 import { messageMeta } from "@riker/core/meta";
-import { setMux } from "@riker/core/mux";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { FakeMux } from "@riker/core/test/support/fake-mux";
 import { freshHome, testConfig } from "@riker/core/test/support/helpers";
+import { testSeams, useMux } from "@riker/core/test/support/seams";
 import { githubPlugin } from "../src/index";
 import type { GhNotification } from "../src/ingest";
 import {
@@ -22,9 +22,11 @@ const REPO = "acme/ledger";
 const SINCE = "2026-11-28T00:00:00Z";
 const STARTED = "2026-11-29T00:00:00Z";
 
+let store: Store;
+
 beforeEach(() => {
-  freshHome();
-  setMux(new FakeMux());
+  store = freshHome();
+  useMux(new FakeMux());
 });
 
 function issue(n: number, extra: Partial<GhIssue> = {}): GhIssue {
@@ -220,6 +222,8 @@ function engineWith(
     prs: async () => ({ views: new Map(), budget: null }),
   });
   const engine = new Engine({
+    store,
+    seams: testSeams(),
     config: source,
     offline: true,
     plugins: [github],

@@ -11,17 +11,19 @@ import {
   setGuideTool,
 } from "@riker/code-review-plannotator/guide";
 import { ANSWER, sh } from "@riker/code-review-plannotator/test/support/repo";
-import { setBrain, type BrainResult } from "../src/brain";
+import { type BrainResult } from "../src/brain";
 import { Engine } from "../src/engine";
 import { paths } from "../src/paths";
-import type { PrHead, ReviewSource } from "../src/plugins";
+import { type PrHead, type ReviewSource, pluginOf } from "../src/plugins";
 import { syncPrHead, type HeadInput } from "../src/pr-head";
-import { setMux } from "../src/mux";
 import { EdgeKind } from "../src/edges";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import { Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
+import { testSeams, useBrain, useMux } from "./support/seams";
+
+let store: Store;
 
 const pr = {
   repo: "acme/api",
@@ -285,11 +287,11 @@ describe("the guide on a PR pushed to since its worktree was made", () => {
   let w: ReturnType<typeof world>;
 
   beforeEach(() => {
-    freshHome({ autostart: false });
-    setMux(new FakeMux());
+    store = freshHome({ autostart: false });
+    useMux(new FakeMux());
     w = world();
     prompts = [];
-    setBrain(async (req): Promise<BrainResult> => {
+    useBrain(async (req): Promise<BrainResult> => {
       prompts.push(req.prompt);
       return {
         text: `\`\`\`json\n${JSON.stringify(ANSWER)}\n\`\`\``,
@@ -309,8 +311,10 @@ describe("the guide on a PR pushed to since its worktree was made", () => {
       ...(head ? { head } : {}),
     };
     const engine = new Engine({
+      store,
+      seams: testSeams(),
       config: testConfig(),
-      plugins: [{ name: "gh", reviews: source }],
+      plugins: [pluginOf("gh", { reviews: source })],
     });
     const t = engine.desk.newTask("Review acme/api#40", Kind.coding);
     store.updateTask(t.id, {
@@ -407,7 +411,7 @@ describe("the guide on a PR pushed to since its worktree was made", () => {
     expect(result.terminal!.comments!.list.length).toBeGreaterThan(0);
 
     const head = w.more();
-    const again = await engine.desk.guideReview(task.id);
+    const again = await engine.desk.run(engine.desk.guideReview(task.id));
     if ("error" in again) {
       throw new Error(again.error);
     }
@@ -420,7 +424,7 @@ describe("the guide on a PR pushed to since its worktree was made", () => {
     // Run again, the guide is written against the new head, and reopens
     // with its notes.
     await guide(engine, task.id);
-    const fresh = await engine.desk.guideReview(task.id);
+    const fresh = await engine.desk.run(engine.desk.guideReview(task.id));
     if ("error" in fresh) {
       throw new Error(fresh.error);
     }
@@ -431,7 +435,7 @@ describe("the guide on a PR pushed to since its worktree was made", () => {
   test("reopened with the PR unchanged: its notes as before", async () => {
     const { engine, task } = asked(hubHead(w.hub).head);
     const { result } = await guide(engine, task.id);
-    const again = await engine.desk.guideReview(task.id);
+    const again = await engine.desk.run(engine.desk.guideReview(task.id));
     if ("error" in again) {
       throw new Error(again.error);
     }
@@ -451,7 +455,7 @@ describe("the guide on a PR pushed to since its worktree was made", () => {
     });
     await guide(engine, task.id);
     fail = true;
-    const again = await engine.desk.guideReview(task.id);
+    const again = await engine.desk.run(engine.desk.guideReview(task.id));
     if ("error" in again) {
       throw new Error(again.error);
     }

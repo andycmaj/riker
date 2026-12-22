@@ -3,8 +3,7 @@ import { triagePlugin } from "../src/index";
 import { Database } from "bun:sqlite";
 import { migrate } from "@riker/core/db";
 import { Engine } from "@riker/core/engine";
-import { setMux } from "@riker/core/mux";
-import * as store from "@riker/core/store";
+import { type Store, taskRef } from "@riker/core/store";
 import { PROJECT_STEP, triage } from "../src/triage";
 import { ideaRow } from "@riker/core/inbox";
 import { Kind, type MessageRow } from "@riker/core/types";
@@ -16,6 +15,9 @@ import {
   testConfig,
 } from "@riker/core/test/support/helpers";
 import { frozenClock } from "@riker/core/test/support/clock";
+import { testSeams, useMux } from "@riker/core/test/support/seams";
+
+let store: Store;
 
 const NOW = frozenClock();
 
@@ -62,12 +64,17 @@ function lastRun(messageId: number) {
 }
 
 describe("the triage chain is recorded", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   test("every rule it tried, in order, with what each decided", async () => {
     fakeBrain(() => verdict("general"));
     const m = slackDm(1, "Which payroll providers do same-day pay?");
-    const out = await triage(m, { config: config() });
+    const out = await triage(store, m, {
+      seams: testSeams(),
+      config: config(),
+    });
     const { run, steps } = lastRun(m.id);
     expect(run.rule).toBe("new task");
     expect(run.outcome).toBe("general");
@@ -101,7 +108,7 @@ describe("the triage chain is recorded", () => {
   test("a gate's claim stops the chain and asks no model", async () => {
     const calls = fakeBrain(() => verdict("general"));
     const m = slackDm(1, "hey!");
-    await triage(m, { config: config() });
+    await triage(store, m, { seams: testSeams(), config: config() });
     const { run, steps } = lastRun(m.id);
     expect(calls).toHaveLength(0);
     expect(run.verdict).toBeNull();
@@ -116,7 +123,7 @@ describe("the triage chain is recorded", () => {
   test("a failed model call keeps the error as the run's verdict", async () => {
     fakeBrain(() => null);
     const m = slackDm(1, "Can you look at the payroll export?");
-    await triage(m, { config: config() });
+    await triage(store, m, { seams: testSeams(), config: config() });
     const { run } = lastRun(m.id);
     expect(run.outcome).toBe("failed");
     expect(JSON.parse(run.verdict!)).toEqual({ error: "unreadable verdict" });
@@ -124,7 +131,9 @@ describe("the triage chain is recorded", () => {
 });
 
 describe("triage files new work under a project", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   test("the repo's one project, with no guess", async () => {
     const api = store.createProject({
@@ -134,7 +143,10 @@ describe("triage files new work under a project", () => {
     });
     fakeBrain(() => verdict("task", { project: "Web" }));
     const m = ghIssue(1, "the export drops transfers");
-    const out = await triage(m, { config: config() });
+    const out = await triage(store, m, {
+      seams: testSeams(),
+      config: config(),
+    });
     expect(store.getTask(out.taskId!)!.project_id).toBe(api.id);
     const { run, steps } = lastRun(m.id);
     expect(run.project_id).toBe(api.id);
@@ -157,8 +169,10 @@ describe("triage files new work under a project", () => {
     });
     const calls = fakeBrain(() => verdict("task", { project: "payroll" }));
     const out = await triage(
+      store,
       slackDm(1, "Which payroll providers do same-day pay?"),
       {
+        seams: testSeams(),
         config: config(),
       },
     );
@@ -174,7 +188,10 @@ describe("triage files new work under a project", () => {
     });
     const calls = fakeBrain(() => verdict("task", { project: "Payroll" }));
     const m = slackDm(1, "Which payroll providers do same-day pay?");
-    const out = await triage(m, { config: config() });
+    const out = await triage(store, m, {
+      seams: testSeams(),
+      config: config(),
+    });
     expect(store.getTask(out.taskId!)!.project_id).toBeNull();
     expect(calls[0]!.prompt).not.toContain("- Payroll");
     expect(lastRun(m.id).steps.at(-1)).toMatchObject({
@@ -185,7 +202,10 @@ describe("triage files new work under a project", () => {
 
   test("an attach runs no project step", async () => {
     fakeBrain(() => verdict("task"));
-    await triage(ghIssue(1, "please look"), { config: config() });
+    await triage(store, ghIssue(1, "please look"), {
+      seams: testSeams(),
+      config: config(),
+    });
     const second = store.insertMessage({
       channel: "github",
       externalId: "gh:again",
@@ -196,7 +216,10 @@ describe("triage files new work under a project", () => {
       body: "any update?",
       receivedAt: NOW.toISOString(),
     })!;
-    const out = await triage(second, { config: config() });
+    const out = await triage(store, second, {
+      seams: testSeams(),
+      config: config(),
+    });
     expect(out.verdict).toBe("attached");
     expect(lastRun(second.id).steps.map((s) => s.rule)).not.toContain(
       PROJECT_STEP,
@@ -207,17 +230,22 @@ describe("triage files new work under a project", () => {
 describe("re-running triage", () => {
   let engine: Engine;
   beforeEach(() => {
-    freshHome();
-    setMux(new FakeMux());
-    engine = new Engine({ config: testConfig(), plugins: [triagePlugin()] });
+    store = freshHome();
+    useMux(new FakeMux());
+    engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+      plugins: [triagePlugin()],
+    });
   });
 
   test("adds a run to a message on no task", async () => {
     fakeBrain(() => null);
     const m = slackDm(1, "Can you look at the payroll export?");
-    await triage(m, { config: config() });
+    await triage(store, m, { seams: testSeams(), config: config() });
     fakeBrain(() => verdict("fyi"));
-    const again = await engine.desk.retriage(m.id);
+    const again = await engine.desk.run(engine.desk.retriage(m.id));
     expect(again.ok).toBe(true);
     const runs = store.triageRunsFor(m.id);
     expect(runs.map((r) => r.outcome)).toEqual(["fyi", "failed"]);
@@ -226,11 +254,14 @@ describe("re-running triage", () => {
   test("is refused for a message on a task", async () => {
     fakeBrain(() => verdict("general"));
     const m = slackDm(1, "Which payroll providers do same-day pay?");
-    const out = await triage(m, { config: config() });
-    const again = await engine.desk.retriage(m.id);
+    const out = await triage(store, m, {
+      seams: testSeams(),
+      config: config(),
+    });
+    const again = await engine.desk.run(engine.desk.retriage(m.id));
     expect(again).toEqual({
       ok: false,
-      why: `it is on ${store.taskRef(out.taskId!)}: use ignore instead`,
+      why: `it is on ${taskRef(out.taskId!)}: use ignore instead`,
     });
     expect(store.triageRunsFor(m.id)).toHaveLength(1);
   });
@@ -238,10 +269,15 @@ describe("re-running triage", () => {
   test("moving a triaged task to another project is a correction", async () => {
     fakeBrain(() => verdict("task"));
     const web = store.createProject({ name: "Web", tmuxSession: "web" });
-    const out = await triage(slackDm(1, "Can you check the signup page?"), {
-      config: config(),
-    });
-    await engine.desk.moveTask(out.taskId!, web.id);
+    const out = await triage(
+      store,
+      slackDm(1, "Can you check the signup page?"),
+      {
+        seams: testSeams(),
+        config: config(),
+      },
+    );
+    await engine.desk.run(engine.desk.moveTask(out.taskId!, web.id));
     expect(
       store.recentCorrections().map((c) => [c.what, c.after]),
     ).toContainEqual(["Triage project: filed it under another project", "Web"]);
@@ -255,18 +291,23 @@ describe("re-running triage", () => {
       tmuxSession: "payroll",
     });
     const out = await triage(
+      store,
       slackDm(1, "Which payroll providers do same-day pay?"),
       {
+        seams: testSeams(),
         config: config(),
       },
     );
-    await engine.desk.moveTask(out.taskId!, web.id);
-    await engine.desk.moveTask(out.taskId!, payroll.id);
+    await engine.desk.run(engine.desk.moveTask(out.taskId!, web.id));
+    await engine.desk.run(engine.desk.moveTask(out.taskId!, payroll.id));
     expect(store.recentProjectMoves()).toEqual([
       { title: "Same-day pay providers", before: "Web", after: "Payroll" },
     ]);
     const calls = fakeBrain(() => verdict("fyi"));
-    await triage(slackDm(2, "And what about Deel?"), { config: config() });
+    await triage(store, slackDm(2, "And what about Deel?"), {
+      seams: testSeams(),
+      config: config(),
+    });
     const prompt = calls.find((c) =>
       c.prompt.includes("A message arrived"),
     )!.prompt;

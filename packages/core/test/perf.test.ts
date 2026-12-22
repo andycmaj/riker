@@ -1,3 +1,4 @@
+import type { Store } from "@riker/core/store";
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { logger, resetLog } from "../src/log";
@@ -21,6 +22,8 @@ import { readModel, readTally } from "../src/read-model";
 import { freshHome } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 
+let store: Store;
+
 const NOW = frozenClock();
 
 const on = { log: { enabled: true, level: "error" as const } };
@@ -33,7 +36,7 @@ afterEach(() => {
 
 describe("perf", () => {
   test("off with the log: nothing recorded, no file", () => {
-    freshHome();
+    store = freshHome();
     resetPerf();
     expect(perfOn()).toBe(false);
     timing("x", 500);
@@ -42,13 +45,13 @@ describe("perf", () => {
   });
 
   test("log.perf: false turns it off while the log is on", () => {
-    freshHome({ log: { enabled: true, level: "info", perf: false } });
+    store = freshHome({ log: { enabled: true, level: "info", perf: false } });
     resetPerf();
     expect(perfOn()).toBe(false);
   });
 
   test("count, p50, p95, max and total per op across flushes", () => {
-    freshHome(on);
+    store = freshHome(on);
     resetPerf();
     for (let i = 1; i <= 100; i++) {
       timing("mux.state", i);
@@ -73,7 +76,7 @@ describe("perf", () => {
   });
 
   test("slow examples: only past slowMs, the slowest few per op, slowest first", () => {
-    freshHome({ log: { enabled: true, level: "error", slowMs: 100 } });
+    store = freshHome({ log: { enabled: true, level: "error", slowMs: 100 } });
     resetPerf();
     timing("engine.reconcile", 99, { by: "tick" });
     for (const ms of [150, 900, 120, 300, 700, 200, 101]) {
@@ -87,7 +90,7 @@ describe("perf", () => {
   });
 
   test("an example keeps names and numbers, cut short", () => {
-    freshHome(on);
+    store = freshHome(on);
     resetPerf();
     timing("x", 80, { tables: "t".repeat(200), reads: 3.14159, ok: true });
     flushPerf();
@@ -96,7 +99,7 @@ describe("perf", () => {
   });
 
   test("the window leaves out older minutes and other ops", () => {
-    freshHome(on);
+    store = freshHome(on);
     resetPerf();
     const db = openPerfDb();
     const buckets = JSON.stringify(
@@ -123,7 +126,7 @@ describe("perf", () => {
   });
 
   test("counts and samples keep their units and leave no examples", () => {
-    freshHome(on);
+    store = freshHome(on);
     resetPerf();
     count("bump.tasks", 3);
     sample("process.cpu", 2.5, "%");
@@ -141,7 +144,7 @@ describe("perf", () => {
   });
 
   test("log.time feeds perf, numbers only", () => {
-    freshHome(on);
+    store = freshHome(on);
     resetPerf();
     startPerf({ proc: "riker-tools" });
     const done = logger("engine").time("github poll", { text: "secret body" });
@@ -152,9 +155,9 @@ describe("perf", () => {
   });
 
   test("read model reads are timed by name", () => {
-    freshHome(on);
+    store = freshHome(on);
     resetPerf();
-    const reads = readModel(() => {}, { isLive: () => false });
+    const reads = readModel(store, () => {}, { isLive: () => false });
     measure("outer", () => reads.projects());
     flushPerf();
     const ops = perfReport({ since: hourAgo() }).rows.map((r) => r.op);
@@ -163,9 +166,9 @@ describe("perf", () => {
   });
 
   test("a read tally names the reads run most since it started", () => {
-    freshHome(on);
+    store = freshHome(on);
     resetPerf();
-    const reads = readModel(() => {}, { isLive: () => false });
+    const reads = readModel(store, () => {}, { isLive: () => false });
     reads.projects();
     const tally = readTally(2);
     for (let i = 0; i < 3; i++) {
@@ -179,7 +182,7 @@ describe("perf", () => {
   });
 
   test("empty report says how to turn it on", () => {
-    freshHome(on);
+    store = freshHome(on);
     resetPerf();
     expect(perfText(perfReport({ since: hourAgo() }))).toContain(
       "nothing recorded",

@@ -9,7 +9,8 @@ import type { RikerConfig } from "./config";
 import { redact, sessionLinks, toLines } from "./digests";
 import { logger } from "./log";
 import { capReached } from "./spend";
-import * as store from "./store";
+import type { Seams } from "./seams";
+import { type Store, taskRef } from "./store";
 import {
   DigestBy,
   DigestOutcome,
@@ -177,7 +178,7 @@ questions: what the owner must answer. outcome: ready (work finished), blocked, 
 or stopped (cut off mid-work). Never copy a token, password or key.`;
 
 function prompt(task: TaskRow, slice: string): string {
-  return `Task ${store.taskRef(task.id)}: ${task.title}\n\nThe session, from its transcript:\n\n${slice}`;
+  return `Task ${taskRef(task.id)}: ${task.title}\n\nThe session, from its transcript:\n\n${slice}`;
 }
 
 // Why a session gets no watcher digest, or null when it should get one.
@@ -204,6 +205,8 @@ export type Watched =
   | { digest: null; why: string };
 
 export async function watchSession(
+  store: Store,
+  seams: Pick<Seams, "brain">,
   config: RikerConfig,
   task: TaskRow,
   session: SessionRow,
@@ -224,7 +227,7 @@ export async function watchSession(
     });
     return { digest: null, why: skip ?? "nothing changed" };
   }
-  if (capReached(config)) {
+  if (capReached(store, config)) {
     log.info("no watcher digest: daily spend cap", {
       task: task.id,
       session: session.id,
@@ -235,7 +238,7 @@ export async function watchSession(
     };
   }
   try {
-    const result = await think({
+    const result = await think(store, seams, {
       prompt: prompt(task, slice.text),
       system: SYSTEM,
       schema: SCHEMA,
@@ -264,7 +267,7 @@ export async function watchSession(
       next: clean(a.next),
       blocked: clean(a.blocked),
       questions: clean(a.questions),
-      links: JSON.stringify(sessionLinks(task, session)),
+      links: JSON.stringify(sessionLinks(store, task, session)),
       knowledge: "[]",
       covers_to: slice.end,
     });

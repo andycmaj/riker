@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { delayAt } from "@riker/core/schedule";
 import {
   BACKOFF_CAP_MS,
+  failureBackoff,
+  SECONDARY_BACKOFF,
   GhBudget,
   ghTrouble,
   GithubGate,
@@ -94,5 +97,25 @@ describe("when a rate limit ends", () => {
     expect(limitedUntil(GhBudget.rest, null, now)).toBe(
       now + UNKNOWN_RESET_PAUSE_MS,
     );
+  });
+});
+
+describe("the backoff policies", () => {
+  test("a failed poll waits from twice the interval, doubling to the cap", () => {
+    const wait = (n: number) => delayAt(failureBackoff(120_000), n, () => 1);
+    expect([1, 2, 3].map(wait)).toEqual([240_000, 480_000, 960_000]);
+    expect(wait(20)).toBe(BACKOFF_CAP_MS);
+    // Equal jitter: never under half the step.
+    expect(delayAt(failureBackoff(120_000), 1, () => 0)).toBe(120_000);
+  });
+
+  test("a secondary limit waits a minute, doubling, and never early", () => {
+    const wait = (n: number, r: number) =>
+      delayAt(SECONDARY_BACKOFF, n, () => r);
+    expect([1, 2, 3].map((n) => wait(n, 0))).toEqual([
+      60_000, 120_000, 240_000,
+    ]);
+    expect(wait(1, 1)).toBe(75_000);
+    expect(wait(20, 0)).toBe(BACKOFF_CAP_MS);
   });
 });

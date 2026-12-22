@@ -14,8 +14,10 @@ import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { LIST_WINDOW } from "../src/components/expand-list";
 import { installFixture } from "@riker/fixtures/demo";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { frozenClock } from "@riker/core/test/support/clock";
+
+let store: Store;
 
 const NOW = frozenClock();
 
@@ -59,6 +61,7 @@ async function boot() {
   home = mkdtempSync(join(tmpdir(), "riker-inbox-buffers-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   // A long Inbox: untriaged messages are actionable, so all of them show.
   const base = NOW.getTime() - MANY * 1000;
   for (let i = 0; i < MANY; i++) {

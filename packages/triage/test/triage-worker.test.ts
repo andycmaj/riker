@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { Clock, Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { triagePlugin } from "../src/index";
 import { Engine } from "@riker/core/engine";
-import { setMux } from "@riker/core/mux";
-import * as store from "@riker/core/store";
+import type { Store, NewMessage } from "@riker/core/store";
 import {
   BATCH_WINDOW_MS,
   retryDelayMs,
+  TRIAGE_RETRY,
   TRIAGE_MAX_ATTEMPTS,
   triageNext,
 } from "../src/worker";
@@ -17,6 +19,9 @@ import {
   freshHome,
   testConfig,
 } from "@riker/core/test/support/helpers";
+import { testSeams, useMux } from "@riker/core/test/support/seams";
+
+let store: Store;
 
 const T0 = Date.UTC(2026, 10, 5, 10, 0);
 
@@ -24,7 +29,7 @@ function slackMessage(
   n: number,
   body: string,
   opts: { thread?: string; at?: number } = {},
-): store.NewMessage {
+): NewMessage {
   return {
     channel: "slack",
     externalId: `slack:C1:${n}`,
@@ -56,9 +61,11 @@ const verdict = (v: string) => ({
 
 let engine: Engine;
 beforeEach(() => {
-  freshHome();
-  setMux(new FakeMux());
+  store = freshHome();
+  useMux(new FakeMux());
   engine = new Engine({
+    store,
+    seams: testSeams(),
     config: testConfig(),
     plugins: [triagePlugin()],
     offline: true,
@@ -97,20 +104,28 @@ describe("a failed model call", () => {
     const m = insert(1, "Why is the March export short?");
     let at = T0;
     for (let attempt = 1; attempt <= TRIAGE_MAX_ATTEMPTS; attempt++) {
-      const done = await triageNext({ config: config() }, new Date(at));
+      const done = await triageNext(
+        store,
+        { seams: testSeams(), config: config() },
+        new Date(at),
+      );
       expect(done?.outcome.verdict).toBe("failed");
       const row = store.getMessage(m.id)!;
       expect(row.state).toBe(MessageState.failed);
       expect(row.attempts).toBe(attempt);
       if (attempt < TRIAGE_MAX_ATTEMPTS) {
         expect(row.next_at).toBe(
-          new Date(at + retryDelayMs(attempt)).toISOString(),
+          new Date(at + retryDelayMs(attempt)!).toISOString(),
         );
         // Not before it is due.
         expect(
-          await triageNext({ config: config() }, new Date(at + 1000)),
+          await triageNext(
+            store,
+            { seams: testSeams(), config: config() },
+            new Date(at + 1000),
+          ),
         ).toBeNull();
-        at += retryDelayMs(attempt);
+        at += retryDelayMs(attempt)!;
       } else {
         expect(row.next_at).toBeNull();
       }
@@ -119,7 +134,11 @@ describe("a failed model call", () => {
     // Given up: a day later and with the model back, the worker leaves it.
     fakeBrain(() => verdict("fyi"));
     expect(
-      await triageNext({ config: config() }, new Date(at + 86_400_000)),
+      await triageNext(
+        store,
+        { seams: testSeams(), config: config() },
+        new Date(at + 86_400_000),
+      ),
     ).toBeNull();
     expect(store.unplacedMessages()).toBe(1);
   });
@@ -127,11 +146,16 @@ describe("a failed model call", () => {
   test("a retry that works settles it", async () => {
     fakeBrain(() => null);
     const m = insert(1, "Why is the March export short?");
-    await triageNext({ config: config() }, new Date(T0));
+    await triageNext(
+      store,
+      { seams: testSeams(), config: config() },
+      new Date(T0),
+    );
     fakeBrain(() => verdict("fyi"));
     const done = await triageNext(
-      { config: config() },
-      new Date(T0 + retryDelayMs(1)),
+      store,
+      { seams: testSeams(), config: config() },
+      new Date(T0 + retryDelayMs(1)!),
     );
     expect(done?.outcome.verdict).toBe("fyi");
     expect(store.getMessage(m.id)).toMatchObject({
@@ -143,10 +167,18 @@ describe("a failed model call", () => {
   test("one the owner read is not retried", async () => {
     fakeBrain(() => null);
     const m = insert(1, "Why is the March export short?");
-    await triageNext({ config: config() }, new Date(T0));
+    await triageNext(
+      store,
+      { seams: testSeams(), config: config() },
+      new Date(T0),
+    );
     store.markMessageRead(m.id);
     expect(
-      await triageNext({ config: config() }, new Date(T0 + 86_400_000)),
+      await triageNext(
+        store,
+        { seams: testSeams(), config: config() },
+        new Date(T0 + 86_400_000),
+      ),
     ).toBeNull();
   });
 });
@@ -157,7 +189,11 @@ describe("a burst on one thread", () => {
     const first = insert(1, "Why is the March export short?");
     const second = insert(2, "It is missing the contractors too.");
     const elsewhere = insert(3, "Unrelated", { thread: "slack:C1:300.0" });
-    const done = await triageNext({ config: config() }, new Date(T0 + 60_000));
+    const done = await triageNext(
+      store,
+      { seams: testSeams(), config: config() },
+      new Date(T0 + 60_000),
+    );
     expect(calls).toHaveLength(1);
     expect(calls[0]!.prompt).toContain("Why is the March export short?");
     expect(calls[0]!.prompt).toContain("It is missing the contractors too.");
@@ -182,9 +218,48 @@ describe("a burst on one thread", () => {
     const calls = fakeBrain(() => verdict("fyi"));
     insert(1, "Why is the March export short?", { at: T0 });
     insert(2, "Never mind, found it.", { at: T0 + BATCH_WINDOW_MS + 1000 });
-    await triageNext({ config: config() }, new Date(T0 + 3 * BATCH_WINDOW_MS));
+    await triageNext(
+      store,
+      { seams: testSeams(), config: config() },
+      new Date(T0 + 3 * BATCH_WINDOW_MS),
+    );
     expect(calls).toHaveLength(1);
-    await triageNext({ config: config() }, new Date(T0 + 3 * BATCH_WINDOW_MS));
+    await triageNext(
+      store,
+      { seams: testSeams(), config: config() },
+      new Date(T0 + 3 * BATCH_WINDOW_MS),
+    );
     expect(calls).toHaveLength(2);
+  });
+});
+
+describe("the retry policy", () => {
+  test("waits 1, 4 and 16 minutes, then leaves the message to the owner", () => {
+    expect([1, 2, 3, 4].map(retryDelayMs)).toEqual([
+      60_000,
+      240_000,
+      960_000,
+      null,
+    ]);
+  });
+
+  test("is a Schedule that Effect.retry runs on the virtual clock", async () => {
+    const at: number[] = [];
+    const down = Effect.gen(function* () {
+      at.push(yield* Clock.currentTimeMillis);
+      return yield* Effect.fail("model down");
+    });
+    const exit = await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(
+          down.pipe(Effect.retry(TRIAGE_RETRY)),
+        );
+        yield* TestClock.adjust("1 hour");
+        return yield* Fiber.await(fiber);
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+    expect(exit._tag).toBe("Failure");
+    expect(at).toEqual([0, 60_000, 300_000, 1_260_000]);
+    expect(at).toHaveLength(TRIAGE_MAX_ATTEMPTS);
   });
 });

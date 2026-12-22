@@ -1,10 +1,8 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { db } from "../src/db";
 import { Engine } from "../src/engine";
 import { HELD_FOR_START } from "../src/lifecycle";
-import { setMux } from "../src/mux";
 import { localDay } from "../src/rail";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import { UndoStack } from "../src/undo";
 import {
   AgentState,
@@ -18,6 +16,9 @@ import {
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { testSeams, useMux } from "./support/seams";
+
+let store: Store;
 
 const NOW = frozenClock();
 
@@ -25,15 +26,15 @@ let engine: Engine;
 let fake: FakeMux;
 
 beforeEach(() => {
-  freshHome({ repos: {} });
+  store = freshHome({ repos: {} });
   fakeBrain(() => null);
   fake = new FakeMux();
-  setMux(fake);
-  engine = new Engine({ config: testConfig() });
+  useMux(fake);
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
 });
 
-const ref = store.taskRef;
-const undo = () => engine.desk.undo();
+const ref = taskRef;
+const undo = () => engine.desk.run(engine.desk.undo());
 const task = (title = "Fix the build", kind: Kind = Kind.general) =>
   engine.desk.newTask(title, kind);
 
@@ -69,7 +70,7 @@ describe("ctrl+z undoes the last move", () => {
     const blocker = task("api");
     const waits = task("ship");
     engine.desk.blockOn(waits.id, blocker.id, "you");
-    await engine.desk.close(blocker.id);
+    await engine.desk.run(engine.desk.close(blocker.id));
     expect(store.blockersOf(waits.id)).toEqual([]);
 
     expect((await undo()).ok).toBe(true);
@@ -79,7 +80,7 @@ describe("ctrl+z undoes the last move", () => {
 
   test("a coding task's done says Start brings its agent back", async () => {
     const t = task("Add a flag", Kind.coding);
-    await engine.desk.close(t.id);
+    await engine.desk.run(engine.desk.close(t.id));
     const out = await undo();
     expect(out.text).toBe(`undid: done ${ref(t.id)}; s starts its agent again`);
     // Still held for Start, as it was before done stopped it.
@@ -112,8 +113,8 @@ describe("ctrl+z undoes the last move", () => {
   });
 
   test("project goes back", async () => {
-    const ledger = await engine.desk.createProject("ledger");
-    const api = await engine.desk.createProject("api");
+    const ledger = await engine.desk.run(engine.desk.createProject("ledger"));
+    const api = await engine.desk.run(engine.desk.createProject("api"));
     const t = engine.desk.newTask("Export", Kind.general, "", {
       projectId: ledger.id,
     });
@@ -130,8 +131,8 @@ describe("ctrl+z undoes the last move", () => {
   });
 
   test("a running agent's window goes back to its project's session", async () => {
-    const a = await engine.desk.createProject("a");
-    const b = await engine.desk.createProject("b");
+    const a = await engine.desk.run(engine.desk.createProject("a"));
+    const b = await engine.desk.run(engine.desk.createProject("b"));
     const t = engine.desk.newTask("Work", Kind.coding, "", { projectId: a.id });
     const sessionOf = (projectId: number) =>
       fake.sessions.find((s) => s.projectId === projectId)!.id;
@@ -151,7 +152,7 @@ describe("ctrl+z undoes the last move", () => {
       startedBy: "owner",
     });
 
-    await engine.desk.moveTask(t.id, b.id);
+    await engine.desk.run(engine.desk.moveTask(t.id, b.id));
     expect(fake.windows[0].sessionId).toBe(sessionOf(b.id));
     expect((await undo()).ok).toBe(true);
     expect(fake.windows[0].sessionId).toBe(sessionOf(a.id));
@@ -259,7 +260,7 @@ describe("ctrl+z undoes the last move", () => {
 
   test("starting an agent cannot be undone", async () => {
     const t = task();
-    await engine.desk.startAgent(t.id);
+    await engine.desk.run(engine.desk.startAgent(t.id));
     expect((await undo()).text).toBe(
       `Can't undo start ${ref(t.id)}: it started an agent`,
     );
@@ -278,7 +279,7 @@ describe("ctrl+z undoes the last move", () => {
 
   test("a change to something the move did not touch does not block it", async () => {
     const t = task();
-    await engine.desk.close(t.id);
+    await engine.desk.run(engine.desk.close(t.id));
     engine.desk.retitle(t.id, "renamed while closed");
     await undo(); // the retitle
     store.updateTask(t.id, { waiting_on: "Sam" });
@@ -291,9 +292,9 @@ describe("ctrl+z undoes the last move", () => {
     engine.desk.setPriority(t.id, Priority.urgent);
     // Nothing in Riker deletes a task row; a raw delete stands in, past the
     // rows that point at it.
-    db().run("PRAGMA foreign_keys = OFF");
-    db().run("DELETE FROM tasks WHERE id = ?", [t.id]);
-    db().run("PRAGMA foreign_keys = ON");
+    store.db.run("PRAGMA foreign_keys = OFF");
+    store.db.run("DELETE FROM tasks WHERE id = ?", [t.id]);
+    store.db.run("PRAGMA foreign_keys = ON");
     expect(await undo()).toEqual({
       ok: false,
       text: `Can't undo priority ${ref(t.id)}: ${ref(t.id)} is gone`,
@@ -350,7 +351,9 @@ describe("ignore and reopen (AUG-0186)", () => {
     return m.id;
   };
   const corrections = () =>
-    db().query("SELECT COUNT(*) AS n FROM corrections").get() as { n: number };
+    store.db.query("SELECT COUNT(*) AS n FROM corrections").get() as {
+      n: number;
+    };
 
   test("ignore drops it, says who on the task, learns nothing, and ctrl+z takes all of it back", async () => {
     const t = task("Look at the flaky test");
@@ -396,7 +399,7 @@ describe("ignore and reopen (AUG-0186)", () => {
   test("ignore on worked-on work marks it done, and ctrl+z opens it again", async () => {
     const t = task();
     store.addTurn({ taskId: t.id, role: TurnRole.agent, body: "did a thing" });
-    await engine.desk.ignore(t.id);
+    await engine.desk.run(engine.desk.ignore(t.id));
     expect(store.getTask(t.id)!.status).toBe(TaskStatus.done);
     expect((await undo()).text).toBe(`undid: done ${ref(t.id)}`);
     expect(store.getTask(t.id)!.status).toBe(TaskStatus.open);
@@ -404,7 +407,7 @@ describe("ignore and reopen (AUG-0186)", () => {
 
   test("reopen opens a dropped or done task without starting its agent; ctrl+z drops it again", async () => {
     const t = task("Guide findings", Kind.coding);
-    await engine.desk.ignore(t.id);
+    await engine.desk.run(engine.desk.ignore(t.id));
     const r = await engine.runMove("reopen", { task: ref(t.id) }, "assistant");
     expect(r).toEqual({
       ok: true,
@@ -421,7 +424,7 @@ describe("ignore and reopen (AUG-0186)", () => {
     expect(store.turnsForTask(t.id).at(-1)?.body).toBe(
       "Reopened by assistant (was dropped)",
     );
-    const events = db()
+    const events = store.db
       .query(
         "SELECT kind, detail FROM task_events WHERE task_id = ? ORDER BY id",
       )

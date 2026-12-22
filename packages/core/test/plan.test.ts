@@ -6,7 +6,6 @@ import { Engine } from "../src/engine";
 import { projectContext, projectLine } from "../src/lookup";
 import { managerSystem, projectPicture } from "../src/manager";
 import { managerAsker } from "../src/moves";
-import { setMux } from "../src/mux";
 import { docDraftsDir } from "../src/paths";
 import {
   currentPlan,
@@ -26,22 +25,25 @@ import {
   STEPS_OPEN,
   stripBriefs,
 } from "../src/plan";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import { Kind, TaskStatus } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { askMove } from "./support/move-files";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { testSeams, useMux } from "./support/seams";
+
+let store: Store;
 
 frozenClock();
 
 let engine: Engine;
 
 beforeEach(() => {
-  freshHome({ repos: { "acme/api": "/src/api" } });
+  store = freshHome({ repos: { "acme/api": "/src/api" } });
   fakeBrain(() => null);
-  setMux(new FakeMux());
-  engine = new Engine({ config: testConfig() });
+  useMux(new FakeMux());
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
 });
 
 function project(name = "Billing") {
@@ -208,10 +210,12 @@ describe("the Steps section", () => {
 describe("a project's plan", () => {
   test("is none at first: the project is a bucket, at version 0", () => {
     const p = project();
-    expect(readPlan(p)).toBe("");
-    expect(currentPlan(p).version).toBe(0);
-    expect(projectPicture(p)).toContain("No plan: this project is a bucket");
-    expect(projectLine(p)).not.toContain("plan");
+    expect(readPlan(store, p)).toBe("");
+    expect(currentPlan(store, p).version).toBe(0);
+    expect(projectPicture(store, p)).toContain(
+      "No plan: this project is a bucket",
+    );
+    expect(projectLine(store, p)).not.toContain("plan");
   });
 
   test("the plan move writes it from the version it was drafted from, and counts each write", async () => {
@@ -234,8 +238,8 @@ describe("a project's plan", () => {
     });
     expect(out).toMatchObject({ ok: true });
     expect(out.result).toContain("version 1");
-    expect(readPlan(p)).toContain("## Export");
-    expect(currentPlan(p).version).toBe(1);
+    expect(readPlan(store, p)).toContain("## Export");
+    expect(currentPlan(store, p).version).toBe(1);
 
     const again = await engine.runMove("plan", {
       project: "Billing",
@@ -243,7 +247,7 @@ describe("a project's plan", () => {
       base: "1",
     });
     expect(again.result).toContain("version 2");
-    expect(readPlan(p)).toBe(
+    expect(readPlan(store, p)).toBe(
       `# Billing\nWhat it is for.\n\n${fence("", "- [ ] Just one step now", "")}\n`,
     );
   });
@@ -257,7 +261,7 @@ describe("a project's plan", () => {
       0,
     );
     writeFileSync(
-      planFile(p),
+      planFile(store, p),
       `# Billing\nWhat for, said better.\n\n${fence("- [ ] one")}\n`,
     );
     const manager = store.ensureManager(p.id);
@@ -267,17 +271,20 @@ describe("a project's plan", () => {
       managerAsker(manager),
     );
     expect(ok.result).toContain("version 3");
-    expect(readPlan(p)).toContain("What for, said better.");
-    expect(readPlan(p)).toContain("- [ ] two");
+    expect(readPlan(store, p)).toContain("What for, said better.");
+    expect(readPlan(store, p)).toContain("- [ ] two");
 
-    writeFileSync(planFile(p), readPlan(p).replace("- [ ] two", "- [x] two"));
+    writeFileSync(
+      planFile(store, p),
+      readPlan(store, p).replace("- [ ] two", "- [x] two"),
+    );
     const crossed = await engine.runMove(
       "plan",
       { project: "Billing", text: "- [ ] three", base: "3" },
       managerAsker(manager),
     );
     expect(crossed.result).toContain("version 4 now, not 3");
-    expect(readPlan(p)).not.toContain("three");
+    expect(readPlan(store, p)).not.toContain("three");
   });
 
   test("a file edited outside Riker is a version of its own, by the owner", () => {
@@ -285,8 +292,8 @@ describe("a project's plan", () => {
     expect(engine.desk.writePlan(p.id, "## A\n", "you", 0)).toMatchObject({
       ok: true,
     });
-    writeFileSync(planFile(p), "## A\n- [ ] edited by hand\n");
-    const now = currentPlan(p);
+    writeFileSync(planFile(store, p), "## A\n- [ ] edited by hand\n");
+    const now = currentPlan(store, p);
     expect(now.version).toBe(2);
     expect(store.planVersion(p.id, 2)!.by).toBe("you");
   });
@@ -300,7 +307,7 @@ describe("a project's plan", () => {
       0,
     );
     writeFileSync(
-      planFile(p),
+      planFile(store, p),
       fence("## A", "- [ ] one", "- [ ] two", "- [ ] three"),
     );
     const manager = store.ensureManager(p.id);
@@ -315,7 +322,7 @@ describe("a project's plan", () => {
     );
     expect(out).toMatchObject({ ok: true });
     expect(out.result).toContain("version 2 now, not 1");
-    expect(readPlan(p)).toContain("three");
+    expect(readPlan(store, p)).toContain("three");
     const reconcile = store
       .listTasks()
       .find((t) => t.title.startsWith("Reconcile Billing's plan"))!;
@@ -350,16 +357,16 @@ describe("a project's plan", () => {
       "- [x] Talked to finance",
       "- [ ] Gone [work](task:9999)",
     );
-    const r = readAgainstWork(p, text);
+    const r = readAgainstWork(store, p, text);
     expect(r.work.map((w) => w.done)).toEqual([false, true, true, false]);
     expect(r.done).toBe(2);
     expect(r.unplanned.map((t) => t.id)).toEqual([stray.id]);
     expect(r.disagree).toEqual([
-      `line 3 "CSV export" is ticked, but ${store.taskRef(csv.id)} is not done`,
+      `line 3 "CSV export" is ticked, but ${taskRef(csv.id)} is not done`,
       'line 4 "Parse" is not ticked, but its work is done',
       'line 6 "Gone" links task:9999: no such task',
     ]);
-    expect(readAgainstWork(p, "## A\n- [ ] one\n").disagree).toEqual([
+    expect(readAgainstWork(store, p, "## A\n- [ ] one\n").disagree).toEqual([
       expect.stringContaining("checklist lines but no Steps section"),
     ]);
   });
@@ -373,7 +380,7 @@ describe("the Plan tab's lines", () => {
       "Prose about the cutover.",
       "Prose, see [the runbook](https://example.com/runbook).",
     );
-    const lines = planLines(readAgainstWork(p, text));
+    const lines = planLines(readAgainstWork(store, p, text));
     const shape = lines.map((l) =>
       l.kind === "step"
         ? `step ${l.work.step.text}`
@@ -422,6 +429,7 @@ describe("the Plan tab's lines", () => {
     const csv = taskIn(p.id, "CSV export");
     const lines = planLines(
       readAgainstWork(
+        store,
         p,
         fence("## Now", `- [x] CSV export [work](task:${csv.id})`),
       ),
@@ -431,10 +439,10 @@ describe("the Plan tab's lines", () => {
 
   test("a bucket has no plan to read", () => {
     const p = project();
-    expect(projectPlan(p.id)).toBeNull();
-    mkdirSync(dirname(planFile(p)), { recursive: true });
-    writeFileSync(planFile(p), fence("## Now", "- [ ] one"));
-    expect(projectPlan(p.id)?.work).toHaveLength(1);
+    expect(projectPlan(store, p.id)).toBeNull();
+    mkdirSync(dirname(planFile(store, p)), { recursive: true });
+    writeFileSync(planFile(store, p), fence("## Now", "- [ ] one"));
+    expect(projectPlan(store, p.id)?.work).toHaveLength(1);
   });
 });
 
@@ -467,23 +475,21 @@ describe("who reads the plan", () => {
 
   test("the manager: the plan whole, its steps' work, and what disagrees", () => {
     const { p, csv, other } = planned();
-    const picture = projectPicture(p);
+    const picture = projectPicture(store, p);
     expect(picture).toContain("Plan (version 1, 1/3 steps done;");
     expect(picture).toContain("## Cutover");
+    expect(picture).toContain(`line 7 CSV export: ${taskRef(csv.id)} open`);
     expect(picture).toContain(
-      `line 7 CSV export: ${store.taskRef(csv.id)} open`,
+      `${taskRef(other.id)} (Unplanned work) is open and no step links it`,
     );
-    expect(picture).toContain(
-      `${store.taskRef(other.id)} (Unplanned work) is open and no step links it`,
-    );
-    expect(managerSystem(testConfig().get(), p)).toContain(
+    expect(managerSystem(store, testConfig().get(), p)).toContain(
       "[Poll issues](steps/412.md)",
     );
   });
 
   test("a task: the opening, its own section, the outline and the file", () => {
     const { p, csv, other } = planned();
-    const mine = planForTask(csv, p);
+    const mine = planForTask(store, csv, p);
     expect(mine).toContain("Invoices onto Stripe.");
     expect(mine).toContain('step "CSV export", under Export.');
     expect(mine).toContain(
@@ -491,16 +497,16 @@ describe("who reads the plan", () => {
     );
     expect(mine).not.toContain("Switch DNS");
     expect(mine).toContain("- Export\n- Cutover");
-    expect(mine).toContain(planFile(p));
-    expect(projectContext(csv)).toContain("Old export read");
-    expect(planForTask(other, p)).toContain(
+    expect(mine).toContain(planFile(store, p));
+    expect(projectContext(store, csv)).toContain("Old export read");
+    expect(planForTask(store, other, p)).toContain(
       "No step in the plan links this task yet.",
     );
   });
 
   test("Home: each plan's counts and top sections", () => {
     planned();
-    const where = whereThingsStand();
+    const where = whereThingsStand(store);
     expect(where).toContain("plan 1/3 steps done, 1 unplanned task");
     expect(where).toContain("plan: Export · Cutover");
   });

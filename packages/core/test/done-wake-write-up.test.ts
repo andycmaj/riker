@@ -4,9 +4,8 @@ import { dirname, join } from "node:path";
 import { handleDone, handleHook } from "../src/hooks";
 import { Engine } from "../src/engine";
 import { sessionStarted } from "../src/lifecycle";
-import { setMux } from "../src/mux";
 import { planFile, STEPS_CLOSE, STEPS_OPEN } from "../src/plan";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import {
   DigestBy,
   DigestOutcome,
@@ -17,6 +16,9 @@ import {
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock, TEST_NOW } from "./support/clock";
+import { testSeams, useMux } from "./support/seams";
+
+let store: Store;
 
 frozenClock();
 
@@ -25,9 +27,10 @@ const T0 = TEST_NOW.getTime();
 let engine: Engine;
 
 beforeEach(() => {
-  freshHome({ repos: { "acme/api": "/src/api" } });
-  setMux(new FakeMux());
-  engine = new Engine({ config: testConfig() });
+  store = freshHome({ repos: { "acme/api": "/src/api" } });
+  fakeBrain(() => null);
+  useMux(new FakeMux());
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
 });
 
 const triggers = (managerId: number) =>
@@ -69,7 +72,7 @@ function planned() {
   const task = engine.desk.newTask("Retry failed charges", Kind.coding, "", {
     projectId: p.id,
   });
-  const file = planFile(store.getProject(p.id)!);
+  const file = planFile(store, store.getProject(p.id)!);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(
     file,
@@ -83,7 +86,7 @@ function planned() {
 // The task's agent ran in tmux and left a transcript.
 function ran(taskId: number, ...entries: unknown[]) {
   const id = `sess-${taskId}`;
-  sessionStarted({
+  sessionStarted(store, {
     id,
     taskId,
     kind: SessionKind.tmux,
@@ -110,7 +113,7 @@ describe("a planned task marked done by the owner, its agent never having called
     ran(task.id, said("retrying"), bash("git commit -m 'retry charges'"));
     const calls = fakeBrain(() => WATCHER);
 
-    await engine.desk.close(task.id);
+    await engine.desk.run(engine.desk.close(task.id));
     expect(engine.wakeManagers(T0)).toEqual([]);
     expect(triggers(manager.id)).toEqual([]);
 
@@ -118,12 +121,10 @@ describe("a planned task marked done by the owner, its agent never having called
     expect(calls.filter((c) => c.model === "haiku")).toHaveLength(1);
     expect(engine.wakeManagers(T0 + 4000)).toEqual([manager.id]);
     const reason = triggers(manager.id)[0];
-    expect(reason).toStartWith(
-      `${store.taskRef(task.id)} done: revise the plan`,
-    );
+    expect(reason).toStartWith(`${taskRef(task.id)} done: revise the plan`);
     expect(reason).not.toContain("behind another turn");
     expect(reason).toContain(
-      `${store.taskRef(task.id)}'s write-up:\nDid:\n- Charges retry three times\nNext:\n- Email the customer after the last retry`,
+      `${taskRef(task.id)}'s write-up:\nDid:\n- Charges retry three times\nNext:\n- Email the customer after the last retry`,
     );
     expect(reason).toContain("make its Next items steps");
   });
@@ -131,14 +132,19 @@ describe("a planned task marked done by the owner, its agent never having called
   test("a running engine wakes the manager with the write-up once the watcher is back", async () => {
     const { task, manager } = planned();
     fakeBrain(() => WATCHER);
-    engine = new Engine({ config: testConfig(), offline: true });
+    engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+      offline: true,
+    });
     // The journal's first look starts at the newest event.
     await engine.writeJournals();
     engine.start();
     try {
       await Bun.sleep(300);
       ran(task.id, said("retrying"), bash("git commit -m 'retry charges'"));
-      await engine.desk.close(task.id);
+      await engine.desk.run(engine.desk.close(task.id));
       const start = performance.now();
       while (!triggers(manager.id).length) {
         if (performance.now() - start > 5000) {
@@ -162,13 +168,13 @@ describe("a planned task marked done by the owner, its agent never having called
     ran(task.id, said("looked around"), read("/w/a.ts"));
     const calls = fakeBrain(() => WATCHER);
 
-    await engine.desk.close(task.id);
+    await engine.desk.run(engine.desk.close(task.id));
     expect(engine.wakeManagers(T0)).toEqual([]);
     await engine.writeJournals();
     expect(calls).toHaveLength(0);
     expect(engine.wakeManagers(T0 + 1000)).toEqual([manager.id]);
     expect(triggers(manager.id)[0]).toBe(
-      `${store.taskRef(task.id)} done: revise the plan\n\n${store.taskRef(task.id)} has no write-up: nothing changed.`,
+      `${taskRef(task.id)} done: revise the plan\n\n${taskRef(task.id)} has no write-up: nothing changed.`,
     );
   });
 
@@ -178,12 +184,12 @@ describe("a planned task marked done by the owner, its agent never having called
     ran(task.id, said("retrying"), bash("git commit -m x"));
     fakeBrain(() => WATCHER);
 
-    await engine.desk.close(task.id);
+    await engine.desk.run(engine.desk.close(task.id));
     expect(engine.wakeManagers(T0)).toEqual([]);
     expect(engine.wakeManagers(T0 + 60_000)).toEqual([]);
     expect(engine.wakeManagers(T0 + 121_000)).toEqual([manager.id]);
     expect(triggers(manager.id)[0]).toContain(
-      `${store.taskRef(task.id)} has no write-up: none came from the watcher in 2m.`,
+      `${taskRef(task.id)} has no write-up: none came from the watcher in 2m.`,
     );
   });
 
@@ -192,12 +198,13 @@ describe("a planned task marked done by the owner, its agent never having called
     engine.wakeManagers(T0);
     const ref = ran(task.id, bash("git commit -m x"));
     handleDone(
+      store,
       ref,
       { summary: "retry", digest: { did: ["Retries"], next: ["Emails"] } },
       undefined,
       testConfig().get(),
     );
-    await engine.desk.close(task.id);
+    await engine.desk.run(engine.desk.close(task.id));
     expect(engine.wakeManagers(T0)).toEqual([manager.id]);
     expect(triggers(manager.id)[0]).toContain("Next:\n- Emails");
   });
@@ -209,7 +216,7 @@ describe("a planned task marked done by the owner, its agent never having called
     store.updateTask(task.id, { status: "done" });
     expect(engine.wakeManagers(T0)).toEqual([manager.id]);
     expect(triggers(manager.id)[0]).toContain(
-      `${store.taskRef(task.id)} has no write-up: its session is still running.`,
+      `${taskRef(task.id)} has no write-up: its session is still running.`,
     );
   });
 });
@@ -220,7 +227,7 @@ describe("commits since the last write-up", () => {
 
   function session(taskId: number) {
     const id = `sess-c${taskId}`;
-    sessionStarted({
+    sessionStarted(store, {
       id,
       taskId,
       kind: SessionKind.tmux,
@@ -232,7 +239,12 @@ describe("commits since the last write-up", () => {
     const add = (...entries: unknown[]) =>
       writeFileSync(path, readFileSync(path, "utf8") + jsonl(...entries));
     const stop = () =>
-      handleHook("stop", { transcript_path: path }, { taskId, sessionId: id });
+      handleHook(
+        store,
+        "stop",
+        { transcript_path: path },
+        { taskId, sessionId: id },
+      );
     return { ref: { taskId, sessionId: id }, add, stop, path };
   }
 
@@ -246,7 +258,13 @@ describe("commits since the last write-up", () => {
     s.stop();
     expect(commits(s.ref.sessionId)).toBe(2);
 
-    handleDone(s.ref, { summary: "done" }, undefined, testConfig().get());
+    handleDone(
+      store,
+      s.ref,
+      { summary: "done" },
+      undefined,
+      testConfig().get(),
+    );
     expect(commits(s.ref.sessionId)).toBe(0);
     s.stop();
     expect(commits(s.ref.sessionId)).toBe(0);
@@ -259,7 +277,13 @@ describe("commits since the last write-up", () => {
     const { task } = planned();
     const s = session(task.id);
     s.add(bash("git commit -m one"));
-    handleDone(s.ref, { summary: "done" }, undefined, testConfig().get());
+    handleDone(
+      store,
+      s.ref,
+      { summary: "done" },
+      undefined,
+      testConfig().get(),
+    );
     s.stop();
     expect(commits(s.ref.sessionId)).toBe(0);
     s.add(bash("git commit -m two"));

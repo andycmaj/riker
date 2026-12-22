@@ -14,7 +14,7 @@
 
 import type { RikerConfig } from "./config";
 import { HELD_FOR_START } from "./lifecycle";
-import { mux as currentMux, type Mux } from "./mux";
+import type { Mux } from "./mux";
 import {
   parsePlan,
   readPlan,
@@ -23,7 +23,7 @@ import {
   type PlanStep,
 } from "./plan";
 import { capReached } from "./spend";
-import * as store from "./store";
+import { type Store, taskRef, projectRepos } from "./store";
 import {
   AgentState,
   Kind,
@@ -57,7 +57,8 @@ export interface AutoReading {
 
 export interface ReadyDeps {
   config: RikerConfig;
-  mux?: Mux;
+  // Where a step's overlap with work in flight is read (git, behind wt).
+  mux: Mux;
   // A slot under maxActiveAgents is free: an auto-start never queues.
   slotFree?: boolean;
 }
@@ -69,7 +70,7 @@ export interface ReadyDeps {
 
 const FAILED = "auto.failed";
 
-function failures(): Record<string, string> {
+function failures(store: Store): Record<string, string> {
   try {
     return JSON.parse(store.kvGet(FAILED) ?? "{}") as Record<string, string>;
   } catch {
@@ -77,7 +78,7 @@ function failures(): Record<string, string> {
   }
 }
 
-function keepFailures(f: Record<string, string>): void {
+function keepFailures(store: Store, f: Record<string, string>): void {
   if (Object.keys(f).length) {
     store.kvSet(FAILED, JSON.stringify(f));
   } else if (store.kvGet(FAILED) !== null) {
@@ -85,19 +86,23 @@ function keepFailures(f: Record<string, string>): void {
   }
 }
 
-export function autoFailed(taskId: number): string | null {
-  return failures()[taskId] ?? null;
+export function autoFailed(store: Store, taskId: number): string | null {
+  return failures(store)[taskId] ?? null;
 }
 
-export function markAutoFailed(taskId: number, why: string): void {
-  keepFailures({ ...failures(), [taskId]: why });
+export function markAutoFailed(
+  store: Store,
+  taskId: number,
+  why: string,
+): void {
+  keepFailures(store, { ...failures(store), [taskId]: why });
 }
 
-export function clearAutoFailed(taskId: number): void {
-  const f = failures();
+export function clearAutoFailed(store: Store, taskId: number): void {
+  const f = failures(store);
   if (taskId in f) {
     delete f[taskId];
-    keepFailures(f);
+    keepFailures(store, f);
   }
 }
 
@@ -222,7 +227,7 @@ const sameRepo = (a: string | null, b: string | null) =>
   a !== null && b !== null && a.toLowerCase() === b.toLowerCase();
 
 // Live coding agents in `repo` other than `taskId`'s, any project.
-function liveIn(repo: string, taskId: number): TaskRow[] {
+function liveIn(store: Store, repo: string, taskId: number): TaskRow[] {
   return store
     .listTasks()
     .filter(
@@ -238,6 +243,7 @@ function liveIn(repo: string, taskId: number): TaskRow[] {
 // What a live agent is changing that the step's Where names, in words;
 // null when nothing.
 async function overlap(
+  store: Store,
   task: TaskRow,
   repo: string | null,
   where: { repos: string[]; paths: string[] },
@@ -247,12 +253,12 @@ async function overlap(
     return null;
   }
   const whole = where.repos.some((r) => sameRepo(r, repo));
-  for (const other of liveIn(repo, task.id)) {
+  for (const other of liveIn(store, repo, task.id)) {
     const changed = await changedOf(other.worktree!);
     if (!changed?.length) {
       continue;
     }
-    const ref = store.taskRef(other.id);
+    const ref = taskRef(other.id);
     if (whole && !where.paths.length) {
       return `touches ${repo}, ${ref} is changing it`;
     }
@@ -276,10 +282,10 @@ function doneForNext(step: PlanStep, tasks: TaskRow[]): boolean {
   return tasks.length > 0 || step.checked;
 }
 
-function tasksOf(step: PlanStep): TaskRow[] {
+function tasksOf(store: Store, step: PlanStep): TaskRow[] {
   const out: TaskRow[] = [];
   for (const a of step.addresses) {
-    const t = taskOfAddress(a);
+    const t = taskOfAddress(store, a);
     if (t && !out.some((x) => x.id === t.id)) {
       out.push(t);
     }
@@ -294,19 +300,20 @@ const sameSection = (a: PlanStep, b: PlanStep) =>
 function stepName(step: PlanStep, tasks: TaskRow[]): string {
   const open = tasks.filter((t) => t.status !== TaskStatus.done);
   return open.length
-    ? open.map((t) => store.taskRef(t.id)).join(", ")
+    ? open.map((t) => taskRef(t.id)).join(", ")
     : `"${step.text}"`;
 }
 
 function stepRefs(step: PlanStep, tasks: TaskRow[]): string {
   return tasks.length
-    ? tasks.map((t) => store.taskRef(t.id)).join(", ")
+    ? tasks.map((t) => taskRef(t.id)).join(", ")
     : `"${step.text}"`;
 }
 
 // Every reason the step is not ready that the store and its brief say,
 // overlap aside.
 function reasons(
+  store: Store,
   project: ProjectRow,
   step: PlanStep,
   task: TaskRow | null,
@@ -322,7 +329,7 @@ function reasons(
   } else if (!task) {
     why.push(`task:${step.task} is gone`);
   } else if (task.project_id !== project.id) {
-    why.push(`${store.taskRef(task.id)} is in another project`);
+    why.push(`${taskRef(task.id)} is in another project`);
   } else {
     if (task.status === TaskStatus.later) {
       why.push("put away for later");
@@ -338,9 +345,7 @@ function reasons(
     }
     const blockers = store.blockersOf(task.id);
     if (blockers.length) {
-      why.push(
-        `blocked by ${blockers.map((b) => store.taskRef(b)).join(", ")}`,
-      );
+      why.push(`blocked by ${blockers.map((b) => taskRef(b)).join(", ")}`);
     }
     if (task.waiting_on) {
       why.push(`waits on ${task.waiting_on}`);
@@ -353,7 +358,10 @@ function reasons(
     why.push(`waits on ${stepName(waits[0].step, waits[0].tasks)} being done`);
   }
   if (task && task.project_id === project.id) {
-    const gap = briefGap(stepBrief(task)?.text ?? null, repoKeys(project));
+    const gap = briefGap(
+      stepBrief(store, task)?.text ?? null,
+      repoKeys(project),
+    );
     if (gap) {
       why.push(gap);
     }
@@ -361,7 +369,7 @@ function reasons(
   if (step.hold) {
     why.push("held: yours to start");
   }
-  const failed = task ? autoFailed(task.id) : null;
+  const failed = task ? autoFailed(store, task.id) : null;
   if (failed) {
     why.push(`its start by itself failed (${failed}): start it yourself`);
   }
@@ -369,7 +377,7 @@ function reasons(
 }
 
 function repoKeys(project: ProjectRow): string[] {
-  return store.projectRepos(project);
+  return projectRepos(project);
 }
 
 // A new coding task waits for a Start: queued, but nothing in the queue.
@@ -390,6 +398,7 @@ function runningAgent(tasks: TaskRow[]): TaskRow | null {
 }
 
 export async function readyStep(
+  store: Store,
   project: ProjectRow,
   deps: ReadyDeps,
 ): Promise<AutoReading> {
@@ -397,8 +406,8 @@ export async function readyStep(
   if (!fresh.auto_start) {
     return { on: false, ready: null, steps: [], blocked: null };
   }
-  const plan = parsePlan(readPlan(fresh));
-  const all = plan.steps.map((step) => ({ step, tasks: tasksOf(step) }));
+  const plan = parsePlan(readPlan(store, fresh));
+  const all = plan.steps.map((step) => ({ step, tasks: tasksOf(store, step) }));
   const steps: StepVerdict[] = [];
   all.forEach(({ step, tasks }, i) => {
     if (doneForNext(step, tasks)) {
@@ -411,14 +420,14 @@ export async function readyStep(
       step,
       task,
       after: prev ? stepRefs(prev.step, prev.tasks) : null,
-      why: reasons(fresh, step, task, before),
+      why: reasons(store, fresh, step, task, before),
       next: before.every(
         (b) => !sameSection(b.step, step) || doneForNext(b.step, b.tasks),
       ),
     });
   });
 
-  const m = deps.mux ?? currentMux();
+  const m = deps.mux;
   const diffs = new Map<string, Promise<string[] | null>>();
   const changedOf = (path: string) => {
     let d = diffs.get(path);
@@ -433,11 +442,11 @@ export async function readyStep(
       continue;
     }
     const where = whereNames(
-      briefParts(stepBrief(v.task)?.text ?? "").get("where") ?? "",
+      briefParts(stepBrief(store, v.task)?.text ?? "").get("where") ?? "",
       repoKeys(fresh),
     );
     const repo = v.task.repo ?? repoKeys(fresh)[0] ?? null;
-    const hit = await overlap(v.task, repo, where, changedOf);
+    const hit = await overlap(store, v.task, repo, where, changedOf);
     if (hit) {
       v.why.push(hit);
     }
@@ -445,8 +454,8 @@ export async function readyStep(
 
   const running = runningAgent(all.flatMap((a) => a.tasks));
   const blocked = running
-    ? `${store.taskRef(running.id)}'s agent is at work: one at a time`
-    : capReached(deps.config)
+    ? `${taskRef(running.id)}'s agent is at work: one at a time`
+    : capReached(store, deps.config)
       ? "the day's spend cap is reached"
       : deps.slotFree === false
         ? `no free agent slot (${deps.config.maxActiveAgents} at once)`
@@ -458,7 +467,7 @@ export async function readyStep(
 // ── what Riker says of a start ──────────────────────────────────────────
 
 const named = (v: StepVerdict) =>
-  v.task ? `${store.taskRef(v.task.id)} (${v.step.text})` : `"${v.step.text}"`;
+  v.task ? `${taskRef(v.task.id)} (${v.step.text})` : `"${v.step.text}"`;
 
 // The next held step after `v`, in plan order.
 function nextHold(reading: AutoReading, v: StepVerdict): StepVerdict | null {

@@ -5,20 +5,18 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { setGuideTool } from "@riker/code-review-plannotator/guide";
 import { repo } from "@riker/code-review-plannotator/test/support/repo";
-import {
-  BrainError,
-  setBrain,
-  type BrainCall,
-  type BrainResult,
-} from "../src/brain";
+import { BrainStopped, type BrainCall, type BrainResult } from "../src/brain";
 import { Engine } from "../src/engine";
 import { isRunning } from "../src/action-runs";
 import { runMove } from "../src/moves";
-import { setMux, type MadeWorktree, type Worktree } from "../src/mux";
-import * as store from "../src/store";
+import { type MadeWorktree, type Worktree } from "../src/mux";
+import { type Store, taskRef } from "../src/store";
 import { Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
+import { testSeams, useBrain, useMux } from "./support/seams";
+
+let store: Store;
 
 // wt on pr:N checks out a real repo's feature branch, as a linked worktree
 // Riker may remove. `hold` keeps wt at work until it is released.
@@ -46,7 +44,7 @@ let asked: Promise<void>;
 function waitingBrain() {
   let heard!: () => void;
   asked = new Promise((r) => (heard = r));
-  setBrain(async (call): Promise<BrainResult> => {
+  useBrain(async (call): Promise<BrainResult> => {
     calls.push(call);
     heard();
     await new Promise<void>((r) => {
@@ -55,15 +53,15 @@ function waitingBrain() {
       }
       call.signal?.addEventListener("abort", () => r());
     });
-    throw new BrainError("stopped");
+    throw new BrainStopped();
   });
 }
 
 beforeEach(() => {
-  freshHome({ autostart: false, repos: { "acme/api": "/src/api" } });
+  store = freshHome({ autostart: false, repos: { "acme/api": "/src/api" } });
   checkout = repo();
   mux = new PrMux(checkout);
-  setMux(mux);
+  useMux(mux);
   calls = [];
   waitingBrain();
   setGuideTool({
@@ -75,7 +73,11 @@ beforeEach(() => {
 afterEach(() => setGuideTool(null));
 
 function review() {
-  const engine = new Engine({ config: testConfig() });
+  const engine = new Engine({
+    store,
+    seams: testSeams(),
+    config: testConfig(),
+  });
   const t = engine.desk.newTask("Review acme/api#40", Kind.coding);
   store.updateTask(t.id, {
     repo: "acme/api",
@@ -92,7 +94,9 @@ describe("cancelling a guided review", () => {
     const { engine, task } = review();
     const before = turnIds(task.id);
 
-    const started = await engine.desk.launchAction(task.id, "guide");
+    const started = await engine.desk.run(
+      engine.desk.launchAction(task.id, "guide"),
+    );
     if (started.type !== "started") {
       throw new Error(`not started: ${JSON.stringify(started)}`);
     }
@@ -126,7 +130,9 @@ describe("cancelling a guided review", () => {
     let release!: () => void;
     mux.hold = new Promise((r) => (release = r));
 
-    const launching = engine.desk.launchAction(task.id, "guide");
+    const launching = engine.desk.run(
+      engine.desk.launchAction(task.id, "guide"),
+    );
     await Bun.sleep(0);
     expect(isRunning(task.id, "guide")).toBe(true);
     expect(engine.desk.cancelAction(task.id)).toMatchObject({
@@ -150,10 +156,12 @@ describe("cancelling a guided review", () => {
 
   test("a worktree the task had before is kept", async () => {
     const { engine, task } = review();
-    await engine.desk.prepareAction(task.id, "guide");
+    await engine.desk.run(engine.desk.prepareAction(task.id, "guide"));
     const before = turnIds(task.id);
 
-    const started = await engine.desk.launchAction(task.id, "guide");
+    const started = await engine.desk.run(
+      engine.desk.launchAction(task.id, "guide"),
+    );
     if (started.type !== "started") {
       throw new Error("not started");
     }
@@ -169,7 +177,9 @@ describe("cancelling a guided review", () => {
   test("a worktree wt will not remove is kept, and the task says why", async () => {
     const { engine, task } = review();
     mux.removeFails = "worktree is dirty";
-    const started = await engine.desk.launchAction(task.id, "guide");
+    const started = await engine.desk.run(
+      engine.desk.launchAction(task.id, "guide"),
+    );
     if (started.type !== "started") {
       throw new Error("not started");
     }
@@ -185,7 +195,9 @@ describe("cancelling a guided review", () => {
 
   test("it can run again after a cancel", async () => {
     const { engine, task } = review();
-    const first = await engine.desk.launchAction(task.id, "guide");
+    const first = await engine.desk.run(
+      engine.desk.launchAction(task.id, "guide"),
+    );
     if (first.type !== "started") {
       throw new Error("not started");
     }
@@ -194,7 +206,9 @@ describe("cancelling a guided review", () => {
     await first.done;
 
     waitingBrain();
-    const again = await engine.desk.launchAction(task.id, "guide");
+    const again = await engine.desk.run(
+      engine.desk.launchAction(task.id, "guide"),
+    );
     expect(again.type).toBe("started");
     await asked;
     engine.desk.cancelAction(task.id);
@@ -205,8 +219,12 @@ describe("cancelling a guided review", () => {
 
   test("a second launch while one sets up is refused", async () => {
     const { engine, task } = review();
-    const first = await engine.desk.launchAction(task.id, "guide");
-    expect(await engine.desk.launchAction(task.id, "guide")).toEqual({
+    const first = await engine.desk.run(
+      engine.desk.launchAction(task.id, "guide"),
+    );
+    expect(
+      await engine.desk.run(engine.desk.launchAction(task.id, "guide")),
+    ).toEqual({
       type: "failed",
       error: "guide is already running here",
     });
@@ -220,14 +238,14 @@ describe("cancelling a guided review", () => {
     const { engine, task } = review();
     expect(engine.desk.cancelAction(task.id)).toEqual({
       ok: false,
-      text: `${store.taskRef(task.id)}: no action is setting up`,
+      text: `${taskRef(task.id)}: no action is setting up`,
     });
   });
 
   test("an action started by a move is cancelled the same way", async () => {
     const { engine, task } = review();
-    const said = await runMove(engine.desk, "action", {
-      task: store.taskRef(task.id),
+    const said = await runMove(store, engine.desk, "action", {
+      task: taskRef(task.id),
       name: "guide",
     });
     expect(said.result).toContain("started guide");

@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { afterEach, expect, test } from "bun:test";
 import { pressKeys } from "./support/keys";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -7,7 +8,9 @@ import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import type { StartResult } from "@riker/core/driver";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
+
+let store: Store;
 
 const ID = 6; // CSV import fails on a BOM: a coding task in the demo
 const REPOS = ["acme/first", "acme/second"];
@@ -30,35 +33,37 @@ async function mount(repo: string | null) {
   home = mkdtempSync(join(tmpdir(), "riker-start-repo-cancel-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   store.updateTask(ID, { repo });
   const driver = engine.drivers.for(store.getTask(ID)!);
-  driver.start = async (task, opts): Promise<StartResult> => {
-    if (!task.repo) {
-      return {
-        type: "needs",
-        need: { what: "repo", choices: [...REPOS, UNMAPPED] },
-      };
-    }
-    if (task.repo === UNMAPPED) {
-      return {
-        type: "needs",
-        need: {
-          what: "path",
-          repo: task.repo,
-          problem: { kind: "unmapped" },
-          candidates: [],
-          clone: "~/src/acme/unmapped",
-        },
-      };
-    }
-    if (opts?.branch === undefined) {
-      return {
-        type: "needs",
-        need: { what: "branch", repo: task.repo, suggested: "csv-bom" },
-      };
-    }
-    return { type: "started", project: null };
-  };
+  driver.start = (task, opts) =>
+    Effect.promise(async (): Promise<StartResult> => {
+      if (!task.repo) {
+        return {
+          type: "needs",
+          need: { what: "repo", choices: [...REPOS, UNMAPPED] },
+        };
+      }
+      if (task.repo === UNMAPPED) {
+        return {
+          type: "needs",
+          need: {
+            what: "path",
+            repo: task.repo,
+            problem: { kind: "unmapped" },
+            candidates: [],
+            clone: "~/src/acme/unmapped",
+          },
+        };
+      }
+      if (opts?.branch === undefined) {
+        return {
+          type: "needs",
+          need: { what: "branch", repo: task.repo, suggested: "csv-bom" },
+        };
+      }
+      return { type: "started", project: null };
+    });
   const setup = await testRender(() => <App engine={engine} />, {
     width: 150,
     height: 50,

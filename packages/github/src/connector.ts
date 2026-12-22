@@ -2,13 +2,16 @@
 // status into pr_status, on one clock, behind the gate (gate.ts) that keeps
 // Riker inside GitHub's budgets.
 
+import { Schedule } from "effect";
 import type {
   Connector,
   ConnectorContext,
   ConnectorState,
+  PluginEnv,
 } from "@riker/core/plugins";
-import { db, now } from "@riker/core/db";
+import { now } from "@riker/core/db";
 import { writeMembership } from "@riker/core/identities";
+import type { Store } from "@riker/core/store";
 import {
   claimGithubLogin,
   githubToProfile,
@@ -16,16 +19,15 @@ import {
   seeGithubProfile,
 } from "@riker/core/people";
 import { githubIdentity } from "@riker/core/subjects";
-import { errorMessage, logger } from "@riker/core/log";
+import { errorMessage, type Logger } from "@riker/core/log";
 import { messageMeta } from "@riker/core/meta";
 import { prKey } from "@riker/core/pr";
-import * as store from "@riker/core/store";
 import { PrState, type TaskRow } from "@riker/core/types";
 import { GithubClient } from "./client";
 import {
   clockTime,
   GhBudget,
-  ghTrouble,
+  troubleOf,
   GhTrouble,
   GRAPHQL_RESERVE,
   limitedUntil,
@@ -72,7 +74,7 @@ interface GhUser {
 }
 
 function unlessRateLimited(err: unknown): void {
-  if (ghTrouble(errorMessage(err)) === GhTrouble.rateLimit) {
+  if (troubleOf(err) === GhTrouble.rateLimit) {
     throw err;
   }
 }
@@ -96,8 +98,6 @@ function pauseWords(what: string, p: Pause, budget: GhBudget): string {
   return `${what}paused until ${at} (${budget === GhBudget.graphql ? "GraphQL" : "REST"} budget low)`;
 }
 
-const log = logger("github");
-
 interface Notified {
   fresh: number;
   watchFailed: string[];
@@ -105,7 +105,7 @@ interface Notified {
 
 // A message on this thread came from the notifications feed, so the owner
 // takes part in it and GitHub will notify them of what comes next.
-function notifiedThread(threadKey: string): boolean {
+function notifiedThread(store: Store, threadKey: string): boolean {
   return store.messagesForThread(threadKey).some((m) => {
     const meta = messageMeta(m);
     return meta.channel === "github" && meta.reason !== WATCHED;
@@ -120,6 +120,7 @@ export class GithubConnector implements Connector {
   private login: string | null = null;
   private teamsRead = false;
   private ctx!: ConnectorContext;
+  private readonly log: Logger;
   private readonly client: GithubClient;
   private readonly api: GhApi;
   private readonly prs: PrFetch;
@@ -128,12 +129,14 @@ export class GithubConnector implements Connector {
 
   // The seams (api, prs) replace a whole call; the client is the door the
   // real ones share with Send and the review guide, so one rate limit
-  // pauses them all.
+  // pauses them all. `env` is core's services, from the plugin's layer.
   constructor(
-    private opts: GithubOptions = {},
-    client?: GithubClient,
+    private readonly env: PluginEnv,
+    private opts: GithubOptions,
+    client: GithubClient,
   ) {
-    this.client = client ?? new GithubClient({ clock: opts.clock });
+    this.log = env.log("github");
+    this.client = client;
     this.api = opts.api ?? ((path) => this.client.api(path));
     this.prs = opts.prs ?? prBatchVia(this.client);
     this.mine =
@@ -142,13 +145,10 @@ export class GithubConnector implements Connector {
 
   attach(ctx: ConnectorContext): void {
     this.ctx = ctx;
-    this.client.pollEvery(
-      () => githubConfig.of(this.ctx.config.get()).pollSeconds * 1000,
-    );
   }
 
   start(): void {
-    const config = this.ctx.config.get();
+    const config = this.env.config.get();
     const github = githubConfig.of(config);
     if (!github.enabled) {
       this.ctx.setStatus({
@@ -158,8 +158,9 @@ export class GithubConnector implements Connector {
       });
       return;
     }
-    void this.poll();
-    this.ctx.every(github.pollSeconds * 1000, () => void this.poll());
+    this.ctx.every(Schedule.spaced(github.pollSeconds * 1000), () =>
+      this.poll(),
+    );
   }
 
   pollNow(): Promise<void> {
@@ -171,13 +172,13 @@ export class GithubConnector implements Connector {
   // GraphQL is paused, REST says whether each merged, since a merge should
   // not wait out a rate limit. A PR already read as merged is not read again.
   async refreshTask(task: TaskRow): Promise<void> {
-    if (!githubConfig.of(this.ctx.config.get()).enabled) {
+    if (!githubConfig.of(this.env.config.get()).enabled) {
       return;
     }
     const gate = this.githubGate();
-    const prs = prsToRead(task).filter(
+    const prs = prsToRead(this.env.store, task).filter(
       (pr) =>
-        store.prStatus(prKey(pr))?.state !== PrState.merged &&
+        this.env.store.prStatus(prKey(pr))?.state !== PrState.merged &&
         gate.prAllowed(pr.url),
     );
     if (prs.length === 0) {
@@ -188,33 +189,39 @@ export class GithubConnector implements Connector {
         return;
       }
       for (const pr of prs) {
-        await refreshPrEndRest(pr, this.api);
+        await refreshPrEndRest(this.env.store, pr, this.api);
       }
     };
     if (gate.pause(GhBudget.graphql)) {
       return rest();
     }
     try {
-      await refreshPrStatus(task, this.prs, prs, this.reviewWatch());
+      await refreshPrStatus(
+        this.env.store,
+        task,
+        this.prs,
+        prs,
+        this.reviewWatch(),
+      );
       for (const pr of prs) {
         gate.prSucceeded(pr.url);
       }
     } catch (err) {
       const message = errorMessage(err);
-      if (ghTrouble(message) === GhTrouble.rateLimit) {
+      if (troubleOf(err) === GhTrouble.rateLimit) {
         await this.githubLimited(GhBudget.graphql);
         return rest();
       }
       for (const pr of prs) {
-        const last = store.prStatus(prKey(pr));
+        const last = this.env.store.prStatus(prKey(pr));
         if (!last || last.error) {
           gate.prFailed(pr.url);
-          store.markPrStale(prKey(pr), message);
+          this.env.store.markPrStale(prKey(pr), message);
         } else {
           gate.prSucceeded(pr.url);
         }
       }
-      log.warn("pr status at turn end failed", {
+      this.log.warn("pr status at turn end failed", {
         task: task.id,
         error: message,
       });
@@ -227,7 +234,7 @@ export class GithubConnector implements Connector {
 
   private holdGithub(budget: GhBudget, until: number, why: PauseWhy): void {
     this.client.hold(budget, until, why);
-    log.warn("github paused", {
+    this.log.warn("github paused", {
       budget,
       why,
       until: new Date(until).toISOString(),
@@ -240,7 +247,10 @@ export class GithubConnector implements Connector {
   // the spent budget comes back.
   // Whose reviews on the owner's PRs make nodes, from config as it is now.
   private reviewWatch() {
-    return reviewWatch(githubConfig.of(this.ctx.config.get()).reviewBotsIgnore);
+    return reviewWatch(
+      this.env.store,
+      githubConfig.of(this.env.config.get()).reviewBotsIgnore,
+    );
   }
 
   private async githubLimited(budget: GhBudget): Promise<void> {
@@ -251,7 +261,7 @@ export class GithubConnector implements Connector {
     try {
       limits = (await this.api("rate_limit")) as GhRateLimit;
     } catch (err) {
-      log.warn("rate_limit failed", { err: errorMessage(err) });
+      this.log.warn("rate_limit failed", { err: errorMessage(err) });
     }
     const clock = this.opts.clock;
     const nowMs = clock ? clock.now() : Date.now();
@@ -269,16 +279,16 @@ export class GithubConnector implements Connector {
   private async notifications(api: GhApi): Promise<Notified> {
     const startedAt = now();
     const since =
-      store.kvGet("github.since") ??
+      this.env.store.kvGet("github.since") ??
       new Date(Date.now() - 2 * 86400000).toISOString();
     if (!this.login) {
       this.login = await ghLogin(api);
-      claimGithubLogin(this.login);
+      claimGithubLogin(this.env.store, this.login);
     }
     let fresh = this.ctx.ingest(
-      await pollGithub(since, api, store.hasBranchTasks, this.login),
+      await pollGithub(since, api, this.env.store.hasBranchTasks, this.login),
     );
-    store.kvSet("github.since", startedAt);
+    this.env.store.kvSet("github.since", startedAt);
     const watched = await this.watchedIssues(api, this.login, startedAt);
     fresh += watched.fresh;
     await this.people(api, this.login);
@@ -293,13 +303,14 @@ export class GithubConnector implements Connector {
     me: string,
     startedAt: string,
   ): Promise<{ fresh: number; failed: string[] }> {
-    const repos = githubConfig.of(this.ctx.config.get()).watch;
+    const repos = githubConfig.of(this.env.config.get()).watch;
     let fresh = 0;
     const failed: string[] = [];
     for (const repo of repos) {
       const key = `github.watch.since.${repo}`;
       const since =
-        store.kvGet(key) ?? new Date(Date.now() - 86400000).toISOString();
+        this.env.store.kvGet(key) ??
+        new Date(Date.now() - 86400000).toISOString();
       try {
         const read = await pollWatchedRepo(
           repo,
@@ -307,16 +318,16 @@ export class GithubConnector implements Connector {
           startedAt,
           api,
           me,
-          notifiedThread,
+          (threadKey) => notifiedThread(this.env.store, threadKey),
         );
         fresh += this.ctx.ingest(read.messages);
-        store.kvSet(key, read.cursor);
+        this.env.store.kvSet(key, read.cursor);
       } catch (err) {
         const message = errorMessage(err);
-        if (ghTrouble(message) === GhTrouble.rateLimit) {
+        if (troubleOf(err) === GhTrouble.rateLimit) {
           throw err;
         }
-        log.warn("watched repo failed", { repo, error: message });
+        this.log.warn("watched repo failed", { repo, error: message });
         failed.push(`${repo}: ${short(message)}`);
       }
     }
@@ -333,7 +344,7 @@ export class GithubConnector implements Connector {
       try {
         const teams = (await api("user/teams?per_page=100")) as GhTeam[];
         writeMembership(
-          db(),
+          this.env.store.db,
           githubIdentity(login).key,
           teams
             .map((t) => `${t.organization?.login ?? ""}/${t.slug ?? ""}`)
@@ -342,19 +353,24 @@ export class GithubConnector implements Connector {
         );
       } catch (err) {
         unlessRateLimited(err);
-        log.warn("teams read failed", { error: errorMessage(err) });
+        this.log.warn("teams read failed", { error: errorMessage(err) });
       }
     }
-    for (const who of githubToProfile(PROFILE_READS)) {
+    for (const who of githubToProfile(this.env.store, PROFILE_READS)) {
       try {
         const user = (await api(`users/${who}`)) as GhUser;
-        seeGithubProfile(who, user.name ?? null, user.email ?? null);
+        seeGithubProfile(
+          this.env.store,
+          who,
+          user.name ?? null,
+          user.email ?? null,
+        );
       } catch (err) {
         unlessRateLimited(err);
-        seeGithubProfile(who, null, null);
+        seeGithubProfile(this.env.store, who, null, null);
       }
     }
-    runRules();
+    runRules(this.env.store);
   }
 
   // force (the owner's check now) skips a backoff, never a rate limit.
@@ -378,7 +394,7 @@ export class GithubConnector implements Connector {
     }
     this.polling = true;
     this.ctx.setStatus({ ...this.ctx.status(), state: "polling" });
-    const done = log.time("github poll");
+    const done = this.log.time("github poll");
     const started = Date.now();
     const api = this.api;
     try {
@@ -417,7 +433,7 @@ export class GithubConnector implements Connector {
     } catch (err) {
       done({ ok: false, err });
       const message = errorMessage(err);
-      if (ghTrouble(message) === GhTrouble.rateLimit) {
+      if (troubleOf(err) === GhTrouble.rateLimit) {
         await this.githubLimited(GhBudget.rest);
         const p = gate.pause(GhBudget.rest);
         this.ctx.setStatus({
@@ -444,12 +460,12 @@ export class GithubConnector implements Connector {
   private async readPrs(gate: GithubGate): Promise<PrRefresh> {
     try {
       if (this.mine) {
-        await refreshMyPrs(this.mine);
+        await refreshMyPrs(this.env.store, this.mine);
       }
     } catch (err) {
       const message = errorMessage(err);
-      log.warn("my open PRs failed", { error: message });
-      if (ghTrouble(message) === GhTrouble.rateLimit) {
+      this.log.warn("my open PRs failed", { error: message });
+      if (troubleOf(err) === GhTrouble.rateLimit) {
         return {
           asked: 0,
           ok: 0,
@@ -461,7 +477,8 @@ export class GithubConnector implements Connector {
         };
       }
     }
-    return refreshPrStatuses({
+    return refreshPrStatuses(this.env.store, {
+      log: this.env.log("pr"),
       fetch: this.prs,
       gate,
       watch: this.reviewWatch(),

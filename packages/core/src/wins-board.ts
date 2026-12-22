@@ -8,7 +8,7 @@ import { laneOf, type Lane } from "./lanes";
 import { localDay } from "./rail";
 import { isClosed, parseTaskRef } from "./rows";
 import { prStatesByTask, taskPrStatus } from "./pr";
-import * as store from "./store";
+import type { Store } from "./store";
 import {
   Kind,
   TaskEventKind,
@@ -155,13 +155,13 @@ const LANDED: ReadonlySet<string> = new Set([
   TaskEventKind.finished,
 ]);
 
-export function winsDay(day: string, now: Date): WinsDay {
+export function winsDay(store: Store, day: string, now: Date): WinsDay {
   const isToday = day === localDay(now);
   const { from, to } = dayBounds(day);
   const events = store.eventsBetween(from, to);
   const counts = store.turnCountsBetween(from, to);
   const pending = isToday ? store.tasksWithPendingAction() : new Set<number>();
-  const prStates = isToday ? prStatesByTask() : new Map<number, string>();
+  const prStates = isToday ? prStatesByTask(store) : new Map<number, string>();
   const blockers = isToday ? store.allBlockers() : new Map<number, number[]>();
 
   const tasks = new Map<number, TaskRow | null>();
@@ -239,7 +239,12 @@ export function winsDay(day: string, now: Date): WinsDay {
   };
 }
 
-function movesFor(taskId: number, from: string, to: string): MoveRow[] {
+function movesFor(
+  store: Store,
+  taskId: number,
+  from: string,
+  to: string,
+): MoveRow[] {
   return store.movesBetween(from, to).filter((m) => {
     try {
       const args = JSON.parse(m.args) as Record<string, unknown>;
@@ -254,7 +259,12 @@ function movesFor(taskId: number, from: string, to: string): MoveRow[] {
 
 // How long a task's agent sessions ran inside [from, to). A session still
 // open counts to its last hook event.
-function agentMs(taskId: number, from: string, to: string): number {
+function agentMs(
+  store: Store,
+  taskId: number,
+  from: string,
+  to: string,
+): number {
   const lo = Date.parse(from);
   const hi = Date.parse(to);
   let ms = 0;
@@ -268,7 +278,11 @@ function agentMs(taskId: number, from: string, to: string): number {
   return ms;
 }
 
-export function winDetail(taskId: number, day: string): WinDetail | null {
+export function winDetail(
+  store: Store,
+  taskId: number,
+  day: string,
+): WinDetail | null {
   const task = store.getTask(taskId);
   if (!task) {
     return null;
@@ -283,9 +297,9 @@ export function winDetail(taskId: number, day: string): WinDetail | null {
       .reverse(),
     turns: turns.slice(-DETAIL_TURNS).reverse(),
     moreTurns: Math.max(0, turns.length - DETAIL_TURNS),
-    moves: movesFor(taskId, from, to).reverse(),
-    pr: taskPrStatus(task),
-    agentMs: agentMs(taskId, from, to),
+    moves: movesFor(store, taskId, from, to).reverse(),
+    pr: taskPrStatus(store, task),
+    agentMs: agentMs(store, taskId, from, to),
     spend: store.taskSpendOn(taskId, day),
   };
 }

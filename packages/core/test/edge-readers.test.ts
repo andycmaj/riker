@@ -9,21 +9,24 @@ import { Engine } from "../src/engine";
 import { linkPr, unreadFeedback } from "../src/feedback";
 import { projectContext, projectDetail, taskDetail } from "../src/lookup";
 import { applyProjectDoc, renderProjectDoc } from "../src/project-doc";
-import * as store from "../src/store";
+import type { Store, NewTask } from "../src/store";
 import { Kind, SessionKind } from "../src/types";
 import { config, freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { testSeams } from "./support/seams";
+
+let store: Store;
 
 const NOW = frozenClock();
 
 let engine: Engine;
 beforeEach(() => {
-  freshHome();
-  engine = new Engine({ config: testConfig() });
+  store = freshHome();
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
 });
 afterEach(() => engine.stop());
 
-function codingTask(extra: Partial<store.NewTask> = {}) {
+function codingTask(extra: Partial<NewTask> = {}) {
   const t = store.createTask({
     title: "Export drops transfers",
     kind: Kind.coding,
@@ -59,10 +62,10 @@ function onThread(threadKey: string, body: string, at?: string) {
 describe("feedback", () => {
   test("a PR's messages reach the task that holds it, however GitHub cased its repo", () => {
     const t = codingTask({ threadKey: "slack:C1:1700000000.000100" });
-    linkPr(t.id, "https://github.com/acme/ledger/pull/230");
+    linkPr(store, t.id, "https://github.com/acme/ledger/pull/230");
     const m = onThread("github:Acme/Ledger#230", "Please add a test");
     expect(m.subject_key).toBe("github:acme/ledger#230");
-    expect(unreadFeedback(t.id).map((x) => x.body)).toEqual([
+    expect(unreadFeedback(store, t.id).map((x) => x.body)).toEqual([
       "Please add a test",
     ]);
   });
@@ -81,7 +84,7 @@ describe("feedback", () => {
     onThread("slack:C1:1700000000.000100", "the ask", "2020-01-01T00:00:00Z");
     onThread("github:acme/api#40", "CI failed");
     onThread("slack:C1:1700000000.000100", "any news?");
-    expect(unreadFeedback(t.id).map((x) => x.body)).toEqual([
+    expect(unreadFeedback(store, t.id).map((x) => x.body)).toEqual([
       "CI failed",
       "any news?",
     ]);
@@ -102,8 +105,8 @@ describe("links in briefs and details", () => {
       "https://example.com/spec",
     ]);
     const line = '- refs url:https://example.com/spec "spec"';
-    expect(taskDetail(t)).toContain(line);
-    expect(codingBrief(config(), t)).toContain(line);
+    expect(taskDetail(store, t)).toContain(line);
+    expect(codingBrief(store, config(), t)).toContain(line);
   });
 
   test("a project's docs are its refs edges, in its brief, detail and file", () => {
@@ -112,27 +115,33 @@ describe("links in briefs and details", () => {
     store.addProjectEdge(p.id, "https://example.com/plan", "you", "the plan");
     const t = codingTask({ projectId: p.id });
     const line = "the plan https://example.com/plan";
-    expect(projectContext(t)).toContain(line);
-    expect(projectDetail(store.getProject(p.id)!)).toContain(`- ${line}`);
-    expect(renderProjectDoc(store.getProject(p.id)!, config())).toContain(
-      `## Docs\n- ${line}`,
+    expect(projectContext(store, t)).toContain(line);
+    expect(projectDetail(store, store.getProject(p.id)!)).toContain(
+      `- ${line}`,
     );
+    expect(
+      renderProjectDoc(store, testSeams(), store.getProject(p.id)!, config()),
+    ).toContain(`## Docs\n- ${line}`);
   });
 
   test("a doc line names the same doc as a link spelled another way", () => {
     const p = store.createProject({ name: "Ledger", tmuxSession: "ledger" });
     store.addProjectEdge(p.id, "https://Example.com/plan/", "you", "the plan");
-    const text = renderProjectDoc(store.getProject(p.id)!, config()).replace(
-      "https://example.com/plan",
-      "https://EXAMPLE.com/plan/",
-    );
-    expect(applyProjectDoc(testConfig(), p.id, text, "you")).toBe("");
+    const text = renderProjectDoc(
+      store,
+      testSeams(),
+      store.getProject(p.id)!,
+      config(),
+    ).replace("https://example.com/plan", "https://EXAMPLE.com/plan/");
+    expect(
+      applyProjectDoc(store, testSeams(), testConfig(), p.id, text, "you"),
+    ).toBe("");
     expect(store.linksForProject(p.id)).toHaveLength(1);
   });
 
   test("a session's docs leave out its PR, however the link spelled it", () => {
     const t = codingTask();
-    linkPr(t.id, "https://github.com/acme/ledger/pull/230");
+    linkPr(store, t.id, "https://github.com/acme/ledger/pull/230");
     store.addEdge(
       t.id,
       EdgeKind.refs,
@@ -141,7 +150,7 @@ describe("links in briefs and details", () => {
       "the diff",
     );
     store.addEdge(t.id, EdgeKind.refs, "https://example.com/notes", "you");
-    const links = sessionLinks(store.getTask(t.id)!, null);
+    const links = sessionLinks(store, store.getTask(t.id)!, null);
     expect(links.docs).toEqual([
       { url: "https://example.com/notes", title: null },
     ]);
@@ -155,7 +164,7 @@ describe("threads a task was given", () => {
       url: "https://github.com/acme/api/pull/40",
     });
     store.addEdge(t.id, EdgeKind.follows, "slack:D9:1700000000.000300", "you");
-    linkPr(t.id, "https://github.com/acme/ledger/pull/230");
+    linkPr(store, t.id, "https://github.com/acme/ledger/pull/230");
     expect(store.linkedThreads(t.id)).toEqual([
       "slack:D9:1700000000.000300",
       "github:acme/ledger#230",
@@ -165,7 +174,7 @@ describe("threads a task was given", () => {
   test("unlinking a PR thread ends the work on it, unless the task's own URL is that PR", () => {
     const own = "https://github.com/acme/api/pull/40";
     const t = codingTask({ url: own });
-    linkPr(t.id, "https://github.com/acme/ledger/pull/230");
+    linkPr(store, t.id, "https://github.com/acme/ledger/pull/230");
     store.addEdge(t.id, EdgeKind.follows, "github:Acme/API#40", "you");
     expect(store.unlinkSubject(t.id, "github:acme/ledger#230")).toBe(true);
     // Its own URL holds it: there is nothing to take off.
@@ -183,7 +192,7 @@ describe("undo", () => {
     engine.desk.link(t.id, "https://Example.com/doc/", "doc", "you");
     expect(engine.desk.unlink(t.id, "https://example.com/doc")).toBe(true);
     expect(store.linksForTask(t.id)).toEqual([]);
-    await engine.desk.undo();
+    await engine.desk.run(engine.desk.undo());
     expect(
       store.linksForTask(t.id).map((l) => [l.url, l.title, l.added_by]),
     ).toEqual([["https://example.com/doc", "doc", "you"]]);

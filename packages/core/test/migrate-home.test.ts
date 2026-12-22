@@ -16,14 +16,16 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openDb, useDb } from "../src/db";
+import { openDb } from "../src/db";
 import { migrateHome, planHomeMigration } from "../src/migrate-home";
 import { TmuxMux } from "../src/mux";
-import { setToolsEntry, toolsEntry } from "../src/self";
 import { EdgeKind } from "../src/edges";
-import * as store from "../src/store";
+import { makeStore, type Store } from "../src/store";
 import { Kind, SessionKind, TurnRole } from "../src/types";
 import { freshHome } from "./support/helpers";
+import { useToolsCliPath } from "./support/seams";
+
+let store: Store;
 
 let root: string;
 let from: string;
@@ -59,7 +61,7 @@ function seedAugHome(): { taskId: number; other: number } {
   );
   const seed = join(root, "seed.db");
   const db = openDb(seed);
-  useDb(db);
+  store = makeStore(db);
   const task = store.createTask({
     title: "rename aug",
     kind: Kind.coding,
@@ -127,7 +129,7 @@ function seedAugHome(): { taskId: number; other: number } {
 beforeEach(() => {
   // The test's own home for openDb's ensureHome; the migration is told its
   // folders and an empty env, so nothing real is near it.
-  freshHome();
+  store = freshHome();
   root = mkdtempSync(join(tmpdir(), "riker-migrate-"));
   from = join(root, ".aug");
   to = join(root, ".riker");
@@ -319,7 +321,7 @@ describe("the move", () => {
     seedAugHome();
     migrateHome({ env: {}, from, to, alive: none });
     const db = openDb(join(to, "riker.db"));
-    useDb(db);
+    store = makeStore(db);
     expect(
       store
         .listTasks()
@@ -341,16 +343,12 @@ const tmux = (...args: string[]) => {
 };
 
 describe.skipIf(!Bun.which("tmux"))("tmux tags", () => {
-  // The made-up entry below would leak into later files, whose starts refuse a
-  // riker-tools that is not there.
-  const entry = toolsEntry();
   afterAll(() => {
     tmux("kill-server");
-    setToolsEntry(entry);
   });
 
   test("aug's @aug_* tags are copied to @riker_*, and @riker_tools is this Riker's", async () => {
-    setToolsEntry("/riker/packages/cli/src/riker-tools.ts");
+    useToolsCliPath("/riker/packages/cli/src/riker-tools.ts");
     tmux("new-session", "-d", "-s", "aug-misc", "-n", "agent", "sleep 60");
     tmux("set-option", "-t", "aug-misc", "@aug_project", "4");
     tmux("set-option", "-w", "-t", "aug-misc:agent", "@aug_task", "90");

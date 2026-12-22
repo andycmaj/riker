@@ -250,7 +250,8 @@ export function BoardMode() {
       ...inbox.commands,
       ...wins.commands,
       ...docs.commands,
-      [Commands.PROJECT_ADOPT]: () => void shell.actions.adopt(),
+      [Commands.PROJECT_ADOPT]: () =>
+        riker.spawn("adopt", () => shell.actions.adopt()),
       [Commands.MOVE_TO_PROJECT]: onTask(shell.actions.moveToProject),
       // Enter on the Inbox, Wins and Docs opens the row in place.
       [Commands.OPEN]: first(
@@ -275,9 +276,11 @@ export function BoardMode() {
         if (!t) {
           return false;
         }
-        void shell.actions.jumpTo(t.id);
+        riker.spawn("jumpTo", () => shell.actions.jumpTo(t.id));
       },
-      [Commands.NUDGE]: onTask((t) => void shell.actions.nudge(t.id)),
+      [Commands.NUDGE]: onTask((t) =>
+        riker.spawn("nudge", () => shell.actions.nudge(t.id)),
+      ),
       [Commands.DONE]: onTask(shell.actions.done),
       [Commands.ACTIONS]: onTask(shell.actions.pickAction),
       [Commands.CANCEL_ACTION]: onTask(shell.actions.cancelAction),
@@ -323,7 +326,9 @@ export function BoardMode() {
       closed: Boolean(t && isClosed(t)),
       ...(t
         ? {
-            actions: actionsFor(riker.desk.config(), t).map((a) => a.name),
+            actions: actionsFor(riker.store, riker.desk.config(), t).map(
+              (a) => a.name,
+            ),
             actionRunning: riker.actionRunning(t.id),
           }
         : {}),

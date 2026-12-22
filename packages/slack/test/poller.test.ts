@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
 import { Engine } from "@riker/core/engine";
-import { setMux } from "@riker/core/mux";
-import * as store from "@riker/core/store";
+import type { Store, NewMessage } from "@riker/core/store";
+import { resetLog } from "@riker/core/log";
+import { paths } from "@riker/core/paths";
 import { MessageState } from "@riker/core/types";
 import { FakeMux } from "@riker/core/test/support/fake-mux";
 import {
@@ -10,13 +12,16 @@ import {
   testConfig,
 } from "@riker/core/test/support/helpers";
 import { slackPlugin } from "../src/index";
-import { EMPTY_CURSOR, type SlackTransport } from "../src/shared";
+import { EMPTY_CURSOR, SlackFailed, type SlackTransport } from "../src/shared";
+import { testSeams, useMux } from "@riker/core/test/support/seams";
+
+let store: Store;
 
 let engine: Engine | null = null;
 
 beforeEach(() => {
-  freshHome();
-  setMux(new FakeMux());
+  store = freshHome();
+  useMux(new FakeMux());
 });
 
 afterEach(() => {
@@ -37,7 +42,7 @@ function slackMessage(
   n: number,
   body: string,
   opts: { thread?: string; at?: number } = {},
-): store.NewMessage {
+): NewMessage {
   return {
     channel: "slack",
     externalId: `slack:C1:${n}`,
@@ -52,7 +57,7 @@ function slackMessage(
 }
 
 describe("the Slack poll", () => {
-  function transport(messages: store.NewMessage[]): SlackTransport {
+  function transport(messages: NewMessage[]): SlackTransport {
     return {
       kind: "token",
       available: () => ({ ok: true, detail: "" }),
@@ -70,6 +75,8 @@ describe("the Slack poll", () => {
       transport: transport([slackMessage(1, "hi there, a question")]),
     });
     engine = new Engine({
+      store,
+      seams: testSeams(),
       config: testConfig(),
       plugins: [slack],
       offline: true,
@@ -88,12 +95,51 @@ describe("the Slack poll", () => {
     expect(JSON.parse(store.kvGet("slack.cursor.token")!).since).toBe("200.0");
   });
 
+  test("a failed poll is an error; only one that is not Slack's is logged", async () => {
+    store = freshHome({ log: { enabled: true, level: "debug" } });
+    resetLog();
+    let fail: unknown = new SlackFailed({
+      method: "search.messages",
+      detail: "ratelimited",
+    });
+    const slack = slackPlugin({
+      transport: {
+        ...transport([]),
+        poll: () => Promise.reject(fail),
+      },
+    });
+    engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+      plugins: [slack],
+      offline: true,
+    });
+    const logged = () =>
+      existsSync(paths.log()) ? readFileSync(paths.log(), "utf8") : "";
+    await slack.poller.poll();
+    expect(engine.status.slack).toMatchObject({
+      state: "error",
+      detail: "ratelimited",
+    });
+    expect(logged()).not.toContain("slack poll failed");
+    fail = new TypeError("a bug");
+    await slack.poller.poll();
+    expect(engine.status.slack).toMatchObject({
+      state: "error",
+      detail: "a bug",
+    });
+    expect(logged()).toMatch(/ERROR.*slack poll failed.*a bug/);
+  });
+
   test("only inserts: triage is the worker's, and the model is never asked", async () => {
     const calls = fakeBrain(() => verdict("fyi"));
     const slack = slackPlugin({
       transport: transport([slackMessage(1, "Why is the export short?")]),
     });
     engine = new Engine({
+      store,
+      seams: testSeams(),
       config: testConfig(),
       plugins: [slack],
       offline: true,

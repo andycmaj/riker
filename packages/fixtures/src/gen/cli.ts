@@ -5,6 +5,7 @@
 // now; `stream` keeps going within its limits; `start`/`stop` run the stream
 // in the background. Plain TS, no Solid.
 
+import { makeStore, type Store } from "@riker/core/store";
 import {
   closeSync,
   existsSync,
@@ -17,7 +18,7 @@ import {
 import { dirname, join } from "node:path";
 import { defineCommand, runMain } from "citty";
 import { envVar } from "@riker/core/brand";
-import { openDb, useDb } from "@riker/core/db";
+import { openDb } from "@riker/core/db";
 import { paths } from "@riker/core/paths";
 import { statePath } from "../sim/github";
 import { POINTER } from "../sim/link";
@@ -85,7 +86,8 @@ function repoRoot(): string {
 
 function setup(target: Target): {
   target: GenTarget;
-  changes: (plantOn: boolean) => Changes;
+  // A store plants a bug in each change; null plants none.
+  changes: (planter: Store | null) => Changes;
   stateFile: string;
 } {
   const dir = genDir(target);
@@ -102,9 +104,9 @@ function setup(target: Target): {
       .trim();
   const commits = donorCommits(repo, seed);
   const t = donor ? githubTarget(donor) : simTarget(statePath(dirname(dir)));
-  const changes = (plantOn: boolean): Changes => ({
+  const changes = (planter: Store | null): Changes => ({
     async next(state: GenState) {
-      if (plantOn) {
+      if (planter) {
         const files = Bun.spawnSync(
           ["git", "ls-tree", "-r", "--name-only", seed],
           { cwd: repo, stdout: "pipe" },
@@ -122,7 +124,7 @@ function setup(target: Target): {
             continue;
           }
           state.cursor++;
-          const planted = await plant(path, content);
+          const planted = await plant(planter, path, content);
           return { change: planted.change, planted: planted.bug };
         }
         return null;
@@ -162,9 +164,9 @@ function targetOf(v: string): Target {
 // --plant spends through Riker's brain, which records it in riker.db. The
 // sim makes each PR's diff from its own commits, so a planted file would
 // never reach it.
-function openSpend(plantOn: boolean, target: Target): void {
+function openSpend(plantOn: boolean, target: Target): Store | null {
   if (!plantOn) {
-    return;
+    return null;
   }
   if (target !== Target.github) {
     console.error(
@@ -172,7 +174,7 @@ function openSpend(plantOn: boolean, target: Target): void {
     );
     process.exit(2);
   }
-  useDb(openDb());
+  return makeStore(openDb());
 }
 
 async function newestOpen(
@@ -213,7 +215,7 @@ const once = defineCommand({
   },
   async run({ args }) {
     const target = targetOf(args.target);
-    openSpend(Boolean(args.plant), target);
+    const planter = openSpend(Boolean(args.plant), target);
     const { target: t, changes, stateFile } = setup(target);
     const state = loadGenState(stateFile);
     const what = String(args.what);
@@ -222,8 +224,7 @@ const once = defineCommand({
       const moves: Move[] = [
         { type: "open", ask: what === "team" ? Ask.team : Ask.me },
       ];
-      said = (await tick(t, state, changes(Boolean(args.plant)), { moves }))
-        .said;
+      said = (await tick(t, state, changes(planter), { moves })).said;
     } else if (what === "tag") {
       const pr = await newestOpen(t, args.pr);
       await t.tag(
@@ -237,7 +238,7 @@ const once = defineCommand({
       said = [`#${pr}: asked your review again`];
     } else if (what === "tick") {
       // Answers only: a new PR is what ask is for.
-      const all = await tick(t, state, changes(false), {
+      const all = await tick(t, state, changes(null), {
         limits: { ...DEFAULT_LIMITS, maxOpen: 0 },
       });
       said = all.said.length ? all.said : ["nothing to answer"];
@@ -295,7 +296,7 @@ const stream = defineCommand({
   args: streamArgs,
   async run({ args }) {
     const target = targetOf(args.target);
-    openSpend(Boolean(args.plant), target);
+    const planter = openSpend(Boolean(args.plant), target);
     const [from, to] = args.hours.split("-").map(Number) as [number, number];
     const limits: Limits = {
       ...DEFAULT_LIMITS,
@@ -312,7 +313,7 @@ const stream = defineCommand({
     );
     while (!existsSync(stopFile(target))) {
       const state = loadGenState(stateFile);
-      const { said } = await tick(t, state, changes(Boolean(args.plant)), {
+      const { said } = await tick(t, state, changes(planter), {
         limits,
       });
       saveGenState(stateFile, state);

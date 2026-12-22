@@ -96,3 +96,24 @@ test("each package.json names the packages it imports", async () => {
   }
   expect(missing).toEqual([]);
 });
+
+// A plugin is a layer (core/plugins.ts): core's logger reaches it from
+// context, so an outside package needs no copy of core's log state.
+const PLUGINS = ["triage", "github", "slack"];
+
+test("a plugin takes core's logger from its layer, never by import", async () => {
+  const wrong: string[] = [];
+  for (const pkg of PLUGINS) {
+    for (const file of new Glob(`packages/${pkg}/src/**/*.ts`).scanSync(ROOT)) {
+      const text = await Bun.file(join(ROOT, file)).text();
+      if (
+        /import\s*\{[^}]*\blogger\b[^}]*\}\s*from\s*"@riker\/core\/log"/.test(
+          text,
+        )
+      ) {
+        wrong.push(file);
+      }
+    }
+  }
+  expect(wrong).toEqual([]);
+});

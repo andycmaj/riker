@@ -2,19 +2,20 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { BrainCall } from "../src/brain";
-import { db } from "../src/db";
 import { Engine } from "../src/engine";
 import { renderLine } from "../src/journal";
 import { answersOwner, managerSystem, wakeLines } from "../src/manager";
 import { askingManager, managerAsker, managerWoken } from "../src/moves";
-import { setMux } from "../src/mux";
 import { planFile, STEPS_CLOSE, STEPS_OPEN } from "../src/plan";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import { eventWords } from "../src/wins-board";
 import { Kind, TaskEventKind, TurnRole, type TaskEventRow } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { testSeams, useMux } from "./support/seams";
+
+let store: Store;
 
 frozenClock();
 
@@ -22,10 +23,10 @@ let engine: Engine;
 let calls: BrainCall[];
 
 beforeEach(() => {
-  freshHome({ repos: { "acme/api": "/src/api" } });
+  store = freshHome({ repos: { "acme/api": "/src/api" } });
   calls = fakeBrain(() => null, { costUsd: 0.01 });
-  setMux(new FakeMux());
-  engine = new Engine({ config: testConfig() });
+  useMux(new FakeMux());
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
 });
 
 function project(name = "Billing") {
@@ -37,13 +38,13 @@ function project(name = "Billing") {
 }
 
 function writePlanFile(p: { id: number }, text: string) {
-  const file = planFile(store.getProject(p.id)!);
+  const file = planFile(store, store.getProject(p.id)!);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, text);
 }
 
 const started = (taskId: number) =>
-  db()
+  store.db
     .query(
       "SELECT kind, detail FROM task_events WHERE task_id = ? AND kind = 'started'",
     )
@@ -80,7 +81,7 @@ describe("ask first", () => {
     const woken = managerAsker(manager, true);
     expect(managerWoken(woken)).toBe(true);
     expect(managerWoken(managerAsker(manager))).toBe(false);
-    expect(askingManager(woken)?.id).toBe(manager.id);
+    expect(askingManager(store, woken)?.id).toBe(manager.id);
   });
 
   test("a woken manager's start is refused; the owner's line lets it run", async () => {
@@ -92,7 +93,7 @@ describe("ask first", () => {
 
     const refused = await engine.runMove(
       "start",
-      { task: store.taskRef(work.id) },
+      { task: taskRef(work.id) },
       managerAsker(manager, true),
     );
     expect(refused.ok).toBe(false);
@@ -101,7 +102,7 @@ describe("ask first", () => {
 
     const ran = await engine.runMove(
       "start",
-      { task: store.taskRef(work.id) },
+      { task: taskRef(work.id) },
       managerAsker(manager),
     );
     expect(ran).toMatchObject({ ok: true });
@@ -113,13 +114,13 @@ describe("ask first", () => {
 
   test("the owner's start is a started event by the owner", async () => {
     const work = engine.desk.newTask("Invoice export", Kind.general, "");
-    await engine.desk.startAgent(work.id);
+    await engine.desk.run(engine.desk.startAgent(work.id));
     expect(started(work.id)).toEqual([{ kind: "started", detail: "owner" }]);
     await until(() => calls.length === 1 && !engine.pool.isRunning(work.id));
   });
 
   test("the manager's system prompt has it ask before a start", () => {
-    const system = managerSystem(testConfig().get(), project());
+    const system = managerSystem(store, testConfig().get(), project());
     expect(system).toContain("Starting an agent takes the owner's yes");
     expect(system).toContain("name it and ask");
     expect(system).not.toContain("when you judge it ready");
@@ -163,7 +164,9 @@ describe("ask first", () => {
       detail,
       at: "2026-12-13T10:00:00.000Z",
     });
-    expect(wakeLines([done(managerAsker(manager, true))]).size).toBe(0);
-    expect(wakeLines([done("owner")]).get(manager.id)?.lines).toHaveLength(1);
+    expect(wakeLines(store, [done(managerAsker(manager, true))]).size).toBe(0);
+    expect(
+      wakeLines(store, [done("owner")]).get(manager.id)?.lines,
+    ).toHaveLength(1);
   });
 });

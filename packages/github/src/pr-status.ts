@@ -2,9 +2,8 @@
 // clock into pr_status by the PR's Subject, 25 PRs to one GraphQL query.
 // The rail's words for it are core's (core/pr.ts).
 
-import { db } from "@riker/core/db";
 import { writePrPeople, type PrPeople } from "@riker/core/identities";
-import { errorMessage, logger } from "@riker/core/log";
+import { errorMessage, type Logger } from "@riker/core/log";
 import { prKey, reviewedPr, taskPr, taskPrs, type PrRef } from "@riker/core/pr";
 import { myIdentities } from "@riker/core/people";
 import {
@@ -13,7 +12,7 @@ import {
   type ReadReview,
   type ReadThread,
 } from "@riker/core/reviews";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import type { GithubClient } from "./client";
 import {
   PrChecks,
@@ -26,14 +25,12 @@ import {
   type TaskRow,
 } from "@riker/core/types";
 import {
-  ghTrouble,
+  troubleOf,
   GhTrouble,
   GRAPHQL_RESERVE,
   type GhRemaining,
   type GithubGate,
 } from "./gate";
-
-const log = logger("pr");
 
 // A PR as GitHub's GraphQL describes it, statusCheckRollup flattened to
 // its contexts (what `gh pr view --json` calls it), and its last merge
@@ -427,10 +424,13 @@ export interface ReviewWatch {
   ignoreBots: ReadonlySet<string>;
 }
 
-export function reviewWatch(ignoreBots = REVIEW_BOTS_IGNORED): ReviewWatch {
+export function reviewWatch(
+  store: Store,
+  ignoreBots = REVIEW_BOTS_IGNORED,
+): ReviewWatch {
   return {
     me: new Set(
-      myIdentities()
+      myIdentities(store)
         .map((k) => k.match(/^github:@(.+)$/)?.[1])
         .filter((l): l is string => Boolean(l)),
     ),
@@ -441,6 +441,7 @@ export function reviewWatch(ignoreBots = REVIEW_BOTS_IGNORED): ReviewWatch {
 // A watched PR's reviews become nodes from its first read on: that read
 // only marks where they start.
 function writeReviews(
+  store: Store,
   pr: PrRef,
   view: GhPrView,
   watch: ReviewWatch,
@@ -463,6 +464,7 @@ function writeReviews(
 }
 
 function setFromView(
+  store: Store,
   pr: PrRef,
   view: GhPrView,
   watch: ReviewWatch | null,
@@ -475,23 +477,27 @@ function setFromView(
     error: null,
   };
   store.setPrStatus(row);
-  writePrPeople(db(), row.subject_key, prPeople(view), row.fetched_at);
+  writePrPeople(store.db, row.subject_key, prPeople(view), row.fetched_at);
   if (watch) {
-    writeReviews(pr, view, watch, row.fetched_at);
+    writeReviews(store, pr, view, watch, row.fetched_at);
   }
   return row;
 }
 
 // The PRs whose reviews are watched: the ones an open task works on.
-function watchedKeys(task: TaskRow): Set<string> {
-  return new Set(taskPrs(task).map(prKey));
+function watchedKeys(store: Store, task: TaskRow): Set<string> {
+  return new Set(taskPrs(store, task).map(prKey));
 }
 
 // The PRs a task's status shows: every one it works on, the one it
 // reviews, and its one PR when it holds none.
-export function prsToRead(task: TaskRow): PrRef[] {
+export function prsToRead(store: Store, task: TaskRow): PrRef[] {
   const out = new Map<string, PrRef>();
-  for (const pr of [...taskPrs(task), reviewedPr(task), taskPr(task)]) {
+  for (const pr of [
+    ...taskPrs(store, task),
+    reviewedPr(store, task),
+    taskPr(store, task),
+  ]) {
     if (pr) {
       out.set(prKey(pr), pr);
     }
@@ -502,17 +508,18 @@ export function prsToRead(task: TaskRow): PrRef[] {
 // Every PR of the task, in one batch. A PR that errs is marked stale; the
 // first error is thrown once the rest are written.
 export async function refreshPrStatus(
+  store: Store,
   task: TaskRow,
   fetch: PrFetch,
   only?: PrRef[],
-  watch: ReviewWatch = reviewWatch(),
+  watch: ReviewWatch = reviewWatch(store),
 ): Promise<PrStatusRow[]> {
-  const prs = only ?? prsToRead(task);
+  const prs = only ?? prsToRead(store, task);
   if (prs.length === 0) {
     return [];
   }
   const { views } = await fetch(prs);
-  const watched = open(task) ? watchedKeys(task) : new Set<string>();
+  const watched = open(task) ? watchedKeys(store, task) : new Set<string>();
   const rows: PrStatusRow[] = [];
   let failed: Error | null = null;
   for (const pr of prs) {
@@ -522,7 +529,9 @@ export async function refreshPrStatus(
       failed ??= got;
       continue;
     }
-    rows.push(setFromView(pr, got, watched.has(prKey(pr)) ? watch : null));
+    rows.push(
+      setFromView(store, pr, got, watched.has(prKey(pr)) ? watch : null),
+    );
   }
   if (failed) {
     throw failed;
@@ -538,7 +547,7 @@ const CLOSED_EVERY_MS = 30 * 60_000;
 
 // A PR of work still in front of the owner, which can still change. A
 // merged one is not read again.
-function wantsRefresh(pr: PrRef): boolean {
+function wantsRefresh(store: Store, pr: PrRef): boolean {
   const last = store.prStatus(prKey(pr));
   if (!last) {
     return true;
@@ -567,6 +576,8 @@ export interface PrRefresh {
 }
 
 export interface PrRefreshOptions {
+  // Where a PR that could not be read is said; none says nothing.
+  log?: Logger;
   fetch: PrFetch;
   gate?: GithubGate;
   reserve?: number;
@@ -578,17 +589,19 @@ export interface PrRefreshOptions {
 // One batch's answer into the round: each PR's read written, or why it
 // failed. A rate limit is not a failure: its PRs are left for later.
 function readBatch(
+  store: Store,
   out: PrRefresh,
   chunk: PrRef[],
   answer: PromiseSettledResult<PrBatch>,
   gate: GithubGate | undefined,
   watched: Set<string>,
   watch: ReviewWatch,
+  log: Logger | undefined,
 ): void {
   if (answer.status === "rejected") {
     const message = errorMessage(answer.reason);
-    log.warn("pr status failed", { prs: chunk.length, error: message });
-    if (ghTrouble(message) === GhTrouble.rateLimit) {
+    log?.warn("pr status failed", { prs: chunk.length, error: message });
+    if (troubleOf(answer.reason) === GhTrouble.rateLimit) {
       out.limited = message;
       out.skipped += chunk.length;
       return;
@@ -612,7 +625,7 @@ function readBatch(
   for (const pr of chunk) {
     const got = batch.views.get(pr.url) ?? new Error("not in the answer");
     if (got instanceof Error) {
-      log.warn("pr status failed", { pr: pr.url, error: got.message });
+      log?.warn("pr status failed", { pr: pr.url, error: got.message });
       out.failed++;
       out.error = got.message;
       gate?.prFailed(pr.url);
@@ -620,7 +633,7 @@ function readBatch(
       continue;
     }
     gate?.prSucceeded(pr.url);
-    setFromView(pr, got, watched.has(prKey(pr)) ? watch : null);
+    setFromView(store, pr, got, watched.has(prKey(pr)) ? watch : null);
     out.ok++;
   }
 }
@@ -629,6 +642,7 @@ function readBatch(
 // much budget is left: under the reserve, the round stops, and so does one
 // that hit a rate limit.
 export async function refreshPrStatuses(
+  store: Store,
   options: PrRefreshOptions,
 ): Promise<PrRefresh> {
   const fetch = options.fetch;
@@ -643,7 +657,7 @@ export async function refreshPrStatuses(
     limited: null,
     budget: null,
   };
-  const watch = options.watch ?? reviewWatch();
+  const watch = options.watch ?? reviewWatch(store);
   // Two tasks can be about the same PR; it is read once.
   const byKey = new Map<string, { pr: PrRef }>();
   const watched = new Set<string>();
@@ -651,11 +665,11 @@ export async function refreshPrStatuses(
     if (!open(task)) {
       continue;
     }
-    for (const key of watchedKeys(task)) {
+    for (const key of watchedKeys(store, task)) {
       watched.add(key);
     }
-    for (const pr of prsToRead(task)) {
-      if (byKey.has(prKey(pr)) || !wantsRefresh(pr)) {
+    for (const pr of prsToRead(store, task)) {
+      if (byKey.has(prKey(pr)) || !wantsRefresh(store, pr)) {
         continue;
       }
       if (gate && !gate.prAllowed(pr.url)) {
@@ -680,7 +694,16 @@ export async function refreshPrStatuses(
     }
     const answers = await Promise.allSettled(wave.map((chunk) => fetch(chunk)));
     answers.forEach((answer, j) => {
-      readBatch(out, wave[j]!, answer, gate, watched, watch);
+      readBatch(
+        store,
+        out,
+        wave[j]!,
+        answer,
+        gate,
+        watched,
+        watch,
+        options.log,
+      );
     });
   }
   return out;
@@ -699,6 +722,7 @@ export interface GhRestPull {
 // rate limit. Writes only an end (merged, closed), over what was last read;
 // an open PR keeps its last full read. True when it wrote.
 export async function refreshPrEndRest(
+  store: Store,
   pr: PrRef,
   api: (path: string) => Promise<unknown>,
 ): Promise<boolean> {

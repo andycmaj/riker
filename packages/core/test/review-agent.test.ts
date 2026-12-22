@@ -9,21 +9,23 @@ import { join } from "node:path";
 import { setGuideTool } from "@riker/code-review-plannotator/guide";
 import { repo } from "@riker/code-review-plannotator/test/support/repo";
 import { codingLaunch } from "../src/agents";
-import { setBrain, type BrainResult } from "../src/brain";
-import { db } from "../src/db";
+import { type BrainResult } from "../src/brain";
 import { EdgeKind } from "../src/edges";
 import { Engine } from "../src/engine";
 import { guideOffer } from "../src/guide-turn";
 import { writePrPeople } from "../src/identities";
 import { runMove } from "../src/moves";
 import { authorPushes, awaitsAuthor } from "../src/review-wait";
-import { setMux, type MadeWorktree, type Worktree } from "../src/mux";
+import { type MadeWorktree, type Worktree } from "../src/mux";
 import { toolsCommand } from "../src/self";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import { Kind, TurnRole } from "../src/types";
 import { TEST_NOW } from "./support/clock";
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome, testConfig } from "./support/helpers";
+import { testSeams, useBrain, useMux } from "./support/seams";
+
+let store: Store;
 
 const PR = "https://github.com/acme/api/pull/40";
 
@@ -60,12 +62,12 @@ let calls: number;
 let saved: number;
 
 beforeEach(() => {
-  freshHome({ autostart: false, repos: { "acme/api": "/src/api" } });
+  store = freshHome({ autostart: false, repos: { "acme/api": "/src/api" } });
   mux = new PrMux(repo());
-  setMux(mux);
+  useMux(mux);
   calls = 0;
   saved = 0;
-  setBrain(async (): Promise<BrainResult> => {
+  useBrain(async (): Promise<BrainResult> => {
     calls++;
     return {
       text: "",
@@ -86,20 +88,25 @@ afterEach(() => setGuideTool(null));
 
 // A PR someone asked the owner to review, as triage files it.
 function reviewTask() {
-  const engine = new Engine({ config: testConfig() });
+  const engine = new Engine({
+    store,
+    seams: testSeams(),
+    config: testConfig(),
+  });
   const t = engine.desk.newTask("Review acme/api#40", Kind.coding);
   store.updateTask(t.id, { repo: "acme/api", branch: "pr:40", url: PR });
   store.addEdge(t.id, EdgeKind.reviews, PR, "triage");
   return { engine, task: store.getTask(t.id)! };
 }
 
-const agentOf = (taskId: number) => `agent ${store.taskRef(taskId)}`;
+const agentOf = (taskId: number) => `agent ${taskRef(taskId)}`;
 
 function closed(engine: Engine, taskId: number, output: string, by?: string) {
   return runMove(
+    store,
     engine.desk,
     "review_closed",
-    { task: store.taskRef(taskId), output },
+    { task: taskRef(taskId), output },
     by ?? agentOf(taskId),
   );
 }
@@ -115,7 +122,9 @@ describe("Start on a review task", () => {
   test("starts the agent with the review skill, and Riker's guide never runs", async () => {
     const { engine, task } = reviewTask();
     // The branch dialog's answer, as the start move gives it.
-    const started = await engine.desk.startAgent(task.id, { branch: "pr:40" });
+    const started = await engine.desk.run(
+      engine.desk.startAgent(task.id, { branch: "pr:40" }),
+    );
     expect(started).toMatchObject({ type: "started" });
     expect(calls).toBe(0);
     expect(saved).toBe(0);
@@ -128,7 +137,7 @@ describe("Start on a review task", () => {
 
   test("its plugin carries the code-review skill and nothing else", () => {
     const { task } = reviewTask();
-    const launch = codingLaunch(config(), task);
+    const launch = codingLaunch(store, config(), task);
     const dir = launch.argv[launch.argv.indexOf("--plugin-dir") + 1]!;
     expect(readdirSync(join(dir, "skills"))).toEqual(["code-review"]);
     const manifest = JSON.parse(
@@ -139,7 +148,7 @@ describe("Start on a review task", () => {
 
   test("its brief says to review in Plannotator with the skill, and how to hand back the close", () => {
     const { task } = reviewTask();
-    const brief = briefOf(codingLaunch(config(), task).argv);
+    const brief = briefOf(codingLaunch(store, config(), task).argv);
     expect(brief).toContain("## The review");
     expect(brief).toContain(`This task reviews ${PR} for the owner`);
     expect(brief).toContain("riker:code-review");
@@ -148,7 +157,7 @@ describe("Start on a review task", () => {
       toolsCommand(
         "move",
         "review_closed",
-        store.taskRef(task.id),
+        taskRef(task.id),
         "--file",
         "<file>",
       ),
@@ -161,7 +170,9 @@ describe("Start on a review task", () => {
     store.updateTask(task.id, {
       summary: `Do a guided Plannotator review of ${PR} (/plannotator-review ${PR}).`,
     });
-    const brief = briefOf(codingLaunch(config(), store.getTask(task.id)!).argv);
+    const brief = briefOf(
+      codingLaunch(store, config(), store.getTask(task.id)!).argv,
+    );
     const review = brief.indexOf("## The review");
     const said = brief.indexOf(
       "where the task below says to review another way",
@@ -172,16 +183,20 @@ describe("Start on a review task", () => {
   });
 
   test("a coding task that reviews no PR gets neither", () => {
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+    });
     const t = engine.desk.newTask("Fix export", Kind.coding);
-    const launch = codingLaunch(config(), store.getTask(t.id)!);
+    const launch = codingLaunch(store, config(), store.getTask(t.id)!);
     expect(launch.argv).not.toContain("--plugin-dir");
     expect(briefOf(launch.argv)).not.toContain("## The review");
   });
 
   test("the guide's offer says what Start does instead", () => {
     const { task } = reviewTask();
-    expect(guideOffer(config(), task)).toContain(
+    expect(guideOffer(store, config(), task)).toContain(
       "Start runs the review agent instead: it reviews the PR itself",
     );
   });
@@ -190,7 +205,7 @@ describe("Start on a review task", () => {
 describe("the skill", () => {
   const skill = () => {
     const { task } = reviewTask();
-    const launch = codingLaunch(config(), task);
+    const launch = codingLaunch(store, config(), task);
     const dir = launch.argv[launch.argv.indexOf("--plugin-dir") + 1]!;
     return readFileSync(join(dir, "skills", "code-review", "SKILL.md"), "utf8");
   };
@@ -226,7 +241,7 @@ describe("review_closed", () => {
     const r = await closed(engine, task.id, POSTED);
     expect(r).toEqual({
       ok: true,
-      result: `${store.taskRef(task.id)}: Pull request reviewed on GitHub: ${PR}; closed`,
+      result: `${taskRef(task.id)}: Pull request reviewed on GitHub: ${PR}; closed`,
     });
     expect(store.getTask(task.id)!.status).toBe("done");
   });
@@ -236,7 +251,7 @@ describe("review_closed", () => {
     const r = await closed(engine, task.id, DISMISSED);
     expect(r).toEqual({
       ok: true,
-      result: `${store.taskRef(task.id)}: nothing was posted to GitHub; the task stays open`,
+      result: `${taskRef(task.id)}: nothing was posted to GitHub; the task stays open`,
     });
     expect(store.getTask(task.id)!.status).toBe("open");
   });
@@ -261,12 +276,16 @@ describe("review_closed", () => {
   });
 
   test("a task that reviews no PR asked of the owner is refused", async () => {
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+    });
     const t = engine.desk.newTask("Fix export", Kind.coding);
     const r = await closed(engine, t.id, POSTED);
     expect(r).toEqual({
       ok: false,
-      result: `${store.taskRef(t.id)} reviews no pull request asked of you`,
+      result: `${taskRef(t.id)} reviews no pull request asked of you`,
     });
     expect(store.getTask(t.id)!.status).toBe("open");
   });
@@ -298,7 +317,7 @@ describe("review_closed with Request Changes", () => {
   function started() {
     const r = reviewTask();
     writePrPeople(
-      db(),
+      store.db,
       KEY,
       {
         author: "alice",
@@ -314,19 +333,19 @@ describe("review_closed with Request Changes", () => {
 
   test("keeps the task and its agent open, waiting on the PR's author", async () => {
     const { engine, task } = started();
-    await engine.desk.startAgent(task.id, { branch: "pr:40" });
+    await engine.desk.run(engine.desk.startAgent(task.id, { branch: "pr:40" }));
     expect(mux.windows).toHaveLength(1);
     const r = await closed(engine, task.id, CHANGES);
     expect(r.ok).toBe(true);
     expect(r.result).toContain(
-      `${store.taskRef(task.id)}: Changes requested on GitHub: ${PR}; waiting on @alice`,
+      `${taskRef(task.id)}: Changes requested on GitHub: ${PR}; waiting on @alice`,
     );
     expect(r.result).toContain("continue the review from there");
     const after = store.getTask(task.id)!;
     expect(after.status).toBe("open");
     expect(after.waiting_on).toBe("@alice");
     expect(mux.windows).toHaveLength(1);
-    expect(awaitsAuthor(task.id)).toMatchObject({ author: "@alice" });
+    expect(awaitsAuthor(store, task.id)).toMatchObject({ author: "@alice" });
   });
 
   test("an author Riker has not read is waited on in words", async () => {
@@ -350,50 +369,50 @@ describe("review_closed with Request Changes", () => {
     await closed(engine, task.id, CHANGES);
     await closed(engine, task.id, APPROVED_ON_GITHUB);
     expect(store.getTask(task.id)!.status).toBe("done");
-    expect(awaitsAuthor(task.id)).toBeNull();
+    expect(awaitsAuthor(store, task.id)).toBeNull();
   });
 
   test("a push wakes the agent to continue the review, once", async () => {
     const { engine, task } = started();
-    await engine.desk.startAgent(task.id, { branch: "pr:40" });
+    await engine.desk.run(engine.desk.startAgent(task.id, { branch: "pr:40" }));
     await closed(engine, task.id, CHANGES);
     // A read with the head unchanged is no push.
     read("a".repeat(40));
-    expect(authorPushes()).toEqual([]);
+    expect(authorPushes(store)).toEqual([]);
     read("b".repeat(40));
     await engine.checkMerges();
     const after = store.getTask(task.id)!;
     expect(after.waiting_on).toBeNull();
-    expect(awaitsAuthor(task.id)).toBeNull();
+    expect(awaitsAuthor(store, task.id)).toBeNull();
     const line = store
       .turnsForTask(task.id)
       .filter((t) => t.role === TurnRole.trigger)
       .at(-1)!.body;
     expect(line).toContain("@alice pushed to acme/api#40");
     expect(line).toContain("Continue the review from there");
-    await Bun.sleep(0);
+    await engine.idle();
     expect(mux.sent.map((x) => x.text).join("\n")).toContain(
       "@alice pushed to acme/api#40",
     );
     read("c".repeat(40));
-    expect(authorPushes()).toEqual([]);
+    expect(authorPushes(store)).toEqual([]);
   });
 
   test("a head no read had when changes were asked is the one waited past", async () => {
     const { engine, task } = reviewTask();
     await closed(engine, task.id, CHANGES);
     read("a".repeat(40));
-    expect(authorPushes()).toEqual([]);
+    expect(authorPushes(store)).toEqual([]);
     read("b".repeat(40));
-    expect(authorPushes().map((p) => p.taskId)).toEqual([task.id]);
+    expect(authorPushes(store).map((p) => p.taskId)).toEqual([task.id]);
   });
 
   test("a closed review stops waiting", async () => {
     const { engine, task } = started();
     await closed(engine, task.id, CHANGES);
-    await engine.desk.close(task.id);
+    await engine.desk.run(engine.desk.close(task.id));
     read("b".repeat(40));
-    expect(authorPushes()).toEqual([]);
-    expect(awaitsAuthor(task.id)).toBeNull();
+    expect(authorPushes(store)).toEqual([]);
+    expect(awaitsAuthor(store, task.id)).toBeNull();
   });
 });

@@ -7,7 +7,6 @@ import { sessionStarted } from "../src/lifecycle";
 import { taskDetail } from "../src/lookup";
 import { projectPicture, wakeReason, wakesPending } from "../src/manager";
 import { managerAsker } from "../src/moves";
-import { setMux } from "../src/mux";
 import {
   currentPlan,
   fenceSteps,
@@ -21,7 +20,7 @@ import {
   STEPS_CLOSE,
   STEPS_OPEN,
 } from "../src/plan";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import {
   DigestBy,
   DigestOutcome,
@@ -34,6 +33,9 @@ import {
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { testSeams, useMux } from "./support/seams";
+
+let store: Store;
 
 frozenClock();
 
@@ -41,10 +43,10 @@ let engine: Engine;
 const config = () => testConfig().get();
 
 beforeEach(() => {
-  freshHome({ repos: { "acme/api": "/src/api" } });
+  store = freshHome({ repos: { "acme/api": "/src/api" } });
   fakeBrain(() => null);
-  setMux(new FakeMux());
-  engine = new Engine({ config: testConfig() });
+  useMux(new FakeMux());
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
 });
 
 const PLAN = [
@@ -106,13 +108,13 @@ describe("new --step", () => {
     });
     expect(out).toMatchObject({ ok: true });
     const task = lastTask();
-    const file = stepFile(p, task.id);
+    const file = stepFile(store, p, task.id);
     expect(out.result).toContain(`its brief is the step's file ${file}`);
     expect(readFileSync(file, "utf8")).toBe(
       "What to change\nPoll GitHub issues every five minutes.\n\nWhy\nIssues are missed today.\n",
     );
     expect(task.summary).toBe("");
-    const plan = readPlan(p);
+    const plan = readPlan(store, p);
     expect(plan).toContain(
       `- [ ] [Poll issues](steps/${task.id}.md)\n\n- [ ] Parse labels`,
     );
@@ -134,7 +136,7 @@ describe("new --step", () => {
       step: "Parse labels",
       brief: "Read each issue's labels into its task.",
     });
-    expect(readFileSync(stepFile(p, lastTask().id), "utf8")).toBe(
+    expect(readFileSync(stepFile(store, p, lastTask().id), "utf8")).toBe(
       "Read each issue's labels into its task.\n",
     );
   });
@@ -179,14 +181,16 @@ describe("step", () => {
     );
     const p = store.getProject(p0.id)!;
     const out = await engine.runMove("step", {
-      task: store.taskRef(task.id),
+      task: taskRef(task.id),
       step: "Labels",
     });
     expect(out.result).toContain("from its summary");
-    expect(readPlan(p)).toContain(
+    expect(readPlan(store, p)).toContain(
       `- [x] [Labels](steps/${task.id}.md) [pr](https://github.com/acme/api/pull/9)\n`,
     );
-    expect(readFileSync(stepFile(p, task.id), "utf8")).toBe("Parse labels.\n");
+    expect(readFileSync(stepFile(store, p, task.id), "utf8")).toBe(
+      "Parse labels.\n",
+    );
     expect(store.getTask(task.id)!.summary).toBe("");
   });
 
@@ -196,12 +200,12 @@ describe("step", () => {
       projectId: p.id,
     });
     const out = await engine.runMove("step", {
-      task: store.taskRef(task.id),
+      task: taskRef(task.id),
       step: "Poll issues",
     });
     expect(out.result).toContain("from the step's body");
     expect(store.getTask(task.id)!.summary).toBe("From a thread.");
-    expect(readFileSync(stepFile(p, task.id), "utf8")).toContain(
+    expect(readFileSync(stepFile(store, p, task.id), "utf8")).toContain(
       "Poll GitHub issues",
     );
   });
@@ -216,27 +220,27 @@ describe("step", () => {
     const dns = lastTask();
     engine.desk.writePlan(
       p.id,
-      readPlan(p).replace(
+      readPlan(store, p).replace(
         `[Switch DNS](steps/${dns.id}.md)`,
         `Switch DNS [work](task:${dns.id})`,
       ),
       "you",
-      currentPlan(p).version,
+      currentPlan(store, p).version,
     );
     const other = engine.desk.newTask("Other", Kind.coding, "", {
       projectId: p.id,
     });
     const taken = await engine.runMove("step", {
-      task: store.taskRef(other.id),
+      task: taskRef(other.id),
       step: "Switch DNS",
     });
-    expect(taken.result).toContain(`is ${store.taskRef(dns.id)}'s`);
+    expect(taken.result).toContain(`is ${taskRef(dns.id)}'s`);
 
     const bare = store.createProject({ name: "Bare", tmuxSession: "bare" });
     engine.desk.writePlan(bare.id, "# Bare\n\n## A\n- [ ] x\n", "you", 0);
     const t = engine.desk.newTask("x", Kind.coding, "", { projectId: bare.id });
     const none = await engine.runMove("step", {
-      task: store.taskRef(t.id),
+      task: taskRef(t.id),
       step: "x",
     });
     expect(none.result).toContain("has no Steps section");
@@ -260,29 +264,31 @@ async function made() {
 describe("a step's brief", () => {
   test("is the task's brief: in its coding brief, its detail and its project context", async () => {
     const { p, task } = await made();
-    const brief = codingBrief(config(), task);
+    const brief = codingBrief(store, config(), task);
     expect(brief).toContain(
       "From the plan:\nWhat to change\nPoll GitHub issues every five minutes.",
     );
     expect(brief).toContain(
-      `This step's brief, which is your task's brief: ${stepFile(p, task.id)}`,
+      `This step's brief, which is your task's brief: ${stepFile(store, p, task.id)}`,
     );
     expect(brief).toContain(
       "The other steps in Ingest:\n- [ ] Parse labels (not made yet)\n- [ ] Decide on Linear (https://example.com/linear)",
     );
     // A step's task is written up at done, for the manager's Outcome.
-    expect(digestWanted(config(), task)).toBe(true);
+    expect(digestWanted(store, config(), task)).toBe(true);
     expect(brief).toContain("--did");
-    const detail = taskDetail(task);
+    const detail = taskDetail(store, task);
     expect(detail.indexOf("From the plan")).toBeLessThan(
       detail.indexOf("Repo:"),
     );
-    expect(planForTask(task, p)).toContain('step "Poll issues", under Ingest.');
+    expect(planForTask(store, task, p)).toContain(
+      'step "Poll issues", under Ingest.',
+    );
   });
 
   test("the brief move rewrites the file after the agent started; the running agent gets a note and the line", async () => {
     const { p, task } = await made();
-    sessionStarted({
+    sessionStarted(store, {
       id: "s1",
       taskId: task.id,
       kind: SessionKind.tmux,
@@ -290,12 +296,12 @@ describe("a step's brief", () => {
       startedBy: "owner",
     });
     const out = await engine.runMove("brief", {
-      task: store.taskRef(task.id),
+      task: taskRef(task.id),
       text: "Poll every minute instead.",
     });
     expect(out).toMatchObject({ ok: true });
     expect(out.result).toContain("step brief rewritten");
-    expect(readFileSync(stepFile(p, task.id), "utf8")).toBe(
+    expect(readFileSync(stepFile(store, p, task.id), "utf8")).toBe(
       "Poll every minute instead.\n",
     );
     const notes = store.notesLeftFor(task.id);
@@ -311,25 +317,25 @@ describe("a step's brief", () => {
 
   test("its own coding agent may rewrite it, and the manager wakes to read it", async () => {
     const { task, manager } = await made();
-    const by = `agent ${store.taskRef(task.id)}`;
+    const by = `agent ${taskRef(task.id)}`;
     const out = await engine.runMove(
       "brief",
-      { task: store.taskRef(task.id), text: "Narrower: issues only." },
+      { task: taskRef(task.id), text: "Narrower: issues only." },
       by,
     );
     expect(out).toMatchObject({ ok: true });
     expect(store.notesLeftFor(task.id)).toHaveLength(0);
-    expect(wakesPending()).toBe(true);
+    expect(wakesPending(store)).toBe(true);
     expect(engine.wakeOnEvents()).toEqual([manager.id]);
     expect(lastTrigger(manager.id)).toContain(
-      `${store.taskRef(task.id)}'s agent rewrote its step's brief`,
+      `${taskRef(task.id)}'s agent rewrote its step's brief`,
     );
 
     const loose = engine.desk.newTask("Loose", Kind.coding, "x", {});
     const refused = await engine.runMove(
       "brief",
-      { task: store.taskRef(loose.id), text: "y" },
-      `agent ${store.taskRef(loose.id)}`,
+      { task: taskRef(loose.id), text: "y" },
+      `agent ${taskRef(loose.id)}`,
     );
     expect(refused).toMatchObject({ ok: false });
     expect(refused.result).toContain("is no plan step");
@@ -347,12 +353,12 @@ describe("the plan's readers", () => {
     });
     const dns = lastTask();
     store.updateTask(dns.id, { status: TaskStatus.done });
-    const text = readPlan(p).replace(
+    const text = readPlan(store, p).replace(
       `[Switch DNS](steps/${dns.id}.md)`,
       `[Switch DNS](steps/${dns.id}.md)\n\n  Outcome: moved on the 3rd.`,
     );
-    engine.desk.writePlan(p.id, text, "you", currentPlan(p).version);
-    const picture = projectPicture(store.getProject(p.id)!);
+    engine.desk.writePlan(p.id, text, "you", currentPlan(store, p).version);
+    const picture = projectPicture(store, store.getProject(p.id)!);
     expect(picture).toContain(
       `- [ ] [Poll issues](steps/${task.id}.md)\n  <!-- riker:brief steps/${task.id}.md`,
     );
@@ -363,7 +369,7 @@ describe("the plan's readers", () => {
 
   test("a draft that copies the shown briefs back writes the Steps section without them", async () => {
     const { p, manager } = await made();
-    const picture = projectPicture(p);
+    const picture = projectPicture(store, p);
     const shown = picture.slice(
       picture.indexOf(STEPS_OPEN),
       picture.indexOf(STEPS_CLOSE) + STEPS_CLOSE.length,
@@ -376,12 +382,12 @@ describe("the plan's readers", () => {
           "- [ ] Switch DNS",
           "- [ ] Switch DNS\n- [ ] Retire the old host",
         ),
-        base: String(currentPlan(p).version),
+        base: String(currentPlan(store, p).version),
       },
       managerAsker(manager),
     );
     expect(out).toMatchObject({ ok: true });
-    const plan = readPlan(p);
+    const plan = readPlan(store, p);
     expect(plan).toContain("- [ ] Retire the old host");
     expect(plan).not.toContain("riker:brief");
     expect(plan).not.toContain("Poll GitHub issues");
@@ -389,7 +395,7 @@ describe("the plan's readers", () => {
 
   test("a mirror carries every brief under its step", async () => {
     const { p, task } = await made();
-    const mirror = mirrorPlan(p);
+    const mirror = mirrorPlan(store, p);
     expect(mirror).toContain(
       `[Poll issues](steps/${task.id}.md)\n\n  What to change\n  Poll GitHub issues every five minutes.`,
     );
@@ -398,7 +404,7 @@ describe("the plan's readers", () => {
 
   test("the Plan tab: a brief or body under each step, the markers not drawn", async () => {
     const { p } = await made();
-    const lines = planLines(projectPlan(p.id)!);
+    const lines = planLines(projectPlan(store, p.id)!);
     expect(
       lines.some((l) => l.kind === "prose" && l.text.includes("riker:steps")),
     ).toBe(false);
@@ -444,15 +450,13 @@ describe("a done step wakes its manager with the write-up", () => {
     store.updateTask(task.id, { status: TaskStatus.done });
     expect(engine.wakeManagers()).toEqual([manager.id]);
     const reason = lastTrigger(manager.id);
-    expect(reason).toStartWith(
-      `${store.taskRef(task.id)} done: revise the plan`,
-    );
+    expect(reason).toStartWith(`${taskRef(task.id)} done: revise the plan`);
     expect(reason).toContain(
-      `${store.taskRef(task.id)}'s write-up:\nDid:\n- Polling every five minutes\nDecisions:\n- Used the REST API: GraphQL has no issue events\nNext:\n- Parse labels next`,
+      `${taskRef(task.id)}'s write-up:\nDid:\n- Polling every five minutes\nDecisions:\n- Used the REST API: GraphQL has no issue events\nNext:\n- Parse labels next`,
     );
     expect(reason).toContain("Write each done step's Outcome");
     expect(
-      existsSync(stepFile(store.getProject(task.project_id!)!, task.id)),
+      existsSync(stepFile(store, store.getProject(task.project_id!)!, task.id)),
     ).toBe(true);
   });
 });
@@ -531,10 +535,10 @@ describe("a plan from before Steps sections", () => {
       summary: "Poll GitHub issues.",
     });
     const manager = store.ensureManager(p.id);
-    expect(parsePlan(readPlan(p)).steps).toHaveLength(0);
+    expect(parsePlan(readPlan(store, p)).steps).toHaveLength(0);
 
     engine.desk.fencePlans();
-    expect(parsePlan(readPlan(p)).steps).toHaveLength(3);
+    expect(parsePlan(readPlan(store, p)).steps).toHaveLength(3);
     expect(store.latestPlanVersion(p.id)).toMatchObject({ n: 2, by: "riker" });
     engine.desk.fencePlans();
     expect(store.latestPlanVersion(p.id)!.n).toBe(2);
@@ -549,14 +553,16 @@ describe("a plan from before Steps sections", () => {
 
     const out = await engine.runMove(
       "step",
-      { task: store.taskRef(task.id), step: "Poll issues" },
+      { task: taskRef(task.id), step: "Poll issues" },
       managerAsker(manager),
     );
     expect(out).toMatchObject({ ok: true });
-    expect(readFileSync(stepFile(p, task.id), "utf8")).toBe(
+    expect(readFileSync(stepFile(store, p, task.id), "utf8")).toBe(
       "Poll GitHub issues.\n",
     );
-    expect(readPlan(p)).toContain(`- [x] [Poll issues](steps/${task.id}.md)`);
+    expect(readPlan(store, p)).toContain(
+      `- [x] [Poll issues](steps/${task.id}.md)`,
+    );
   });
 
   test("a wake line's rest that is no write-up is said as is", () => {

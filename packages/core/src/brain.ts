@@ -6,9 +6,12 @@
 // styles would leak into what triage and drafts read back. Auth still comes
 // from the logged-in CLI.
 
+import { Data } from "effect";
+import type { Store } from "./store";
 import { logger } from "./log";
 import { learnMcpTools, unusedMcpTools } from "./mcp-tools";
 import { timing } from "./perf";
+import type { Seams } from "./seams";
 import { claudeEnv } from "./self";
 import {
   priorSessionCost,
@@ -123,16 +126,17 @@ export function tokenUsage(
   };
 }
 
-export type Brain = (call: BrainCall) => Promise<BrainResult>;
+// The store is the caller's: the real brain keeps which connector tools a
+// session listed there.
+export type Brain = (call: BrainCall, store: Store) => Promise<BrainResult>;
 
-let impl: Brain = claudeBrain;
-
-export function setBrain(next: Brain): void {
-  impl = next;
-}
-
-// Every model call is traced here, whichever brain answers it.
-export async function think(call: BrainCall): Promise<BrainResult> {
+// Every model call is traced here, whichever brain answers it: the one in
+// the seams the caller was handed (core/seams.ts).
+export async function think(
+  store: Store,
+  seams: Pick<Seams, "brain">,
+  call: BrainCall,
+): Promise<BrainResult> {
   const fields = {
     model: call.model ?? null,
     resume: call.resume ?? call.sessionId ?? null,
@@ -142,7 +146,7 @@ export async function think(call: BrainCall): Promise<BrainResult> {
   };
   log.trace("call", { ...fields, prompt: call.prompt.slice(0, 500) });
   const done = log.time("call done", fields);
-  const before = call.resume ? priorSessionCost(call.resume) : null;
+  const before = call.resume ? priorSessionCost(store, call.resume) : null;
   if (call.resume && before === null && call.spend) {
     log.warn(
       "resumed session's cost so far unknown: its whole total is recorded",
@@ -152,7 +156,7 @@ export async function think(call: BrainCall): Promise<BrainResult> {
     );
   }
   try {
-    const result = await impl(call);
+    const result = await seams.brain(call, store);
     done({
       ok: !result.isError,
       durationMs: result.durationMs,
@@ -161,6 +165,7 @@ export async function think(call: BrainCall): Promise<BrainResult> {
       ...(result.isError ? { text: result.text.slice(0, 500) } : {}),
     });
     recordSpend(
+      store,
       call.spend,
       call.model,
       { ...result, costUsd: turnCost(result.costUsd, before) },
@@ -187,7 +192,53 @@ function kept(
   return id ? { id, total: result.costUsd } : undefined;
 }
 
-export class BrainError extends Error {}
+// How a model call fails. Stopped: its signal aborted. Exited: claude
+// could not start (code null) or ended with no result line, stderr's last
+// lines its reason. Failed: claude answered, marked as an error (a caller
+// that needs a good answer throws it; think() itself returns it).
+export class BrainStopped extends Data.TaggedError("BrainStopped") {
+  override get message(): string {
+    return "stopped";
+  }
+}
+
+export class BrainExited extends Data.TaggedError("BrainExited")<{
+  readonly code: number | null;
+  readonly stderr: string;
+  readonly cause?: unknown;
+}> {
+  override get message(): string {
+    const said = this.stderr.split("\n").slice(-3).join(" ") || "no result";
+    return this.code === null
+      ? `claude could not start: ${said}`
+      : `claude exited ${this.code}: ${said}`;
+  }
+}
+
+export class BrainFailed extends Data.TaggedError("BrainFailed")<{
+  readonly text: string;
+}> {
+  override get message(): string {
+    return this.text || "claude failed";
+  }
+}
+
+export type BrainError = BrainStopped | BrainExited | BrainFailed;
+
+const BRAIN_TAGS: ReadonlySet<string> = new Set([
+  "BrainStopped",
+  "BrainExited",
+  "BrainFailed",
+]);
+
+export function isBrainError(err: unknown): err is BrainError {
+  return (
+    err instanceof Error &&
+    "_tag" in err &&
+    typeof err._tag === "string" &&
+    BRAIN_TAGS.has(err._tag)
+  );
+}
 
 export function wantsMcp(call: BrainCall): boolean {
   return call.allow?.some((rule) => rule.startsWith("mcp__")) ?? false;
@@ -447,33 +498,45 @@ export function parseStreamLine(
 
 // The connector tools this call denies so the model is not shown them
 // (core/mcp-tools.ts). None when it loads no connectors.
-function hiddenMcpTools(call: BrainCall): string[] {
+function hiddenMcpTools(store: Store, call: BrainCall): string[] {
   if (!wantsMcp(call)) {
     return [];
   }
   try {
-    return unusedMcpTools(call.allow);
+    return unusedMcpTools(store, call.allow);
   } catch (err) {
     log.warn("connector tool names unread, all shown", { err });
     return [];
   }
 }
 
-export async function claudeBrain(call: BrainCall): Promise<BrainResult> {
+export async function claudeBrain(
+  call: BrainCall,
+  store: Store,
+): Promise<BrainResult> {
   const started = Date.now();
-  const hidden = hiddenMcpTools(call);
+  const hidden = hiddenMcpTools(store, call);
   const args = claudeArgs(
     hidden.length
       ? { ...call, disallow: [...(call.disallow ?? []), ...hidden] }
       : call,
   );
-  const proc = Bun.spawn(["claude", ...args], {
-    cwd: call.cwd,
-    stdin: "pipe",
-    stdout: "pipe",
-    stderr: "pipe",
-    env: claudeEnv(brainEnv(call)),
-  });
+  let proc: Bun.Subprocess<"pipe", "pipe", "pipe">;
+  try {
+    proc = Bun.spawn(["claude", ...args], {
+      cwd: call.cwd,
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+      env: claudeEnv(brainEnv(call)),
+    });
+  } catch (cause) {
+    throw new BrainExited({
+      code: null,
+      stderr: cause instanceof Error ? cause.message : String(cause),
+      cause,
+    });
+  }
   const abort = () => proc.kill();
   call.signal?.addEventListener("abort", abort);
   await proc.stdin.write(call.prompt);
@@ -496,16 +559,15 @@ export async function claudeBrain(call: BrainCall): Promise<BrainResult> {
   call.signal?.removeEventListener("abort", abort);
 
   if (!acc.result) {
+    if (call.signal?.aborted) {
+      throw new BrainStopped();
+    }
     const stderr = (await new Response(proc.stderr).text()).trim();
-    throw new BrainError(
-      call.signal?.aborted
-        ? "stopped"
-        : `claude exited ${code}: ${stderr.split("\n").slice(-3).join(" ") || "no result"}`,
-    );
+    throw new BrainExited({ code, stderr });
   }
   if (wantsMcp(call) && acc.tools) {
     try {
-      learnMcpTools(acc.tools);
+      learnMcpTools(store, acc.tools);
     } catch (err) {
       log.warn("connector tool names not kept", { err });
     }

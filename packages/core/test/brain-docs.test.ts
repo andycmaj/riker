@@ -34,7 +34,6 @@ import {
 } from "../src/doc-sync";
 import { Engine } from "../src/engine";
 import { applyLesson, PROMOTE_AT } from "../src/learn";
-import { setMux } from "../src/mux";
 import {
   acceptProposals,
   onboardingTask,
@@ -44,7 +43,7 @@ import {
   writeReview,
 } from "../src/proposals";
 import { buildRail, Section } from "../src/rail";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import {
   Kind,
   MoveStatus,
@@ -62,6 +61,9 @@ import { FakeMux } from "./support/fake-mux";
 import { askMove } from "./support/move-files";
 import { fakeBrain, freshHome, testConfig, config } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { testSeams, useMux } from "./support/seams";
+
+let store: Store;
 
 const NOW = frozenClock();
 
@@ -86,7 +88,7 @@ function systemTasks() {
 }
 
 beforeEach(() => {
-  freshHome();
+  store = freshHome();
 });
 
 describe("the SOUL to PERSONA rename", () => {
@@ -124,7 +126,7 @@ describe("the SOUL to PERSONA rename", () => {
   test("syncDocs renames before seeding, so SOUL.md's text survives", () => {
     Bun.spawnSync(["rm", docPath(DocName.persona)]);
     writeFileSync(docPath("SOUL.md"), "# SOUL\n\n- Mine.\n");
-    syncDocs();
+    syncDocs(store);
     expect(readDoc(DocName.persona)).toBe("# PERSONA\n\n- Mine.\n");
   });
 
@@ -132,7 +134,7 @@ describe("the SOUL to PERSONA rename", () => {
     Bun.spawnSync(["rm", docPath(DocName.persona)]);
     writeFileSync(docPath("SOUL.md"), OLD_SOUL);
     writeFileSync(docPath("COUNSEL.md"), OLD_COUNSEL);
-    const result = syncDocs();
+    const result = syncDocs(store);
     expect(result.migrated).toBe(true);
     expect(readDoc(DocName.persona)).toBe(shippedText(DocName.persona));
     expect(result.asked).toEqual([]);
@@ -143,7 +145,7 @@ describe("shipped updates: notify, never merge", () => {
   test("first run records what is there; only an edited shipped doc is asked about", () => {
     writeDoc(DocName.coding, "# CODING\n\nMy own rules.\n");
     writeDoc(DocName.job, "# JOB\n\nMine.\n");
-    const { updated, asked } = syncShipped();
+    const { updated, asked } = syncShipped(store);
     expect(updated).toEqual([]);
     expect(asked).toEqual([DocName.coding]);
     expect(readDoc(DocName.coding)).toBe("# CODING\n\nMy own rules.\n");
@@ -151,7 +153,7 @@ describe("shipped updates: notify, never merge", () => {
       "CODING.md: new shipped version",
     ]);
     // Each shipped change is announced once.
-    expect(syncShipped().asked).toEqual([]);
+    expect(syncShipped(store).asked).toEqual([]);
     expect(systemTasks()).toHaveLength(1);
   });
 
@@ -159,7 +161,7 @@ describe("shipped updates: notify, never merge", () => {
     const old = "# TRIAGE\n\nOld shipped rules.\n";
     writeDoc(DocName.triage, old);
     store.kvSet(`doc.shipped.${DocName.triage}`, docHash(old));
-    const { updated, asked } = syncShipped();
+    const { updated, asked } = syncShipped(store);
     expect(updated).toEqual([DocName.triage]);
     expect(asked).toEqual([]);
     expect(readDoc(DocName.triage)).toBe(shippedText(DocName.triage));
@@ -174,16 +176,16 @@ describe("shipped updates: notify, never merge", () => {
       docHash("# JOB\n\nold template\n"),
     );
     writeDoc(DocName.job, "# JOB\n\nMine.\n");
-    expect(syncShipped()).toEqual({ updated: [], asked: [] });
+    expect(syncShipped(store)).toEqual({ updated: [], asked: [] });
     expect(readDoc(DocName.job)).toBe("# JOB\n\nMine.\n");
   });
 
   test("take shipped writes it and trashes yours; keep mine leaves yours", () => {
     writeDoc(DocName.coding, "# CODING\n\nMine.\n");
-    syncShipped();
+    syncShipped(store);
     const [task] = systemTasks();
-    expect(writeReview(task.id)?.empty).toBe(false);
-    expect(acceptProposals(task.id)).toBe("wrote CODING.md");
+    expect(writeReview(store, task.id)?.empty).toBe(false);
+    expect(acceptProposals(store, task.id)).toBe("wrote CODING.md");
     expect(readDoc(DocName.coding)).toBe(shippedText(DocName.coding));
     expect(store.getTask(task.id)!.status).toBe(TaskStatus.done);
     const copy = readdirSync(trashDir()).find((f) => f.startsWith("CODING."))!;
@@ -193,22 +195,22 @@ describe("shipped updates: notify, never merge", () => {
 
     writeDoc(DocName.assistant, "# ASSISTANT\n\nMine.\n");
     store.kvSet(`doc.shipped.${DocName.assistant}`, "older");
-    syncShipped();
+    syncShipped(store);
     const [second] = systemTasks();
-    expect(rejectProposals(second.id)).toBe("kept your ASSISTANT.md");
+    expect(rejectProposals(store, second.id)).toBe("kept your ASSISTANT.md");
     expect(readDoc(DocName.assistant)).toBe("# ASSISTANT\n\nMine.\n");
   });
 });
 
 describe("proposals", () => {
   test("a second proposal for a doc revises the open one", () => {
-    const a = propose({
+    const a = propose(store, {
       doc: DocName.job,
       source: ProposalSource.evolve,
       proposed: "# JOB\n\nv1\n",
       reason: "first",
     });
-    const b = propose({
+    const b = propose(store, {
       doc: DocName.job,
       source: ProposalSource.evolve,
       proposed: "# JOB\n\nv2\n",
@@ -229,14 +231,14 @@ describe("proposals", () => {
         `## Your people\n${lesson}\n`,
       ),
     );
-    const p = propose({
+    const p = propose(store, {
       doc: DocName.job,
       source: ProposalSource.evolve,
       proposed: "# JOB\n\nErin Blake is my manager: her asks are important.\n",
       reason: "a settled lesson about Erin",
       absorbs: [lesson],
     });
-    acceptProposals(p.task_id);
+    acceptProposals(store, p.task_id);
     expect(readDoc(DocName.job)).toContain("Erin Blake is my manager");
     expect(readDoc(DocName.learned)).not.toContain("Erin's asks");
     expect(readArchive()).toContain("absorbed into JOB.md");
@@ -249,13 +251,19 @@ describe("proposals", () => {
       text: "# STYLE\n\nTerse.",
       reason: "shorter",
     }));
-    const p = propose({
+    const p = propose(store, {
       doc: DocName.style,
       source: ProposalSource.evolve,
       proposed: "# STYLE\n\nVery long.\n",
     });
     expect(
-      await redraftProposals(config(), p.task_id, "## STYLE.md:3\ntoo long"),
+      await redraftProposals(
+        store,
+        testSeams(),
+        config(),
+        p.task_id,
+        "## STYLE.md:3\ntoo long",
+      ),
     ).toBe("redrafted STYLE.md");
     expect(store.getProposal(p.id)!.proposed).toBe("# STYLE\n\nTerse.\n");
     expect(calls[0].prompt).toContain("too long");
@@ -263,23 +271,29 @@ describe("proposals", () => {
 
   test("notes on a shipped version are kept and answered, not dropped", async () => {
     writeDoc(DocName.coding, "# CODING\n\nMine.\n");
-    syncShipped();
+    syncShipped(store);
     const [task] = systemTasks();
-    expect(await redraftProposals(config(), task.id, "why the change?")).toBe(
-      "nothing to redraft",
-    );
+    expect(
+      await redraftProposals(
+        store,
+        testSeams(),
+        config(),
+        task.id,
+        "why the change?",
+      ),
+    ).toBe("nothing to redraft");
     const turns = store.turnsForTask(task.id);
     expect(turns.map((t) => t.role)).toEqual([TurnRole.you, TurnRole.trigger]);
   });
 
   test("a closed System task's proposal is not revised: a new one opens", () => {
-    const a = propose({
+    const a = propose(store, {
       doc: DocName.job,
       source: ProposalSource.evolve,
       proposed: "a\n",
     });
     store.updateTask(a.task_id, { status: TaskStatus.done });
-    const b = propose({
+    const b = propose(store, {
       doc: DocName.job,
       source: ProposalSource.evolve,
       proposed: "b\n",
@@ -288,7 +302,7 @@ describe("proposals", () => {
   });
 
   test("System tasks sit in their own rail section", () => {
-    propose({
+    propose(store, {
       doc: DocName.job,
       source: ProposalSource.evolve,
       proposed: "x\n",
@@ -357,7 +371,7 @@ describe("LEARNED.md", () => {
 
 describe("budgets", () => {
   test("a doc is whole up to twice its budget, then cut with a note", () => {
-    freshHome({ ...DEFAULT_CONFIG, docBudgets: { "STYLE.md": 10 } });
+    store = freshHome({ ...DEFAULT_CONFIG, docBudgets: { "STYLE.md": 10 } });
     expect(forPrompt(config(), DocName.style, "x".repeat(20))).toBe(
       "x".repeat(20),
     );
@@ -369,12 +383,27 @@ describe("budgets", () => {
 describe("the daily doc pass", () => {
   test("nothing new and nothing over budget: no model call", async () => {
     const calls = fakeBrain(() => ({ edits: [] }));
-    await runDocPass(config(), new Date("2026-11-13T09:00:00Z"));
+    await runDocPass(
+      store,
+      testSeams(),
+      config(),
+      new Date("2026-11-13T09:00:00Z"),
+    );
     expect(calls).toHaveLength(1);
-    const next = await runDocPass(config(), new Date("2026-11-14T10:00:00Z"));
+    const next = await runDocPass(
+      store,
+      testSeams(),
+      config(),
+      new Date("2026-11-14T10:00:00Z"),
+    );
     expect(next.skipped).toBe("nothing new");
     expect(calls).toHaveLength(1);
-    const early = await runDocPass(config(), new Date("2026-11-14T11:00:00Z"));
+    const early = await runDocPass(
+      store,
+      testSeams(),
+      config(),
+      new Date("2026-11-14T11:00:00Z"),
+    );
     expect(early.skipped).toBe("not due");
   });
 
@@ -392,7 +421,7 @@ describe("the daily doc pass", () => {
         { title: "Teach CODING.md to run lint", body: "Agents skip lint." },
       ],
     }));
-    const result = await runDocPass(config(), NOW);
+    const result = await runDocPass(store, testSeams(), config(), NOW);
     expect(result.proposed).toBe(1);
     expect(result.ideas).toBe(1);
     const [task] = systemTasks();
@@ -434,22 +463,28 @@ describe("the daily doc pass", () => {
     }));
     // Before its Watching lines are 30 days stale, which archives them.
     const at = new Date("2026-11-13T09:00:00Z");
-    expect((await runDocPass(config(), at, true)).proposed).toBe(1);
+    expect(
+      (await runDocPass(store, testSeams(), config(), at, true)).proposed,
+    ).toBe(1);
     const [task] = systemTasks();
 
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+    });
     const owners = "Suggest riker ideas when I hit friction";
     engine.desk.remember(owners);
-    syncDocs();
+    syncDocs(store);
     expect(systemTasks()).toHaveLength(1);
 
-    const review = writeReview(task.id)!;
+    const review = writeReview(store, task.id)!;
     const diff = readFileSync(review.diff, "utf8");
     expect(diff).not.toContain(`-- ${owners}`);
     expect(diff).toContain(`-${a}`);
     expect(diff).toContain(`+${merged}`);
 
-    acceptProposals(task.id);
+    acceptProposals(store, task.id);
     const after = readDoc(DocName.learned);
     expect(after).toContain(`- ${owners}`);
     expect(after).toContain(merged);
@@ -475,7 +510,9 @@ describe("the daily doc pass", () => {
         },
       ],
     }));
-    expect((await runDocPass(config(), NOW, true)).proposed).toBe(0);
+    expect(
+      (await runDocPass(store, testSeams(), config(), NOW, true)).proposed,
+    ).toBe(0);
     fakeBrain(() => ({
       edits: [
         {
@@ -486,7 +523,9 @@ describe("the daily doc pass", () => {
         },
       ],
     }));
-    expect((await runDocPass(config(), NOW, true)).proposed).toBe(0);
+    expect(
+      (await runDocPass(store, testSeams(), config(), NOW, true)).proposed,
+    ).toBe(0);
     expect(systemTasks()).toHaveLength(0);
   });
 
@@ -499,7 +538,7 @@ describe("the daily doc pass", () => {
         `## How you work\n${line}\n`,
       ),
     );
-    const p = propose({
+    const p = propose(store, {
       doc: DocName.learned,
       source: ProposalSource.evolve,
       proposed: readDoc(DocName.learned).replace(
@@ -513,22 +552,24 @@ describe("the daily doc pass", () => {
       "- Ship small [s:4 | ev: c1,c3 | seen: 2026-11-17]",
     );
     writeDoc(DocName.learned, moved);
-    const said = acceptProposals(p.task_id);
+    const said = acceptProposals(store, p.task_id);
     expect(said).toContain("changed since");
     // The move, not a key: the keys are the Canvas's to say.
     expect(said).toContain("reject it");
     expect(said).not.toContain("x rejects");
     expect(readDoc(DocName.learned)).toBe(moved);
     expect(store.getProposal(p.id)!.status).toBe(ProposalStatus.open);
-    expect(writeReview(p.task_id)!.stale).toEqual([DocName.learned]);
+    expect(writeReview(store, p.task_id)!.stale).toEqual([DocName.learned]);
   });
 
   test("an edit still over budget and no smaller is dropped", async () => {
-    freshHome({ ...DEFAULT_CONFIG, docBudgets: { "STYLE.md": 10 } });
+    store = freshHome({ ...DEFAULT_CONFIG, docBudgets: { "STYLE.md": 10 } });
     fakeBrain(() => ({
       edits: [{ doc: "STYLE.md", text: "y".repeat(500), reason: "longer" }],
     }));
-    expect((await runDocPass(config(), NOW, true)).proposed).toBe(0);
+    expect(
+      (await runDocPass(store, testSeams(), config(), NOW, true)).proposed,
+    ).toBe(0);
   });
 });
 
@@ -537,21 +578,25 @@ describe("onboarding", () => {
   beforeEach(() => {
     fakeBrain(() => null);
     mux = new FakeMux();
-    setMux(mux);
+    useMux(mux);
   });
 
   // The window's start runs after acceptDocs answers.
   const settle = () => new Promise((r) => setTimeout(r, 20));
 
   test("offered once, and y starts the interview in the task's own claude", async () => {
-    expect(offerOnboarding()).toBe(true);
-    expect(offerOnboarding()).toBe(false);
-    const offer = onboardingTask()!;
+    expect(offerOnboarding(store)).toBe(true);
+    expect(offerOnboarding(store)).toBe(false);
+    const offer = onboardingTask(store)!;
     expect(offer.title).toBe("Set up your docs: a short interview");
-    expect(inTmux(offer)).toBe(true);
-    const engine = new Engine({ config: testConfig() });
+    expect(inTmux(store, offer)).toBe(true);
+    const engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+    });
     expect(engine.desk.acceptDocs(offer.id)).toBe(
-      `the interview is starting in ${store.taskRef(offer.id)}`,
+      `the interview is starting in ${taskRef(offer.id)}`,
     );
     await settle();
     const [window] = mux.windows;
@@ -575,10 +620,14 @@ describe("onboarding", () => {
   });
 
   test("the interview's own agent may hand drafts in, and nothing else", async () => {
-    offerOnboarding();
-    const engine = new Engine({ config: testConfig() });
-    const offer = onboardingTask()!;
-    const by = `agent ${store.taskRef(offer.id)}`;
+    offerOnboarding(store);
+    const engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+    });
+    const offer = onboardingTask(store)!;
+    const by = `agent ${taskRef(offer.id)}`;
     const ok = store.enqueueMove(
       "propose_doc",
       { doc: "JOB", text: "draft" },
@@ -594,12 +643,16 @@ describe("onboarding", () => {
   });
 
   test("y on the drafts closes the interview's window", async () => {
-    offerOnboarding();
-    const engine = new Engine({ config: testConfig() });
-    const offer = onboardingTask()!;
+    offerOnboarding(store);
+    const engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+    });
+    const offer = onboardingTask(store)!;
     engine.desk.acceptDocs(offer.id);
     await settle();
-    propose({
+    propose(store, {
       doc: DocName.job,
       source: ProposalSource.onboard,
       proposed: "# JOB\n",
@@ -611,9 +664,13 @@ describe("onboarding", () => {
   });
 
   test("the Assistant's drafts land on the onboarding task", async () => {
-    offerOnboarding();
-    const engine = new Engine({ config: testConfig() });
-    const offer = onboardingTask()!;
+    offerOnboarding(store);
+    const engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+    });
+    const offer = onboardingTask(store)!;
     for (const doc of ["PERSONA", "JOB"]) {
       store.enqueueMove(
         "propose_doc",
@@ -638,9 +695,13 @@ describe("onboarding", () => {
   });
 
   test("a whole doc handed in as a file, Markdown and all", async () => {
-    offerOnboarding();
-    const engine = new Engine({ config: testConfig() });
-    const offer = onboardingTask()!;
+    offerOnboarding(store);
+    const engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+    });
+    const offer = onboardingTask(store)!;
     const file = join(docDraftsDir(), "JOB.md");
     writeFileSync(file, REAL_JOB);
     const ok = await askMove(
@@ -670,7 +731,11 @@ describe("onboarding", () => {
   });
 
   test("propose_doc takes a file anywhere, and keeps one outside drafts", async () => {
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+    });
     const outside = join(process.env.RIKER_HOME!, "work", "JOB.md");
     mkdirSync(dirname(outside), { recursive: true });
     writeFileSync(outside, "# JOB\n\nfrom a work folder\n");
@@ -703,21 +768,29 @@ describe("onboarding", () => {
   });
 
   test("the onboard move from the Assistant starts the interview's claude", async () => {
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+    });
     const move = store.enqueueMove("onboard", {}, "assistant");
     await engine.drainMoves();
-    const task = onboardingTask()!;
+    const task = onboardingTask(store)!;
     expect(store.getMove(move.id)!.result).toBe(
-      `the interview is starting in ${store.taskRef(task.id)}`,
+      `the interview is starting in ${taskRef(task.id)}`,
     );
     await settle();
     expect(mux.windows.map((w) => w.taskId)).toEqual([task.id]);
   });
 
   test("x on the offer skips it and the templates stay", () => {
-    offerOnboarding();
-    const engine = new Engine({ config: testConfig() });
-    expect(engine.desk.rejectDocs(onboardingTask()!.id)).toBe(
+    offerOnboarding(store);
+    const engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+    });
+    expect(engine.desk.rejectDocs(onboardingTask(store)!.id)).toBe(
       "onboarding skipped: the templates stay",
     );
     expect(readDoc(DocName.persona)).toBe(shippedText(DocName.persona));

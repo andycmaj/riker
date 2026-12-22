@@ -1,14 +1,17 @@
 // The two ways the remote reads and posts its one conversation, picked by
 // slack.transport like the triage poller.
 
+import type { Store } from "@riker/core/store";
 import type { RikerConfig } from "@riker/core/config";
+import type { Seams } from "@riker/core/seams";
 import { slackConfig, slackToken } from "./config";
-import { logger } from "@riker/core/log";
+import type { Logger } from "@riker/core/log";
 import {
   ClaudeMcpTransport,
   PersistentClaude,
   type SpawnFn,
 } from "./claude-mcp";
+import { SlackFailed, SlackUnset } from "./shared";
 import type {
   RemoteLink,
   RemoteMessage,
@@ -21,8 +24,6 @@ import {
   type SlackApi,
   type SlackMessage,
 } from "./token";
-
-const log = logger("slack.remote");
 
 // ── a user token ─────────────────────────────────────────────────────────
 
@@ -76,7 +77,10 @@ export class TokenRemoteLink implements RemoteLink {
     };
     const id = opened.channel?.id;
     if (!id) {
-      throw new Error("Slack did not give your self-DM");
+      throw new SlackFailed({
+        method: "conversations.open",
+        detail: "Slack did not give your self-DM",
+      });
     }
     this.selfDm = id;
     return id;
@@ -88,7 +92,10 @@ export class TokenRemoteLink implements RemoteLink {
     };
     const conv = info.channel;
     if (!conv) {
-      throw new Error(`no conversation ${channel}`);
+      throw new SlackFailed({
+        method: "conversations.info",
+        detail: `no conversation ${channel}`,
+      });
     }
     if (conv.is_im) {
       return [conv.user ?? ""];
@@ -227,9 +234,10 @@ export class ClaudeMcpRemoteLink implements RemoteLink {
   async read(query: RemoteQuery): Promise<RemoteRead> {
     const channel = query.channel;
     if (!channel) {
-      throw new Error(
-        "set remote.channel to your self-DM or private channel id (claude-mcp cannot find it)",
-      );
+      throw new SlackUnset({
+        detail:
+          "set remote.channel to your self-DM or private channel id (claude-mcp cannot find it)",
+      });
     }
     const tools = await this.transport.slackTools();
     this.session ??= new PersistentClaude(
@@ -239,18 +247,26 @@ export class ClaudeMcpRemoteLink implements RemoteLink {
           system: REMOTE_SYSTEM,
         }),
       {
+        store: this.transport.store,
         maxTurns: this.opts.maxTurns ?? 30,
         spawn: this.opts.spawn,
         model: this.transport.model,
+        log: this.transport.log,
       },
     );
     const turn = await this.session.ask(remotePrompt(channel, query));
     if (turn.isError) {
-      throw new Error(`the Slack session failed: ${turn.text.slice(0, 200)}`);
+      throw new SlackFailed({
+        method: "session",
+        detail: `the Slack session failed: ${turn.text.slice(0, 200)}`,
+      });
     }
     const answer = turn.structured as McpRemoteAnswer | null;
     if (!answer || !Array.isArray(answer.messages)) {
-      throw new Error("the Slack session returned no messages list");
+      throw new SlackFailed({
+        method: "session",
+        detail: "the Slack session returned no messages list",
+      });
     }
     return {
       channel,
@@ -288,13 +304,19 @@ export class ClaudeMcpRemoteLink implements RemoteLink {
 }
 
 export function remoteLink(
+  store: Store,
   config: RikerConfig,
+  seams: Pick<Seams, "brain">,
+  log?: Logger,
 ): RemoteLink | { error: string } {
   if (slackConfig.of(config).transport === "claude-mcp") {
     return new ClaudeMcpRemoteLink(
       new ClaudeMcpTransport({
+        seams,
+        store,
         model: slackConfig.of(config).model,
         server: slackConfig.of(config).mcpServer,
+        log,
       }),
     );
   }
@@ -303,8 +325,8 @@ export function remoteLink(
   }
   const token = slackToken(config);
   if (!token) {
-    log.warn("no token for the remote");
+    log?.warn("no token for the remote");
     return { error: "no SLACK_TOKEN (or set slack.transport to claude-mcp)" };
   }
-  return new TokenRemoteLink(slackApi(token), slackPostApi(token));
+  return new TokenRemoteLink(slackApi(token, log), slackPostApi(token, log));
 }

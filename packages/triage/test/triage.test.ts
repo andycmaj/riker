@@ -1,23 +1,22 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { db } from "@riker/core/db";
 import { writeMembership } from "@riker/core/identities";
 import { claimGithubLogin } from "@riker/core/people";
 import { EdgeKind, ROUTING } from "@riker/core/edges";
 import { reviewedPr } from "@riker/core/pr";
 import { taskClosed } from "@riker/core/lifecycle";
-import * as store from "@riker/core/store";
+import { type Store, type NewMessage, taskRef } from "@riker/core/store";
 import { DEFAULT_CONFIG } from "@riker/core/config";
 import { err, ok } from "@riker/core/result";
 import { PASS, TRIAGE_RULES, triage, type TriageRule } from "../src/triage";
 import { DocName, writeDoc } from "@riker/core/docs";
 import {
   AgentState,
+  Kind,
   SessionKind,
   TaskStatus,
   TurnRole,
   type MessageRow,
 } from "@riker/core/types";
-import { setBrain } from "@riker/core/brain";
 import {
   fakeBrain,
   freshHome,
@@ -25,6 +24,9 @@ import {
   testConfig,
 } from "@riker/core/test/support/helpers";
 import { frozenClock } from "@riker/core/test/support/clock";
+import { testSeams, useBrain } from "@riker/core/test/support/seams";
+
+let store: Store;
 
 const NOW = frozenClock();
 
@@ -36,7 +38,7 @@ const heard = (taskId: number) => [
 function slackDm(
   n: number,
   body: string,
-  extra: Partial<store.NewMessage> = {},
+  extra: Partial<NewMessage> = {},
 ): MessageRow {
   return store.insertMessage({
     channel: "slack",
@@ -76,7 +78,9 @@ const verdict = (v: string, extra: Record<string, unknown> = {}) => ({
 });
 
 describe("triage", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   test("dedupe: the same message is stored once", () => {
     expect(slackDm(1, "hello there friend")).not.toBeNull();
@@ -95,7 +99,10 @@ describe("triage", () => {
 
   test("a greeting never becomes a task and asks no model", async () => {
     const calls = fakeBrain(() => verdict("general"));
-    const out = await triage(slackDm(1, "hey!"), { config: config() });
+    const out = await triage(store, slackDm(1, "hey!"), {
+      seams: testSeams(),
+      config: config(),
+    });
     expect(out.verdict).toBe("opener");
     expect(calls).toHaveLength(0);
     expect(store.listTasks()).toHaveLength(0);
@@ -103,9 +110,14 @@ describe("triage", () => {
 
   test("bots are FYI by gate", async () => {
     const calls = fakeBrain(() => verdict("task"));
-    const out = await triage(ghComment(1, "Coverage 91%", "codecov[bot]"), {
-      config: config(),
-    });
+    const out = await triage(
+      store,
+      ghComment(1, "Coverage 91%", "codecov[bot]"),
+      {
+        seams: testSeams(),
+        config: config(),
+      },
+    );
     expect(out.verdict).toBe("fyi");
     expect(calls).toHaveLength(0);
   });
@@ -113,8 +125,9 @@ describe("triage", () => {
   test("a general verdict makes a task with the message as its first chat line and asks for an agent", async () => {
     fakeBrain(() => verdict("general"));
     const out = await triage(
+      store,
       slackDm(1, "Which payroll providers do same-day pay?"),
-      { config: config() },
+      { seams: testSeams(), config: config() },
     );
     expect(out.verdict).toBe("general");
     const task = store.getTask(out.taskId!)!;
@@ -133,8 +146,9 @@ describe("triage", () => {
   test("coding work is held for the owner's Start", async () => {
     fakeBrain(() => verdict("coding", { repo: "acme/api" }));
     const out = await triage(
+      store,
       ghComment(1, "@me the export drops inter-company transfers"),
-      { config: config() },
+      { seams: testSeams(), config: config() },
     );
     const task = store.getTask(out.taskId!)!;
     expect(task.agent_state).toBe(AgentState.queued);
@@ -142,12 +156,33 @@ describe("triage", () => {
     expect(out.effects).toHaveLength(0);
   });
 
-  test("a GitHub thread attaches to its open task without a model call", async () => {
-    const calls = fakeBrain(() => verdict("task"));
-    const first = await triage(ghComment(1, "please look"), {
+  test("a task that takes the thread during the model call gets the message", async () => {
+    let took = -1;
+    fakeBrain(() => {
+      took = store.createTask({
+        title: "Fix export",
+        kind: Kind.coding,
+        channel: "owner",
+      }).id;
+      store.addEdge(took, EdgeKind.follows, "github:acme/api#12", "you");
+      return verdict("coding", { repo: "acme/api" });
+    });
+    const out = await triage(store, ghComment(1, "@me the export drops"), {
+      seams: testSeams(),
       config: config(),
     });
-    const second = await triage(ghComment(2, "any update?"), {
+    expect(out.taskId).toBe(took);
+    expect(store.listTasks()).toHaveLength(1);
+  });
+
+  test("a GitHub thread attaches to its open task without a model call", async () => {
+    const calls = fakeBrain(() => verdict("task"));
+    const first = await triage(store, ghComment(1, "please look"), {
+      seams: testSeams(),
+      config: config(),
+    });
+    const second = await triage(store, ghComment(2, "any update?"), {
+      seams: testSeams(),
       config: config(),
     });
     expect(second.verdict).toBe("attached");
@@ -157,11 +192,13 @@ describe("triage", () => {
 
   test("they wrote after the close: the task reopens", async () => {
     fakeBrain(() => verdict("task"));
-    const first = await triage(ghComment(1, "please look"), {
+    const first = await triage(store, ghComment(1, "please look"), {
+      seams: testSeams(),
       config: config(),
     });
-    taskClosed(first.taskId!);
-    const again = await triage(ghComment(2, "it is broken again"), {
+    taskClosed(store, first.taskId!);
+    const again = await triage(store, ghComment(2, "it is broken again"), {
+      seams: testSeams(),
       config: config(),
     });
     expect(again.taskId).toBe(first.taskId);
@@ -174,12 +211,18 @@ describe("triage", () => {
       n++ === 0 ? verdict("general") : verdict("general", { same_ask: true }),
     );
     const first = await triage(
+      store,
       slackDm(1, "Which payroll providers do same-day pay?"),
-      { config: config() },
+      { seams: testSeams(), config: config() },
     );
-    const second = await triage(slackDm(2, "and what would it cost us?"), {
-      config: config(),
-    });
+    const second = await triage(
+      store,
+      slackDm(2, "and what would it cost us?"),
+      {
+        seams: testSeams(),
+        config: config(),
+      },
+    );
     expect(second.verdict).toBe("attached");
     expect(second.taskId).toBe(first.taskId);
   });
@@ -187,8 +230,9 @@ describe("triage", () => {
   test("your own answer on the thread retires the pending draft", async () => {
     fakeBrain(() => verdict("reply"));
     const first = await triage(
+      store,
       ghComment(1, "can you confirm the seat count?"),
-      { config: config() },
+      { seams: testSeams(), config: config() },
     );
     const turn = store.addTurn({
       taskId: first.taskId!,
@@ -212,7 +256,10 @@ describe("triage", () => {
       receivedAt: NOW.toISOString(),
       fromMe: true,
     })!;
-    const out = await triage(own, { config: config() });
+    const out = await triage(store, own, {
+      seams: testSeams(),
+      config: config(),
+    });
     expect(out.verdict).toBe("own");
     expect(store.pendingAction(first.taskId!)).toBeNull();
   });
@@ -221,9 +268,14 @@ describe("triage", () => {
     fakeBrain(() => {
       throw new Error("offline");
     });
-    const out = await triage(slackDm(1, "Can you send me the Q3 numbers?"), {
-      config: config(),
-    });
+    const out = await triage(
+      store,
+      slackDm(1, "Can you send me the Q3 numbers?"),
+      {
+        seams: testSeams(),
+        config: config(),
+      },
+    );
     expect(out.verdict).toBe("failed");
     expect(store.listTasks()).toHaveLength(0);
     expect(store.fyiMessages("2000-01-01")[0].reason).toContain(
@@ -235,7 +287,9 @@ describe("triage", () => {
 // Today's routing, pinned before triage became a chain of rules: which rule
 // claims each kind of inbound item, and what it routes to.
 describe("triage routing", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   function ghNotice(
     n: number,
@@ -295,7 +349,10 @@ describe("triage routing", () => {
   test("your own message comes first, even when it looks like a greeting", async () => {
     const calls = fakeBrain(() => verdict("general"));
     const own = slackDm(1, "hey!", { fromMe: true });
-    const out = await triage(own, { config: config() });
+    const out = await triage(store, own, {
+      seams: testSeams(),
+      config: config(),
+    });
     expect(out).toMatchObject({ verdict: "own", taskId: null, effects: [] });
     expect(message(own.id).read_at).not.toBeNull();
     expect(calls).toHaveLength(0);
@@ -304,7 +361,10 @@ describe("triage routing", () => {
   test("a greeting wins over the bot gate", async () => {
     const calls = fakeBrain(() => verdict("task"));
     const m = ghNotice(1, { author: "renovate[bot]", body: "hi" });
-    const out = await triage(m, { config: config() });
+    const out = await triage(store, m, {
+      seams: testSeams(),
+      config: config(),
+    });
     expect(out.verdict).toBe("opener");
     expect(message(m.id).read_at).not.toBeNull();
     expect(calls).toHaveLength(0);
@@ -319,7 +379,10 @@ describe("triage routing", () => {
   ])("noise by gate: %s / %s", async (author, reason, why) => {
     const calls = fakeBrain(() => verdict("task"));
     const m = ghNotice(1, { author, reason });
-    const out = await triage(m, { config: config() });
+    const out = await triage(store, m, {
+      seams: testSeams(),
+      config: config(),
+    });
     expect(out).toEqual({
       verdict: "fyi",
       taskId: null,
@@ -331,24 +394,31 @@ describe("triage routing", () => {
   });
 
   test("someone else's PR asking you is a review, with your login claimed", async () => {
-    claimGithubLogin("andy");
+    claimGithubLogin(store, "andy");
     fakeBrain(() => verdict("task"));
     const out = await triage(
-      ghNotice(1, { openedBy: "erin", requested: { me: true, teams: [] } }),
-      { config: config() },
+      store,
+      ghNotice(1, {
+        openedBy: "erin",
+        requested: { me: true, teams: [] },
+      }),
+      { seams: testSeams(), config: config() },
     );
     expect(out.verdict).toBe("coding");
     expect(out.taskId).not.toBeNull();
   });
 
   test("a review request on your own PR is filed to read, never a review task", async () => {
-    claimGithubLogin("andy");
+    claimGithubLogin(store, "andy");
     const calls = fakeBrain(() => verdict("task"));
     const m = ghNotice(1, {
       openedBy: "andy",
       requested: { me: true, teams: [] },
     });
-    const out = await triage(m, { config: config() });
+    const out = await triage(store, m, {
+      seams: testSeams(),
+      config: config(),
+    });
     expect(out).toEqual({
       verdict: "fyi",
       taskId: null,
@@ -366,9 +436,14 @@ describe("triage routing", () => {
     const calls = fakeBrain(() =>
       verdict("task", { title: "Review acme/api#40", priority: "urgent" }),
     );
-    const out = await triage(ghNotice(1, { reason: "review_requested" }), {
-      config: config(),
-    });
+    const out = await triage(
+      store,
+      ghNotice(1, { reason: "review_requested" }),
+      {
+        seams: testSeams(),
+        config: config(),
+      },
+    );
     expect(calls).toHaveLength(1);
     expect(calls[0].system).toContain("GitHub review requests");
     expect(calls[0].prompt).toContain('"reason":"review_requested"');
@@ -398,7 +473,9 @@ describe("triage routing", () => {
     );
     expect(offer?.body).toContain("Post to GitHub there sends your review");
     // Marked as someone else's PR to review: the guide opens it in PR mode.
-    expect(reviewedPr(task)?.url).toBe("https://github.com/acme/api/pull/40");
+    expect(reviewedPr(store, task)?.url).toBe(
+      "https://github.com/acme/api/pull/40",
+    );
   });
   test("a Slack mention in a channel thread is judged once, then the thread attaches", async () => {
     writeDoc(DocName.job, "# JOB\n\nHigh priority:\n- Slack mentions of me.\n");
@@ -406,8 +483,9 @@ describe("triage routing", () => {
       verdict("reply", { priority: "urgent", title: "Answer Priya" }),
     );
     const first = await triage(
+      store,
       slackThread(1, "<@UME> can you confirm the cutoff?"),
-      { config: config() },
+      { seams: testSeams(), config: config() },
     );
     expect(calls).toHaveLength(1);
     expect(calls[0].system).toContain("Slack mentions of me");
@@ -422,14 +500,15 @@ describe("triage routing", () => {
       },
     ]);
 
-    const second = await triage(slackThread(2, "also the timezone"), {
+    const second = await triage(store, slackThread(2, "also the timezone"), {
+      seams: testSeams(),
       config: config(),
     });
     expect(calls).toHaveLength(1);
     expect(second).toEqual({
       verdict: "attached",
       taskId: first.taskId!,
-      reason: `joined ${store.taskRef(first.taskId!)}`,
+      reason: `joined ${taskRef(first.taskId!)}`,
       effects: [
         {
           type: "agent-turn",
@@ -442,11 +521,13 @@ describe("triage routing", () => {
 
   test("a message joining a live task's thread is delivered to its agent", async () => {
     fakeBrain(() => verdict("task"));
-    const first = await triage(ghComment(1, "please look"), {
+    const first = await triage(store, ghComment(1, "please look"), {
+      seams: testSeams(),
       config: config(),
     });
     store.updateTask(first.taskId!, { agent_state: AgentState.working });
-    const second = await triage(ghComment(2, "any update?"), {
+    const second = await triage(store, ghComment(2, "any update?"), {
+      seams: testSeams(),
       config: config(),
     });
     expect(second.effects).toEqual([
@@ -459,13 +540,15 @@ describe("triage routing", () => {
   });
 
   test("autostart off: nothing is woken", async () => {
-    freshHome({ autostart: false });
+    store = freshHome({ autostart: false });
     fakeBrain(() => verdict("general"));
-    const first = await triage(slackThread(1, "what is the cutoff?"), {
+    const first = await triage(store, slackThread(1, "what is the cutoff?"), {
+      seams: testSeams(),
       config: config(),
     });
     expect(first.effects).toEqual([]);
-    const second = await triage(slackThread(2, "and the timezone?"), {
+    const second = await triage(store, slackThread(2, "and the timezone?"), {
+      seams: testSeams(),
       config: config(),
     });
     expect(second.verdict).toBe("attached");
@@ -475,7 +558,10 @@ describe("triage routing", () => {
   test("an FYI verdict is filed with no task", async () => {
     fakeBrain(() => verdict("fyi", { reason: "release notes" }));
     const m = slackThread(1, "v2.3 is out");
-    const out = await triage(m, { config: config() });
+    const out = await triage(store, m, {
+      seams: testSeams(),
+      config: config(),
+    });
     expect(out).toEqual({
       verdict: "fyi",
       taskId: null,
@@ -489,7 +575,10 @@ describe("triage routing", () => {
   test("a watch answer, no longer offered, is filed as FYI with no task", async () => {
     fakeBrain(() => verdict("watch"));
     const m = ghComment(1, "deploying the fix now");
-    const out = await triage(m, { config: config() });
+    const out = await triage(store, m, {
+      seams: testSeams(),
+      config: config(),
+    });
     expect(out.verdict).toBe("fyi");
     expect(out.taskId).toBeNull();
     expect(message(m.id).verdict).toBe("fyi");
@@ -502,12 +591,14 @@ describe("triage routing", () => {
       n++ === 0 ? verdict("general") : verdict("general", { same_ask: false }),
     );
     const first = await triage(
+      store,
       slackDm(1, "Which payroll providers do same-day pay?"),
-      { config: config() },
+      { seams: testSeams(), config: config() },
     );
     const second = await triage(
+      store,
       slackDm(2, "Separately, who owns the SOC2 doc?"),
-      { config: config() },
+      { seams: testSeams(), config: config() },
     );
     expect(calls[1].prompt).toContain("Candidate open task");
     expect(second.verdict).toBe("general");
@@ -517,11 +608,13 @@ describe("triage routing", () => {
   test("a DM after the close is judged again, not reopened", async () => {
     const calls = fakeBrain(() => verdict("general"));
     const first = await triage(
+      store,
       slackDm(1, "Which payroll providers do same-day pay?"),
-      { config: config() },
+      { seams: testSeams(), config: config() },
     );
-    taskClosed(first.taskId!);
-    const again = await triage(slackDm(2, "Who owns the SOC2 doc?"), {
+    taskClosed(store, first.taskId!);
+    const again = await triage(store, slackDm(2, "Who owns the SOC2 doc?"), {
+      seams: testSeams(),
       config: config(),
     });
     expect(calls).toHaveLength(2);
@@ -532,7 +625,8 @@ describe("triage routing", () => {
 
   test("your own answer wakes the agent of a task that has a session", async () => {
     fakeBrain(() => verdict("general"));
-    const first = await triage(slackThread(1, "what is the cutoff?"), {
+    const first = await triage(store, slackThread(1, "what is the cutoff?"), {
+      seams: testSeams(),
       config: config(),
     });
     store.createSession({
@@ -553,7 +647,10 @@ describe("triage routing", () => {
       receivedAt: NOW.toISOString(),
       fromMe: true,
     })!;
-    const out = await triage(own, { config: config() });
+    const out = await triage(store, own, {
+      seams: testSeams(),
+      config: config(),
+    });
     expect(out).toEqual({
       verdict: "own",
       taskId: first.taskId!,
@@ -574,7 +671,9 @@ describe("triage routing", () => {
 });
 
 describe("triage chain", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   test("the routing order, in one place", () => {
     expect(TRIAGE_RULES.map((r) => r.name)).toEqual([
@@ -606,17 +705,23 @@ describe("triage chain", () => {
           : err(PASS),
     };
     const rules = [...TRIAGE_RULES.slice(0, 3), vip, ...TRIAGE_RULES.slice(3)];
-    const out = await triage(slackDm(1, "Can you send me the Q3 numbers?"), {
-      config: DEFAULT_CONFIG,
-      rules,
-    });
+    const out = await triage(
+      store,
+      slackDm(1, "Can you send me the Q3 numbers?"),
+      {
+        seams: testSeams(),
+        config: DEFAULT_CONFIG,
+        rules,
+      },
+    );
     expect(out.reason).toBe("vip");
     expect(calls).toHaveLength(0);
   });
 
   test("config comes in as a value, not from the global", async () => {
     fakeBrain(() => verdict("general"));
-    const out = await triage(slackDm(1, "Which payroll providers?"), {
+    const out = await triage(store, slackDm(1, "Which payroll providers?"), {
+      seams: testSeams(),
       config: { ...DEFAULT_CONFIG, autostart: false },
     });
     expect(out.verdict).toBe("general");
@@ -628,10 +733,16 @@ describe("triage chain", () => {
     const calls = fakeBrain(() =>
       n++ === 0 ? verdict("general") : verdict("fyi", { same_ask: false }),
     );
-    await triage(slackDm(1, "Which payroll providers do same-day pay?"), {
-      config: config(),
-    });
-    const out = await triage(slackDm(2, "fyi the vendor emailed"), {
+    await triage(
+      store,
+      slackDm(1, "Which payroll providers do same-day pay?"),
+      {
+        seams: testSeams(),
+        config: config(),
+      },
+    );
+    const out = await triage(store, slackDm(2, "fyi the vendor emailed"), {
+      seams: testSeams(),
       config: config(),
     });
     expect(out.verdict).toBe("fyi");
@@ -640,7 +751,11 @@ describe("triage chain", () => {
 
   test("a chain where nobody claims is a bug, not a silent drop", async () => {
     await expect(
-      triage(slackDm(1, "anything"), { config: DEFAULT_CONFIG, rules: [] }),
+      triage(store, slackDm(1, "anything"), {
+        seams: testSeams(),
+        config: DEFAULT_CONFIG,
+        rules: [],
+      }),
     ).rejects.toThrow("no triage rule claimed");
   });
 });
@@ -661,7 +776,7 @@ describe("triage noise from config", () => {
   }
 
   test("a rule in config files its matches as FYI with no model call", async () => {
-    freshHome({
+    store = freshHome({
       triage: {
         ...DEFAULT_CONFIG.triage,
         noise: [
@@ -671,9 +786,14 @@ describe("triage noise from config", () => {
       },
     });
     const calls = fakeBrain(() => verdict("task"));
-    const out = await triage(slackPost(1, "Weekly digest", "12 new posts"), {
-      config: config(),
-    });
+    const out = await triage(
+      store,
+      slackPost(1, "Weekly digest", "12 new posts"),
+      {
+        seams: testSeams(),
+        config: config(),
+      },
+    );
     expect(out).toEqual({
       verdict: "fyi",
       taskId: null,
@@ -684,28 +804,30 @@ describe("triage noise from config", () => {
   });
 
   test("every field a rule sets must match", async () => {
-    freshHome({
+    store = freshHome({
       triage: {
         ...DEFAULT_CONFIG.triage,
         noise: [{ reason: "digest", channel: "github", title: "^weekly" }],
       },
     });
     const calls = fakeBrain(() => verdict("fyi"));
-    await triage(slackPost(1, "Weekly digest", "12 new posts"), {
+    await triage(store, slackPost(1, "Weekly digest", "12 new posts"), {
+      seams: testSeams(),
       config: config(),
     });
     expect(calls).toHaveLength(1);
   });
 
   test("a rule whose pattern does not compile never matches", async () => {
-    freshHome({
+    store = freshHome({
       triage: {
         ...DEFAULT_CONFIG.triage,
         noise: [{ reason: "broken", body: "([unclosed" }],
       },
     });
     const calls = fakeBrain(() => verdict("fyi"));
-    const out = await triage(slackPost(1, "anything", "([unclosed"), {
+    const out = await triage(store, slackPost(1, "anything", "([unclosed"), {
+      seams: testSeams(),
       config: config(),
     });
     expect(out.reason).not.toBe("broken");
@@ -714,7 +836,9 @@ describe("triage noise from config", () => {
 });
 
 describe("review requests become coding tasks", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   function reviewAsk(
     requested: { me: boolean; users?: string[]; teams: string[] } | null,
@@ -751,7 +875,10 @@ describe("review requests become coding tasks", () => {
       }),
     );
     const m = reviewAsk({ me: true, teams: [] });
-    const out = await triage(m, { config: config() });
+    const out = await triage(store, m, {
+      seams: testSeams(),
+      config: config(),
+    });
     expect(calls).toHaveLength(1);
     expect(out).toMatchObject({
       verdict: "coding",
@@ -776,10 +903,11 @@ describe("review requests become coding tasks", () => {
   });
 
   test("the model failing never loses a review asked of you", async () => {
-    setBrain(async () => {
+    useBrain(async () => {
       throw new Error("brain down");
     });
-    const out = await triage(reviewAsk({ me: true, teams: [] }), {
+    const out = await triage(store, reviewAsk({ me: true, teams: [] }), {
+      seams: testSeams(),
       config: config(),
     });
     const task = store.getTask(out.taskId!)!;
@@ -797,8 +925,10 @@ describe("review requests become coding tasks", () => {
       }));
       fakeBrain(() => verdict("fyi"));
       const out = await triage(
+        store,
         reviewAsk({ me: false, teams: ["acme/payments"] }),
         {
+          seams: testSeams(),
           config: config(),
         },
       );
@@ -816,7 +946,10 @@ describe("review requests become coding tasks", () => {
     }));
     const calls = fakeBrain(() => verdict("coding"));
     const m = reviewAsk({ me: false, teams: ["acme/everyone"] });
-    const out = await triage(m, { config: config() });
+    const out = await triage(store, m, {
+      seams: testSeams(),
+      config: config(),
+    });
     expect(out).toMatchObject({
       verdict: "fyi",
       taskId: null,
@@ -831,20 +964,21 @@ describe("review requests become coding tasks", () => {
   });
 
   test("asked of one of your accounts in the graph: yours, whatever the ingest compare said", async () => {
-    claimGithubLogin("andy");
+    claimGithubLogin(store, "andy");
     fakeBrain(() => verdict("fyi"));
     const out = await triage(
+      store,
       reviewAsk({ me: false, users: ["Andy"], teams: [] }),
-      { config: config() },
+      { seams: testSeams(), config: config() },
     );
     expect(out.verdict).toBe("coding");
     expect(out.reason).toBe("a review requested from you");
   });
 
   test("asked of a team you are in: yours, unless triage.ignoreTeams leaves it out", async () => {
-    claimGithubLogin("andy");
+    claimGithubLogin(store, "andy");
     writeMembership(
-      db(),
+      store.db,
       "github:@andy",
       ["acme/payments", "acme/everyone"],
       "2026-11-05T00:00:00Z",
@@ -855,16 +989,18 @@ describe("review requests become coding tasks", () => {
     }));
     fakeBrain(() => verdict("fyi"));
     const ignored = await triage(
+      store,
       reviewAsk({ me: false, teams: ["acme/everyone"] }, 1),
-      { config: config() },
+      { seams: testSeams(), config: config() },
     );
     expect(ignored).toMatchObject({
       verdict: "fyi",
       reason: "review requested of acme/everyone, not a team you watch",
     });
     const mine = await triage(
+      store,
       reviewAsk({ me: false, teams: ["acme/payments"] }, 2),
-      { config: config() },
+      { seams: testSeams(), config: config() },
     );
     expect(mine.reason).toBe(
       "a review requested from acme/payments, a team you watch",
@@ -874,7 +1010,7 @@ describe("review requests become coding tasks", () => {
   test("who was asked not known: the model still judges it", async () => {
     const calls = fakeBrain(() => verdict("fyi"));
     const m = reviewAsk(null);
-    await triage(m, { config: config() });
+    await triage(store, m, { seams: testSeams(), config: config() });
     expect(calls).toHaveLength(1);
     const steps = store.triageSteps(lastRun(m.id).id);
     expect(steps.find((s) => s.rule === "others' review")?.decision).toBe(
@@ -884,9 +1020,14 @@ describe("review requests become coding tasks", () => {
 
   test("a repo with no checkout mapped says so, and Start will ask; a mapped one does not", async () => {
     fakeBrain(() => verdict("task"));
-    const unmapped = await triage(reviewAsk({ me: true, teams: [] }, 1), {
-      config: config(),
-    });
+    const unmapped = await triage(
+      store,
+      reviewAsk({ me: true, teams: [] }, 1),
+      {
+        seams: testSeams(),
+        config: config(),
+      },
+    );
     const said = store
       .turnsForTask(unmapped.taskId!)
       .filter((t) => t.role === TurnRole.trigger);
@@ -896,7 +1037,7 @@ describe("review requests become coding tasks", () => {
     // Nothing is guessed into config.
     expect(config().repos["acme/api"]).toBeUndefined();
 
-    taskClosed(unmapped.taskId!, "reviewed");
+    taskClosed(store, unmapped.taskId!, "reviewed");
     testConfig().update((c) => ({ ...c, repos: { "acme/api": "/src/api" } }));
     const m = store.insertMessage({
       channel: "github" as const,
@@ -916,7 +1057,10 @@ describe("review requests become coding tasks", () => {
         requested: { me: true, teams: [] },
       },
     })!;
-    const mapped = await triage(m, { config: config() });
+    const mapped = await triage(store, m, {
+      seams: testSeams(),
+      config: config(),
+    });
     expect(store.getTask(mapped.taskId!)!.branch).toBe("pr:41");
     expect(
       store
@@ -943,7 +1087,10 @@ describe("review requests become coding tasks", () => {
       receivedAt: new Date(Date.UTC(2026, 10, 5, 12, 1)).toISOString(),
       meta: { channel: "C9", ts: "100.0", mention: true },
     })!;
-    const out = await triage(m, { config: config() });
+    const out = await triage(store, m, {
+      seams: testSeams(),
+      config: config(),
+    });
     const task = store.getTask(out.taskId!)!;
     expect(task).toMatchObject({
       kind: "coding",
@@ -977,7 +1124,8 @@ describe("review requests become coding tasks", () => {
     fakeBrain(() =>
       verdict("task", { review_pr: "https://github.com/acme/api/pull/40" }),
     );
-    const out = await triage(slackAsk({ mention: false }), {
+    const out = await triage(store, slackAsk({ mention: false }), {
+      seams: testSeams(),
       config: config(),
     });
     expect(out).toMatchObject({ verdict: "held", taskId: null });
@@ -987,7 +1135,10 @@ describe("review requests become coding tasks", () => {
     fakeBrain(() =>
       verdict("task", { review_pr: "https://github.com/acme/api/pull/40" }),
     );
-    const out = await triage(slackAsk({ dm: true }), { config: config() });
+    const out = await triage(store, slackAsk({ dm: true }), {
+      seams: testSeams(),
+      config: config(),
+    });
     expect(store.getTask(out.taskId!)).toMatchObject({
       kind: "coding",
       branch: "pr:40",
@@ -1013,7 +1164,10 @@ describe("review requests become coding tasks", () => {
       receivedAt: new Date(Date.UTC(2026, 10, 5, 12, 1)).toISOString(),
       meta: { channel: "D7", ts: "100.0", dm: true },
     })!;
-    const out = await triage(m, { config: config() });
+    const out = await triage(store, m, {
+      seams: testSeams(),
+      config: config(),
+    });
     expect(store.getTask(out.taskId!)).toMatchObject({
       kind: "coding",
       repo: "acme/api",
@@ -1040,7 +1194,10 @@ describe("review requests become coding tasks", () => {
       receivedAt: new Date(Date.UTC(2026, 10, 5, 12, 9)).toISOString(),
       meta: { channel: "C9", ts: "900.0", mention: true },
     })!;
-    const out = await triage(two, { config: config() });
+    const out = await triage(store, two, {
+      seams: testSeams(),
+      config: config(),
+    });
     expect(out.taskId).toBeNull();
     expect(lastRule(two.id)).toBe("judged fyi");
   });
@@ -1065,12 +1222,15 @@ describe("review requests become coding tasks", () => {
       1,
       "fyi https://github.com/acme/api/pull/40 merged",
     );
-    await triage(first, { config: config() });
+    await triage(store, first, { seams: testSeams(), config: config() });
     const ask = dmLinking(
       2,
       "could you look at https://github.com/acme/api/pull/41?",
     );
-    const out = await triage(ask, { config: config() });
+    const out = await triage(store, ask, {
+      seams: testSeams(),
+      config: config(),
+    });
     expect(lastRule(ask.id)).toBe("slack review ask");
     expect(store.getTask(out.taskId!)).toMatchObject({ branch: "pr:41" });
   });
@@ -1079,7 +1239,11 @@ describe("review requests become coding tasks", () => {
     fakeBrain(() => verdict("fyi"));
     const link = dmLinking(3, "https://github.com/acme/api/pull/42");
     const ask = dmLinking(4, "can you review this today?");
-    const out = await triage(ask, { config: config(), batch: [link] });
+    const out = await triage(store, ask, {
+      seams: testSeams(),
+      config: config(),
+      batch: [link],
+    });
     expect(lastRule(ask.id)).toBe("slack review ask");
     expect(store.getTask(out.taskId!)).toMatchObject({ branch: "pr:42" });
   });
@@ -1088,10 +1252,12 @@ describe("review requests become coding tasks", () => {
     fakeBrain(() =>
       verdict("task", { review_pr: "https://github.com/acme/api/pull/40" }),
     );
-    const first = await triage(reviewAsk({ me: true, teams: [] }), {
+    const first = await triage(store, reviewAsk({ me: true, teams: [] }), {
+      seams: testSeams(),
       config: config(),
     });
-    const out = await triage(slackAsk({ mention: true }, 2), {
+    const out = await triage(store, slackAsk({ mention: true }, 2), {
+      seams: testSeams(),
       config: config(),
     });
     expect(out).toMatchObject({ verdict: "attached", taskId: first.taskId });
@@ -1116,7 +1282,8 @@ describe("review requests become coding tasks", () => {
       "https://github.com/acme/api/pull/40",
       "agent",
     );
-    const out = await triage(slackAsk({ mention: true }), {
+    const out = await triage(store, slackAsk({ mention: true }), {
+      seams: testSeams(),
       config: config(),
     });
     expect(out).toMatchObject({ verdict: "attached", taskId: mine.id });
@@ -1126,10 +1293,12 @@ describe("review requests become coding tasks", () => {
     fakeBrain(() =>
       verdict("task", { review_pr: "https://github.com/acme/api/pull/40" }),
     );
-    const first = await triage(slackAsk({ mention: true }), {
+    const first = await triage(store, slackAsk({ mention: true }), {
+      seams: testSeams(),
       config: config(),
     });
-    const out = await triage(reviewAsk({ me: true, teams: [] }, 3), {
+    const out = await triage(store, reviewAsk({ me: true, teams: [] }, 3), {
+      seams: testSeams(),
       config: config(),
     });
     expect(out).toMatchObject({ verdict: "attached", taskId: first.taskId });
@@ -1137,7 +1306,8 @@ describe("review requests become coding tasks", () => {
 
   test("a review waiting on its author: their reply or a re-request ends the wait and reaches the agent", async () => {
     fakeBrain(() => verdict("task"));
-    const first = await triage(reviewAsk({ me: true, teams: [] }), {
+    const first = await triage(store, reviewAsk({ me: true, teams: [] }), {
+      seams: testSeams(),
       config: config(),
     });
     const id = first.taskId!;
@@ -1165,7 +1335,10 @@ describe("review requests become coding tasks", () => {
       },
     })!;
     for (const message of [reply, reviewAsk({ me: true, teams: [] }, 5)]) {
-      const out = await triage(message, { config: config() });
+      const out = await triage(store, message, {
+        seams: testSeams(),
+        config: config(),
+      });
       expect(out).toMatchObject({ verdict: "attached", taskId: id });
       expect(out.effects).toEqual([
         { type: "agent-message", taskId: id, messageId: message.id },
@@ -1179,11 +1352,13 @@ describe("review requests become coding tasks", () => {
     fakeBrain(() =>
       verdict("task", { review_pr: "https://github.com/acme/api/pull/40" }),
     );
-    const first = await triage(reviewAsk({ me: true, teams: [] }), {
+    const first = await triage(store, reviewAsk({ me: true, teams: [] }), {
+      seams: testSeams(),
       config: config(),
     });
-    taskClosed(first.taskId!, "reviewed");
-    const out = await triage(slackAsk({ mention: true }, 2), {
+    taskClosed(store, first.taskId!, "reviewed");
+    const out = await triage(store, slackAsk({ mention: true }, 2), {
+      seams: testSeams(),
       config: config(),
     });
     expect(out.taskId).toBe(first.taskId);
@@ -1208,7 +1383,10 @@ describe("review requests become coding tasks", () => {
   test("tagged on a PR: always a review task", async () => {
     fakeBrain(() => verdict("fyi"));
     const m = prComment("mention", "@me can you sanity check the migration?");
-    const out = await triage(m, { config: config() });
+    const out = await triage(store, m, {
+      seams: testSeams(),
+      config: config(),
+    });
     expect(out).toMatchObject({
       verdict: "coding",
       reason: "you were tagged on the PR",
@@ -1230,11 +1408,12 @@ describe("review requests become coding tasks", () => {
       }));
       fakeBrain(() => verdict("fyi"));
       const out = await triage(
+        store,
         prComment(
           "team_mention",
           "cc @acme/Payments, does this touch payouts?",
         ),
-        { config: config() },
+        { seams: testSeams(), config: config() },
       );
       expect(out).toMatchObject({
         verdict: "coding",
@@ -1253,7 +1432,10 @@ describe("review requests become coding tasks", () => {
       "team_mention",
       "@acme/everyone heads up, mail me at ops@acme.com/x",
     );
-    const out = await triage(m, { config: config() });
+    const out = await triage(store, m, {
+      seams: testSeams(),
+      config: config(),
+    });
     expect(out).toMatchObject({ verdict: "fyi", taskId: null });
     expect(calls).toHaveLength(0);
     const steps = store.triageSteps(lastRun(m.id).id);
@@ -1265,6 +1447,7 @@ describe("review requests become coding tasks", () => {
   test("tagged on an issue is not a review", async () => {
     fakeBrain(() => verdict("fyi"));
     const out = await triage(
+      store,
       store.insertMessage({
         channel: "github",
         externalId: "gh:i1",
@@ -1281,7 +1464,7 @@ describe("review requests become coding tasks", () => {
           reason: "mention",
         },
       })!,
-      { config: config() },
+      { seams: testSeams(), config: config() },
     );
     expect(out.verdict).toBe("fyi");
   });
@@ -1291,7 +1474,9 @@ describe("review requests become coding tasks", () => {
 // thread, or the open ask of a DM the model reads in context), never for
 // sharing a channel.
 describe("triage slack joining", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   function inChannel(n: number, body: string, threadTs?: string): MessageRow {
     return store.insertMessage({
@@ -1324,12 +1509,19 @@ describe("triage slack joining", () => {
         title: n++ ? "Rotate the API keys" : "Fix the deploy",
       }),
     );
-    const first = await triage(inChannel(1, "the deploy to staging is red"), {
-      config: config(),
-    });
+    const first = await triage(
+      store,
+      inChannel(1, "the deploy to staging is red"),
+      {
+        seams: testSeams(),
+        config: config(),
+      },
+    );
     const second = await triage(
+      store,
       inChannel(2, "can someone rotate the API keys?"),
       {
+        seams: testSeams(),
         config: config(),
       },
     );
@@ -1341,12 +1533,19 @@ describe("triage slack joining", () => {
 
   test("a reply in a channel thread joins the task its parent made", async () => {
     fakeBrain(() => verdict("general"));
-    const first = await triage(inChannel(1, "the deploy to staging is red"), {
-      config: config(),
-    });
+    const first = await triage(
+      store,
+      inChannel(1, "the deploy to staging is red"),
+      {
+        seams: testSeams(),
+        config: config(),
+      },
+    );
     const reply = await triage(
+      store,
       inChannel(2, "still red after the rerun", "1.0"),
       {
+        seams: testSeams(),
         config: config(),
       },
     );
@@ -1357,18 +1556,20 @@ describe("triage slack joining", () => {
   test("a reply in a DM thread joins the task its parent made", async () => {
     fakeBrain(() => verdict("general"));
     const first = await triage(
+      store,
       slackDm(1, "Which payroll providers do same-day pay?", {
         externalId: "slack:D1:1.0",
       }),
-      { config: config() },
+      { seams: testSeams(), config: config() },
     );
     const reply = await triage(
+      store,
       slackDm(2, "the one we use now is fine too", {
         externalId: "slack:D1:2.0",
         threadKey: "slack:D1:1.0",
         meta: { channel: "D1", ts: "2.0", thread_ts: "1.0", dm: true },
       }),
-      { config: config() },
+      { seams: testSeams(), config: config() },
     );
     expect(reply.verdict).toBe("attached");
     expect(reply.taskId).toBe(first.taskId);
@@ -1377,8 +1578,11 @@ describe("triage slack joining", () => {
   test("a DM ask is judged on the stretch it belongs to, both sides of it", async () => {
     const calls = fakeBrain(() => verdict("general", { same_ask: false }));
     await triage(
-      slackDm(1, "anyone tried the new lunch place?", { receivedAt: at(9, 0) }),
-      { config: config() },
+      store,
+      slackDm(1, "anyone tried the new lunch place?", {
+        receivedAt: at(9, 0),
+      }),
+      { seams: testSeams(), config: config() },
     );
     const mine = slackDm(
       2,
@@ -1395,7 +1599,7 @@ describe("triage slack joining", () => {
       receivedAt: at(11, 10),
     });
     slackDm(4, "a later line", { receivedAt: at(11, 20) });
-    await triage(ask, { config: config() });
+    await triage(store, ask, { seams: testSeams(), config: config() });
     const prompt = calls.at(-1)!.prompt;
     expect(prompt).toContain("OWNER");
     expect(prompt).toContain("hold the rollout");

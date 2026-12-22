@@ -1,11 +1,13 @@
 import { mkdtempSync } from "node:fs";
+import { Effect, FiberMap } from "effect";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openDb, useDb } from "../../src/db";
+import type { AgentPool } from "../../src/agents";
+import { openDb } from "../../src/db";
 import { taskPrStatus } from "../../src/pr";
-import * as store from "../../src/store";
+import { makeStore, type Store } from "../../src/store";
 import type { PrStatusRow } from "../../src/types";
-import { setBrain, type BrainCall, type BrainResult } from "../../src/brain";
+import type { BrainCall, BrainResult } from "../../src/brain";
 import {
   DEFAULT_CONFIG,
   fixedConfig,
@@ -14,18 +16,20 @@ import {
 } from "../../src/config";
 import { ensureDocs } from "../../src/docs";
 import { configureLog } from "../../src/log";
+import { useBrain } from "./seams";
 
 let current: ConfigSource = fixedConfig();
 
-// A new home, and the config its engine is handed (in memory, never a file).
-export function freshHome(config: Partial<RikerConfig> = {}): ConfigSource {
+// A new home, the config its engine is handed (in memory, never a file),
+// and the test's store over an in-memory database.
+export function freshHome(config: Partial<RikerConfig> = {}): Store {
   process.env.RIKER_HOME = mkdtempSync(join(tmpdir(), "riker-test-"));
-  useDb(openDb(":memory:"));
+  const store = makeStore(openDb(":memory:"));
   const source = fixedConfig({ ...DEFAULT_CONFIG, ...config });
   current = source;
   configureLog(() => source.get().log);
   ensureDocs();
-  return source;
+  return store;
 }
 
 // The last freshHome's config: the source to hand an Engine or a pool, and
@@ -45,7 +49,7 @@ export function fakeBrain(
   opts: { costUsd?: number | ((call: BrainCall) => number) } = {},
 ): BrainCall[] {
   const calls: BrainCall[] = [];
-  setBrain(async (call): Promise<BrainResult> => {
+  useBrain(async (call): Promise<BrainResult> => {
     calls.push(call);
     const structured = answer(call);
     return {
@@ -74,7 +78,15 @@ export function withLimit(maxActiveAgents: number): ConfigSource {
 }
 
 // The last read of a task's PR, as its rail row and Canvas show it.
-export function prStatusOf(taskId: number): PrStatusRow | null {
+export function prStatusOf(store: Store, taskId: number): PrStatusRow | null {
   const task = store.getTask(taskId);
-  return task ? (taskPrStatus(task)?.status ?? null) : null;
+  return task ? (taskPrStatus(store, task)?.status ?? null) : null;
+}
+
+// A turn that runs on the task until the function returned ends it, as
+// though its agent were mid-turn.
+export function holdTurn(pool: AgentPool, taskId: number): () => void {
+  const turns = (pool as unknown as { turns: FiberMap.FiberMap<number> }).turns;
+  const fiber = Effect.runSync(FiberMap.run(turns, taskId, Effect.never));
+  return () => fiber.interruptUnsafe();
 }

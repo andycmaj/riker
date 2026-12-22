@@ -10,11 +10,13 @@ import {
 import { tmpdir } from "node:os";
 import { PLACEHOLDER_COMMAND, TmuxMux, viewerMayHang } from "@riker/core/mux";
 import { codingLaunch } from "@riker/core/agents";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { config, freshHome } from "@riker/core/test/support/helpers";
 import { PtySession } from "../src/terminal/pty-session";
 import { TerminalModes } from "../src/terminal/modes";
 import { terminalReplies } from "../src/terminal/replies";
+
+let store: Store;
 
 // Real tmux on private servers. Clients need a terminal, so a second server
 // ("host") gives each one a pane to run in.
@@ -910,7 +912,7 @@ describe.skipIf(!hasTmux)("viewer beside a terminal of another size", () => {
 // brief (PR body, diff, threads) is easily more.
 describe.skipIf(!hasTmux)("long text", () => {
   test("a start whose brief is past tmux's limit still opens its window", async () => {
-    freshHome();
+    store = freshHome();
     const s = server("big");
     tmux(s, "new-session", "-d", "-s", "proj");
     const sessionId = tmux(s, "display", "-p", "-t", "proj:", "#{session_id}");
@@ -922,7 +924,7 @@ describe.skipIf(!hasTmux)("long text", () => {
         2000,
       ),
     });
-    const launch = codingLaunch(config(), task, {
+    const launch = codingLaunch(store, config(), task, {
       note: "look at the parser first ".repeat(400),
     });
     const mux = new TmuxMux(s);

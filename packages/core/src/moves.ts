@@ -40,7 +40,7 @@ import {
 import { isClosed } from "./rows";
 import { noteRef, parseNoteRef } from "./task-notes";
 import * as repos from "./repos";
-import * as store from "./store";
+import { type Store, taskRef, parseTaskRef, projectRepos } from "./store";
 import { matchStray, strayLabel, strayRef, type Stray } from "./strays";
 import {
   Kind,
@@ -130,12 +130,12 @@ export function badValue(
 }
 
 function ref(task: TaskRow | null): string {
-  return task ? store.taskRef(task.id) : "";
+  return task ? taskRef(task.id) : "";
 }
 
 // Another task named in an argument (--on RIKER-0012).
-function taskArg(value: string): number {
-  const id = store.parseTaskRef(value);
+function taskArg(store: Store, value: string): number {
+  const id = parseTaskRef(value);
   if (!id || !store.getTask(id)) {
     throw new MoveError(`no task ${value}`);
   }
@@ -244,8 +244,8 @@ function switchValue(v: string | undefined): SwitchValue {
   return to as SwitchValue;
 }
 
-function projectNamed(name: string): ProjectRow {
-  const project = findProject(name);
+function projectNamed(store: Store, name: string): ProjectRow {
+  const project = findProject(store, name);
   if (project?.status === ProjectStatus.active) {
     return project;
   }
@@ -260,13 +260,17 @@ function projectNamed(name: string): ProjectRow {
 
 // A step `new --step` can make: in the project's plan's Steps section, and
 // no task's yet.
-function stepToMake(project: ProjectRow | null, words: string): void {
+function stepToMake(
+  store: Store,
+  project: ProjectRow | null,
+  words: string,
+): void {
   if (!project) {
     throw new MoveError(
       "--step needs --project: the project whose plan has it",
     );
   }
-  const plan = parsePlan(readPlan(project));
+  const plan = parsePlan(readPlan(store, project));
   const found = findStep(plan, words);
   if (!found.ok) {
     throw new MoveError(found.why);
@@ -332,6 +336,7 @@ function checkUrl(url: string): string {
 // moves a repo whose checkout is still good: a path an agent passes may be
 // its own worktree, which goes.
 async function answerPath(
+  store: Store,
   desk: Desk,
   repo: string,
   args: Record<string, string>,
@@ -342,12 +347,15 @@ async function answerPath(
       return;
     }
     if (args.clone === "yes") {
-      if (repos.checkMapped(desk.config(), repo)) {
-        await desk.cloneRepo(repo);
+      if (repos.checkMapped(store, desk.seams, desk.config(), repo)) {
+        await desk.run(desk.cloneRepo(repo));
       }
       return;
     }
-    if (args.path && repos.checkMapped(desk.config(), repo)) {
+    if (
+      args.path &&
+      repos.checkMapped(store, desk.seams, desk.config(), repo)
+    ) {
       desk.mapRepo(repo, args.path);
     }
     const path = repos.repoPath(desk.config(), repo);
@@ -387,6 +395,7 @@ function pathWords(need: repos.PathNeed): string {
 // asks the owner and calls again with what they said. The branch question
 // is the TUI's; a move takes the suggested one.
 async function start(
+  store: Store,
   desk: Desk,
   task: TaskRow,
   args: Record<string, string>,
@@ -396,19 +405,21 @@ async function start(
   }
   const repo = store.getTask(task.id)?.repo ?? null;
   if (repo) {
-    await answerPath(desk, repo, args);
+    await answerPath(store, desk, repo, args);
   }
   const opts = {
     note: args.note || undefined,
     branch: args.branch?.trim() || undefined,
     noWorktree: args.scratch === "yes",
   };
-  let result = await desk.startAgent(task.id, opts);
+  let result = await desk.run(desk.startAgent(task.id, opts));
   if (result.type === "needs" && result.need.what === "branch") {
-    result = await desk.startAgent(task.id, {
-      ...opts,
-      branch: result.need.suggested,
-    });
+    result = await desk.run(
+      desk.startAgent(task.id, {
+        ...opts,
+        branch: result.need.suggested,
+      }),
+    );
   }
   switch (result.type) {
     case "started": {
@@ -466,8 +477,8 @@ export const MOVES: Record<string, MoveSpec> = {
     // moves on the owner's words, so it closes, and names what its PR or
     // branch says is not merged for the owner to hear.
     async run(desk, task) {
-      const why = (await desk.unmergedWork(task!.id))?.why;
-      const r = await desk.close(task!.id);
+      const why = (await desk.run(desk.unmergedWork(task!.id)))?.why;
+      const r = await desk.run(desk.close(task!.id));
       const warnings = [
         ...(why ? [`${why}; reopen undoes it`] : []),
         ...r.warnings,
@@ -527,17 +538,20 @@ export const MOVES: Record<string, MoveSpec> = {
       note: { help: "what to do each time (default: the brief)" },
     },
     run(desk, _task, args, by) {
+      const { store } = desk;
       if (!args.task?.trim() === !args.brief?.trim()) {
         throw new MoveError("schedule needs --task or --brief, not both");
       }
       const rule = timerArg(() => describeRule(args.rule));
-      let task = args.task?.trim() ? store.getTask(taskArg(args.task)) : null;
+      let task = args.task?.trim()
+        ? store.getTask(taskArg(store, args.task))
+        : null;
       if (task?.kind === Kind.home) {
         throw new MoveError(`${args.task} is Home, not a task`);
       }
       if (!task) {
         const brief = args.brief.trim();
-        const project = args.project ? projectNamed(args.project) : null;
+        const project = args.project ? projectNamed(store, args.project) : null;
         task = store.batch(() => {
           const made = desk.newTask(
             args.title?.trim() || head(brief, 60),
@@ -610,7 +624,8 @@ export const MOVES: Record<string, MoveSpec> = {
       },
     },
     run(desk, task, args) {
-      return start(desk, task!, args);
+      const { store } = desk;
+      return start(store, desk, task!, args);
     },
   },
   stop: {
@@ -619,7 +634,7 @@ export const MOVES: Record<string, MoveSpec> = {
     task: true,
     args: {},
     async run(desk, task) {
-      await desk.stopAgent(task!.id);
+      await desk.run(desk.stopAgent(task!.id));
       return `stopped ${ref(task)}'s agent`;
     },
   },
@@ -651,7 +666,7 @@ export const MOVES: Record<string, MoveSpec> = {
     task: true,
     args: { why: { help: "why to ignore it, said on the task" } },
     async run(desk, task, args) {
-      await desk.ignore(task!.id, args.why ?? "");
+      await desk.run(desk.ignore(task!.id, args.why ?? ""));
       return `${ref(task)}: ignored`;
     },
   },
@@ -723,7 +738,7 @@ export const MOVES: Record<string, MoveSpec> = {
     task: true,
     args: { text: { help: "the line", required: true } },
     async run(desk, task, args) {
-      return (await desk.say(task!.id, args.text))
+      return (await desk.run(desk.say(task!.id, args.text)))
         ? `told ${ref(task)}'s agent`
         : `${ref(task)}'s agent is not running: it hears this when it starts`;
     },
@@ -759,22 +774,23 @@ export const MOVES: Record<string, MoveSpec> = {
       },
     },
     run(desk, _task, args, by) {
+      const { store } = desk;
       const remind = args.remind?.trim() ? remindDays(args.remind) : null;
       const kind = args.kind ? kindNamed(args.kind) : Kind.general;
-      const project = args.project ? projectNamed(args.project) : null;
+      const project = args.project ? projectNamed(store, args.project) : null;
       const step = args.step?.trim() || null;
       if (step) {
-        stepToMake(project, step);
+        stepToMake(store, project, step);
       }
       const repo = args.repo
         ? checkRepo(args.repo)
         : kind === Kind.coding && project
-          ? (store.projectRepos(project)[0] ?? null)
+          ? (projectRepos(project)[0] ?? null)
           : null;
       const brief = briefText(args, "brief");
       const fromId = args.from
-        ? store.parseTaskRef(args.from)
-        : (agentTask(by) ?? askingManager(by)?.id ?? null);
+        ? parseTaskRef(args.from)
+        : (agentTask(by) ?? askingManager(store, by)?.id ?? null);
       const from = fromId ? store.getTask(fromId) : null;
       if (args.from && !from) {
         throw new MoveError(`no task ${args.from}`);
@@ -818,7 +834,7 @@ export const MOVES: Record<string, MoveSpec> = {
             ? `but not linked into its step: ${linked.why}`
             : "",
         // A plan-driven project's work is placed by its plan's steps.
-        !step && project && hasPlan(project)
+        !step && project && hasPlan(store, project)
           ? `Link it into its step of ${project.name}'s plan with: step ${ref(task)} --step "<the step's text>"`
           : "",
         kind === Kind.coding ? `Start its agent with: start ${ref(task)}` : "",
@@ -844,7 +860,8 @@ export const MOVES: Record<string, MoveSpec> = {
     positional: "name",
     args: { name: { help: "the action's name" } },
     async run(desk, task, args) {
-      const offered = actionsFor(desk.config(), task!);
+      const { store } = desk;
+      const offered = actionsFor(store, desk.config(), task!);
       const name = args.name?.trim();
       if (!name) {
         return offered.length
@@ -854,7 +871,7 @@ export const MOVES: Record<string, MoveSpec> = {
       if (actionNamed(desk.config(), name)?.via === ActionVia.pane) {
         throw new MoveError(`${name} needs the TUI: press . on ${ref(task)}`);
       }
-      const started = await desk.launchAction(task!.id, name);
+      const started = await desk.run(desk.launchAction(task!.id, name));
       if (started.type === "failed") {
         throw new MoveError(started.error);
       }
@@ -867,11 +884,17 @@ export const MOVES: Record<string, MoveSpec> = {
         return started.text;
       }
       // Not awaited: moves run one at a time, and an action takes minutes.
-      void started.done.then(
-        (r) =>
-          log.info("action from a move", { task: task!.id, name, ok: r.ok }),
-        (err) =>
-          log.error("action from a move threw", { task: task!.id, name, err }),
+      desk.spawn("action from a move", () =>
+        started.done.then(
+          (r) =>
+            log.info("action from a move", { task: task!.id, name, ok: r.ok }),
+          (err) =>
+            log.error("action from a move threw", {
+              task: task!.id,
+              name,
+              err,
+            }),
+        ),
       );
       return `started ${name} on ${ref(task)}: its answer lands in the task's chat when done (. on the task, Read, shows it over a live agent)`;
     },
@@ -886,7 +909,8 @@ export const MOVES: Record<string, MoveSpec> = {
       from: { help: "the task it comes out of (RIKER-0012)" },
     },
     run(desk, _task, args, by) {
-      const fromId = args.from ? store.parseTaskRef(args.from) : null;
+      const { store } = desk;
+      const fromId = args.from ? parseTaskRef(args.from) : null;
       if (args.from && !(fromId && store.getTask(fromId))) {
         throw new MoveError(`no task ${args.from}`);
       }
@@ -908,7 +932,9 @@ export const MOVES: Record<string, MoveSpec> = {
       file: { help: "a file holding it", fileInto: "output" },
     },
     async run(desk, task, args) {
-      const said = await desk.agentReviewClosed(task!.id, args.output);
+      const said = await desk.run(
+        desk.agentReviewClosed(task!.id, args.output),
+      );
       if (said.failed) {
         throw new MoveError(said.text);
       }
@@ -978,8 +1004,9 @@ export const MOVES: Record<string, MoveSpec> = {
     task: true,
     args: { project: { help: "the project's name", required: true } },
     async run(desk, task, args) {
-      const project = projectNamed(args.project);
-      await desk.moveTask(task!.id, project.id);
+      const { store } = desk;
+      const project = projectNamed(store, args.project);
+      await desk.run(desk.moveTask(task!.id, project.id));
       return `${ref(task)} is in project ${project.name}`;
     },
   },
@@ -991,7 +1018,7 @@ export const MOVES: Record<string, MoveSpec> = {
     run(desk, task, args) {
       // A task ref here meant block_on: taken as a person it would clear
       // the waiting line and block nothing.
-      if (args.who?.trim() && store.parseTaskRef(args.who.trim())) {
+      if (args.who?.trim() && parseTaskRef(args.who.trim())) {
         throw new MoveError(
           `${args.who.trim()} is a task: to wait for it, move block_on ${ref(task)} --on ${args.who.trim()}`,
         );
@@ -1010,8 +1037,9 @@ export const MOVES: Record<string, MoveSpec> = {
       on: { help: "the task it waits for (RIKER-0000)", required: true },
     },
     run(desk, task, args, by) {
+      const { store } = desk;
       try {
-        return desk.blockOn(task!.id, taskArg(args.on), by);
+        return desk.blockOn(task!.id, taskArg(store, args.on), by);
       } catch (err) {
         if (err instanceof MoveError) {
           throw err;
@@ -1026,9 +1054,10 @@ export const MOVES: Record<string, MoveSpec> = {
     task: true,
     args: { on: { help: "the task it waited for (RIKER-0000)" } },
     run(desk, task, args) {
+      const { store } = desk;
       return desk.unblock(
         task!.id,
-        args.on?.trim() ? taskArg(args.on) : undefined,
+        args.on?.trim() ? taskArg(store, args.on) : undefined,
       );
     },
   },
@@ -1101,6 +1130,7 @@ export const MOVES: Record<string, MoveSpec> = {
       },
     },
     run(desk, task, args, by) {
+      const { store } = desk;
       const url = checkUrl(args.url);
       const as = linkKind(args.as, url);
       const title = args.title?.trim() || null;
@@ -1128,6 +1158,7 @@ export const MOVES: Record<string, MoveSpec> = {
     positional: "url",
     args: { url: { help: "the URL, as it was attached", required: true } },
     run(desk, task, args) {
+      const { store } = desk;
       const url = storedLink(args.url);
       if (!desk.unlink(task!.id, url)) {
         const links = [
@@ -1180,6 +1211,7 @@ export const MOVES: Record<string, MoveSpec> = {
     positional: "note",
     args: { note: { help: "the note (N12)", required: true } },
     run(desk, task, args, by) {
+      const { store } = desk;
       const id = parseNoteRef(args.note);
       const note = id ? store.getNote(id) : null;
       if (!note || note.for_task_id !== task!.id || note.removed_at) {
@@ -1207,13 +1239,16 @@ export const MOVES: Record<string, MoveSpec> = {
       repo: { help: "owner/repo its coding tasks work in" },
     },
     async run(desk, _task, args) {
-      const taken = findProject(args.name);
+      const { store } = desk;
+      const taken = findProject(store, args.name);
       if (taken?.status === ProjectStatus.active) {
         throw new MoveError(`there is already a project ${taken.name}`);
       }
       const repo = args.repo ? checkRepo(args.repo) : null;
-      const project = await desk.createProject(args.name.trim(), repo);
-      return `made ${projectLine(project)}`;
+      const project = await desk.run(
+        desk.createProject(args.name.trim(), repo),
+      );
+      return `made ${projectLine(store, project)}`;
     },
   },
   adopt: {
@@ -1228,8 +1263,9 @@ export const MOVES: Record<string, MoveSpec> = {
       project: { help: "the project it joins", required: true },
     },
     async run(desk, _task, args) {
-      const project = projectNamed(args.project);
-      const strays = await desk.strays();
+      const { store } = desk;
+      const project = projectNamed(store, args.project);
+      const strays = await desk.run(desk.strays());
       if (!args.claude?.trim()) {
         return strays.length
           ? `strays: ${strays.map((s) => `${strayRef(s)} (${strayLabel(s)})`).join("; ")}. Pass --claude <id>.`
@@ -1241,7 +1277,7 @@ export const MOVES: Record<string, MoveSpec> = {
       } catch (err) {
         throw new MoveError(err instanceof Error ? err.message : String(err));
       }
-      const task = await desk.adoptStray(stray, project.id);
+      const task = await desk.run(desk.adoptStray(stray, project.id));
       return stray.pane
         ? `adopted ${strayLabel(stray)} as ${ref(task)} in ${project.name}; its window moved into the project's session`
         : `adopted ${strayLabel(stray)} as ${ref(task)} in ${project.name}; quit that claude, then start ${ref(task)} to continue it in tmux`;
@@ -1258,18 +1294,22 @@ export const MOVES: Record<string, MoveSpec> = {
       remove: { help: "yes = take it out of the project", values: YES_NO },
     },
     async run(desk, _task, args) {
-      const project = projectNamed(args.project);
+      const { store } = desk;
+      const project = projectNamed(store, args.project);
       const repo = checkRepo(args.repo);
       if (args.remove === "yes") {
         desk.removeProjectRepo(project.id, repo);
       } else {
         store.addProjectRepo(project.id, repo);
       }
-      const line = projectLine(store.getProject(project.id) ?? project);
-      if (args.remove === "yes" || !repos.checkMapped(desk.config(), repo)) {
+      const line = projectLine(store, store.getProject(project.id) ?? project);
+      if (
+        args.remove === "yes" ||
+        !repos.checkMapped(store, desk.seams, desk.config(), repo)
+      ) {
         return line;
       }
-      const found = await repos.candidates(desk.config(), repo);
+      const found = await repos.candidates(desk.seams, desk.config(), repo);
       return `${line}. ${repo} has no good checkout${found.length ? `; found at ${found.map((c) => repos.tildePath(c.path)).join(", ")} (map one with: repo ${repo} --path <it>)` : ` (map it with: repo ${repo} --path <checkout>, or --clone yes)`}`;
     },
   },
@@ -1308,7 +1348,7 @@ export const MOVES: Record<string, MoveSpec> = {
           repo = desk.renameRepo(repo, args.rename);
         }
         if (args.clone === "yes") {
-          await desk.cloneRepo(repo, args.path);
+          await desk.run(desk.cloneRepo(repo, args.path));
         } else if (args.path) {
           desk.mapRepo(repo, args.path);
         }
@@ -1319,7 +1359,7 @@ export const MOVES: Record<string, MoveSpec> = {
       } catch (err) {
         throw new MoveError(err instanceof Error ? err.message : String(err));
       }
-      const state = (await desk.repoReport()).repos.find(
+      const state = (await desk.run(desk.repoReport())).repos.find(
         (r) => r.repo === repo,
       );
       return state ? repos.repoStateLine(state) : `${repo}: no path`;
@@ -1335,10 +1375,11 @@ export const MOVES: Record<string, MoveSpec> = {
       name: { help: "its new name", required: true },
     },
     async run(desk, _task, args) {
-      const project = projectNamed(args.project);
+      const { store } = desk;
+      const project = projectNamed(store, args.project);
       let renamed;
       try {
-        renamed = await desk.renameProject(project.id, args.name);
+        renamed = await desk.run(desk.renameProject(project.id, args.name));
       } catch (err) {
         throw new MoveError(err instanceof Error ? err.message : String(err));
       }
@@ -1367,7 +1408,8 @@ export const MOVES: Record<string, MoveSpec> = {
       },
     },
     async run(desk, _task, args) {
-      const project = projectNamed(args.project);
+      const { store } = desk;
+      const project = projectNamed(store, args.project);
       const open = store
         .tasksForProject(project.id)
         .filter(
@@ -1378,7 +1420,7 @@ export const MOVES: Record<string, MoveSpec> = {
           `${project.name} has ${open.length} open task${open.length === 1 ? "" : "s"} (${open.map((t) => ref(t)).join(", ")}); archiving ends their agents. Ask the owner, then pass --force yes.`,
         );
       }
-      await desk.archiveProject(project.id);
+      await desk.run(desk.archiveProject(project.id));
       return `archived ${project.name}`;
     },
   },
@@ -1392,7 +1434,8 @@ export const MOVES: Record<string, MoveSpec> = {
       text: { help: "the whole new standing", required: true },
     },
     run(desk, _task, args, by) {
-      const project = projectNamed(args.project);
+      const { store } = desk;
+      const project = projectNamed(store, args.project);
       desk.setStanding(project.id, args.text, by);
       return `${project.name}'s standing written`;
     },
@@ -1421,7 +1464,8 @@ export const MOVES: Record<string, MoveSpec> = {
       },
     },
     run(desk, _task, args, by) {
-      const project = projectNamed(args.project);
+      const { store } = desk;
+      const project = projectNamed(store, args.project);
       const base = Number(args.base);
       if (!Number.isInteger(base) || base < 0) {
         throw new MoveError(`--base is a version number: got ${args.base}`);
@@ -1477,7 +1521,8 @@ export const MOVES: Record<string, MoveSpec> = {
       to: { help: "the version to put back", required: true },
     },
     run(desk, _task, args, by) {
-      const project = projectNamed(args.project);
+      const { store } = desk;
+      const project = projectNamed(store, args.project);
       const n = Number(args.to);
       if (!Number.isInteger(n) || n < 1) {
         throw new MoveError(`--to is a version number: got ${args.to}`);
@@ -1555,7 +1600,8 @@ export const MOVES: Record<string, MoveSpec> = {
       },
     },
     run(desk, _task, args) {
-      const project = projectNamed(args.project);
+      const { store } = desk;
+      const project = projectNamed(store, args.project);
       const which = args.stories?.trim() === "yes" ? "story" : "journal";
       return desk.setProjectSwitch(project.id, which, switchValue(args.to));
     },
@@ -1570,7 +1616,8 @@ export const MOVES: Record<string, MoveSpec> = {
       to: { help: "on or off", values: ["on", "off"], required: true },
     },
     run(desk, _task, args) {
-      const project = projectNamed(args.project);
+      const { store } = desk;
+      const project = projectNamed(store, args.project);
       const to = args.to.trim().toLowerCase();
       if (to !== "on" && to !== "off") {
         throw new MoveError(`auto takes on or off, not ${args.to}`);
@@ -1592,8 +1639,9 @@ export const MOVES: Record<string, MoveSpec> = {
       },
       title: { help: "what it is, in a few words" },
     },
-    run(_engine, _task, args, by) {
-      const project = projectNamed(args.project);
+    run(desk, _task, args, by) {
+      const { store } = desk;
+      const project = projectNamed(store, args.project);
       const link = store.addProjectEdge(
         project.id,
         checkUrl(args.url),
@@ -1615,8 +1663,9 @@ export const MOVES: Record<string, MoveSpec> = {
       project: { help: "the project's name", required: true },
       url: { help: "the URL, as it was attached", required: true },
     },
-    run(_engine, _task, args) {
-      const project = projectNamed(args.project);
+    run(desk, _task, args) {
+      const { store } = desk;
+      const project = projectNamed(store, args.project);
       const url = storedLink(args.url);
       if (!store.removeProjectEdge(project.id, url)) {
         const links = store.linksForProject(project.id).map((l) => l.url);
@@ -1654,7 +1703,8 @@ export const MOVES: Record<string, MoveSpec> = {
       text: { help: "the whole doc inline (no Markdown headings: use --file)" },
       reason: { help: "one line: why" },
     },
-    run(_desk, _task, args) {
+    run(desk, _task, args) {
+      const { store } = desk;
       const doc = docNamed(args.doc);
       if (
         doc !== DocName.persona &&
@@ -1669,13 +1719,13 @@ export const MOVES: Record<string, MoveSpec> = {
       if (!text?.trim()) {
         throw new MoveError("propose_doc needs --file or --text");
       }
-      const p = propose({
+      const p = propose(store, {
         doc,
         source: ProposalSource.onboard,
         proposed: text.trimEnd() + "\n",
         reason: args.reason ?? "",
       });
-      return `${doc} proposed on ${store.taskRef(p.task_id)}: the owner reviews it there`;
+      return `${doc} proposed on ${taskRef(p.task_id)}: the owner reviews it there`;
     },
   },
   remember: {
@@ -1735,17 +1785,17 @@ const ANY_TASK_MOVES: ReadonlySet<string> = new Set(["note", "unnote"]);
 const WOKEN = " woken";
 
 export const managerAsker = (manager: TaskRow, woken = false): string =>
-  `manager ${store.taskRef(manager.id)}${woken ? WOKEN : ""}`;
+  `manager ${taskRef(manager.id)}${woken ? WOKEN : ""}`;
 
 export const managerWoken = (by: string): boolean =>
   by.startsWith("manager ") && by.endsWith(WOKEN);
 
-export function askingManager(by: string): TaskRow | null {
+export function askingManager(store: Store, by: string): TaskRow | null {
   if (!by.startsWith("manager ")) {
     return null;
   }
   const [named = ""] = by.slice("manager ".length).split(" ");
-  const id = store.parseTaskRef(named);
+  const id = parseTaskRef(named);
   const task = id ? store.getTask(id) : null;
   return task?.kind === Kind.manager && task.project_id !== null ? task : null;
 }
@@ -1772,6 +1822,7 @@ export const MANAGER_DENIED: ReadonlySet<string> = new Set([
 // Why a manager may not make this move, or null. A move that names a
 // project gets the manager's own when it names none.
 function managerRefuses(
+  store: Store,
   manager: TaskRow,
   woken: boolean,
   verb: string,
@@ -1802,7 +1853,7 @@ function managerRefuses(
   }
   // schedule names its task with --task.
   if (!spec.task && args.task?.trim()) {
-    const id = store.parseTaskRef(args.task);
+    const id = parseTaskRef(args.task);
     const named = id ? store.getTask(id) : null;
     if (named && outside(named)) {
       return `${ref(named)} is not in ${project.name}: a manager changes only its project's tasks`;
@@ -1813,7 +1864,7 @@ function managerRefuses(
   if ("project" in spec.args && verb !== "project") {
     if (!args.project?.trim()) {
       args.project = project.name;
-    } else if (findProject(args.project)?.id !== project.id) {
+    } else if (findProject(store, args.project)?.id !== project.id) {
       return `a manager works only in ${project.name}`;
     }
   }
@@ -1824,7 +1875,7 @@ function managerRefuses(
 const INTERVIEW_MOVES: ReadonlySet<string> = new Set(["propose_doc"]);
 
 function agentTask(by: string): number | null {
-  return by.startsWith("agent ") ? store.parseTaskRef(by.slice(6)) : null;
+  return by.startsWith("agent ") ? parseTaskRef(by.slice(6)) : null;
 }
 
 export interface MoveOutcome {
@@ -1833,6 +1884,7 @@ export interface MoveOutcome {
 }
 
 export async function runMove(
+  store: Store,
   desk: Desk,
   verb: string,
   args: Record<string, string>,
@@ -1851,7 +1903,7 @@ export async function runMove(
   }
   let task: TaskRow | null = null;
   if (spec.task) {
-    const id = args.task ? store.parseTaskRef(args.task) : null;
+    const id = args.task ? parseTaskRef(args.task) : null;
     task = id ? store.getTask(id) : null;
     if (!task) {
       return {
@@ -1872,9 +1924,10 @@ export async function runMove(
       };
     }
   }
-  const manager = askingManager(by);
+  const manager = askingManager(store, by);
   if (manager) {
     const refused = managerRefuses(
+      store,
       manager,
       managerWoken(by),
       verb,
@@ -1896,7 +1949,7 @@ export async function runMove(
     if (ownOnly && task && task.id !== own) {
       return {
         ok: false,
-        result: `${verb} is the owner's move on any task but your own (${store.taskRef(own)})`,
+        result: `${verb} is the owner's move on any task but your own (${taskRef(own)})`,
       };
     }
     if (!ownOnly && !allowed.has(verb)) {
@@ -1913,7 +1966,7 @@ export async function runMove(
     ) {
       return {
         ok: false,
-        result: `an agent changes only its own task (${store.taskRef(own)}), or one it made`,
+        result: `an agent changes only its own task (${taskRef(own)}), or one it made`,
       };
     }
   }
@@ -1970,7 +2023,11 @@ export async function runMove(
 // rather than surprising the owner when Riker next starts.
 export const MOVE_STALE_MS = 60_000;
 
-export async function drainMoves(desk: Desk, at = Date.now()): Promise<number> {
+export async function drainMoves(
+  store: Store,
+  desk: Desk,
+  at = Date.now(),
+): Promise<number> {
   let ran = 0;
   for (const move of store.pendingMoves()) {
     if (at - Date.parse(move.created_at) > MOVE_STALE_MS) {
@@ -1981,7 +2038,7 @@ export async function drainMoves(desk: Desk, at = Date.now()): Promise<number> {
       continue;
     }
     const args = JSON.parse(move.args) as Record<string, string>;
-    const outcome = await runMove(desk, move.verb, args, move.asked_by);
+    const outcome = await runMove(store, desk, move.verb, args, move.asked_by);
     log.info("move", {
       id: move.id,
       verb: move.verb,
@@ -2003,6 +2060,7 @@ export interface WaitOptions {
 }
 
 export async function waitForMove(
+  store: Store,
   id: number,
   opts: WaitOptions = {},
 ): Promise<MoveRow> {

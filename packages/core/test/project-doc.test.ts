@@ -11,13 +11,12 @@ import {
   taskLine,
 } from "../src/lookup";
 import { MOVES } from "../src/moves";
-import { setMux } from "../src/mux";
 import {
   applyProjectDoc,
   parseProjectDoc,
   renderProjectDoc,
 } from "../src/project-doc";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import {
   hasPlan,
   planFile,
@@ -29,14 +28,17 @@ import {
 import { Kind, TaskStatus } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig, config } from "./support/helpers";
+import { testSeams, useMux } from "./support/seams";
+
+let store: Store;
 
 let engine: Engine;
 
 beforeEach(() => {
-  freshHome();
+  store = freshHome();
   fakeBrain(() => null);
-  setMux(new FakeMux());
-  engine = new Engine({ config: testConfig() });
+  useMux(new FakeMux());
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
 });
 
 const notion = "https://notion.so/ledger-plan";
@@ -99,7 +101,7 @@ describe("project docs, and the moves goals and briefs had", () => {
     });
     const tidy = store.listTasks().at(-1)!;
     expect(made.result).toBe(
-      `${store.taskRef(tidy.id)} made (general in project Ledger)`,
+      `${taskRef(tidy.id)} made (general in project Ledger)`,
     );
 
     engine.desk.writePlan(p.id, "## Export\n- [ ] CSV\n", "you", 0);
@@ -109,7 +111,7 @@ describe("project docs, and the moves goals and briefs had", () => {
     });
     const csv = store.listTasks().at(-1)!;
     expect(planned.result).toContain(
-      `Link it into its step of Ledger's plan with: step ${store.taskRef(csv.id)} --step "<the step's text>"`,
+      `Link it into its step of Ledger's plan with: step ${taskRef(csv.id)} --step "<the step's text>"`,
     );
   });
 });
@@ -126,14 +128,14 @@ describe("what a project says it is for", () => {
     });
     store.updateTask(done.id, { status: TaskStatus.done });
 
-    const bucket = projectDetail(store.getProject(p.id)!);
+    const bucket = projectDetail(store, store.getProject(p.id)!);
     expect(bucket).toContain(
       "No plan: a bucket of tasks.\nBrief (from before plans):\nShip the ledger export.",
     );
-    expect(bucket).toContain(`Open tasks:\n  ${taskLine(loose)}`);
-    expect(bucket).not.toContain(taskLine(done));
+    expect(bucket).toContain(`Open tasks:\n  ${taskLine(store, loose)}`);
+    expect(bucket).not.toContain(taskLine(store, done));
     expect(bucket).not.toMatch(/goal/i);
-    expect(projectLine(p)).not.toMatch(/goal/i);
+    expect(projectLine(store, p)).not.toMatch(/goal/i);
 
     const q = store.createProject({ name: "Books", tmuxSession: "books" });
     engine.desk.writePlan(
@@ -142,8 +144,8 @@ describe("what a project says it is for", () => {
       "you",
       0,
     );
-    const planned = projectDetail(store.getProject(q.id)!);
-    expect(planned).toContain(`Plan: ${planFile(q)}\nClose the month.`);
+    const planned = projectDetail(store, store.getProject(q.id)!);
+    expect(planned).toContain(`Plan: ${planFile(store, q)}\nClose the month.`);
   });
 });
 
@@ -155,7 +157,7 @@ describe("what a task in a project is told", () => {
     const task = engine.desk.newTask("x", Kind.coding, "do x", {
       projectId: p.id,
     });
-    const context = projectContext(task);
+    const context = projectContext(store, task);
     expect(context).toBe(
       [
         "## The project: Ledger",
@@ -163,8 +165,8 @@ describe("what a task in a project is told", () => {
         `Project doc: the plan ${notion}`,
       ].join("\n"),
     );
-    expect(codingBrief(config(), task)).toContain(context);
-    expect(turnPrompt(task, [], "test")).toContain(context);
+    expect(codingBrief(store, config(), task)).toContain(context);
+    expect(turnPrompt(store, task, [], "test")).toContain(context);
   });
 
   test("in a plan-driven project: the plan, never a goal line", () => {
@@ -178,7 +180,7 @@ describe("what a task in a project is told", () => {
       "you",
       0,
     );
-    const context = projectContext(task);
+    const context = projectContext(store, task);
     expect(context).toStartWith(
       "## The project: Ledger\nThe project's plan opens:\nShip it.",
     );
@@ -191,8 +193,8 @@ describe("what a task in a project is told", () => {
   test("a project with nothing written adds nothing", () => {
     const p = ledger();
     const task = engine.desk.newTask("x", Kind.coding, "", { projectId: p.id });
-    expect(projectContext(task)).toBe("");
-    expect(codingBrief(config(), task)).not.toContain("## The project");
+    expect(projectContext(store, task)).toBe("");
+    expect(codingBrief(store, config(), task)).not.toContain("## The project");
   });
 });
 
@@ -220,7 +222,7 @@ describe("a brief goes into the plan's opening", () => {
       0,
     );
     expect(wrote).toMatchObject({ ok: true });
-    expect(readPlan(store.getProject(p.id)!)).toBe(
+    expect(readPlan(store, store.getProject(p.id)!)).toBe(
       "Ship the ledger export.\n\n## Export\n- [ ] CSV\n",
     );
     expect(store.getProject(p.id)!.brief).toBe("");
@@ -249,14 +251,14 @@ describe("a brief goes into the plan's opening", () => {
     engine.desk.foldBriefs();
 
     const now = store.getProject(planned.id)!;
-    expect(readPlan(now)).toBe("# Ledger\n\nShip it.\n\n## A\n");
+    expect(readPlan(store, now)).toBe("# Ledger\n\nShip it.\n\n## A\n");
     expect(now.brief).toBe("");
     expect(store.latestPlanVersion(planned.id)).toMatchObject({
       n: 2,
       by: "riker",
     });
     expect(store.getProject(bucket.id)!.brief).toBe("Odds and ends.");
-    expect(hasPlan(store.getProject(bucket.id)!)).toBe(false);
+    expect(hasPlan(store, store.getProject(bucket.id)!)).toBe(false);
     // An opening that already says it only drops the brief: no new version.
     expect(store.getProject(said.id)!.brief).toBe("");
     expect(store.latestPlanVersion(said.id)!.n).toBe(1);
@@ -269,7 +271,7 @@ describe("a brief goes into the plan's opening", () => {
       text: `# Ledger\n\nShip it.\n\n${STEPS_OPEN}\n\n${STEPS_CLOSE}\n`,
       version: 0,
     });
-    expect(hasPlan(store.getProject(p.id)!)).toBe(false);
+    expect(hasPlan(store, store.getProject(p.id)!)).toBe(false);
     store.updateProject(p.id, { brief: "" });
     expect(engine.desk.plan(p.id)!.text).toBe(
       `# Ledger\n\n${STEPS_OPEN}\n\n${STEPS_CLOSE}\n`,
@@ -281,7 +283,12 @@ describe("the project file the owner edits", () => {
   test("it renders repos and docs, no goals, and an unchanged file changes nothing", () => {
     const p = ledger();
     store.addProjectEdge(p.id, notion, "you", "the plan");
-    const text = renderProjectDoc(store.getProject(p.id)!, config());
+    const text = renderProjectDoc(
+      store,
+      testSeams(),
+      store.getProject(p.id)!,
+      config(),
+    );
     expect(text).not.toMatch(/goal/i);
     expect(text).not.toContain("brief");
     expect(text).toContain(`## Docs\n- the plan ${notion}`);
@@ -292,19 +299,30 @@ describe("the project file the owner edits", () => {
       docs: [{ url: notion, title: "the plan" }],
       autoStart: false,
     });
-    expect(applyProjectDoc(testConfig(), p.id, text, "you")).toBe("");
+    expect(
+      applyProjectDoc(store, testSeams(), testConfig(), p.id, text, "you"),
+    ).toBe("");
   });
 
   test("a bucket's brief shows under the title until the owner deletes it", () => {
     const p = ledger();
     store.updateProject(p.id, { brief: "Ship the ledger export." });
-    const text = renderProjectDoc(store.getProject(p.id)!, config());
+    const text = renderProjectDoc(
+      store,
+      testSeams(),
+      store.getProject(p.id)!,
+      config(),
+    );
     expect(text).toContain(
       "-->\n\nShip the ledger export.\n\nAuto-start: off\n\n## Repos",
     );
-    expect(applyProjectDoc(testConfig(), p.id, text, "you")).toBe("");
+    expect(
+      applyProjectDoc(store, testSeams(), testConfig(), p.id, text, "you"),
+    ).toBe("");
     expect(
       applyProjectDoc(
+        store,
+        testSeams(),
         testConfig(),
         p.id,
         text.replace("Ship the ledger export.\n", ""),
@@ -317,6 +335,8 @@ describe("the project file the owner edits", () => {
   test("text under the title of a project without a brief is not kept", () => {
     const p = ledger();
     const said = applyProjectDoc(
+      store,
+      testSeams(),
       testConfig(),
       p.id,
       "# Ledger\nShip it.\n## Goals\n- [ ] G1 old goal\n## Docs\n- https://example.com/spec",
@@ -334,7 +354,14 @@ describe("the project file the owner edits", () => {
   test("a doc line without a title clears the old one", () => {
     const p = ledger();
     store.addProjectEdge(p.id, notion, "you", "the plan");
-    applyProjectDoc(testConfig(), p.id, `## Docs\n- ${notion}`, "you");
+    applyProjectDoc(
+      store,
+      testSeams(),
+      testConfig(),
+      p.id,
+      `## Docs\n- ${notion}`,
+      "you",
+    );
     expect(store.linksForProject(p.id).map((l) => l.title)).toEqual([null]);
   });
 });
@@ -346,7 +373,7 @@ describe("renaming a project", () => {
     const task = engine.desk.newTask("Export CSV", Kind.coding, "", {
       projectId: p.id,
     });
-    const before = writeJournal(p, "- an entry", "2026-11-24T10:00:00Z");
+    const before = writeJournal(store, p, "- an entry", "2026-11-24T10:00:00Z");
     expect(store.linksForProject(p.id).map((l) => l.url)).toEqual([before]);
 
     const out = await engine.runMove("project_rename", {
@@ -360,7 +387,7 @@ describe("renaming a project", () => {
     const now = store.getProject(p.id)!;
     expect(now.name).toBe("Books");
     expect(store.getTask(task.id)!.project_id).toBe(p.id);
-    const after = journalFile(now);
+    const after = journalFile(store, now);
     expect(after).toBe(join(dirname(dirname(before)), "books", "journal.md"));
     expect(readFileSync(after, "utf8")).toContain("an entry");
     expect(lstatSync(dirname(before)).isSymbolicLink()).toBe(true);
@@ -373,14 +400,14 @@ describe("renaming a project", () => {
   test("a folder already named for it keeps the old one in use", async () => {
     await engine.runMove("project_new", { name: "Ledger" });
     const p = store.listProjects().find((x) => x.name === "Ledger")!;
-    const before = writeJournal(p, "- an entry", "2026-11-24T10:00:00Z");
+    const before = writeJournal(store, p, "- an entry", "2026-11-24T10:00:00Z");
     mkdirSync(join(dirname(dirname(before)), "books"), { recursive: true });
     const out = await engine.runMove("project_rename", {
       project: "Ledger",
       name: "Books",
     });
     expect(out.result).toContain("journal folder stays at");
-    expect(journalFile(store.getProject(p.id)!)).toBe(before);
+    expect(journalFile(store, store.getProject(p.id)!)).toBe(before);
   });
 
   test("a project never written to just takes the name", async () => {
@@ -393,7 +420,7 @@ describe("renaming a project", () => {
     const now = store.getProject(
       store.listProjects().find((x) => x.name === "Books")!.id,
     )!;
-    expect(journalFile(now)).toEndWith("/projects/books/journal.md");
+    expect(journalFile(store, now)).toEndWith("/projects/books/journal.md");
   });
 
   test("a name another project has is refused, and agents may not rename", async () => {
@@ -411,7 +438,7 @@ describe("renaming a project", () => {
     const agent = await engine.runMove(
       "project_rename",
       { project: "Ledger", name: "Other" },
-      `agent ${store.taskRef(mine.id)}`,
+      `agent ${taskRef(mine.id)}`,
     );
     expect(agent.ok).toBe(false);
   });
@@ -422,12 +449,14 @@ describe("renaming a project", () => {
     const text = engine.desk.projectDoc(p.id)!;
     expect(parseProjectDoc(text).name).toBe("Ledger");
     store.updateProject(p.id, { brief: "Brief." });
-    const said = await engine.desk.editProject(
-      p.id,
-      engine.desk
-        .projectDoc(p.id)!
-        .replace("# Ledger", "# Books")
-        .replace("Brief.\n", ""),
+    const said = await engine.desk.run(
+      engine.desk.editProject(
+        p.id,
+        engine.desk
+          .projectDoc(p.id)!
+          .replace("# Ledger", "# Books")
+          .replace("Brief.\n", ""),
+      ),
     );
     expect(said).toBe("Ledger is now Books; brief dropped");
     expect(store.getProject(p.id)).toMatchObject({
@@ -436,7 +465,9 @@ describe("renaming a project", () => {
       brief: "",
     });
     expect(
-      await engine.desk.editProject(p.id, engine.desk.projectDoc(p.id)!),
+      await engine.desk.run(
+        engine.desk.editProject(p.id, engine.desk.projectDoc(p.id)!),
+      ),
     ).toBe("");
   });
 });

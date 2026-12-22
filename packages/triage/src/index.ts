@@ -2,22 +2,36 @@
 // r and m call again() and fromHeld(), and every fresh message is offered
 // to arrived() first. Core knows only the Triage interface (core/plugins.ts).
 
-import type { RikerPlugin, Triage } from "@riker/core/plugins";
+import { Effect, Layer } from "effect";
+import type { Logger } from "@riker/core/log";
+import { Plugin, type RikerPlugin, type Triage } from "@riker/core/plugins";
+import { Log } from "@riker/core/services";
 import { heldVerdict, linkByBranch, taskFromHeld, triage } from "./triage";
 import { triageNext } from "./worker";
 
-export function triageJudge(): Triage {
+export function triageJudge(log?: Logger): Triage {
   return {
-    arrived: (message) => void linkByBranch(message),
-    next: (config) => triageNext({ config }),
-    again: (message, config) => triage(message, { config }),
-    fromHeld: (message, config) => {
-      const answer = heldVerdict(message.id);
-      return answer ? taskFromHeld(message, answer, config) : null;
+    arrived: (store, message) => {
+      linkByBranch(store, message);
+    },
+    next: (store, seams, config) => triageNext(store, { seams, config, log }),
+    again: (store, seams, message, config) =>
+      triage(store, message, { seams, config, log }),
+    fromHeld: (store, message, config) => {
+      const answer = heldVerdict(store, message.id);
+      return answer ? taskFromHeld(store, message, answer, config) : null;
     },
   };
 }
 
 export function triagePlugin(): RikerPlugin {
-  return { name: "triage", triage: triageJudge() };
+  return {
+    name: "triage",
+    layer: Layer.effect(
+      Plugin,
+      Effect.map(Log, (log) =>
+        Plugin.of({ triage: triageJudge(log("triage")) }),
+      ),
+    ),
+  };
 }

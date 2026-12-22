@@ -1,4 +1,4 @@
-// The app's view of the store. Views read through the read model
+// The app's view of the engine's store. Views read through the read model
 // (core/read-model.ts), each read subscribing to the tables it queries. A
 // table's signal bumps when its row in table_versions moves: checked on any
 // in-process write (store.onChange) and when another process commits (an
@@ -17,7 +17,7 @@ import {
 } from "solid-js";
 import { createRequiredContext, PaletteMode } from "@andycmaj/opentui-app";
 import { coalesce } from "@riker/core/coalesce";
-import { dataVersion, TABLES, tableVersions, type Table } from "@riker/core/db";
+import { TABLES, type Table } from "@riker/core/db";
 import type { Desk } from "@riker/core/desk";
 import { Engine, type EngineStatus } from "@riker/core/engine";
 import { laneOf, type BoardColumn, type LaneFacts } from "@riker/core/lanes";
@@ -41,7 +41,13 @@ import {
   type RailSection,
 } from "@riker/core/rail";
 import { lensSections, RailLens, withPrTasks } from "@riker/core/my-prs";
-import { onChange } from "@riker/core/store";
+import type { Store } from "@riker/core/store";
+import { Effect } from "effect";
+import {
+  Engine as EngineService,
+  runtimeOf,
+  type EngineRuntime,
+} from "@riker/core/engine-layer";
 import { NavHistory, type Place } from "@riker/core/nav-history";
 import { LinkTracker, motionOn, type Link } from "@riker/core/link-state";
 import { MotionContext } from "./motion";
@@ -62,6 +68,19 @@ export type ViewMode = (typeof ViewMode)[keyof typeof ViewMode];
 // riker.turns(id), riker.pendingAction(id).
 interface RikerContextValue extends ReadModel {
   engine: Engine;
+  // A desk call the owner's key made (the Effect a desk method returns), run
+  // through the TUI's one runtime as the engine's work: idle waits for it
+  // and the runtime's dispose at exit interrupts it. It rejects with what
+  // the Effect failed or died with.
+  run: <A, E>(effect: Effect.Effect<A, E>) => Promise<A>;
+  // The same for an Effect no one awaits: a failure is logged.
+  fork: (label: string, effect: Effect.Effect<unknown, unknown>) => void;
+  // run and fork for a promise: a desk read of the world (the viewer's
+  // command line) or the TUI's own work (a copy to the clipboard).
+  track: <T>(work: () => Promise<T>) => Promise<T>;
+  spawn: (label: string, work: () => Promise<unknown> | null) => void;
+  // The engine's store, for the few views that write through no desk move.
+  store: Store;
   // The owner's moves: what the keys and the palette call.
   desk: Desk;
   status: Accessor<EngineStatus>;
@@ -176,8 +195,31 @@ const STILL_TICK_MS = 1000;
 const CONNECT_TIMEOUT_MS = 60_000;
 const NO_TIMEOUT = new Set(["advisor"]);
 
-export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
+export function RikerProvider(
+  props: ParentProps<{ engine: Engine; runtime?: EngineRuntime }>,
+) {
   const engine = props.engine;
+  const store = engine.store;
+  // index.tsx builds the engine through its layer and hands that runtime
+  // down; a test's engine gets one over its own runner, disposed here.
+  const runtime = props.runtime ?? runtimeOf(engine);
+  if (!props.runtime) {
+    onCleanup(() => {
+      runtime.dispose().catch(() => undefined);
+    });
+  }
+  const run = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
+    runtime.runPromise(EngineService.use((e) => e.run(effect)));
+  const fork = (label: string, effect: Effect.Effect<unknown, unknown>) => {
+    spawn(label, () => run(effect));
+  };
+  const trackWork = <T,>(work: () => Promise<T>): Promise<T> =>
+    runtime.runPromise(EngineService.use((e) => e.track(work)));
+  const spawn = (label: string, work: () => Promise<unknown> | null) => {
+    runtime.runSync(
+      EngineService.use((e) => Effect.sync(() => e.spawn(label, work))),
+    );
+  };
   // One counter per table; a read subscribes to the ones it queries.
   const tableSignals = new Map<Table, [Accessor<number>, Setter<number>]>(
     TABLES.map((t) => [t, createSignal(0)]),
@@ -187,12 +229,12 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
       tableSignals.get(t)![0]();
     }
   };
-  const reads = readModel(track, engine.desk);
-  let seenTables = tableVersions();
+  const reads = readModel(store, track, engine.desk);
+  let seenTables = store.tableVersions();
   const refresh = () => {
     const started = performance.now();
     const tally = perfOn() ? readTally() : null;
-    const next = tableVersions();
+    const next = store.tableVersions();
     const bumped: Table[] = [];
     batch(() => {
       for (const t of TABLES) {
@@ -262,7 +304,7 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
   const bump = () => redraw.schedule();
 
   onMount(() => {
-    const offChange = onChange(bump);
+    const offChange = store.onChange(bump);
     applyLinks(engine.status);
     const offStatus = engine.onStatus((s) => {
       setStatus(s);
@@ -270,9 +312,9 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
     });
     const offStarting = engine.desk.onStarting(setStarting);
     const offActionRuns = engine.desk.onActionRuns(setActionRuns);
-    let seen = dataVersion();
+    let seen = store.dataVersion();
     const poll = setInterval(() => {
-      const v = dataVersion();
+      const v = store.dataVersion();
       if (v !== seen) {
         seen = v;
         count("tui.data_version");
@@ -747,6 +789,11 @@ export function RikerProvider(props: ParentProps<{ engine: Engine }>) {
       value={{
         ...reads,
         engine,
+        run,
+        fork,
+        track: trackWork,
+        spawn,
+        store,
         desk: engine.desk,
         status,
         links,

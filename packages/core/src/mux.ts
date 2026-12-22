@@ -3,12 +3,13 @@
 // client; Riker only tags what it made and reads the tags back. Identity is the
 // @riker_project / @riker_task user options, never a name, so renaming a
 // session or window breaks nothing. Only this file imports libtmux (alpha,
-// pinned exactly): its API churn and any macOS trouble stay here. Tests swap in
-// a fake with setMux.
+// pinned exactly): its API churn and any macOS trouble stay here. Code reaches
+// a Mux through its seams (core/seams.ts); tests hand in a fake.
 
 import { randomUUID } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { Data } from "effect";
 import { Server, TmuxServerRestartedError } from "libtmux";
 import { perfOn, perfStart } from "./perf";
 import {
@@ -17,7 +18,8 @@ import {
   type CheckoutState,
   type FoundCheckout,
 } from "./checkouts";
-import { logger } from "./log";
+import { errorMessage, logger } from "./log";
+import * as proc from "./proc";
 import { CMD, LEGACY, legacyOption, NAME, option, optionFormat } from "./brand";
 import { shellQuote, toolsCommand } from "./self";
 import { vimOnTty } from "./vim-keys";
@@ -186,7 +188,27 @@ export interface Mux {
   removeWorktree(repoPath: string, branch: string): Promise<void>;
 }
 
-export class MuxError extends Error {}
+// Any failure of a call through this door: tmux refused or printed
+// nothing, git, gh or wt failed (cause is the ProcFailed). op is the
+// tmux command or the method; the message is the tool's own words, which
+// callers show the owner.
+export class MuxFailed extends Data.TaggedError("MuxFailed")<{
+  readonly op: string;
+  readonly detail: string;
+  readonly cause?: unknown;
+}> {
+  override get message(): string {
+    return this.detail;
+  }
+
+  static from(op: string, cause: unknown): MuxFailed {
+    return cause instanceof MuxFailed
+      ? cause
+      : new MuxFailed({ op, detail: errorMessage(cause), cause });
+  }
+}
+
+export type MuxError = MuxFailed;
 
 // ── shell helpers ────────────────────────────────────────────────────────
 
@@ -269,17 +291,14 @@ type Git = (...args: string[]) => Promise<string | null>;
 
 function gitIn(repoPath: string): Git {
   return async (...args) => {
-    const proc = Bun.spawn(["git", "-C", repoPath, ...args], {
-      stdout: "pipe",
-      stderr: "ignore",
-      stdin: "ignore",
-      timeout: GIT_TIMEOUT_MS,
-    });
-    const [out, code] = await Promise.all([
-      new Response(proc.stdout).text(),
-      proc.exited,
-    ]);
-    return code === 0 ? out.trim() : null;
+    try {
+      const out = await proc.run(["git", "-C", repoPath, ...args], {
+        timeoutMs: GIT_TIMEOUT_MS,
+      });
+      return out.code === 0 ? out.stdout.trim() : null;
+    } catch {
+      return null;
+    }
   };
 }
 
@@ -449,10 +468,12 @@ function isTmux(pid: number): boolean {
   } catch {
     return false;
   }
-  const run = Bun.spawnSync(["ps", "-o", "comm=", "-p", String(pid)], {
-    stderr: "ignore",
-  });
-  return run.exitCode === 0 && /tmux/.test(run.stdout.toString());
+  try {
+    const run = proc.runSync(["ps", "-o", "comm=", "-p", String(pid)]);
+    return run.code === 0 && /tmux/.test(run.stdout);
+  } catch {
+    return false;
+  }
 }
 
 export interface TmuxSocket {
@@ -542,21 +563,28 @@ export class TmuxMux implements Mux {
 
   // libtmux pins ids to the daemon it first met and refuses (before running
   // anything) once that tmux server has restarted; meet the new one.
-  private async retry<T>(run: (server: Server) => Promise<T>): Promise<T> {
+  private async retry<T>(
+    op: string,
+    run: (server: Server) => Promise<T>,
+  ): Promise<T> {
     await this.reviveHost();
     try {
-      return await run(this.server);
-    } catch (err) {
-      if (!(err instanceof TmuxServerRestartedError)) {
-        throw err;
+      try {
+        return await run(this.server);
+      } catch (err) {
+        if (!(err instanceof TmuxServerRestartedError)) {
+          throw err;
+        }
+        this.server = this.connect();
+        return await run(this.server);
       }
-      this.server = this.connect();
-      return run(this.server);
+    } catch (err) {
+      throw MuxFailed.from(op, err);
     }
   }
 
   private cmd(command: string, args: string[]): Promise<readonly string[]> {
-    return this.retry((server) => server.cmd(command, args));
+    return this.retry(command, (server) => server.cmd(command, args));
   }
 
   private tmuxArgs(): string[] {
@@ -712,7 +740,7 @@ export class TmuxMux implements Mux {
   }
 
   async newSession(name: string, cwd: string): Promise<MuxSession> {
-    const session = await this.retry((server) =>
+    const session = await this.retry("new-session", (server) =>
       server.newSession({ name, startDirectory: cwd }),
     );
     return {
@@ -751,7 +779,10 @@ export class TmuxMux implements Mux {
     args.push(windowCommand(w.argv));
     const [id] = await this.cmd("new-window", args);
     if (!id) {
-      throw new MuxError("tmux new-window printed no window id");
+      throw new MuxFailed({
+        op: "new-window",
+        detail: "tmux new-window printed no window id",
+      });
     }
     return {
       id: id.trim(),
@@ -879,22 +910,16 @@ export class TmuxMux implements Mux {
   // whole; -d drops the buffer after.
   private async paste(target: string, text: string): Promise<void> {
     const buffer = `riker-${randomUUID()}`;
-    const proc = Bun.spawn(
-      [...this.tmuxArgs(), "load-buffer", "-b", buffer, "-"],
-      {
-        stdin: new TextEncoder().encode(text),
-        stdout: "ignore",
-        stderr: "pipe",
-      },
-    );
-    const [code, err] = await Promise.all([
-      proc.exited,
-      new Response(proc.stderr).text(),
-    ]);
-    if (code !== 0) {
-      throw new MuxError(
-        `tmux load-buffer failed: ${err.trim() || `exit ${code}`}`,
-      );
+    const argv = [...this.tmuxArgs(), "load-buffer", "-b", buffer, "-"];
+    const out = await proc.run(argv, { stdin: text }).catch((err: unknown) => {
+      throw MuxFailed.from("load-buffer", err);
+    });
+    if (out.code !== 0) {
+      throw new MuxFailed({
+        op: "load-buffer",
+        detail: `tmux load-buffer failed: ${out.stderr.trim() || `exit ${out.code}`}`,
+        cause: proc.failed(argv, out),
+      });
     }
     await this.cmd("paste-buffer", ["-d", "-p", "-b", buffer, "-t", target]);
   }
@@ -907,7 +932,10 @@ export class TmuxMux implements Mux {
     args.push(paneCommand(s.argv, s.exitFile));
     const [id] = await this.cmd("split-window", args);
     if (!id) {
-      throw new MuxError("tmux split-window printed no pane id");
+      throw new MuxFailed({
+        op: "split-window",
+        detail: "tmux split-window printed no pane id",
+      });
     }
     return id.trim();
   }
@@ -1206,15 +1234,12 @@ export class TmuxMux implements Mux {
       `refs/heads/${branch}`,
       `refs/remotes/origin/${branch}`,
     ]) {
-      const proc = Bun.spawn(
-        ["git", "-C", repoPath, "rev-parse", "--verify", "--quiet", ref],
-        {
-          stdout: "ignore",
-          stderr: "ignore",
-          stdin: "ignore",
-        },
-      );
-      if ((await proc.exited) === 0) {
+      const out = await proc
+        .run(["git", "-C", repoPath, "rev-parse", "--verify", "--quiet", ref])
+        .catch((err: unknown) => {
+          throw MuxFailed.from("branchExists", err);
+        });
+      if (out.code === 0) {
         return true;
       }
     }
@@ -1275,21 +1300,34 @@ export class TmuxMux implements Mux {
   }
 
   async clone(repo: string, dest: string): Promise<void> {
-    const proc = Bun.spawn(["gh", "repo", "clone", repo, dest], {
-      stdout: "ignore",
-      stderr: "pipe",
-      stdin: "ignore",
-      timeout: CLONE_TIMEOUT_MS,
-    });
-    const [stderr, code] = await Promise.all([
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ]);
-    if (code !== 0) {
-      throw new MuxError(
+    await this.runTool(
+      "clone",
+      ["gh", "repo", "clone", repo, dest],
+      { timeoutMs: CLONE_TIMEOUT_MS },
+      (stderr, code) =>
         stderr.trim().split("\n").pop() || `gh repo clone exited ${code}`,
-      );
+    );
+  }
+
+  // A tool run to its end through the process door; a failure is a
+  // MuxFailed in the tool's own words, the ProcFailed its cause.
+  private async runTool(
+    op: string,
+    argv: string[],
+    options: proc.ProcOptions,
+    words: (stderr: string, code: number) => string,
+  ): Promise<string> {
+    const out = await proc.run(argv, options).catch((err: unknown) => {
+      throw MuxFailed.from(op, err);
+    });
+    if (out.code !== 0) {
+      throw new MuxFailed({
+        op,
+        detail: words(out.stderr, out.code),
+        cause: proc.failed(argv, out),
+      });
     }
+    return out.stdout;
   }
 
   async worktree(w: Worktree): Promise<MadeWorktree> {
@@ -1298,26 +1336,19 @@ export class TmuxMux implements Mux {
       create: w.create ? "-c" : "",
       branch: w.branch,
     });
-    const proc = Bun.spawn(argv, {
-      cwd: w.repoPath,
-      env: { ...process.env, ...w.env },
-      stdout: "pipe",
-      stderr: "pipe",
-      stdin: "ignore",
+    const stdout = await this.runTool(
+      "worktree",
+      argv,
       // pre-start hooks (installing deps) run before this returns.
-      timeout: WT_TIMEOUT_MS,
-    });
-    const [stdout, stderr, code] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ]);
-    if (code !== 0) {
-      throw new MuxError(wtError(stderr, `${argv[0]} exited ${code}`));
-    }
+      { cwd: w.repoPath, env: w.env, timeoutMs: WT_TIMEOUT_MS },
+      (stderr, code) => wtError(stderr, `${argv[0]} exited ${code}`),
+    );
     const made = parseWorktree(stdout);
     if (!made) {
-      throw new MuxError(`no worktree path in: ${stdout.trim().slice(0, 200)}`);
+      throw new MuxFailed({
+        op: "worktree",
+        detail: `no worktree path in: ${stdout.trim().slice(0, 200)}`,
+      });
     }
     return made;
   }
@@ -1326,37 +1357,21 @@ export class TmuxMux implements Mux {
     path: string,
     env: Record<string, string>,
   ): Promise<void> {
-    const proc = Bun.spawn(["wt", "-C", path, "hook", "pre-start", "-y"], {
-      cwd: path,
-      env: { ...process.env, ...env },
-      stdout: "ignore",
-      stderr: "pipe",
-      stdin: "ignore",
-      timeout: WT_TIMEOUT_MS,
-    });
-    const [stderr, code] = await Promise.all([
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ]);
-    if (code !== 0) {
-      throw new MuxError(wtError(stderr, `wt hook pre-start exited ${code}`));
-    }
+    await this.runTool(
+      "setupWorktree",
+      ["wt", "-C", path, "hook", "pre-start", "-y"],
+      { cwd: path, env, timeoutMs: WT_TIMEOUT_MS },
+      (stderr, code) => wtError(stderr, `wt hook pre-start exited ${code}`),
+    );
   }
 
   async removeWorktree(repoPath: string, branch: string): Promise<void> {
-    const proc = Bun.spawn(["wt", "-C", repoPath, "remove", branch, "-y"], {
-      stdout: "ignore",
-      stderr: "pipe",
-      stdin: "ignore",
-      timeout: WT_TIMEOUT_MS,
-    });
-    const [stderr, code] = await Promise.all([
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ]);
-    if (code !== 0) {
-      throw new MuxError(wtError(stderr, `wt remove exited ${code}`));
-    }
+    await this.runTool(
+      "removeWorktree",
+      ["wt", "-C", repoPath, "remove", branch, "-y"],
+      { timeoutMs: WT_TIMEOUT_MS },
+      (stderr, code) => wtError(stderr, `wt remove exited ${code}`),
+    );
   }
 }
 
@@ -1432,16 +1447,4 @@ export function timedMux(inner: Mux): Mux {
       return call;
     },
   });
-}
-
-let current: Mux | undefined;
-
-export function mux(): Mux {
-  current ??= timedMux(new TmuxMux());
-  return current;
-}
-
-// The real tmux is timed; a test's fake is used as given.
-export function setMux(next: Mux): void {
-  current = next instanceof TmuxMux ? timedMux(next) : next;
 }

@@ -10,11 +10,11 @@
 // here: only the owner's keys and the connectors' rules do.
 // docs/subjects-design.md, People.
 
-import { db, now } from "./db";
+import { now } from "./db";
 import { EdgeKind } from "./edges";
 import { putEdge, seeGithub, seeSlack } from "./identities";
 import { logger } from "./log";
-import * as store from "./store";
+import type { Store } from "./store";
 import {
   githubIdentity,
   parseSubject,
@@ -55,10 +55,8 @@ export interface IdentityRow {
 // The proposals' `doc`: a pair of accounts, not a brain doc.
 export const PEOPLE_DOC = "People";
 
-const q = () => db();
-
-function identityRow(key: string): IdentityRow | null {
-  return q()
+function identityRow(store: Store, key: string): IdentityRow | null {
+  return store.db
     .query("SELECT * FROM subjects WHERE key = ?")
     .get(key) as IdentityRow | null;
 }
@@ -100,34 +98,34 @@ export function identityLabel(row: IdentityRow): string {
 
 // ── people rows ─────────────────────────────────────────────────────────
 
-export function getPerson(id: number): PersonRow | null {
-  return q()
+export function getPerson(store: Store, id: number): PersonRow | null {
+  return store.db
     .query("SELECT * FROM people WHERE id = ?")
     .get(id) as PersonRow | null;
 }
 
-export function listPeople(): PersonRow[] {
-  return q()
+export function listPeople(store: Store): PersonRow[] {
+  return store.db
     .query("SELECT * FROM people ORDER BY me DESC, name COLLATE NOCASE")
     .all() as PersonRow[];
 }
 
-export function mePerson(): PersonRow | null {
-  return q()
+export function mePerson(store: Store): PersonRow | null {
+  return store.db
     .query("SELECT * FROM people WHERE me = 1")
     .get() as PersonRow | null;
 }
 
-function createPerson(name: string, me = false): PersonRow {
-  const { lastInsertRowid } = q()
+function createPerson(store: Store, name: string, me = false): PersonRow {
+  const { lastInsertRowid } = store.db
     .query("INSERT INTO people (name, me, created_at) VALUES (?, ?, ?)")
     .run(name, me ? 1 : 0, now());
-  return getPerson(Number(lastInsertRowid))!;
+  return getPerson(store, Number(lastInsertRowid))!;
 }
 
 // The person an identity belongs to, if any.
-export function personFor(identityKey: string): number | null {
-  const row = q()
+export function personFor(store: Store, identityKey: string): number | null {
+  const row = store.db
     .query(
       "SELECT to_key FROM edges WHERE from_key = ? AND kind = ? AND state = 'confirmed'",
     )
@@ -135,8 +133,8 @@ export function personFor(identityKey: string): number | null {
   return row ? personOf(row.to_key) : null;
 }
 
-export function identitiesOf(personId: number): IdentityRow[] {
-  return q()
+export function identitiesOf(store: Store, personId: number): IdentityRow[] {
+  return store.db
     .query(
       `SELECT s.* FROM edges e JOIN subjects s ON s.key = e.from_key
        WHERE e.kind = ? AND e.to_key = ? AND e.state = 'confirmed'
@@ -148,17 +146,18 @@ export function identitiesOf(personId: number): IdentityRow[] {
 // One identity to one person. An identity another person holds is left
 // where it is, and that person is returned.
 function link(
+  store: Store,
   identityKey: string,
   personId: number,
   by: string,
   evidence: Record<string, unknown>,
 ): number | null {
-  const held = personFor(identityKey);
+  const held = personFor(store, identityKey);
   if (held !== null) {
     return held === personId ? null : held;
   }
   putEdge(
-    q(),
+    store.db,
     identityKey,
     EdgeKind.identityOf,
     personNode(personId),
@@ -169,8 +168,8 @@ function link(
   return null;
 }
 
-function unlink(identityKey: string): void {
-  q()
+function unlink(store: Store, identityKey: string): void {
+  store.db
     .query("DELETE FROM edges WHERE from_key = ? AND kind = ?")
     .run(identityKey, EdgeKind.identityOf);
 }
@@ -179,45 +178,53 @@ function unlink(identityKey: string): void {
 
 // An account a source says is the owner's (the gh login, the Slack self
 // id) is person:me, whoever held it before: the source is the authority.
-export function claimMine(identityKey: string, rule: string): void {
-  const row = identityRow(identityKey);
+export function claimMine(
+  store: Store,
+  identityKey: string,
+  rule: string,
+): void {
+  const row = identityRow(store, identityKey);
   if (!row) {
     return;
   }
   store.batch(() => {
-    const me = mePerson() ?? createPerson(identityName(row), true);
-    const held = personFor(identityKey);
+    const me = mePerson(store) ?? createPerson(store, identityName(row), true);
+    const held = personFor(store, identityKey);
     if (held === me.id) {
       return;
     }
     if (held !== null) {
-      unlink(identityKey);
+      unlink(store, identityKey);
     }
-    link(identityKey, me.id, `rule:${rule}`, { rule });
+    link(store, identityKey, me.id, `rule:${rule}`, { rule });
   });
 }
 
-export function claimGithubLogin(login: string): void {
-  claimMine(seeGithub(q(), login, now()), "gh-login");
+export function claimGithubLogin(store: Store, login: string): void {
+  claimMine(store, seeGithub(store.db, login, now()), "gh-login");
 }
 
-export function claimSlackSelf(userId: string, name: string | null): void {
-  claimMine(seeSlack(q(), userId, name, now()), "slack-self");
+export function claimSlackSelf(
+  store: Store,
+  userId: string,
+  name: string | null,
+): void {
+  claimMine(store, seeSlack(store.db, userId, name, now()), "slack-self");
 }
 
 // The owner's identity keys.
-export function myIdentities(): string[] {
-  const me = mePerson();
-  return me ? identitiesOf(me.id).map((r) => r.key) : [];
+export function myIdentities(store: Store): string[] {
+  const me = mePerson(store);
+  return me ? identitiesOf(store, me.id).map((r) => r.key) : [];
 }
 
 // The teams, as org/slug, the owner's accounts are member_of.
-export function myTeams(): string[] {
-  const mine = myIdentities();
+export function myTeams(store: Store): string[] {
+  const mine = myIdentities(store);
   if (mine.length === 0) {
     return [];
   }
-  const rows = q()
+  const rows = store.db
     .query(
       `SELECT DISTINCT to_key FROM edges WHERE kind = ?
        AND from_key IN (SELECT value FROM json_each(?))`,
@@ -228,8 +235,12 @@ export function myTeams(): string[] {
 
 // ── profiles (what the exact rules read) ────────────────────────────────
 
-function setMeta(key: string, fields: Record<string, string | null>): void {
-  const row = identityRow(key);
+function setMeta(
+  store: Store,
+  key: string,
+  fields: Record<string, string | null>,
+): void {
+  const row = identityRow(store, key);
   if (!row) {
     return;
   }
@@ -241,37 +252,39 @@ function setMeta(key: string, fields: Record<string, string | null>): void {
       delete meta[k];
     }
   }
-  q()
+  store.db
     .query("UPDATE subjects SET meta = ?, fetched_at = ? WHERE key = ?")
     .run(JSON.stringify(meta), now(), key);
 }
 
 // A Slack profile read: its name, and its email when the token may read it.
 export function seeSlackProfile(
+  store: Store,
   userId: string,
   name: string | null,
   email: string | null,
 ): void {
-  const key = seeSlack(q(), userId, name, now());
-  setMeta(key, { email: email?.toLowerCase() ?? null });
+  const key = seeSlack(store.db, userId, name, now());
+  setMeta(store, key, { email: email?.toLowerCase() ?? null });
 }
 
 // A GitHub profile read: its name, and its public email (GitHub shows only
 // a verified address there).
 export function seeGithubProfile(
+  store: Store,
   login: string,
   name: string | null,
   email: string | null,
 ): void {
-  const key = seeGithub(q(), login, now());
-  setMeta(key, { name, email: email?.toLowerCase() ?? null });
+  const key = seeGithub(store.db, login, now());
+  setMeta(store, key, { name, email: email?.toLowerCase() ?? null });
 }
 
 // GitHub accounts whose profile is worth one read each: never read, and
 // only while some Slack account has an email to match (without one, as when
 // the token cannot read emails, nothing is read).
-export function githubToProfile(limit: number): string[] {
-  const any = q()
+export function githubToProfile(store: Store, limit: number): string[] {
+  const any = store.db
     .query(
       `SELECT 1 FROM subjects WHERE source = 'slack' AND type = ?
        AND json_extract(meta, '$.email') IS NOT NULL LIMIT 1`,
@@ -280,7 +293,7 @@ export function githubToProfile(limit: number): string[] {
   if (!any) {
     return [];
   }
-  const rows = q()
+  const rows = store.db
     .query(
       `SELECT key FROM subjects WHERE source = 'github' AND type = ?
        AND fetched_at IS NULL ORDER BY first_seen DESC LIMIT ?`,
@@ -305,8 +318,8 @@ function squash(s: string): string {
 // Short names say too little to pair on.
 const NAME_MIN = 5;
 
-function seenIdentities(): Seen[] {
-  const rows = q()
+function seenIdentities(store: Store): Seen[] {
+  const rows = store.db
     .query(
       "SELECT * FROM subjects WHERE type = ? AND source IN ('github', 'slack')",
     )
@@ -326,13 +339,14 @@ function seenIdentities(): Seen[] {
 // Two different people already: nothing, since merging people waits on
 // the owner.
 function joinPair(
+  store: Store,
   a: IdentityRow,
   b: IdentityRow,
   by: string,
   evidence: Record<string, unknown>,
 ): "linked" | "same" | "conflict" {
-  const pa = personFor(a.key);
-  const pb = personFor(b.key);
+  const pa = personFor(store, a.key);
+  const pb = personFor(store, b.key);
   if (pa !== null && pa === pb) {
     return "same";
   }
@@ -341,9 +355,9 @@ function joinPair(
   }
   store.batch(() => {
     const slack = a.source === "slack" ? a : b;
-    const id = pa ?? pb ?? createPerson(identityName(slack)).id;
-    link(a.key, id, by, evidence);
-    link(b.key, id, by, evidence);
+    const id = pa ?? pb ?? createPerson(store, identityName(slack)).id;
+    link(store, a.key, id, by, evidence);
+    link(store, b.key, id, by, evidence);
   });
   return "linked";
 }
@@ -356,8 +370,8 @@ export interface RulesRun {
 // Every rule over every account, idempotent: the connectors run it after
 // they learn something (a poll, a profile). GitHub accounts are indexed by
 // email and name, so only pairs that share one are looked at.
-export function runRules(): RulesRun {
-  const seen = seenIdentities();
+export function runRules(store: Store): RulesRun {
+  const seen = seenIdentities(store);
   const byEmail = new Map<string, Seen[]>();
   const byName = new Map<string, Seen[]>();
   const index = (map: Map<string, Seen[]>, k: string, v: Seen) =>
@@ -372,7 +386,7 @@ export function runRules(): RulesRun {
   }
   const apart = new Set(
     (
-      q()
+      store.db
         .query("SELECT from_key, to_key FROM edges WHERE kind = ?")
         .all(EdgeKind.notIdentityOf) as { from_key: string; to_key: string }[]
     ).flatMap((e) => [
@@ -380,7 +394,7 @@ export function runRules(): RulesRun {
       pairId(e.to_key, e.from_key),
     ]),
   );
-  const asked = openPairs();
+  const asked = openPairs(store);
   const out: RulesRun = { linked: 0, proposed: 0 };
   for (const s of seen.filter((x) => x.row.source === "slack")) {
     const sameEmail = s.email ? (byEmail.get(s.email) ?? []) : [];
@@ -388,7 +402,7 @@ export function runRules(): RulesRun {
       if (apart.has(pairId(g.row.key, s.row.key))) {
         continue;
       }
-      const r = joinPair(g.row, s.row, "rule:email", { rule: "email" });
+      const r = joinPair(store, g.row, s.row, "rule:email", { rule: "email" });
       if (r === "linked") {
         out.linked++;
       } else if (r === "conflict") {
@@ -410,12 +424,12 @@ export function runRules(): RulesRun {
       if (emailed.has(g.row.key) || apart.has(id) || asked.has(id)) {
         continue;
       }
-      const pg = personFor(g.row.key);
-      const ps = personFor(s.row.key);
+      const pg = personFor(store, g.row.key);
+      const ps = personFor(store, s.row.key);
       if (pg !== null && (pg === ps || ps !== null)) {
         continue;
       }
-      proposePair(g.row, s.row, "same-name");
+      proposePair(store, g.row, s.row, "same-name");
       asked.add(id);
       out.proposed++;
     }
@@ -447,8 +461,8 @@ export function parsePair(text: string): Pair | null {
 }
 
 // Pairs asked about and not yet answered no: open ones and accepted ones.
-function openPairs(): Set<string> {
-  const rows = q()
+function openPairs(store: Store): Set<string> {
+  const rows = store.db
     .query("SELECT proposed FROM doc_proposals WHERE doc = ? AND status != ?")
     .all(PEOPLE_DOC, ProposalStatus.rejected) as { proposed: string }[];
   const out = new Set<string>();
@@ -467,17 +481,22 @@ const RULE_WORDS: Record<string, string> = {
 
 const KEYS = "y: they are one person. x: they are not.";
 
-export function pairText(pair: Pair): string {
-  const g = identityRow(pair.github);
-  const s = identityRow(pair.slack);
+export function pairText(store: Store, pair: Pair): string {
+  const g = identityRow(store, pair.github);
+  const s = identityRow(store, pair.slack);
   const said = (r: IdentityRow | null, key: string) =>
     r ? identityLabel(r) : key;
   return `${said(s, pair.slack)} and ${said(g, pair.github)} may be one person: ${RULE_WORDS[pair.rule] ?? pair.rule}.`;
 }
 
-function proposePair(g: IdentityRow, s: IdentityRow, rule: string): void {
+function proposePair(
+  store: Store,
+  g: IdentityRow,
+  s: IdentityRow,
+  rule: string,
+): void {
   const pair: Pair = { github: g.key, slack: s.key, rule };
-  const reason = pairText(pair);
+  const reason = pairText(store, pair);
   store.batch(() => {
     const task = store.createTask({
       title: `Same person? ${identityName(s)} on Slack, @${handleOf(g.key)} on GitHub`,
@@ -497,29 +516,36 @@ function proposePair(g: IdentityRow, s: IdentityRow, rule: string): void {
 }
 
 // The owner's y on a pair: one person, by their word.
-export function acceptPair(p: DocProposalRow): string {
+export function acceptPair(store: Store, p: DocProposalRow): string {
   const pair = parsePair(p.proposed);
-  const g = pair ? identityRow(pair.github) : null;
-  const s = pair ? identityRow(pair.slack) : null;
+  const g = pair ? identityRow(store, pair.github) : null;
+  const s = pair ? identityRow(store, pair.slack) : null;
   if (!pair || !g || !s) {
     return "that pair is gone";
   }
-  const r = joinPair(g, s, "owner", { rule: pair.rule, said: "yes" });
+  const r = joinPair(store, g, s, "owner", { rule: pair.rule, said: "yes" });
   if (r === "conflict") {
     return `${identityLabel(g)} and ${identityLabel(s)} are two people already`;
   }
-  const id = personFor(g.key);
-  const person = id === null ? null : getPerson(id);
+  const id = personFor(store, g.key);
+  const person = id === null ? null : getPerson(store, id);
   return `linked ${identityLabel(g)} and ${identityLabel(s)}${person ? ` as ${person.name}` : ""}`;
 }
 
 // The owner's x: these two are not one person, for good.
-export function rejectPair(p: DocProposalRow): string {
+export function rejectPair(store: Store, p: DocProposalRow): string {
   const pair = parsePair(p.proposed);
   if (!pair) {
     return "";
   }
-  putEdge(q(), pair.github, EdgeKind.notIdentityOf, pair.slack, "owner", now());
+  putEdge(
+    store.db,
+    pair.github,
+    EdgeKind.notIdentityOf,
+    pair.slack,
+    "owner",
+    now(),
+  );
   return "kept apart";
 }
 
@@ -533,11 +559,10 @@ export interface PersonView {
 
 // Each identity's person and every name that person goes by, for search:
 // an @name finds a row through any of a person's accounts.
-export function namesByIdentity(): Map<
-  string,
-  { who: string; names: string[] }
-> {
-  const rows = q()
+export function namesByIdentity(
+  store: Store,
+): Map<string, { who: string; names: string[] }> {
+  const rows = store.db
     .query(
       `SELECT e.from_key, e.to_key, s.title, s.meta, s.source, s.type, s.key,
               s.url, s.first_seen, s.fetched_at, p.name AS person
@@ -581,15 +606,15 @@ export function authorIdentity(channel: string, author: string): string | null {
 // The people on one task: who opened, asked about or reviewed its
 // Subjects, and who wrote what was filed on it. Grouped by person; an
 // account with no person stands alone. The owner is left out.
-export function peopleOnTask(taskId: number): PersonView[] {
+export function peopleOnTask(store: Store, taskId: number): PersonView[] {
   const subjects = (
-    q()
+    store.db
       .query("SELECT DISTINCT to_key FROM edges WHERE from_key = ?")
       .all(taskNode(taskId)) as { to_key: string }[]
   ).map((r) => r.to_key);
   const keys = new Set<string>();
   if (subjects.length) {
-    const rows = q()
+    const rows = store.db
       .query(
         `SELECT DISTINCT to_key FROM edges
          WHERE from_key IN (SELECT value FROM json_each(?))
@@ -611,22 +636,22 @@ export function peopleOnTask(taskId: number): PersonView[] {
       keys.add(key);
     }
   }
-  const mine = new Set(myIdentities());
+  const mine = new Set(myIdentities(store));
   const groups = new Map<string, PersonView>();
   for (const key of keys) {
     if (mine.has(key)) {
       continue;
     }
-    const row = identityRow(key);
+    const row = identityRow(store, key);
     if (!row || row.type !== SubjectType.identity) {
       continue;
     }
-    const id = personFor(key);
+    const id = personFor(store, key);
     const group = id === null ? `i:${key}` : `p:${id}`;
     if (!groups.has(group)) {
       groups.set(group, {
-        person: id === null ? null : getPerson(id),
-        identities: id === null ? [row] : identitiesOf(id),
+        person: id === null ? null : getPerson(store, id),
+        identities: id === null ? [row] : identitiesOf(store, id),
       });
     }
   }
@@ -644,8 +669,12 @@ export function personLine(v: PersonView): string {
 
 // The brief's People section: names and notes only for people on the
 // task's own Subjects.
-export function peopleBlock(taskId: number, limit = 12): string | null {
-  const views = peopleOnTask(taskId).slice(0, limit);
+export function peopleBlock(
+  store: Store,
+  taskId: number,
+  limit = 12,
+): string | null {
+  const views = peopleOnTask(store, taskId).slice(0, limit);
   if (views.length === 0) {
     return null;
   }
@@ -654,30 +683,34 @@ export function peopleBlock(taskId: number, limit = 12): string | null {
 
 // p12, an identity key, or a name or handle one person (or one unlinked
 // account) goes by.
-export function findPeople(who: string): PersonView[] {
+export function findPeople(store: Store, who: string): PersonView[] {
   const want = who.trim().replace(/^@/, "");
   const ref = want.match(/^p(\d+)$/i);
   if (ref) {
-    const person = getPerson(Number(ref[1]));
-    return person ? [{ person, identities: identitiesOf(person.id) }] : [];
+    const person = getPerson(store, Number(ref[1]));
+    return person
+      ? [{ person, identities: identitiesOf(store, person.id) }]
+      : [];
   }
   const asKey = parseSubject(want);
   if (asKey?.type === SubjectType.identity) {
-    const row = identityRow(asKey.key);
+    const row = identityRow(store, asKey.key);
     if (!row) {
       return [];
     }
-    const id = personFor(row.key);
-    const person = id === null ? null : getPerson(id);
-    return [{ person, identities: person ? identitiesOf(person.id) : [row] }];
+    const id = personFor(store, row.key);
+    const person = id === null ? null : getPerson(store, id);
+    return [
+      { person, identities: person ? identitiesOf(store, person.id) : [row] },
+    ];
   }
   const word = squash(want);
   if (!word) {
     return [];
   }
   const out = new Map<string, PersonView>();
-  for (const p of listPeople()) {
-    const ids = identitiesOf(p.id);
+  for (const p of listPeople(store)) {
+    const ids = identitiesOf(store, p.id);
     const names = [
       p.name,
       ...ids.map(identityName),
@@ -687,10 +720,10 @@ export function findPeople(who: string): PersonView[] {
       out.set(`p:${p.id}`, { person: p, identities: ids });
     }
   }
-  for (const s of seenIdentities()) {
+  for (const s of seenIdentities(store)) {
     const handle = handleOf(s.row.key).toLowerCase();
     if (
-      personFor(s.row.key) === null &&
+      personFor(store, s.row.key) === null &&
       (s.names.some((n) => n.includes(word)) || handle.includes(word))
     ) {
       out.set(`i:${s.row.key}`, { person: null, identities: [s.row] });
@@ -703,15 +736,15 @@ export function findPeople(who: string): PersonView[] {
 
 // Everyone with a person row, the owner first, and how many accounts are
 // still no one's.
-export function peopleText(): string {
-  const lines = listPeople().map((p) =>
-    personLine({ person: p, identities: identitiesOf(p.id) }).replace(
+export function peopleText(store: Store): string {
+  const lines = listPeople(store).map((p) =>
+    personLine({ person: p, identities: identitiesOf(store, p.id) }).replace(
       /^- /,
       p.me ? "- (you) " : "- ",
     ),
   );
-  const loose = seenIdentities().filter(
-    (s) => personFor(s.row.key) === null,
+  const loose = seenIdentities(store).filter(
+    (s) => personFor(store, s.row.key) === null,
   ).length;
   return [
     lines.length ? lines.join("\n") : "no people yet",
@@ -731,8 +764,8 @@ const KIND_WORDS: Partial<Record<EdgeKind, string>> = {
 
 // One person (or account) in full: their accounts, the Subjects they
 // opened, are asked to review or reviewed, and the open tasks on those.
-export function personText(who: string): string {
-  const found = findPeople(who);
+export function personText(store: Store, who: string): string {
+  const found = findPeople(store, who);
   if (found.length === 0) {
     return `no one goes by ${who}`;
   }
@@ -744,7 +777,7 @@ export function personText(who: string): string {
   }
   const view = found[0]!;
   const keys = view.identities.map((r) => r.key);
-  const rows = q()
+  const rows = store.db
     .query(
       `SELECT e.kind, s.key, s.title, s.state FROM edges e JOIN subjects s ON s.key = e.from_key
        WHERE e.to_key IN (SELECT value FROM json_each(?)) AND e.kind IN (?, ?, ?)
@@ -766,7 +799,7 @@ export function personText(who: string): string {
       `- ${KIND_WORDS[r.kind] ?? r.kind} ${r.key}${r.title ? ` "${r.title}"` : ""}${r.state ? ` (${r.state})` : ""}`,
   );
   const teams = (
-    q()
+    store.db
       .query(
         `SELECT DISTINCT to_key FROM edges WHERE kind = ?
          AND from_key IN (SELECT value FROM json_each(?))`,

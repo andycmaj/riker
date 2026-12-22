@@ -22,14 +22,13 @@ import {
   repo,
   sh,
 } from "@riker/code-review-plannotator/test/support/repo";
-import { setBrain, type BrainResult } from "../src/brain";
+import { type BrainResult } from "../src/brain";
 import { Engine } from "../src/engine";
 import { OPEN_REVIEW_TITLE } from "../src/guide-turn";
 import { paths } from "../src/paths";
 import { keepFeedback, startAction } from "../src/run-action";
 import { actionNamed } from "../src/task-actions";
-import { setMux } from "../src/mux";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import { actionRailWord } from "../src/rows";
 import {
   Kind,
@@ -43,6 +42,9 @@ import {
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { testSeams, useBrain, useMux } from "./support/seams";
+
+let store: Store;
 
 const NOW = frozenClock();
 
@@ -50,8 +52,8 @@ describe("the guide action", () => {
   let saved: { file: string; cwd: string; pr?: string }[];
 
   beforeEach(() => {
-    freshHome({ autostart: false });
-    setMux(new FakeMux());
+    store = freshHome({ autostart: false });
+    useMux(new FakeMux());
     saved = [];
     setGuideTool({
       async save(file, cwd, pr) {
@@ -66,7 +68,7 @@ describe("the guide action", () => {
 
   function answering(text: string, denied?: string[]) {
     prompts = [];
-    setBrain(async (call): Promise<BrainResult> => {
+    useBrain(async (call): Promise<BrainResult> => {
       prompts.push(call.prompt);
       return {
         text,
@@ -80,7 +82,11 @@ describe("the guide action", () => {
   }
 
   function codingTask(worktree: string) {
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+    });
     const t = engine.desk.newTask("Add div", Kind.coding);
     store.updateTask(t.id, { worktree });
     return { engine, task: store.getTask(t.id)! };
@@ -133,7 +139,9 @@ describe("the guide action", () => {
     answering(`\`\`\`json\n${JSON.stringify(ANSWER)}\n\`\`\``);
     const { engine, task } = codingTask(dir);
     expect(engine.desk.hasGuideReview(task.id)).toBe(false);
-    expect(await engine.desk.guideReview(task.id)).toHaveProperty("error");
+    expect(
+      await engine.desk.run(engine.desk.guideReview(task.id)),
+    ).toHaveProperty("error");
     const started = engine.desk.runAction(task.id, "guide");
     if ("error" in started) {
       throw new Error(started.error);
@@ -150,7 +158,7 @@ describe("the guide action", () => {
     expect(engine.desk.hasGuideReview(task.id)).toBe(true);
 
     let asked = 0;
-    setBrain(async (): Promise<BrainResult> => {
+    useBrain(async (): Promise<BrainResult> => {
       asked++;
       return {
         text: "",
@@ -160,7 +168,7 @@ describe("the guide action", () => {
         isError: false,
       };
     });
-    const again = await engine.desk.guideReview(task.id);
+    const again = await engine.desk.run(engine.desk.guideReview(task.id));
     if ("error" in again) {
       throw new Error(again.error);
     }
@@ -204,7 +212,7 @@ describe("the guide action", () => {
     const notes = '{"decision":"annotated","feedback":"b of 0"}\n';
     writeFileSync(feedback, notes);
 
-    const again = await engine.desk.guideReview(task.id);
+    const again = await engine.desk.run(engine.desk.guideReview(task.id));
     if ("error" in again) {
       throw new Error(again.error);
     }
@@ -256,7 +264,7 @@ describe("the guide action", () => {
 
     // div is taken out again: math.ts is no longer in the change.
     sh(dir, "git", "checkout", "main", "--", "math.ts");
-    const later = await engine.desk.guideReview(task.id);
+    const later = await engine.desk.run(engine.desk.guideReview(task.id));
     if ("error" in later) {
       throw new Error(later.error);
     }
@@ -270,6 +278,8 @@ describe("the guide action", () => {
     const { engine, task } = codingTask(dir);
     const config = engine.desk.config();
     const run = startAction(
+      store,
+      testSeams(),
       config,
       task,
       actionNamed(config, "guide")!,
@@ -366,7 +376,7 @@ describe("the guide action", () => {
       expect(prompts[0]).toContain("base parent");
       expect(readFindings(paths.work(task.id))!.base).toBe("parent");
       // Opened again later, it refits against the same base.
-      const again = await engine.desk.guideReview(task.id);
+      const again = await engine.desk.run(engine.desk.guideReview(task.id));
       if ("error" in again) {
         throw new Error(again.error);
       }
@@ -446,7 +456,7 @@ describe("the guide action", () => {
 
   test("a worktree that is gone is refused before the run spends anything", () => {
     let asked = 0;
-    setBrain(async (): Promise<BrainResult> => {
+    useBrain(async (): Promise<BrainResult> => {
       asked++;
       return {
         text: "",
@@ -497,7 +507,7 @@ describe("the guide action", () => {
         `${turn.status} | ${turn.progress} | ${actionRailWord(turn, NOW)!.text}`,
       );
     };
-    setBrain(async (call): Promise<BrainResult> => {
+    useBrain(async (call): Promise<BrainResult> => {
       look();
       await Bun.sleep(1);
       const job = /job: (.*)$/m.exec(call.prompt)![1]!;
@@ -556,7 +566,7 @@ describe("the guide action", () => {
   test("a failed guide keeps the stage it stopped at, and the rail says it failed", async () => {
     const dir = bigRepo(2);
     const { engine, task } = codingTask(dir);
-    setBrain(async (call): Promise<BrainResult> => {
+    useBrain(async (call): Promise<BrainResult> => {
       const job = /job: (.*)$/m.exec(call.prompt)![1]!;
       return {
         text: job.startsWith("notes")
@@ -597,7 +607,7 @@ describe("the guide action", () => {
     const dir = repo();
     const { engine, task } = codingTask(dir);
     const models: (string | undefined)[] = [];
-    setBrain(async (call): Promise<BrainResult> => {
+    useBrain(async (call): Promise<BrainResult> => {
       models.push(call.model);
       return {
         text: JSON.stringify(ANSWER),
@@ -613,6 +623,8 @@ describe("the guide action", () => {
       brain: { ...base.brain, agentModel: "haiku" },
     };
     const first = startAction(
+      store,
+      testSeams(),
       agentHaiku,
       task,
       actionNamed(agentHaiku, "guide")!,
@@ -624,6 +636,8 @@ describe("the guide action", () => {
     expect((await first.done).ok).toBe(true);
     const deployment = { ...base, actions: { guide: { model: "opus" } } };
     const second = startAction(
+      store,
+      testSeams(),
       deployment,
       task,
       actionNamed(deployment, "guide")!,
@@ -640,7 +654,7 @@ describe("the guide action", () => {
     const dir = repo();
     const { engine, task } = codingTask(dir);
     const jobs: string[] = [];
-    setBrain(async (call): Promise<BrainResult> => {
+    useBrain(async (call): Promise<BrainResult> => {
       const job = /job: (.*)$/m.exec(call.prompt)![1]!;
       jobs.push(job);
       const text = job.startsWith("notes")
@@ -660,6 +674,8 @@ describe("the guide action", () => {
     };
     expect(actionNamed(config, "guide")!.batchChars).toBe(10);
     const run = startAction(
+      store,
+      testSeams(),
       config,
       task,
       actionNamed(config, "guide")!,
@@ -680,7 +696,7 @@ describe("the guide action", () => {
     const dir = bigRepo(2);
     const { engine, task } = codingTask(dir);
     const stages: (string | null)[] = [];
-    setBrain(async (call): Promise<BrainResult> => {
+    useBrain(async (call): Promise<BrainResult> => {
       stages.push(store.latestActionTurns().get(task.id)!.progress);
       const job = /job: (.*)$/m.exec(call.prompt)![1]!;
       const text = job.startsWith("notes")
@@ -696,6 +712,8 @@ describe("the guide action", () => {
     });
     const config = engine.desk.config();
     const run = startAction(
+      store,
+      testSeams(),
       config,
       task,
       actionNamed(config, "guide")!,

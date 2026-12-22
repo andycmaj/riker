@@ -13,13 +13,15 @@ import { patchFor } from "@riker/code-review-plannotator/guide";
 import { sh } from "@riker/code-review-plannotator/test/support/repo";
 import { Engine } from "../src/engine";
 import type { MadeWorktree, Worktree } from "../src/mux";
-import { setMux } from "../src/mux";
-import type { PrHead, ReviewSource } from "../src/plugins";
+import { type PrHead, type ReviewSource, pluginOf } from "../src/plugins";
 import { EdgeKind } from "../src/edges";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import { Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
+import { testSeams, useMux } from "./support/seams";
+
+let store: Store;
 
 const pr = {
   repo: "acme/api",
@@ -92,10 +94,10 @@ let mux: GitWorktrees;
 
 beforeEach(() => {
   w = world();
-  freshHome({ autostart: false, repos: { "acme/api": w.mine } });
+  store = freshHome({ autostart: false, repos: { "acme/api": w.mine } });
   mux = new GitWorktrees();
   mux.checkouts.set(w.mine, { kind: "checkout", repos: ["acme/api"] });
-  setMux(mux);
+  useMux(mux);
 });
 
 // What GitHub says the PR's head is: the hub's ref.
@@ -110,8 +112,10 @@ function asked(head: ReviewSource["head"] | undefined, reviewed = true) {
     ...(head ? { head } : {}),
   };
   const engine = new Engine({
+    store,
+    seams: testSeams(),
     config: testConfig(),
-    plugins: [{ name: "gh", reviews: source }],
+    plugins: [pluginOf("gh", { reviews: source })],
   });
   const t = engine.desk.newTask("Review acme/api#40", Kind.coding);
   store.updateTask(t.id, { repo: "acme/api", branch: "pr:40", url: pr.url });
@@ -140,7 +144,9 @@ describe("starting the agent on a PR asked of the owner", () => {
     const mainTip = git(w.author, "rev-parse", "HEAD");
 
     const { engine, task } = asked(hubHead);
-    const started = await engine.desk.startAgent(task.id, { branch: "pr:40" });
+    const started = await engine.desk.run(
+      engine.desk.startAgent(task.id, { branch: "pr:40" }),
+    );
 
     // As wt made it, the worktree had nothing to review: the bug.
     expect(mux.made).toEqual([{ path: worktree(), empty: true }]);
@@ -163,7 +169,9 @@ describe("starting the agent on a PR asked of the owner", () => {
   test("the fetch failing: it starts anyway, on the worktree as it is, and says the diff may be out of date", async () => {
     sh(w.mine, "git", "remote", "set-url", "origin", join(w.root, "gone.git"));
     const { engine, task } = asked(hubHead);
-    const started = await engine.desk.startAgent(task.id, { branch: "pr:40" });
+    const started = await engine.desk.run(
+      engine.desk.startAgent(task.id, { branch: "pr:40" }),
+    );
 
     expect(started.type).toBe("started");
     expect(git(worktree(), "rev-parse", "HEAD")).toBe(w.base);
@@ -183,7 +191,9 @@ describe("starting the agent on a PR asked of the owner", () => {
     const { engine, task } = asked(async () => {
       throw new Error("rate limited until 14:05");
     });
-    const started = await engine.desk.startAgent(task.id, { branch: "pr:40" });
+    const started = await engine.desk.run(
+      engine.desk.startAgent(task.id, { branch: "pr:40" }),
+    );
     expect(started.type).toBe("started");
     expect(started.type === "started" && started.warning).toContain(
       "PR head not read (rate limited until 14:05): the code reviewed may be out of date",
@@ -206,7 +216,7 @@ describe("starting the agent on a PR asked of the owner", () => {
     mux.checkouts.set(worktree(), { kind: "worktree", main: w.mine });
     store.updateTask(task.id, { branch: "feature", worktree: worktree() });
 
-    const started = await engine.desk.startAgent(task.id);
+    const started = await engine.desk.run(engine.desk.startAgent(task.id));
     expect(started.type).toBe("started");
     expect(git(worktree(), "rev-parse", "HEAD")).toBe(w.base);
     expect(git(worktree(), "status", "--porcelain")).toBe("M math.ts");
@@ -219,7 +229,9 @@ describe("starting the agent on a PR asked of the owner", () => {
     git(w.author, "push", "-q", "-f", "origin", `${w.base}:refs/pull/40/head`);
     git(w.author, "push", "-q", "-f", "origin", `${w.base}:feature`);
     const { engine, task } = asked(hubHead);
-    const started = await engine.desk.startAgent(task.id, { branch: "pr:40" });
+    const started = await engine.desk.run(
+      engine.desk.startAgent(task.id, { branch: "pr:40" }),
+    );
     expect(started.type === "started" && started.warning).toBe(
       "nothing to review: the worktree shows no change against main after fetching",
     );
@@ -234,14 +246,16 @@ describe("starting the agent on a PR asked of the owner", () => {
       [undefined, true],
     ] as const) {
       const { engine, task } = asked(head, reviewed);
-      const started = await engine.desk.startAgent(task.id, {
-        branch: "pr:40",
-      });
+      const started = await engine.desk.run(
+        engine.desk.startAgent(task.id, {
+          branch: "pr:40",
+        }),
+      );
       expect(started).toMatchObject({ type: "started" });
       expect(started).not.toHaveProperty("warning");
       expect(git(worktree(), "rev-parse", "HEAD")).toBe(w.base);
       expect(triggers(task.id).some((b) => b.startsWith("Before"))).toBe(false);
-      await engine.desk.close(task.id);
+      await engine.desk.run(engine.desk.close(task.id));
       git(w.mine, "worktree", "remove", "--force", worktree());
       git(w.mine, "branch", "-q", "-D", "feature");
     }

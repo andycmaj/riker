@@ -24,7 +24,6 @@ import {
   repeated,
   toLines,
 } from "@riker/core/digests";
-import { embedder } from "@riker/core/embed";
 import {
   entryText,
   liveVectors,
@@ -41,8 +40,9 @@ import {
   type HookEnv,
   type HookPayload,
 } from "@riker/core/hooks";
-import { loadConfig } from "@riker/core/config";
+import { fixedConfig, loadConfig } from "@riker/core/config";
 import { Drafts } from "@riker/core/outbound";
+import { pluginsNow } from "@riker/core/plugins";
 import { rikerPlugins } from "@riker/tui/plugins";
 import { errorMessage, logger } from "@riker/core/log";
 import { GithubClient, whyNotGettable } from "@riker/github/client";
@@ -70,13 +70,14 @@ import {
   markNotesSeen,
   unreadNotes,
 } from "@riker/core/task-notes";
-import { mux, setMux, socketFromEnv, TmuxMux } from "@riker/core/mux";
+import { socketFromEnv, timedMux, TmuxMux } from "@riker/core/mux";
+import { liveSeams, type Seams } from "@riker/core/seams";
 import { runInPane } from "@riker/core/pane";
 import { perfReport, perfText } from "@riker/core/perf";
 import * as projects from "@riker/core/projects";
 import { repoReport, reportText } from "@riker/core/repos";
 import { reportLines, spendReport } from "@riker/core/spend";
-import * as store from "@riker/core/store";
+import { parseTaskRef, taskRef, type Store } from "@riker/core/store";
 import { toolsCommand } from "@riker/core/self";
 import {
   DigestOutcome,
@@ -105,10 +106,22 @@ const CLOSES = ["issue", "merge", "approve"] as const;
 const HOOK_EVENT =
   "the Claude Code hook that fired: prompt, tool, made, notification, stop, start or end (its JSON payload comes on stdin)";
 
-// Inside a pane, talk to the tmux server the pane lives on; without $TMUX,
-// the one config names.
-function usePaneServer(): void {
-  setMux(new TmuxMux(socketFromEnv() ?? loadConfig().tmuxSocket));
+// The process's one store over riker.db, which the entry opens once the home
+// checks pass (riker-tools.ts); help never reads it.
+let store: Store;
+export function useStore(opened: Store): void {
+  store = opened;
+}
+
+// The real seams, made on first use: most commands never touch tmux.
+// Inside a pane, tmux is the server the pane lives on; without $TMUX, the
+// one config names.
+let made: Seams | null = null;
+function seams(): Seams {
+  made ??= liveSeams({
+    mux: timedMux(new TmuxMux(socketFromEnv() ?? loadConfig().tmuxSocket)),
+  });
+  return made;
 }
 
 // A riker-launched agent has its ids in env; a claude you started by hand in
@@ -117,12 +130,11 @@ async function env(): Promise<HookEnv> {
   const taskId = Number(envVar("TASK_ID"));
   const sessionId = envVar("SESSION_ID") ?? "";
   if (taskId && sessionId) {
-    return { taskId, sessionId: paneSession(taskId, sessionId) };
+    return { taskId, sessionId: paneSession(store, taskId, sessionId) };
   }
   const pane = process.env.TMUX_PANE;
   if (pane) {
-    usePaneServer();
-    const found = await paneEnv(pane);
+    const found = await paneEnv(store, seams(), pane);
     if (found) {
       return found;
     }
@@ -140,9 +152,8 @@ async function endedElsewhere(sessionId: string): Promise<boolean> {
   if (!pane) {
     return false;
   }
-  usePaneServer();
   try {
-    return await projects.endedElsewhere(sessionId, pane);
+    return await projects.endedElsewhere(store, seams(), sessionId, pane);
   } catch {
     return false;
   }
@@ -163,7 +174,7 @@ function author(): string {
     return asked;
   }
   const id = Number(envVar("TASK_ID"));
-  return id ? `agent ${store.taskRef(id)}` : "you";
+  return id ? `agent ${taskRef(id)}` : "you";
 }
 
 const hook = tool({
@@ -180,7 +191,7 @@ const hook = tool({
     if (!taskId || !launchId) {
       return;
     }
-    const sessionId = paneSession(taskId, launchId, payload.session_id);
+    const sessionId = paneSession(store, taskId, launchId, payload.session_id);
     logger("hook").trace(String(args.event), {
       task: taskId,
       session: sessionId,
@@ -192,7 +203,7 @@ const hook = tool({
       });
       return;
     }
-    handleHook(String(args.event), payload, { taskId, sessionId });
+    handleHook(store, String(args.event), payload, { taskId, sessionId });
   },
 });
 
@@ -211,9 +222,8 @@ const adopt = tool({
     if (!pane || envVar("TASK_ID")) {
       return;
     }
-    usePaneServer();
     try {
-      await adoptHook(String(args.event), payload, pane);
+      await adoptHook(store, seams(), String(args.event), payload, pane);
     } catch (err) {
       // A hook must never break the session it rides on.
       logger("hook").warn("adopt failed", { event: String(args.event), err });
@@ -288,13 +298,25 @@ const done = tool({
     // Worked out before done's write, which cannot wait on the model.
     const filed = task
       ? await filedThisSession(
+          store,
+          seams(),
           task,
           store.getSession(hookEnv.sessionId),
           toLines(many("learned")).map(redact),
         ).catch(() => ({}))
       : {};
+    // A reply's draft is built by its plugin, whose layer needs core's
+    // services; nothing in it runs past this call.
+    const config = loadConfig();
+    const plugins = pluginsNow(rikerPlugins(), {
+      config: fixedConfig(config),
+      store,
+      seams: seams(),
+      log: logger,
+    });
     console.log(
       handleDone(
+        store,
         hookEnv,
         {
           summary: args.summary,
@@ -312,10 +334,11 @@ const done = tool({
             filed,
           },
         },
-        Drafts.of(rikerPlugins()),
-        loadConfig(),
+        Drafts.of(plugins.parts),
+        config,
       ),
     );
+    plugins.close();
   },
 });
 
@@ -335,7 +358,7 @@ const pr = tool({
   },
   async run({ args }) {
     const { taskId } = await env();
-    const linked = linkPr(taskId, String(args.url));
+    const linked = linkPr(store, taskId, String(args.url));
     if (!linked) {
       console.error(`not a GitHub pull request URL: ${args.url}`);
       process.exit(2);
@@ -343,11 +366,11 @@ const pr = tool({
     if ("heldBy" in linked) {
       const holder = linked.heldBy;
       console.error(
-        `${args.url} is held by ${store.taskRef(holder.id)} (${holder.title}); a PR belongs to one open task. Ask the owner to move it, or close ${store.taskRef(holder.id)} first.`,
+        `${args.url} is held by ${taskRef(holder.id)} (${holder.title}); a PR belongs to one open task. Ask the owner to move it, or close ${taskRef(holder.id)} first.`,
       );
       process.exit(3);
     }
-    console.log(`linked ${linked.key} to ${store.taskRef(taskId)}`);
+    console.log(`linked ${linked.key} to ${taskRef(taskId)}`);
   },
 });
 
@@ -383,10 +406,10 @@ const proof = tool({
     const title = args.title?.trim() || `proof: ${basename(path)}`;
     const move = store.enqueueMove(
       "link",
-      { task: store.taskRef(taskId), url: path, title },
+      { task: taskRef(taskId), url: path, title },
       author(),
     );
-    const row = await waitForMove(move.id);
+    const row = await waitForMove(store, move.id);
     if (row.status !== MoveStatus.done) {
       console.error(row.result);
       process.exit(1);
@@ -397,10 +420,10 @@ const proof = tool({
 
 // Notes other agents left on this task since its agent last looked.
 function printNotesLeft(taskId: number): void {
-  const notes = unreadNotes(taskId);
+  const notes = unreadNotes(store, taskId);
   if (notes.length) {
     console.log(`\n${formatNotes(notes)}`);
-    markNotesSeen(taskId, notes);
+    markNotesSeen(store, taskId, notes);
   }
 }
 
@@ -413,8 +436,8 @@ const feedback = tool({
   example: "riker-tools feedback",
   async run() {
     const { taskId } = await env();
-    const messages = unreadFeedback(taskId);
-    const reviews = unreadReviews(taskId);
+    const messages = unreadFeedback(store, taskId);
+    const reviews = unreadReviews(store, taskId);
     console.log(
       reviews.length > 0 && messages.length === 0
         ? formatReviews(reviews)
@@ -425,8 +448,8 @@ const feedback = tool({
             .filter(Boolean)
             .join("\n\n"),
     );
-    markFeedbackRead(taskId, messages);
-    markReviewsRead(taskId, reviews);
+    markFeedbackRead(store, taskId, messages);
+    markReviewsRead(store, taskId, reviews);
     printNotesLeft(taskId);
   },
 });
@@ -569,6 +592,8 @@ const knowledgeAdd = tool({
       process.exit(2);
     }
     const close = await similarKnowledge(
+      store,
+      seams(),
       entryText({ topic: args.topic, title: args.title, body }),
       { exclude: replaces === null ? [] : [replaces] },
     ).catch(() => []);
@@ -616,9 +641,14 @@ const knowledgeSearch = tool({
     },
   },
   async run({ args }) {
-    const { hits, semantic } = await searchKnowledge(String(args.query), {
-      maxNew: SEARCH_NEW_VECTORS,
-    });
+    const { hits, semantic } = await searchKnowledge(
+      store,
+      seams(),
+      String(args.query),
+      {
+        maxNew: SEARCH_NEW_VECTORS,
+      },
+    );
     for (const h of hits) {
       console.log(
         `${knowledgeLine(h.entry, h.similarity)}\n  ${h.entry.body.replace(/\n/g, "\n  ")}`,
@@ -655,7 +685,7 @@ const knowledgeRelated = tool({
       console.error(`no Knowledge #${args.id}`);
       process.exit(2);
     }
-    const related = await relatedKnowledge(id);
+    const related = await relatedKnowledge(store, seams(), id);
     console.log(knowledgeLine(entry));
     for (const m of related) {
       console.log(`  ${knowledgeLine(m.entry, m.similarity)}`);
@@ -674,13 +704,13 @@ const knowledgeIndex = tool({
   },
   example: "riker-tools knowledge index",
   async run() {
-    const e = await embedder({ fetch: true });
+    const e = await seams().embedder({ fetch: true });
     if (!e) {
       console.log("no embedder");
       return;
     }
     const at = performance.now();
-    const vectors = await liveVectors(e);
+    const vectors = await liveVectors(store, e);
     console.log(
       `${vectors.size} entries indexed with ${e.name} in ${((performance.now() - at) / 1000).toFixed(1)}s`,
     );
@@ -723,13 +753,13 @@ const tasks = tool({
     project: { type: "string", description: "only this project's tasks" },
   },
   run({ args }) {
-    const found = findTasks({
+    const found = findTasks(store, {
       all: args.all,
       project: args.project,
       query: args.query ? String(args.query) : undefined,
     });
     for (const t of found) {
-      console.log(taskLine(t));
+      console.log(taskLine(store, t));
     }
     if (found.length === 0) {
       console.log("no tasks match");
@@ -748,13 +778,13 @@ const task = tool({
     },
   },
   run({ args }) {
-    const id = store.parseTaskRef(String(args.ref));
+    const id = parseTaskRef(String(args.ref));
     const row = id ? store.getTask(id) : null;
     if (!row) {
       console.error(`no task ${args.ref}`);
       process.exit(1);
     }
-    console.log(taskDetail(row, 12, loadConfig()));
+    console.log(taskDetail(store, row, 12, loadConfig()));
   },
 });
 
@@ -773,16 +803,14 @@ const subjects = tool({
     },
   },
   async run({ args }) {
-    const id = args.ref
-      ? store.parseTaskRef(String(args.ref))
-      : (await env()).taskId;
+    const id = args.ref ? parseTaskRef(String(args.ref)) : (await env()).taskId;
     const row = id ? store.getTask(id) : null;
     if (!row) {
       console.error(`no task ${args.ref}`);
       process.exit(1);
     }
-    console.log(taskLine(row));
-    console.log(subjectsBlock(row.id) || "no Subjects");
+    console.log(taskLine(store, row));
+    console.log(subjectsBlock(store, row.id) || "no Subjects");
   },
 });
 
@@ -793,7 +821,7 @@ const peopleList = tool({
   },
   example: "riker-tools people",
   run() {
-    console.log(peopleText());
+    console.log(peopleText(store));
   },
 });
 
@@ -812,7 +840,7 @@ const person = tool({
     },
   },
   run({ args }) {
-    console.log(personText(String(args.who)));
+    console.log(personText(store, String(args.who)));
   },
 });
 
@@ -830,7 +858,7 @@ const related = tool({
     },
   },
   run({ args }) {
-    console.log(relatedText(String(args.target)));
+    console.log(relatedText(store, String(args.target)));
   },
 });
 
@@ -843,7 +871,7 @@ const projectsList = tool({
       .listProjects()
       .filter((p) => args.all || p.status === "active");
     for (const p of rows) {
-      console.log(projectLine(p));
+      console.log(projectLine(store, p));
     }
     if (rows.length === 0) {
       console.log("no projects");
@@ -860,7 +888,11 @@ const reposList = tool({
   example: "riker-tools repos --scan",
   args: { scan: { type: "boolean", description: "look on disk again now" } },
   async run({ args }) {
-    console.log(reportText(await repoReport(loadConfig(), Boolean(args.scan))));
+    console.log(
+      reportText(
+        await repoReport(store, seams(), loadConfig(), Boolean(args.scan)),
+      ),
+    );
   },
 });
 
@@ -878,11 +910,10 @@ const statusline = tool({
     let taskId = Number(envVar("TASK_ID"));
     const pane = process.env.TMUX_PANE;
     if (!taskId && pane) {
-      usePaneServer();
       taskId =
         (
-          await mux()
-            .paneInfo(pane)
+          await seams()
+            .mux.paneInfo(pane)
             .catch(() => null)
         )?.taskId ?? 0;
     }
@@ -908,12 +939,12 @@ const projectShow = tool({
     },
   },
   run({ args }) {
-    const row = findProject(String(args.name));
+    const row = findProject(store, String(args.name));
     if (!row) {
       console.error(`no project ${args.name}`);
       process.exit(1);
     }
-    console.log(projectDetail(row, loadConfig()));
+    console.log(projectDetail(store, row, loadConfig()));
   },
 });
 
@@ -954,8 +985,7 @@ const pane = tool({
       );
       process.exit(2);
     }
-    usePaneServer();
-    const result = await runInPane({
+    const result = await runInPane(seams(), {
       paneId,
       cwd: args.cwd ?? process.cwd(),
       argv,
@@ -1028,7 +1058,7 @@ function moveCommand(verb: string) {
         process.exit(1);
       }
       const move = store.enqueueMove(verb, files.values, author());
-      const row = await waitForMove(move.id);
+      const row = await waitForMove(store, move.id);
       if (row.status === MoveStatus.done) {
         dropDrafts(files);
         console.log(row.result);
@@ -1102,7 +1132,9 @@ const spend = tool({
   },
   example: "riker-tools spend",
   run() {
-    console.log(reportLines(spendReport(loadConfig())).join("\n"));
+    console.log(
+      reportLines(store, spendReport(store, loadConfig())).join("\n"),
+    );
   },
 });
 
@@ -1137,7 +1169,7 @@ const ghGet = tool({
       process.exit(2);
     }
     try {
-      const body = await new GithubClient().get(
+      const body = await new GithubClient({ store }).get(
         path,
         args.jq ? String(args.jq) : undefined,
       );

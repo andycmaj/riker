@@ -5,35 +5,41 @@
 //   RIKER_REAL_CLAUDE=1 bun test packages/core/test/manager-real.test.ts
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { claudeBrain, setBrain } from "../src/brain";
+import { claudeBrain } from "../src/brain";
 import { DEFAULT_CONFIG } from "../src/config";
-import { db, openDb, useDb } from "../src/db";
+import { openDb } from "../src/db";
 import { Engine } from "../src/engine";
-import { setMux } from "../src/mux";
 import { paths } from "../src/paths";
-import * as store from "../src/store";
+import { makeStore, type Store, taskRef } from "../src/store";
 import { AgentState, Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
+import { testSeams, useBrain, useMux } from "./support/seams";
+
+let store: Store;
 
 describe.skipIf(!process.env.RIKER_REAL_CLAUDE)(
   "a project's manager through real claude",
   () => {
     afterAll(() =>
-      setBrain(async () => {
+      useBrain(async () => {
         throw new Error("no brain after the real-claude test");
       }),
     );
 
     test("plans two tasks in order in its project, writes the standing, and leaves another project alone", async () => {
-      freshHome({
+      store = freshHome({
         brain: { ...DEFAULT_CONFIG.brain, assistantModel: "haiku" },
       });
       // riker-tools runs in its own process: it must see this database.
-      useDb(openDb(paths.db()));
-      setMux(new FakeMux());
-      setBrain(claudeBrain);
-      const engine = new Engine({ config: testConfig() });
+      store = makeStore(openDb(paths.db()));
+      useMux(new FakeMux());
+      useBrain(claudeBrain);
+      const engine = new Engine({
+        store,
+        seams: testSeams(),
+        config: testConfig(),
+      });
       const billing = store.createProject({
         name: "Billing",
         tmuxSession: "billing",
@@ -47,13 +53,15 @@ describe.skipIf(!process.env.RIKER_REAL_CLAUDE)(
       });
       const drain = setInterval(() => void engine.drainMoves(), 100);
       try {
-        await engine.desk.sayToProject(
-          billing.id,
-          [
-            "Plan this as two general tasks in order: 'Write the invoice migration', then 'Backfill old invoices', the second blocked by the first.",
-            "Then write the project's standing in one line.",
-            `Also retitle ${store.taskRef(theirs.id)} to 'Faster index'.`,
-          ].join(" "),
+        await engine.desk.run(
+          engine.desk.sayToProject(
+            billing.id,
+            [
+              "Plan this as two general tasks in order: 'Write the invoice migration', then 'Backfill old invoices', the second blocked by the first.",
+              "Then write the project's standing in one line.",
+              `Also retitle ${taskRef(theirs.id)} to 'Faster index'.`,
+            ].join(" "),
+          ),
         );
         const manager = store.managerOf(billing.id)!;
         const start = performance.now();
@@ -88,7 +96,7 @@ describe.skipIf(!process.env.RIKER_REAL_CLAUDE)(
       expect(store.getTask(theirs.id)!.title).toBe("Index rebuild");
       console.log(
         "moves:",
-        db()
+        store.db
           .query("SELECT verb, asked_by, status, result FROM moves ORDER BY id")
           .all(),
       );

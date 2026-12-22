@@ -18,9 +18,10 @@ import {
   turnEnded,
 } from "./lifecycle";
 import { logger } from "./log";
-import { mux, type PaneInfo } from "./mux";
+import type { PaneInfo } from "./mux";
 import { takeWindow } from "./projects";
-import * as store from "./store";
+import type { Seams } from "./seams";
+import type { Store } from "./store";
 import {
   Channel,
   Kind,
@@ -30,6 +31,7 @@ import {
   type ProjectRow,
   type TaskRow,
 } from "./types";
+import * as proc from "./proc";
 
 const log = logger("strays");
 
@@ -107,12 +109,9 @@ function pidAlive(pid: number): boolean {
 }
 
 function parentMap(): Map<number, number> {
-  const r = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid="], {
-    stdout: "pipe",
-    stderr: "ignore",
-  });
+  const r = proc.runSync(["ps", "-A", "-o", "pid=,ppid="]);
   const parents = new Map<number, number>();
-  for (const line of r.stdout.toString().split("\n")) {
+  for (const line of r.stdout.split("\n")) {
     const [pid, ppid] = line.trim().split(/\s+/).map(Number);
     if (pid && ppid) {
       parents.set(pid, ppid);
@@ -153,12 +152,8 @@ export function realSource(): StraySource {
   };
 }
 
-let current: (() => StraySource) | undefined;
-
-// Tests swap in their own claudes, like setMux and setBrain.
-export function setStraySource(source: StraySource | null): void {
-  current = source ? () => source : undefined;
-}
+// Makes the source for one look: the real one reads ps afresh each time.
+export type StrayFinder = () => StraySource;
 
 export interface Stray {
   claude: ClaudeProcess;
@@ -185,9 +180,11 @@ export function strayRef(s: Stray): string {
 // Running claudes that are nobody's task: not Riker's own, not in a window a
 // task already holds, and not the claude in the window Riker runs in.
 export async function findStrays(
-  source: StraySource = (current ?? realSource)(),
+  store: Store,
+  seams: Pick<Seams, "strays" | "mux">,
 ): Promise<Stray[]> {
-  const host = await mux().hostWindow();
+  const source = seams.strays();
+  const host = await seams.mux.hostWindow();
   const strays: Stray[] = [];
   const windows = new Set<string>();
   for (const claude of source.claudes()) {
@@ -197,7 +194,7 @@ export async function findStrays(
     if (store.getSession(claude.sessionId)) {
       continue;
     }
-    let pane = claude.pane ? await mux().paneInfo(claude.pane) : null;
+    let pane = claude.pane ? await seams.mux.paneInfo(claude.pane) : null;
     if (pane && !source.under(claude.pid, pane.panePid)) {
       pane = null;
     }
@@ -243,6 +240,8 @@ export function matchStray(strays: Stray[], ref: string): Stray {
 }
 
 export async function adoptStray(
+  store: Store,
+  seams: Pick<Seams, "mux">,
   config: RikerConfig,
   stray: Stray,
   project: ProjectRow,
@@ -276,13 +275,13 @@ export async function adoptStray(
   const ref = { taskId: task.id, sessionId: claude.sessionId };
   if (pane) {
     try {
-      await takeWindow(config, task.id, pane.windowId);
+      await takeWindow(store, seams, config, task.id, pane.windowId);
     } catch (err) {
       // No window, no task: it would sit there with nothing behind it.
       store.updateTask(task.id, { status: TaskStatus.dropped });
       throw err;
     }
-    sessionStarted({
+    sessionStarted(store, {
       id: claude.sessionId,
       taskId: task.id,
       kind: SessionKind.tmux,
@@ -291,17 +290,17 @@ export async function adoptStray(
       tmuxWindow: pane.windowId,
     });
     if (claude.status === "idle") {
-      turnEnded(ref, null);
+      turnEnded(store, ref, null);
     }
   } else {
-    sessionStarted({
+    sessionStarted(store, {
       id: claude.sessionId,
       taskId: task.id,
       kind: SessionKind.tmux,
       cwd: claude.cwd,
       startedBy: "owner",
     });
-    sessionEnded(ref, EndReason.adopted);
+    sessionEnded(store, ref, EndReason.adopted);
   }
   log.info("adopted stray", {
     task: task.id,

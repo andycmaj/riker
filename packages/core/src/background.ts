@@ -10,8 +10,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { claudeDir } from "./capabilities";
-import * as store from "./store";
+import type { Store } from "./store";
 import { AgentState, SessionKind } from "./types";
+import * as proc from "./proc";
 
 // A shell claude started: its command line sources a shell snapshot.
 const SHELL = /\/\.claude\/shell-snapshots\/snapshot-/;
@@ -64,12 +65,9 @@ export function claudePids(
 }
 
 function processTable(): Proc[] {
-  const r = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid=,args="], {
-    stdout: "pipe",
-    stderr: "ignore",
-  });
+  const r = proc.runSync(["ps", "-A", "-o", "pid=,ppid=,args="]);
   const out: Proc[] = [];
-  for (const line of r.stdout.toString().split("\n")) {
+  for (const line of r.stdout.split("\n")) {
     const m = line.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/);
     if (m) {
       out.push({ pid: Number(m[1]), ppid: Number(m[2]), args: m[3] });
@@ -95,6 +93,7 @@ export function shellCounts(procs: Proc[]): Map<number, number> {
 // sessionIds to check only those (the stop hook checks its own). Returns
 // the tasks it changed.
 export function checkBackground(
+  store: Store,
   source: BackgroundSource = realBackgroundSource(),
   sessionIds?: string[],
 ): number[] {

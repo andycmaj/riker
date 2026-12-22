@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { Engine } from "../src/engine";
-import { setMux } from "../src/mux";
 import { applyProjectDoc, renderProjectDoc } from "../src/project-doc";
 import {
   candidates,
@@ -11,23 +10,26 @@ import {
   repoReport,
   reportText,
 } from "../src/repos";
-import * as store from "../src/store";
+import { type Store, taskRef, projectRepos } from "../src/store";
 import { Kind, TaskStatus } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
+import { testSeams, useMux } from "./support/seams";
+
+let store: Store;
 
 let engine: Engine;
 let fake: FakeMux;
 
 beforeEach(() => {
-  freshHome({
+  store = freshHome({
     repos: { "acme/api": "/src/api" },
   });
   fakeBrain(() => null);
   fake = new FakeMux();
-  setMux(fake);
+  useMux(fake);
   fake.checkouts.set("/src/api", { kind: "checkout", repos: ["acme/api"] });
-  engine = new Engine({ config: testConfig() });
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
 });
 
 function codingTask(repo: string) {
@@ -41,21 +43,25 @@ function codingTask(repo: string) {
 
 describe("checking a mapped path", () => {
   test("each way a path can be wrong is told apart", () => {
-    expect(checkMapped(config(), "acme/api")).toBeNull();
-    expect(checkMapped(config(), "acme/web")).toEqual({ kind: "unmapped" });
+    expect(checkMapped(store, testSeams(), config(), "acme/api")).toBeNull();
+    expect(checkMapped(store, testSeams(), config(), "acme/web")).toEqual({
+      kind: "unmapped",
+    });
     fake.checkouts.set("/src/api", { kind: "worktree", main: "/src/main-api" });
-    expect(checkMapped(config(), "acme/api")).toEqual({
+    expect(checkMapped(store, testSeams(), config(), "acme/api")).toEqual({
       kind: "worktree",
       path: "/src/api",
       main: "/src/main-api",
     });
     fake.checkouts.set("/src/api", { kind: "not-git" });
-    expect(checkMapped(config(), "acme/api")?.kind).toBe("not-git");
+    expect(checkMapped(store, testSeams(), config(), "acme/api")?.kind).toBe(
+      "not-git",
+    );
     fake.checkouts.set("/src/api", {
       kind: "checkout",
       repos: ["acme/api-v2"],
     });
-    expect(checkMapped(config(), "acme/api")).toEqual({
+    expect(checkMapped(store, testSeams(), config(), "acme/api")).toEqual({
       kind: "mismatch",
       path: "/src/api",
       remotes: ["acme/api-v2"],
@@ -67,21 +73,21 @@ describe("checking a mapped path", () => {
       kind: "checkout",
       repos: ["me/api", "Acme/API"],
     });
-    expect(checkMapped(config(), "acme/api")).toBeNull();
+    expect(checkMapped(store, testSeams(), config(), "acme/api")).toBeNull();
     fake.checkouts.set("/src/api", { kind: "checkout", repos: [] });
-    expect(checkMapped(config(), "acme/api")).toBeNull();
+    expect(checkMapped(store, testSeams(), config(), "acme/api")).toBeNull();
   });
 
   test("a path that is not a checkout is never saved", () => {
     fake.gone.add("/nowhere");
-    expect(() => mapRepo(testConfig(), "acme/web", "/nowhere")).toThrow(
-      "/nowhere is gone",
-    );
+    expect(() =>
+      mapRepo(store, testSeams(), testConfig(), "acme/web", "/nowhere"),
+    ).toThrow("/nowhere is gone");
     expect(config().repos["acme/web"]).toBeUndefined();
     fake.checkouts.set("/src/web.fix", { kind: "worktree", main: "/src/web" });
-    expect(() => mapRepo(testConfig(), "acme/web", "/src/web.fix")).toThrow(
-      "worktree of /src/web",
-    );
+    expect(() =>
+      mapRepo(store, testSeams(), testConfig(), "acme/web", "/src/web.fix"),
+    ).toThrow("worktree of /src/web");
   });
 });
 
@@ -94,12 +100,12 @@ describe("found on disk", () => {
     fake.checkouts.set("/w/web-2", { kind: "checkout", repos: ["acme/web"] });
     fake.checkouts.set("/w/other/web", { kind: "checkout", repos: [] });
     fake.checkouts.set("/w/unrelated", { kind: "checkout", repos: ["acme/x"] });
-    expect(await candidates(config(), "acme/web")).toEqual([
+    expect(await candidates(testSeams(), config(), "acme/web")).toEqual([
       { path: "/w/acme/web", guess: false },
       { path: "/w/web-2", guess: false },
       { path: "/w/other/web", guess: true },
     ]);
-    expect(await candidates(config(), "acme/api")).toEqual([]);
+    expect(await candidates(testSeams(), config(), "acme/api")).toEqual([]);
   });
 
   test("the report lists every repo's state and the unmapped checkouts", async () => {
@@ -115,7 +121,7 @@ describe("found on disk", () => {
       kind: "checkout",
       repos: ["acme/tools"],
     });
-    const r = await repoReport(config(), true);
+    const r = await repoReport(store, testSeams(), config(), true);
     expect(
       r.repos.map((s) => [s.repo, s.path, s.problem?.kind ?? null]),
     ).toEqual([
@@ -141,9 +147,9 @@ describe("rename", () => {
     const open = codingTask("acme/api");
     const closed = codingTask("acme/api");
     store.updateTask(closed.id, { status: TaskStatus.done });
-    renameRepo(testConfig(), "acme/api", "acme/api-v2");
+    renameRepo(store, testConfig(), "acme/api", "acme/api-v2");
     expect(config().repos).toEqual({ "acme/api-v2": "/src/api" });
-    expect(store.projectRepos(store.getProject(p.id)!)).toEqual([
+    expect(projectRepos(store.getProject(p.id)!)).toEqual([
       "acme/api-v2",
       "acme/web",
     ]);
@@ -159,7 +165,7 @@ describe("a coding start", () => {
       repos: ["acme/api-v2"],
     });
     const task = codingTask("acme/api");
-    const ref = store.taskRef(task.id);
+    const ref = taskRef(task.id);
     const asked = await engine.runMove("start", { task: ref });
     expect(asked.ok).toBe(false);
     expect(asked.result).toContain(
@@ -183,7 +189,7 @@ describe("a coding start", () => {
     });
     const task = codingTask("acme/api");
     const out = await engine.runMove("start", {
-      task: store.taskRef(task.id),
+      task: taskRef(task.id),
       repo: "acme/api",
       rename: "acme/api-v2",
     });
@@ -195,7 +201,7 @@ describe("a coding start", () => {
     fake.checkouts.set("/src/api", { kind: "worktree", main: "/w/api" });
     fake.checkouts.set("/w/api", { kind: "checkout", repos: ["acme/api"] });
     const task = codingTask("acme/api");
-    const need = await engine.desk.startAgent(task.id);
+    const need = await engine.desk.run(engine.desk.startAgent(task.id));
     expect(need).toMatchObject({
       type: "needs",
       need: {
@@ -204,7 +210,7 @@ describe("a coding start", () => {
         candidates: [{ path: "/w/api", guess: false }],
       },
     });
-    const out = await engine.runMove("start", { task: store.taskRef(task.id) });
+    const out = await engine.runMove("start", { task: taskRef(task.id) });
     expect(out.result).toContain("Found on disk: /w/api.");
     expect(out.result).toContain("--path /w/api");
   });
@@ -212,7 +218,7 @@ describe("a coding start", () => {
   test("--clone clones to the first root and maps it", async () => {
     const task = codingTask("acme/web");
     const out = await engine.runMove("start", {
-      task: store.taskRef(task.id),
+      task: taskRef(task.id),
       repo: "acme/web",
       clone: "yes",
       branch: "x",
@@ -227,13 +233,15 @@ describe("a coding start", () => {
 
   test("a worktree removed by hand is made again on its branch", async () => {
     const task = codingTask("acme/api");
-    const first = await engine.desk.startAgent(task.id, { branch: "flag" });
+    const first = await engine.desk.run(
+      engine.desk.startAgent(task.id, { branch: "flag" }),
+    );
     expect(first.type).toBe("started");
     const made = store.getTask(task.id)!.worktree!;
-    await engine.desk.stopAgent(task.id);
+    await engine.desk.run(engine.desk.stopAgent(task.id));
     fake.gone.add(made);
     fake.branches.add("flag");
-    const again = await engine.desk.startAgent(task.id);
+    const again = await engine.desk.run(engine.desk.startAgent(task.id));
     expect(again.type).toBe("started");
     expect(fake.worktrees).toHaveLength(2);
     expect(fake.worktrees[1]).toMatchObject({ branch: "flag", create: false });
@@ -293,7 +301,12 @@ describe("the project file's Repos", () => {
       repos: ["acme/api", "acme/web", "acme/x"],
     });
     mapRepoUnchecked("acme/web", "/src/web");
-    const text = renderProjectDoc(store.listProjects()[0], config());
+    const text = renderProjectDoc(
+      store,
+      testSeams(),
+      store.listProjects()[0],
+      config(),
+    );
     expect(text).toContain(
       "## Repos\n- acme/api  /src/api\n- acme/web  /src/web  <!-- /src/web is gone -->\n- acme/x\n",
     );
@@ -308,6 +321,8 @@ describe("the project file's Repos", () => {
     fake.gone.add("/nowhere");
     fake.checkouts.set("/w/web", { kind: "checkout", repos: ["acme/web"] });
     const said = applyProjectDoc(
+      store,
+      testSeams(),
       testConfig(),
       p.id,
       [
@@ -322,7 +337,7 @@ describe("the project file's Repos", () => {
     expect(said).toBe(
       "api: repos updated, acme/web at /w/web, acme/new path not saved: /nowhere is gone",
     );
-    expect(store.projectRepos(store.getProject(p.id)!)).toEqual([
+    expect(projectRepos(store.getProject(p.id)!)).toEqual([
       "acme/web",
       "acme/api",
       "acme/new",
@@ -339,8 +354,15 @@ describe("the project file's Repos", () => {
       tmuxSession: "api",
       repos: ["acme/api"],
     });
-    applyProjectDoc(testConfig(), p.id, "## Goals\n- [ ] ship", "you");
-    expect(store.projectRepos(store.getProject(p.id)!)).toEqual(["acme/api"]);
+    applyProjectDoc(
+      store,
+      testSeams(),
+      testConfig(),
+      p.id,
+      "## Goals\n- [ ] ship",
+      "you",
+    );
+    expect(projectRepos(store.getProject(p.id)!)).toEqual(["acme/api"]);
   });
 });
 

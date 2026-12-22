@@ -1,17 +1,20 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { Drafts, setSender } from "@riker/core/outbound";
-import * as store from "@riker/core/store";
+import { Drafts } from "@riker/core/outbound";
+import type { Store } from "@riker/core/store";
 import { freshHome } from "@riker/core/test/support/helpers";
 import { Kind } from "@riker/core/types";
 import { slackReply } from "../src/draft";
 import { frozenClock } from "@riker/core/test/support/clock";
+import { useSender } from "@riker/core/test/support/seams";
+
+let store: Store;
 
 const NOW = frozenClock();
 
 beforeEach(() => {
-  freshHome();
+  store = freshHome();
   // The fixture day replaces every sender; another file's may still be set.
-  setSender(null);
+  useSender(null);
 });
 
 function slackTask(meta: Record<string, unknown>) {
@@ -39,7 +42,7 @@ describe("a Slack draft", () => {
   const drafts = new Drafts([slackReply(async () => "posted")]);
 
   test("a top-level channel message is answered in a new thread under it", () => {
-    const draft = drafts.for(slackTask({ channel: "C1", ts: "111.1" }), {
+    const draft = drafts.for(store, slackTask({ channel: "C1", ts: "111.1" }), {
       kind: "reply",
       text: "42 seats.",
     });
@@ -55,6 +58,7 @@ describe("a Slack draft", () => {
 
   test("a message already in a thread is answered in that thread", () => {
     const draft = drafts.for(
+      store,
       slackTask({ channel: "C1", ts: "111.5", thread_ts: "111.1" }),
       { kind: "reply", text: "ok" },
     );
@@ -63,6 +67,7 @@ describe("a Slack draft", () => {
 
   test("a DM's top line is answered in a thread under it, not the DM", () => {
     const draft = drafts.for(
+      store,
       slackTask({ channel: "D1", ts: "5.1", dm: true }),
       { kind: "reply", text: "ok" },
     );
@@ -72,6 +77,7 @@ describe("a Slack draft", () => {
 
   test("a DM line already in a thread is answered in that thread", () => {
     const draft = drafts.for(
+      store,
       slackTask({ channel: "D1", ts: "5.3", thread_ts: "5.1", dm: true }),
       { kind: "reply", text: "ok" },
     );
@@ -79,7 +85,7 @@ describe("a Slack draft", () => {
   });
 
   test("sends through what the plugin was given", async () => {
-    const draft = drafts.for(slackTask({ channel: "C1", ts: "1.1" }), {
+    const draft = drafts.for(store, slackTask({ channel: "C1", ts: "1.1" }), {
       kind: "reply",
       text: "x",
     })!;

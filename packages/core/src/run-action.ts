@@ -21,7 +21,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { BrainError, think } from "./brain";
+import { BrainFailed, think } from "./brain";
 import {
   capabilityGrant,
   DENIED_STEP,
@@ -35,7 +35,6 @@ import { now } from "./db";
 import type { MadeFile } from "./files";
 import { errorMessage, logger } from "./log";
 import { projectContext, subjectsBlock } from "./lookup";
-import { mux } from "./mux";
 import { paths } from "./paths";
 import { labeled } from "./rows";
 import { liveWindow } from "./projects";
@@ -43,8 +42,9 @@ import { reviewedPr, type PrRef } from "./pr";
 import { contains, syncPrHead, type HeadInput, type HeadSync } from "./pr-head";
 import type { ReviewContext, ReviewSource } from "./plugins";
 import { toolsEnv, toolsRules, TOOLS_NAME } from "./self";
+import type { Seams } from "./seams";
+import { type Store, taskRef } from "./store";
 import { ticketContext } from "./tickets";
-import * as store from "./store";
 import {
   ActionOutput,
   ActionVia,
@@ -143,6 +143,7 @@ function actionSystem(spec: ActionSpec): string {
 }
 
 function actionPrompt(
+  store: Store,
   spec: ActionSpec,
   task: TaskRow,
   // Where the call runs: when it is the checkout, the model is told so,
@@ -160,13 +161,13 @@ function actionPrompt(
     .filter((t) => t.role !== TurnRole.action)
     .slice(-CONTEXT_TURNS);
   return [
-    `Task ${store.taskRef(task.id)}: ${task.title}`,
+    `Task ${taskRef(task.id)}: ${task.title}`,
     task.summary ? labeled("Brief", task.summary) : "",
     task.repo ? `Repo: ${task.repo}` : "",
     checkoutLine(task, cwd),
-    subjectsBlock(task.id),
-    peopleBlock(task.id) ?? "",
-    projectContext(task),
+    subjectsBlock(store, task.id),
+    peopleBlock(store, task.id) ?? "",
+    projectContext(store, task),
     forked
       ? "You are a copy of this task's agent session: what came before is the work so far. The agent itself carries on without you."
       : turns.length
@@ -175,8 +176,8 @@ function actionPrompt(
     pr ?? "",
     "",
     job
-      ? `${invocation(spec, task, as)}; job: ${job}`
-      : invocation(spec, task, as),
+      ? `${invocation(store, spec, task, as)}; job: ${job}`
+      : invocation(store, spec, task, as),
   ]
     .filter((line, i, all) => line !== "" || all[i - 1] !== "")
     .join("\n");
@@ -197,10 +198,11 @@ function checkoutLine(task: TaskRow, cwd: string): string {
 // A base this checkout cannot find (the parent's branch never fetched)
 // falls back to main.
 export function guidePatch(
+  store: Store,
   task: TaskRow,
   cwd: string,
 ): Patch | { error: string } {
-  const base = actionBase(task);
+  const base = actionBase(store, task);
   const patch = patchFor(cwd, base);
   if (
     !("error" in patch) ||
@@ -215,7 +217,10 @@ export function guidePatch(
 
 // The session a fork resumes: the latest one, when its folder is still
 // there (a worktree removed at close leaves nothing to resume in).
-function forkable(task: TaskRow): { id: string; cwd: string } | null {
+function forkable(
+  store: Store,
+  task: TaskRow,
+): { id: string; cwd: string } | null {
   const session = store.latestSession(task.id);
   if (!session?.cwd || !existsSync(session.cwd)) {
     return null;
@@ -233,6 +238,8 @@ function cwdFor(task: TaskRow): string {
 }
 
 export function startAction(
+  store: Store,
+  seams: Seams,
   config: RikerConfig,
   task: TaskRow,
   spec: ActionSpec,
@@ -246,7 +253,7 @@ export function startAction(
   entry?: ActionRunEntry,
 ): ActionRun | { error: string } {
   if (spec.via === ActionVia.pane) {
-    return startPane(config, task, spec);
+    return startPane(store, seams, config, task, spec);
   }
   if (spec.via !== ActionVia.headless && spec.via !== ActionVia.fork) {
     return { error: `${spec.name} does not run headless (via ${spec.via})` };
@@ -283,11 +290,12 @@ export function startAction(
   // context, room for the diff) and is planned before anything is spent:
   // no change, no run.
   const guide = spec.output === ActionOutput.guide;
-  const session = spec.via === ActionVia.fork && !guide ? forkable(task) : null;
+  const session =
+    spec.via === ActionVia.fork && !guide ? forkable(store, task) : null;
   const cwd = session?.cwd ?? cwdFor(task);
   let plan: { patch: Patch; batches: BatchPlan } | undefined;
   if (guide) {
-    const patch = guidePatch(task, task.worktree ?? cwd);
+    const patch = guidePatch(store, task, task.worktree ?? cwd);
     if ("error" in patch) {
       return fail(`${spec.name}: ${patch.error}`);
     }
@@ -298,7 +306,7 @@ export function startAction(
       }),
     };
   }
-  const turn = actionTurn(task, spec, event);
+  const turn = actionTurn(store, task, spec, event);
   log.info("action start", {
     task: task.id,
     action: spec.name,
@@ -306,9 +314,10 @@ export function startAction(
     ...(plan ? { batches: plan.batches.batches.length } : {}),
   });
 
-  const done = run(config, task, spec, turn, event, {
+  const done = run(store, config, task, spec, turn, event, {
     ...(guide && review ? { review } : {}),
     ...(guide && head ? { head } : {}),
+    seams,
     cwd,
     signal: active.abort.signal,
     session: session?.id,
@@ -356,7 +365,12 @@ function notFound(spec: ActionSpec): string {
   return `skill ${spec.skill} not found in ${where}`;
 }
 
-function actionTurn(task: TaskRow, spec: ActionSpec, event?: string): TurnRow {
+function actionTurn(
+  store: Store,
+  task: TaskRow,
+  spec: ActionSpec,
+  event?: string,
+): TurnRow {
   const turn = store.addTurn({
     taskId: task.id,
     role: TurnRole.action,
@@ -375,27 +389,34 @@ function actionTurn(task: TaskRow, spec: ActionSpec, event?: string): TurnRow {
 // that it was opened. Not held as running: a second quiz is the owner's to
 // open.
 function startPane(
+  store: Store,
+  seams: Pick<Seams, "mux">,
   config: RikerConfig,
   task: TaskRow,
   spec: ActionSpec,
 ): ActionRun | { error: string } {
-  const command = paneCommand(spec, task, oneGrant(config, spec).pluginDirs);
+  const command = paneCommand(
+    store,
+    spec,
+    task,
+    oneGrant(config, spec).pluginDirs,
+  );
   if ("error" in command) {
     return command;
   }
   const cwd = cwdFor(task);
-  const turn = actionTurn(task, spec);
+  const turn = actionTurn(store, task, spec);
   const finish = (where: string) =>
     store.updateTurn(turn.id, {
       status: TurnStatus.done,
-      body: `Opened ${where}: \`${invocation(spec, task)}\``,
+      body: `Opened ${where}: \`${invocation(store, spec, task)}\``,
       finished_at: now(),
     });
   const done = (async (): Promise<ActionResult> => {
-    const window = await liveWindow(task.id).catch(() => null);
+    const window = await liveWindow(seams, task.id).catch(() => null);
     if (window) {
       try {
-        await mux().splitPane({
+        await seams.mux.splitPane({
           paneId: window,
           cwd,
           argv: command.argv,
@@ -438,6 +459,7 @@ export interface GuideReviewInput {
 }
 
 interface RunShape {
+  seams: Seams;
   review?: GuideReviewInput;
   head?: HeadInput;
   cwd: string;
@@ -454,6 +476,7 @@ interface RunShape {
 }
 
 async function run(
+  store: Store,
   config: RikerConfig,
   task: TaskRow,
   spec: ActionSpec,
@@ -465,9 +488,18 @@ async function run(
   const timing = log.time("action done", { task: task.id, action: spec.name });
   try {
     if (shape.plan) {
-      const fresh = await freshen(task, spec, shape, shape.plan, steps, turn);
+      const fresh = await freshen(
+        store,
+        task,
+        spec,
+        shape,
+        shape.plan,
+        steps,
+        turn,
+      );
       stopIfCancelled(shape.signal);
       const { plan, context, read } = await reviewScope(
+        store,
         task,
         spec,
         shape,
@@ -477,6 +509,8 @@ async function run(
       );
       stopIfCancelled(shape.signal);
       const tickets = await ticketContext({
+        store,
+        seams: shape.seams,
         config,
         task,
         read,
@@ -490,6 +524,7 @@ async function run(
       });
       stopIfCancelled(shape.signal);
       return await runGuide(
+        store,
         config,
         task,
         spec,
@@ -503,8 +538,9 @@ async function run(
         fresh.synced,
       );
     }
-    const result = await think({
+    const result = await think(store, shape.seams, {
       prompt: actionPrompt(
+        store,
         spec,
         task,
         shape.cwd,
@@ -535,7 +571,7 @@ async function run(
     }
     stopIfCancelled(shape.signal);
     if (result.isError) {
-      throw new BrainError(result.text || "claude failed");
+      throw new BrainFailed({ text: result.text });
     }
     const text = result.text.trim();
     const files =
@@ -577,6 +613,7 @@ async function run(
 // patch planned before is taken again when that moved it. A failed fetch or
 // read reviews the worktree as it is, and says so.
 async function freshen(
+  store: Store,
   task: TaskRow,
   spec: ActionSpec,
   shape: RunShape,
@@ -591,7 +628,7 @@ async function freshen(
   const synced = await syncPrHead({
     cwd,
     input: shape.head,
-    base: actionBase(task),
+    base: actionBase(store, task),
     branches: [task.branch],
   });
   steps.push(synced.line);
@@ -599,7 +636,7 @@ async function freshen(
   // The sync fetches the base too: a worktree already at the head can still
   // have been planned against a base from before the PR below it merged,
   // whose diff holds that PR's changes and lines GitHub's diff does not.
-  const patch = guidePatch(task, cwd);
+  const patch = guidePatch(store, task, cwd);
   if (!synced.moved && "error" in patch) {
     return { plan, synced };
   }
@@ -623,6 +660,7 @@ async function freshen(
 // (the whole PR when nothing did, or its history was rewritten). Its
 // context failing to read never stops the review.
 async function reviewScope(
+  store: Store,
   task: TaskRow,
   spec: ActionSpec,
   shape: RunShape,
@@ -689,6 +727,7 @@ async function reviewScope(
 // call with the action's tools; every step lands on the turn, named by its
 // call.
 async function runGuide(
+  store: Store,
   config: RikerConfig,
   task: TaskRow,
   spec: ActionSpec,
@@ -705,16 +744,16 @@ async function runGuide(
   const commits = branchCommits(cwd, plan.patch.mergeBase).length
     ? commitLog(cwd, plan.patch.mergeBase)
     : "";
-  const progress = guideProgress(task, turn);
+  const progress = guideProgress(store, task, turn);
   const ran = await reviewInBatches({
     plan: plan.batches,
     commits,
     progress,
     signal: shape.signal,
     prompt: (job) =>
-      actionPrompt(spec, task, shape.cwd, false, shape.as, job, context),
+      actionPrompt(store, spec, task, shape.cwd, false, shape.as, job, context),
     ask: async (prompt, label) => {
-      const result = await think({
+      const result = await think(store, shape.seams, {
         prompt,
         system: actionSystem(spec),
         model: spec.model ?? config.brain.agentModel,
@@ -739,7 +778,7 @@ async function runGuide(
       }
       stopIfCancelled(shape.signal);
       if (result.isError) {
-        throw new BrainError(result.text || "claude failed");
+        throw new BrainFailed({ text: result.text });
       }
       return { text: result.text, denied: result.denied ?? [] };
     },
@@ -762,6 +801,7 @@ async function runGuide(
   // Saving writes the guide over the last one's: past here it is done.
   stopIfCancelled(shape.signal);
   return finishGuide(
+    store,
     task,
     spec,
     turn,
@@ -780,6 +820,7 @@ async function runGuide(
 
 // Each stage onto the turn, where the Canvas and the rail read it.
 function guideProgress(
+  store: Store,
   task: TaskRow,
   turn: TurnRow,
 ): (p: GuideProgress) => void {
@@ -794,6 +835,7 @@ function guideProgress(
 // opened on the Canvas when the owner ran it (one a trigger ran waits for
 // them: guideReview). A guide Plannotator refuses fails the run.
 async function finishGuide(
+  store: Store,
   task: TaskRow,
   spec: ActionSpec,
   turn: TurnRow,
@@ -816,7 +858,7 @@ async function finishGuide(
     guide,
     cwd,
     dir,
-    pr: prUrl(task) ?? undefined,
+    pr: prUrl(store, task) ?? undefined,
     patch: run.patch,
     progress: run.progress,
   });
@@ -868,7 +910,7 @@ async function finishGuide(
       dir,
       saved.patch.base,
       saved.comments,
-      prToReview(task),
+      prToReview(store, task),
     ),
   };
 }
@@ -884,6 +926,7 @@ export function hasGuideReview(task: TaskRow): boolean {
 // past what the notes were written against they are left out as outdated
 // rather than pinned to code that changed under them.
 export async function guideReview(
+  store: Store,
   task: TaskRow,
   head?: HeadInput,
 ): Promise<ActionResult | { error: string }> {
@@ -891,7 +934,7 @@ export async function guideReview(
   const kept = readFindings(dir);
   if (!kept) {
     return {
-      error: `${store.taskRef(task.id)} has no saved guide: run the guide first`,
+      error: `${taskRef(task.id)} has no saved guide: run the guide first`,
     };
   }
   const cwd = task.worktree ?? cwdFor(task);
@@ -925,7 +968,13 @@ export async function guideReview(
     return {
       ok: true,
       text: `${title}: opening Plannotator without its ${n} note${n === 1 ? "" : "s"}: the PR moved on since the guide (${kept.head.slice(0, 7)} → ${synced!.head!.slice(0, 7)}), run the guide again for notes on the code as it is`,
-      terminal: reviewTerminal(cwd, dir, patch.base, [], prToReview(task)),
+      terminal: reviewTerminal(
+        cwd,
+        dir,
+        patch.base,
+        [],
+        prToReview(store, task),
+      ),
     };
   }
   const { comments, dropped } = reviewComments(kept.findings, patch.text);
@@ -941,7 +990,13 @@ export async function guideReview(
   return {
     ok: true,
     text: `${title}: opening Plannotator${notes}${stale}`,
-    terminal: reviewTerminal(cwd, dir, patch.base, comments, prToReview(task)),
+    terminal: reviewTerminal(
+      cwd,
+      dir,
+      patch.base,
+      comments,
+      prToReview(store, task),
+    ),
   };
 }
 
@@ -952,8 +1007,8 @@ export function setGuidePrReviews(on: boolean): void {
   prReviews = on;
 }
 
-function prToReview(task: TaskRow): string | null {
-  return prReviews ? (reviewedPr(task)?.url ?? null) : null;
+function prToReview(store: Store, task: TaskRow): string | null {
+  return prReviews ? (reviewedPr(store, task)?.url ?? null) : null;
 }
 
 // `plannotator review` on a port Riker picks, so it can post the findings; how

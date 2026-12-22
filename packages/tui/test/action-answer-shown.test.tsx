@@ -10,8 +10,10 @@ import { join } from "node:path";
 import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
-import { setBrain, type BrainResult } from "@riker/core/brain";
-import * as store from "@riker/core/store";
+import type { Brain, BrainResult } from "@riker/core/brain";
+import type { Store } from "@riker/core/store";
+
+let store: Store;
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -28,7 +30,15 @@ const ANSWER = "- **Goal**: summary-marker-0240 made it to the owner";
 async function boot() {
   home = mkdtempSync(join(tmpdir(), "riker-answer-"));
   process.env.RIKER_HOME = home;
-  const engine = installFixture("demo");
+  const brain: Brain = async (): Promise<BrainResult> => ({
+    text: ANSWER,
+    structured: null,
+    sessionId: null,
+    durationMs: 1,
+    isError: false,
+  });
+  const engine = installFixture("demo", { brain });
+  store = engine.store;
   const csv = store
     .listTasks()
     .find((t) => t.title === "CSV import fails on a BOM");
@@ -38,13 +48,6 @@ async function boot() {
   const isLive = engine.desk.isLive.bind(engine.desk);
   engine.desk.isLive = (t) => t.id === csv.id || isLive(t);
   engine.desk.viewer = async () => ({ argv: AGENT });
-  setBrain(async (): Promise<BrainResult> => ({
-    text: ANSWER,
-    structured: null,
-    sessionId: null,
-    durationMs: 1,
-    isError: false,
-  }));
 
   const setup = await testRender(() => <App engine={engine} />, {
     width: 160,

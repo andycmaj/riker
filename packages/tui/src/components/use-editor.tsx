@@ -106,18 +106,20 @@ export function useEditor() {
       if (next === null) {
         return;
       }
-      void desk.editProject(projectId, next).then(
-        (said) => {
-          if (said) {
-            showToast(said);
-          }
-        },
-        (err) =>
-          showToast(
-            `Could not rename: ${err instanceof Error ? err.message : String(err)}`,
-            4000,
-            "error",
-          ),
+      riker.spawn("editProject", () =>
+        riker.run(desk.editProject(projectId, next)).then(
+          (said) => {
+            if (said) {
+              showToast(said);
+            }
+          },
+          (err) =>
+            showToast(
+              `Could not rename: ${err instanceof Error ? err.message : String(err)}`,
+              4000,
+              "error",
+            ),
+        ),
       );
     });
   }
@@ -222,7 +224,7 @@ export function useEditor() {
     openEditor(file, `a message on ${ref}`, (code) => {
       const got = readComposed(file, initial, code);
       if ("send" in got) {
-        void desk.say(task.id, got.send);
+        riker.fork("say", desk.say(task.id, got.send));
         return;
       }
       keep(got.keep);

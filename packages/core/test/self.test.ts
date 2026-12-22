@@ -14,21 +14,21 @@ import { guardScript, installHooks } from "../src/adopt";
 import { codingLaunch } from "../src/agents";
 import { envName } from "../src/brand";
 import { installState, InstallState, refreshInstalls } from "../src/install";
-import { setMux } from "../src/mux";
 import { startTask } from "../src/projects";
 import {
   lastingBun,
   lastingEntry,
-  setToolsEntry,
   toolsArgv,
   toolsCommand,
-  toolsEntry,
   toolsMissing,
 } from "../src/self";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import { Kind } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome } from "./support/helpers";
+import { testSeams, useMux, useToolsCliPath } from "./support/seams";
+
+let store: Store;
 
 const TOOLS = join("packages", "cli", "src", "riker-tools.ts");
 const PIN = envName("TOOLS_ENTRY");
@@ -37,7 +37,6 @@ let dir: string;
 let main: string;
 let wt: string;
 const before = {
-  entry: toolsEntry(),
   pin: process.env[PIN],
   claude: process.env.CLAUDE_CONFIG_DIR,
 };
@@ -61,7 +60,7 @@ function file(path: string): void {
 // A real repo with a linked worktree, laid out as `wt` makes them: riker-tools
 // in both.
 beforeEach(() => {
-  freshHome();
+  store = freshHome();
   delete process.env[PIN];
   dir = realpathSync(mkdtempSync(join(tmpdir(), "riker-self-")));
   main = join(dir, "riker");
@@ -84,7 +83,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  setToolsEntry(before.entry);
   if (before.pin === undefined) {
     delete process.env[PIN];
   } else {
@@ -154,7 +152,7 @@ describe("lastingBun", () => {
 
 describe("what briefs and hooks name", () => {
   test("Riker run from a worktree hands out the main checkout's riker-tools", () => {
-    setToolsEntry(lastingEntry(join(wt, TOOLS)));
+    useToolsCliPath(lastingEntry(join(wt, TOOLS)));
     expect(toolsArgv()).toEqual([lastingBun(), join(main, TOOLS)]);
     expect(toolsCommand("done")).not.toContain(wt);
     expect(guardScript()).toContain(join(main, TOOLS));
@@ -165,7 +163,7 @@ describe("what briefs and hooks name", () => {
       kind: Kind.coding,
       channel: "github",
     });
-    const launch = codingLaunch(config(), task, {});
+    const launch = codingLaunch(store, config(), task, {});
     const brief =
       launch.argv[launch.argv.indexOf("--append-system-prompt-file") + 1]!;
     const text = `${launch.argv.join(" ")} ${readFileSync(brief, "utf8")}`;
@@ -174,7 +172,7 @@ describe("what briefs and hooks name", () => {
   });
 
   test("the worktree going away leaves them working", () => {
-    setToolsEntry(lastingEntry(join(wt, TOOLS)));
+    useToolsCliPath(lastingEntry(join(wt, TOOLS)));
     git(main, "worktree", "remove", "--force", wt);
     expect(toolsMissing()).toBeNull();
   });
@@ -182,7 +180,7 @@ describe("what briefs and hooks name", () => {
 
 describe("a riker-tools that is gone", () => {
   beforeEach(() => {
-    setToolsEntry(join(wt, TOOLS));
+    useToolsCliPath(join(wt, TOOLS));
     git(main, "worktree", "remove", "--force", wt);
   });
 
@@ -191,16 +189,16 @@ describe("a riker-tools that is gone", () => {
   });
 
   test("a coding start refuses with words, not an agent whose every call fails", async () => {
-    freshHome({ repos: { "acme/api": "/src/api" } });
+    store = freshHome({ repos: { "acme/api": "/src/api" } });
     const fake = new FakeMux();
-    setMux(fake);
+    useMux(fake);
     const task = store.createTask({
       title: "Fix it",
       kind: Kind.coding,
       channel: "github",
       repo: "acme/api",
     });
-    const r = await startTask(config(), task.id);
+    const r = await startTask(store, testSeams(), config(), task.id);
     expect(r).toEqual({
       type: "failed",
       error: `riker-tools is gone (${join(wt, TOOLS)}): restart Riker from a checkout that has it`,
@@ -210,9 +208,9 @@ describe("a riker-tools that is gone", () => {
 
   test("the refresh at start leaves installs alone rather than point them at it", () => {
     process.env.CLAUDE_CONFIG_DIR = join(dir, "claude");
-    setToolsEntry(join(main, TOOLS));
+    useToolsCliPath(join(main, TOOLS));
     installHooks();
-    setToolsEntry(join(wt, TOOLS));
+    useToolsCliPath(join(wt, TOOLS));
     expect(installState("hooks")).toBe(InstallState.stale);
     expect(refreshInstalls()).toEqual([]);
     expect(guardScript()).toContain(join(wt, TOOLS));

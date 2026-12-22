@@ -4,6 +4,11 @@
 // hands agent work to the task's driver. It runs nothing on a clock: the
 // engine does, and owns a desk.
 
+import { Effect } from "effect";
+import type { BrainError } from "./brain";
+import { Door, through } from "./doors";
+import type { MuxError } from "./mux";
+import type { ProcError } from "./proc";
 import { DocName, readDoc, writeDoc } from "./docs";
 import {
   acceptProposals,
@@ -18,6 +23,7 @@ import {
   inTmux,
   type CloseResult,
   type Drivers,
+  type StartError,
   type StartOptions,
   type StartResult,
 } from "./driver";
@@ -75,7 +81,8 @@ import { dismissPending, Drafts, editPending, sendPending } from "./outbound";
 import * as repos from "./repos";
 import type { PathNeed } from "./repos";
 import { briefEditable } from "./read-model";
-import * as store from "./store";
+import type { Seams } from "./seams";
+import { type Store, type NewTask, taskRef } from "./store";
 import { firstTime, type Notice } from "./notices";
 import { adoptStray, findStrays, type Stray } from "./strays";
 import {
@@ -168,6 +175,7 @@ import {
 } from "./journal";
 import { editStory, pin, storyMarkdown, undoStory } from "./story";
 import { errorMessage, logger } from "./log";
+import { plainRunner, type Runner } from "./runner";
 
 export { NoJump, type Jump } from "./projects";
 
@@ -187,6 +195,10 @@ const RAIL_FOLDS = "rail.folded";
 
 export interface DeskOptions {
   drivers: Drivers;
+  seams: Seams;
+  store: Store;
+  // Times the start hold; plain setTimeout unless the engine's is given.
+  runner?: Runner;
   config: ConfigSource;
   // Fixture mode never touches your real settings (the hooks offer).
   offline?: boolean;
@@ -209,8 +221,46 @@ function startedBy(by: string): string {
 export class Desk {
   readonly drafts: Drafts;
 
+  private readonly runner: Runner;
+
+  // What the desk reaches outside Riker through, for the moves it runs.
+  get seams(): Seams {
+    return this.options.seams;
+  }
+
   constructor(private options: DeskOptions) {
     this.drafts = options.drafts ?? new Drafts();
+    this.runner = options.runner ?? plainRunner();
+  }
+
+  // Work nobody awaits, on the engine's books (core/runner.ts).
+  spawn(label: string, work: () => Promise<unknown> | null): void {
+    this.runner.spawn(label, work);
+  }
+
+  // A method that reaches outside Riker's rows (an agent, tmux, git, the
+  // brain, a send) returns an Effect, and nothing happens until it runs:
+  // `run` runs one to its end as the engine's work, `fork` without
+  // awaiting it. Either runs it as the move under way where it is called
+  // (core/undo.ts).
+  run<A, E>(effect: Effect.Effect<A, E>): Promise<A> {
+    return this.runner.run(this.undos.carry(effect));
+  }
+
+  fork(label: string, effect: Effect.Effect<unknown, unknown>): void {
+    this.runner.fork(label, this.undos.carry(effect));
+  }
+
+  // Promise code as an Effect, run as the fiber's move. It fails with the
+  // tagged error of a door it names (core/doors.ts); any other rejection
+  // is a defect. `run` rejects with either as it was thrown.
+  private reach<const D extends readonly Door[]>(...doors: D) {
+    return <T>(work: () => Promise<T>) =>
+      through(...doors)(() => this.undos.within(work));
+  }
+
+  get store(): Store {
+    return this.options.store;
   }
 
   private learnedNotice = (line: string) => this.options.onLearned?.(line);
@@ -230,7 +280,7 @@ export class Desk {
     by: string,
   ): string | null {
     for (const guard of this.options.guards ?? []) {
-      const held = guard(verb, args, by);
+      const held = guard(this.store, verb, args, by);
       if (held !== null) {
         return held;
       }
@@ -241,12 +291,14 @@ export class Desk {
   // ctrl+z: this session's moves, newest first (core/undo.ts).
   readonly undos = new UndoStack();
 
-  async undo(): Promise<UndoResult> {
-    const entry = this.undos.pop();
-    if (!entry) {
-      return { ok: false, text: "Nothing to undo" };
-    }
-    return revert(this.config(), entry);
+  undo(): Effect.Effect<UndoResult, MuxError> {
+    return this.reach(Door.mux)(async () => {
+      const entry = this.undos.pop();
+      if (!entry) {
+        return { ok: false, text: "Nothing to undo" };
+      }
+      return revert(this.store, this.options.seams, this.config(), entry);
+    });
   }
 
   // A change to one task, kept for ctrl+z with what the task was before.
@@ -257,14 +309,28 @@ export class Desk {
     at = new Date(),
   ): T {
     const day = localDay(at);
-    const before = snapshot(taskId, day);
-    return this.undos.track(fn, () => taskDraft(what, taskId, day, before));
+    const before = snapshot(this.store, taskId, day);
+    return this.undos.track(fn, () =>
+      taskDraft(this.store, what, taskId, day, before),
+    );
   }
 
   // A move ctrl+z cannot take back: kept, so it says so rather than reach
   // past it to an older one.
   private cannot<T>(what: string, why: string, fn: () => T): T {
     return this.undos.track(fn, () => ({ type: "cannot", what, why }));
+  }
+
+  private cannotEffect<A, E>(
+    what: string,
+    why: string,
+    effect: Effect.Effect<A, E>,
+  ): Effect.Effect<A, E> {
+    return this.undos.trackEffect(effect, () => ({
+      type: "cannot",
+      what,
+      why,
+    }));
   }
 
   private cannotAsync<T>(
@@ -284,7 +350,7 @@ export class Desk {
   // True the first time it is asked for a notice in this home, false after
   // (core/notices.ts).
   firstTime(notice: Notice): boolean {
-    return firstTime(notice);
+    return firstTime(this.store, notice);
   }
 
   // ── config ────────────────────────────────────────────────────────────
@@ -321,10 +387,10 @@ export class Desk {
       }
     }
     this.addNoise(rule);
-    const m = store.getMessage(messageId);
+    const m = this.store.getMessage(messageId);
     if (m && m.task_id === null) {
-      store.fileMessage(m.id, Verdict.fyi, rule.reason, null);
-      store.markMessageRead(m.id);
+      this.store.fileMessage(m.id, Verdict.fyi, rule.reason, null);
+      this.store.markMessageRead(m.id);
     }
     return null;
   }
@@ -335,10 +401,10 @@ export class Desk {
     title: string,
     kind: Kind,
     summary = "",
-    place: Pick<store.NewTask, "projectId" | "repo" | "fromTaskId"> = {},
+    place: Pick<NewTask, "projectId" | "repo" | "fromTaskId"> = {},
   ): TaskRow {
     return this.undos.track(() => {
-      const task = store.createTask({
+      const task = this.store.createTask({
         title,
         kind,
         summary,
@@ -346,9 +412,9 @@ export class Desk {
         ...place,
       });
       if (kind === Kind.coding) {
-        holdForStart(task.id);
+        holdForStart(this.store, task.id);
       }
-      return store.getTask(task.id) ?? task;
+      return this.store.getTask(task.id) ?? task;
     }, madeTask);
   }
 
@@ -357,15 +423,15 @@ export class Desk {
   // project when it has exactly one. Not started. The open task that has
   // the PR already, when one does.
   taskForPr(pr: MyPr): TaskRow {
-    const had = store.openTaskWith(pr.key);
+    const had = this.store.openTaskWith(pr.key);
     if (had) {
       return had;
     }
     return this.undos.track(() => {
-      const owners = store
+      const owners = this.store
         .listProjects()
         .filter((p) => !p.solo && projectRepos(p).includes(pr.repo));
-      const task = store.createTask({
+      const task = this.store.createTask({
         title: pr.title,
         kind: Kind.coding,
         summary: `Follow up on my open PR ${pr.repo}#${pr.number}: ${pr.title}\n${pr.url}`,
@@ -376,8 +442,8 @@ export class Desk {
         projectId: owners.length === 1 ? owners[0]!.id : null,
         triageReason: "you made it from your open PR",
       });
-      holdForStart(task.id);
-      return store.getTask(task.id) ?? task;
+      holdForStart(this.store, task.id);
+      return this.store.getTask(task.id) ?? task;
     }, madeTask);
   }
 
@@ -389,23 +455,21 @@ export class Desk {
     fromTaskId?: number | null,
     by = "you",
   ): ReviewFromPr {
-    const from = fromTaskId ? store.getTask(fromTaskId) : null;
+    const from = fromTaskId ? this.store.getTask(fromTaskId) : null;
     return this.undos.track(
       () => {
-        const r = reviewFromPr(urlOrKey, from);
+        const r = reviewFromPr(this.store, urlOrKey, from);
         if (!("task" in r) || !r.made) {
           return r;
         }
-        const ref = store.taskRef(r.task.id);
+        const ref = taskRef(r.task.id);
         const pr = r.task.title.replace(/^Review /, "");
-        store.batch(() => {
-          store.addTurn({
+        this.store.batch(() => {
+          this.store.addTurn({
             taskId: r.task.id,
             role: TurnRole.trigger,
             body: [
-              from
-                ? `Made from ${store.taskRef(from.id)} by ${by}`
-                : `Made by ${by}`,
+              from ? `Made from ${taskRef(from.id)} by ${by}` : `Made by ${by}`,
               r.own
                 ? "Your own PR: the review reads it, the task that works on it keeps it, and your notes go there."
                 : "",
@@ -414,15 +478,15 @@ export class Desk {
               .join(". "),
           });
           if (from) {
-            store.addTurn({
+            this.store.addTurn({
               taskId: from.id,
               role: TurnRole.trigger,
               body: `${by} made ${ref} to review ${pr}`,
             });
           }
-          const offer = guideOffer(this.config(), r.task);
+          const offer = guideOffer(this.store, this.config(), r.task);
           if (offer) {
-            store.addTurn({
+            this.store.addTurn({
               taskId: r.task.id,
               role: TurnRole.trigger,
               body: offer,
@@ -438,7 +502,7 @@ export class Desk {
   // The brief is what the agent starts from. Once it has started, a new
   // brief would say something the agent never read: tell it instead.
   briefEditable(taskId: number): boolean {
-    return briefEditable(taskId);
+    return briefEditable(this.store, taskId);
   }
 
   // `force`: its own chat agent, on the owner's word, after it started. A
@@ -449,23 +513,23 @@ export class Desk {
     text: string,
     opts: { force?: boolean; by?: string; own?: boolean } = {},
   ): boolean {
-    const task = store.getTask(taskId);
-    if (task && stepBrief(task)) {
+    const task = this.store.getTask(taskId);
+    if (task && stepBrief(this.store, task)) {
       return this.writeStepBrief(task, text, opts.by ?? "you", opts.own);
     }
     if (!text.trim() || (!opts.force && !this.briefEditable(taskId))) {
       return false;
     }
     this.onTask("brief", taskId, () =>
-      store.updateTask(taskId, { summary: text.trim() }),
+      this.store.updateTask(taskId, { summary: text.trim() }),
     );
     return true;
   }
 
   // A planned task's brief: its step's file (core/plan.ts), or null.
   stepBrief(taskId: number): { file: string; text: string } | null {
-    const task = store.getTask(taskId);
-    return task ? stepBrief(task) : null;
+    const task = this.store.getTask(taskId);
+    return task ? stepBrief(this.store, task) : null;
   }
 
   // A step's brief rewritten. Its own agent's rewrite wakes the manager to
@@ -478,29 +542,32 @@ export class Desk {
     by: string,
     own = false,
   ): boolean {
-    const project = task.project_id ? store.getProject(task.project_id) : null;
-    const had = stepBrief(task);
+    const project = task.project_id
+      ? this.store.getProject(task.project_id)
+      : null;
+    const had = stepBrief(this.store, task);
     if (!project || !had || !text.trim()) {
       return false;
     }
     if (had.text === text.trim()) {
       return true;
     }
-    const ref = store.taskRef(task.id);
+    const ref = taskRef(task.id);
     return this.cannot(
       "brief",
       "a step's brief is a file with no history",
       () => {
-        writeStepFile(project, task.id, text);
-        store.addTurn({
+        writeStepFile(this.store, project, task.id, text);
+        this.store.addTurn({
           taskId: task.id,
           role: TurnRole.trigger,
           body: `${by} rewrote its step's brief (${had.file})`,
         });
-        const manager = store.managerOf(project.id);
+        const manager = this.store.managerOf(project.id);
         if (own) {
           if (manager?.status === TaskStatus.open) {
             queueWakes(
+              this.store,
               new Map([
                 [manager.id, [`${ref}'s agent rewrote its step's brief`]],
               ]),
@@ -509,7 +576,7 @@ export class Desk {
           }
           return true;
         }
-        if (!store.latestSession(task.id)) {
+        if (!this.store.latestSession(task.id)) {
           return true;
         }
         const note = this.leaveNote(
@@ -522,10 +589,13 @@ export class Desk {
           task.status === TaskStatus.open &&
           this.drivers.for(task).isLive(task)
         ) {
-          void this.say(
-            task.id,
-            `${by} rewrote your step's brief (${had.file}; note ${noteRef(note.id)} holds it). Read it again and steer by it from here:\n\n${text.trim()}`,
-            by,
+          this.fork(
+            "brief rewrite",
+            this.say(
+              task.id,
+              `${by} rewrote your step's brief (${had.file}; note ${noteRef(note.id)} holds it). Read it again and steer by it from here:\n\n${text.trim()}`,
+              by,
+            ),
           );
         }
         return true;
@@ -541,76 +611,99 @@ export class Desk {
   // not running hears it at its next start. True when the agent has it now.
   // `author` says where the line came from: a plugin's remote says
   // heardVia(place).
-  async say(taskId: number, text: string, author = "you"): Promise<boolean> {
-    const task = store.getTask(taskId);
+  say(
+    taskId: number,
+    text: string,
+    author = "you",
+  ): Effect.Effect<boolean, MuxError> {
+    return Effect.suspend(() => this.sayNow(taskId, text, author));
+  }
+
+  private sayNow(
+    taskId: number,
+    text: string,
+    author: string,
+  ): Effect.Effect<boolean, MuxError> {
+    const task = this.store.getTask(taskId);
     if (!task || !text.trim()) {
-      return false;
+      return Effect.succeed(false);
     }
     // A SYSTEM task has no agent: what you type is notes on its proposal.
     if (task.kind === Kind.system) {
-      void this.redraftDocs(taskId, text);
-      return true;
+      this.fork("redraft docs", this.redraftDocs(taskId, text));
+      return Effect.succeed(true);
     }
-    store.batch(() => {
+    this.store.batch(() => {
       if (task.status !== TaskStatus.open) {
-        store.reopen(taskId);
+        this.store.reopen(taskId);
       }
-      store.addTurn({
+      this.store.addTurn({
         taskId,
         role: TurnRole.you,
         author,
         body: text.trim(),
         pending: true,
       });
-      store.updateTask(taskId, { unread_result: 0 });
+      this.store.updateTask(taskId, { unread_result: 0 });
     });
     return this.drivers.for(task).deliver(task);
   }
 
   // Start, or continue, the task's agent. What a coding start still needs
   // comes back as `needs`; the caller asks the owner and calls again.
-  async startAgent(
+  startAgent(
     taskId: number,
     opts: StartOptions = {},
-  ): Promise<StartResult> {
-    const task = store.getTask(taskId);
+  ): Effect.Effect<StartResult, StartError> {
+    return Effect.suspend(() => this.startNow(taskId, opts));
+  }
+
+  private startNow(
+    taskId: number,
+    opts: StartOptions,
+  ): Effect.Effect<StartResult, StartError> {
+    const task = this.store.getTask(taskId);
     if (!task) {
-      return { type: "failed", error: `no task ${taskId}` };
+      return Effect.succeed({ type: "failed", error: `no task ${taskId}` });
     }
-    if (task.kind === Kind.system && !inTmux(task)) {
-      return {
+    if (task.kind === Kind.system && !inTmux(this.store, task)) {
+      return Effect.succeed({
         type: "failed",
         error: "a System task has no agent: accept or reject it",
-      };
+      });
     }
     const review = opts.review ?? this.reviewStart(task);
     const by = startedBy(opts.by ?? this.undos.by());
     const withReview = { ...opts, by, ...(review ? { review } : {}) };
     const driver = this.drivers.for(task);
-    return this.startOnce(taskId, () =>
-      this.undos.trackAsync(
-        async () => {
-          // A live agent only hears the note: nothing started.
-          const live = driver.isLive(task);
-          const result = await driver.start(task, withReview);
-          if (result.type === "started" && !live) {
-            store.addTaskEvent(taskId, TaskEventKind.started, by);
-          }
-          // Its start by itself failed before: started now, it is no
-          // longer skipped.
-          if (result.type === "started" && by !== "auto") {
-            clearAutoFailed(taskId);
-          }
-          return result;
-        },
-        (r) =>
-          r.type === "started" || r.type === "queued"
-            ? {
-                type: "cannot",
-                what: `start ${store.taskRef(taskId)}`,
-                why: "it started an agent",
-              }
-            : null,
+    // A live agent only hears the note: nothing started.
+    const start = Effect.suspend(() => {
+      const live = driver.isLive(task);
+      return driver.start(task, withReview).pipe(
+        Effect.tap((result) =>
+          Effect.sync(() => {
+            if (result.type === "started" && !live) {
+              this.store.addTaskEvent(taskId, TaskEventKind.started, by);
+            }
+            // Its start by itself failed before: started now, it is no
+            // longer skipped.
+            if (result.type === "started" && by !== "auto") {
+              clearAutoFailed(this.store, taskId);
+            }
+          }),
+        ),
+      );
+    });
+    return this.startOnce(
+      taskId,
+      this.undos.trackEffect(start, (r) =>
+        r.type === "started" || r.type === "queued"
+          ? {
+              type: "cannot",
+              what: `start ${taskRef(taskId)}`,
+              why: "it started an agent",
+            }
+          : null,
       ),
     );
   }
@@ -642,43 +735,55 @@ export class Desk {
   // seconds (a worktree, a window, claude's launch) with nothing to show
   // yet; a second one in that gap would launch another agent, so it
   // answers `starting` until the first answers, whatever it answers.
-  private async startOnce(
+  private startOnce<E>(
     taskId: number,
-    run: () => Promise<StartResult>,
-  ): Promise<StartResult> {
+    run: Effect.Effect<StartResult, E>,
+  ): Effect.Effect<StartResult, E> {
+    return Effect.suspend(() => this.startHeld(taskId, run));
+  }
+
+  private startHeld<E>(
+    taskId: number,
+    run: Effect.Effect<StartResult, E>,
+  ): Effect.Effect<StartResult, E> {
     if (this.starting.has(taskId)) {
-      return { type: "starting" };
+      return Effect.succeed({ type: "starting" });
     }
     const token = Symbol(String(taskId));
     let release!: (r: StartResult) => void;
     const done = new Promise<StartResult>((r) => (release = r));
-    let hold: ReturnType<typeof setTimeout> | undefined;
+    let result: StartResult = { type: "failed", error: "start threw" };
     const clear = () => {
       if (this.starting.get(taskId)?.token === token) {
         this.starting.delete(taskId);
         this.startingChanged();
       }
     };
-    let result: StartResult = { type: "failed", error: "start threw" };
-    try {
-      this.starting.set(taskId, { token, done });
-      this.startingChanged();
-      hold = setTimeout(() => {
-        if (this.starting.get(taskId)?.token === token) {
-          log.warn("start hold let go", {
-            task: taskId,
-            ms: this.startHoldMs,
-          });
+    this.starting.set(taskId, { token, done });
+    this.startingChanged();
+    const cancelHold = this.runner.after(this.startHoldMs, () => {
+      if (this.starting.get(taskId)?.token === token) {
+        log.warn("start hold let go", {
+          task: taskId,
+          ms: this.startHoldMs,
+        });
+        clear();
+      }
+    });
+    return run.pipe(
+      Effect.tap((r) =>
+        Effect.sync(() => {
+          result = r;
+        }),
+      ),
+      Effect.ensuring(
+        Effect.sync(() => {
+          cancelHold();
           clear();
-        }
-      }, this.startHoldMs);
-      result = await run();
-      return result;
-    } finally {
-      clearTimeout(hold);
-      clear();
-      release(result);
-    }
+          release(result);
+        }),
+      ),
+    );
   }
 
   // A listener's error is logged, never thrown: it must not keep a task
@@ -695,46 +800,56 @@ export class Desk {
   }
 
   // The owner's Stop: stopped, and Start resumes it.
-  async stopAgent(taskId: number): Promise<void> {
-    const task = store.getTask(taskId);
-    if (task) {
-      await this.cannotAsync(
-        `stop ${store.taskRef(taskId)}`,
-        "it stopped an agent: s starts it again",
-        () => this.drivers.for(task).stop(task),
-      );
-    }
+  stopAgent(taskId: number): Effect.Effect<void, MuxError> {
+    return Effect.suspend(() => {
+      const task = this.store.getTask(taskId);
+      return task
+        ? this.cannotEffect(
+            `stop ${taskRef(taskId)}`,
+            "it stopped an agent: s starts it again",
+            this.drivers.for(task).stop(task),
+          )
+        : Effect.void;
+    });
   }
 
   // What is not merged yet, for the owner's yes before done.
-  async unmergedWork(taskId: number): Promise<NotMerged | null> {
-    const task = store.getTask(taskId);
-    return task ? unmergedWork(this.config(), task) : null;
+  unmergedWork(taskId: number): Effect.Effect<NotMerged | null, MuxError> {
+    return this.reach(Door.mux)(async () => {
+      const task = this.store.getTask(taskId);
+      return task
+        ? unmergedWork(this.store, this.options.seams, this.config(), task)
+        : null;
+    });
   }
 
   // Mark done: the task closes first, then its agent's leavings go (a
   // coding task's window and worktree). Undone, it is open again; a project
   // it archived is not brought back, so that one cannot be undone.
-  async close(taskId: number): Promise<CloseResult> {
-    const task = store.getTask(taskId);
+  close(taskId: number): Effect.Effect<CloseResult, MuxError> {
+    return Effect.suspend(() => this.closeNow(taskId));
+  }
+
+  private closeNow(taskId: number): Effect.Effect<CloseResult, MuxError> {
+    const task = this.store.getTask(taskId);
     if (!task) {
-      return { warnings: [], archived: false };
+      return Effect.succeed({ warnings: [], archived: false });
     }
     const day = localDay(new Date());
-    const before = snapshot(taskId, day);
-    return this.undos.trackAsync(
-      () => {
-        taskClosed(taskId, this.undos.by());
+    const before = snapshot(this.store, taskId, day);
+    return this.undos.trackEffect(
+      Effect.suspend(() => {
+        taskClosed(this.store, taskId, this.undos.by());
         return this.drivers.for(task).close(task);
-      },
+      }),
       (r) =>
         r.archived
           ? {
               type: "cannot",
-              what: `done ${store.taskRef(taskId)}`,
+              what: `done ${taskRef(taskId)}`,
               why: "it archived its project",
             }
-          : taskDraft("done", taskId, day, before),
+          : taskDraft(this.store, "done", taskId, day, before),
     );
   }
 
@@ -755,9 +870,9 @@ export class Desk {
   ):
     | { error: string }
     | { title: string; turnId?: number; done: Promise<ActionResult> } {
-    const task = store.getTask(taskId);
+    const task = this.store.getTask(taskId);
     if (!task) {
-      return { error: `no task ${store.taskRef(taskId)}` };
+      return { error: `no task ${taskRef(taskId)}` };
     }
     const config = this.config();
     const spec = actionNamed(config, name);
@@ -767,7 +882,7 @@ export class Desk {
         error: `no action ${name}: there are ${names.join(", ") || "none"}`,
       };
     }
-    const why = whyNot(spec, task);
+    const why = whyNot(this.store, spec, task);
     if (why) {
       return { error: why };
     }
@@ -779,11 +894,11 @@ export class Desk {
   // cancelAction aborts. A cancel at any point takes the setup back: the
   // action's turn goes, and a worktree made for it is removed. `needs`
   // stops with nothing made; the caller asks and calls again.
-  async launchAction(
+  launchAction(
     taskId: number,
     name: string,
     opts: { whole?: boolean } = {},
-  ): Promise<
+  ): Effect.Effect<
     | { type: "needs"; need: PathNeed }
     | { type: "failed"; error: string }
     | { type: "cancelled"; text: string }
@@ -792,53 +907,56 @@ export class Desk {
         title: string;
         turnId?: number;
         done: Promise<ActionResult>;
-      }
+      },
+    MuxError
   > {
-    const entry = beginRun(taskId, name);
-    if (!entry) {
-      return { type: "failed", error: `${name} is already running here` };
-    }
-    const title = actionNamed(this.config(), name)?.title ?? name;
-    const cancelled = async () => {
-      await this.undoSetup(entry);
-      endRun(entry);
-      return { type: "cancelled" as const, text: `${title}: cancelled` };
-    };
-    let ready: Awaited<ReturnType<Desk["prepareAction"]>>;
-    try {
-      ready = await this.prepareAction(taskId, name, entry);
-    } catch (err) {
-      endRun(entry);
-      throw err;
-    }
-    if (entry.abort.signal.aborted) {
-      return cancelled();
-    }
-    if (ready.type !== "ready") {
-      endRun(entry);
-      return ready;
-    }
-    const started = this.runAction(taskId, name, opts, entry);
-    if ("error" in started) {
-      endRun(entry);
-      return { type: "failed", error: started.error };
-    }
-    const done = started.done
-      .then(async (r) => {
-        if (r.cancelled) {
-          await this.undoSetup(entry);
-        }
-        return r;
-      })
-      .finally(() => endRun(entry));
-    return { type: "started", ...started, done };
+    return this.reach(Door.mux)(async () => {
+      const entry = beginRun(taskId, name);
+      if (!entry) {
+        return { type: "failed", error: `${name} is already running here` };
+      }
+      const title = actionNamed(this.config(), name)?.title ?? name;
+      const cancelled = async () => {
+        await this.undoSetup(entry);
+        endRun(entry);
+        return { type: "cancelled" as const, text: `${title}: cancelled` };
+      };
+      let ready: Effect.Success<ReturnType<Desk["prepareAction"]>>;
+      try {
+        ready = await this.run(this.prepareAction(taskId, name, entry));
+      } catch (err) {
+        endRun(entry);
+        throw err;
+      }
+      if (entry.abort.signal.aborted) {
+        return cancelled();
+      }
+      if (ready.type !== "ready") {
+        endRun(entry);
+        return ready;
+      }
+      const started = this.runAction(taskId, name, opts, entry);
+      if ("error" in started) {
+        endRun(entry);
+        return { type: "failed", error: started.error };
+      }
+      const done = started.done
+        .then(async (r) => {
+          if (r.cancelled) {
+            await this.undoSetup(entry);
+          }
+          return r;
+        })
+        .finally(() => endRun(entry));
+      return { type: "started", ...started, done };
+    });
   }
 
   // Cancels the actions running on a task, in setup or at their model
   // calls; each takes its own setup back as it unwinds. Says what it did.
   // Nothing to undo: what it cancels is taken back.
   cancelAction(taskId: number): { ok: boolean; text: string } {
-    const ref = store.taskRef(taskId);
+    const ref = taskRef(taskId);
     const stopped = cancelRuns(taskId);
     if (stopped.length === 0) {
       return { ok: false, text: `${ref}: no action is setting up` };
@@ -861,12 +979,14 @@ export class Desk {
       return;
     }
     const kept = await projects.undoCheckout(
+      this.store,
+      this.options.seams,
       this.config(),
       entry.taskId,
       entry.checkout,
     );
     if (kept) {
-      store.addTurn({
+      this.store.addTurn({
         taskId: entry.taskId,
         role: TurnRole.trigger,
         body: `The ${entry.name} action was cancelled; its worktree ${entry.checkout.path} was kept: ${kept}`,
@@ -879,75 +999,91 @@ export class Desk {
   // just arrived has none). `needs` asks the owner where the repo is checked
   // out, as Start does; the caller asks and calls again. Never run by itself:
   // the owner's key, the picker or a move asks for it.
-  async prepareAction(
+  prepareAction(
     taskId: number,
     name: string,
     // The owner's run this setup is for: what it makes is kept there, for a
     // cancel to take back.
     entry?: ActionRunEntry,
-  ): Promise<
+  ): Effect.Effect<
     | { type: "ready" }
     | { type: "needs"; need: PathNeed }
-    | { type: "failed"; error: string }
+    | { type: "failed"; error: string },
+    MuxError
   > {
-    const task = store.getTask(taskId);
-    if (!task) {
-      return { type: "failed", error: `no task ${store.taskRef(taskId)}` };
-    }
-    const spec = actionNamed(this.config(), name);
-    if (!spec) {
-      return { type: "failed", error: `no action ${name}` };
-    }
-    const why = whyNotOffered(spec, task);
-    if (why) {
-      return { type: "failed", error: why };
-    }
-    if (!makesCheckout(spec, task)) {
+    return this.reach(Door.mux)(async () => {
+      const task = this.store.getTask(taskId);
+      if (!task) {
+        return { type: "failed", error: `no task ${taskRef(taskId)}` };
+      }
+      const spec = actionNamed(this.config(), name);
+      if (!spec) {
+        return { type: "failed", error: `no action ${name}` };
+      }
+      const why = whyNotOffered(this.store, spec, task);
+      if (why) {
+        return { type: "failed", error: why };
+      }
+      if (!makesCheckout(spec, task)) {
+        return { type: "ready" };
+      }
+      const made = await this.cannotAsync(
+        `checkout ${taskRef(taskId)}`,
+        "it made a worktree",
+        () =>
+          projects.ensureCheckout(
+            this.store,
+            this.options.seams,
+            this.config(),
+            taskId,
+          ),
+      );
+      if (made.type === "needs-path") {
+        return { type: "needs", need: made.need };
+      }
+      if (made.type === "failed") {
+        return made;
+      }
+      if (entry && made.made) {
+        entry.checkout = made.made;
+      }
       return { type: "ready" };
-    }
-    const made = await this.cannotAsync(
-      `checkout ${store.taskRef(taskId)}`,
-      "it made a worktree",
-      () => projects.ensureCheckout(this.config(), taskId),
-    );
-    if (made.type === "needs-path") {
-      return { type: "needs", need: made.need };
-    }
-    if (made.type === "failed") {
-      return made;
-    }
-    if (entry && made.made) {
-      entry.checkout = made.made;
-    }
-    return { type: "ready" };
+    });
   }
 
   // The task's last guide, reopened in Plannotator with its findings and no
   // model run (@riker/code-review-plannotator). Nothing to undo: it opens a
   // review.
   hasGuideReview(taskId: number): boolean {
-    const task = store.getTask(taskId);
+    const task = this.store.getTask(taskId);
     return !!task && hasGuideReview(task);
   }
 
   // A PR someone asked the owner to review (triage marked it), not their own.
   askedReview(taskId: number): boolean {
-    const task = store.getTask(taskId);
-    return !!task && reviewedPr(task) !== null;
+    const task = this.store.getTask(taskId);
+    return !!task && reviewedPr(this.store, task) !== null;
   }
 
-  async guideReview(taskId: number): Promise<ActionResult | { error: string }> {
-    const task = store.getTask(taskId);
-    if (!task) {
-      return { error: `no task ${store.taskRef(taskId)}` };
-    }
-    return guideReview(task, this.prHead(task));
+  guideReview(
+    taskId: number,
+  ): Effect.Effect<ActionResult | { error: string }, MuxError | ProcError> {
+    return this.reach(
+      Door.mux,
+      Door.proc,
+    )(async () => {
+      const task = this.store.getTask(taskId);
+      if (!task) {
+        return { error: `no task ${taskRef(taskId)}` };
+      }
+      return guideReview(this.store, task, this.prHead(task));
+    });
   }
 
   // Where the task's PR head is read before a guide reads its worktree:
   // none without a PR or a source that can tell (the sim).
   private prHead(task: TaskRow): HeadInput | undefined {
-    const pr = taskPr(task);
+    const pr = taskPr(this.store, task);
     const source = this.options.reviews;
     if (!pr || !source?.head) {
       return undefined;
@@ -956,7 +1092,7 @@ export class Desk {
     return {
       pr,
       source: { head },
-      rewrite: reviewedPr(task)?.url === pr.url,
+      rewrite: reviewedPr(this.store, task)?.url === pr.url,
     };
   }
 
@@ -965,8 +1101,10 @@ export class Desk {
   // head first, with the base fetched.
   private reviewStart(task: TaskRow): ReviewStart | undefined {
     const head =
-      reviewedPr(task) || selfReviewedPr(task) ? this.prHead(task) : undefined;
-    return head ? { head, base: actionBase(task) } : undefined;
+      reviewedPr(this.store, task) || selfReviewedPr(this.store, task)
+        ? this.prHead(task)
+        : undefined;
+    return head ? { head, base: actionBase(this.store, task) } : undefined;
   }
 
   // A guide's review closed (`output` is what plannotator printed). A
@@ -977,46 +1115,54 @@ export class Desk {
   // nothing, and says so on the task. Notes go to the agent; one whose
   // session ended is resumed with them, since sending them is the owner's
   // word to go on. Returns a line for the toast.
-  async finishReview(
+  finishReview(
     taskId: number,
     posts: "github" | undefined,
     output: string,
-  ): Promise<{ text: string; failed?: boolean } | null> {
-    const task = store.getTask(taskId);
-    if (!task) {
-      return null;
-    }
-    if (selfReviewedPr(task)) {
-      return this.finishSelfReview(task, output);
-    }
-    const ref = store.taskRef(taskId);
-    const { end, notes, status } = reviewExit(posts, output);
-    const pr = reviewedPr(task);
-    if (end === ReviewEnd.changes && pr) {
-      const who = awaitAuthor(task, pr);
-      store.addTurn({
-        taskId,
-        role: TurnRole.trigger,
-        body: `${status}. Waiting on ${who}: a push, a reply or a review asked again wakes the agent to continue the review.`,
-      });
-      return { text: `${ref}: ${status}; waiting on ${who}` };
-    }
-    if (end === ReviewEnd.posted || end === ReviewEnd.changes) {
-      stopAwaiting(taskId);
-      const closed = await this.close(taskId);
-      const warn = closed.warnings.length
-        ? ` (${closed.warnings.join("; ")})`
-        : "";
-      return { text: `${ref}: ${status}; closed${warn}` };
-    }
-    if (end === ReviewEnd.approved) {
-      store.addTurn({ taskId, role: TurnRole.trigger, body: status! });
-      return { text: `${ref}: ${status}` };
-    }
-    if (!notes) {
-      return status ? { text: `${ref}: ${status}` } : null;
-    }
-    return this.sendNotes(taskId, notes);
+  ): Effect.Effect<
+    { text: string; failed?: boolean } | null,
+    MuxError | ProcError
+  > {
+    return this.reach(
+      Door.mux,
+      Door.proc,
+    )(async () => {
+      const task = this.store.getTask(taskId);
+      if (!task) {
+        return null;
+      }
+      if (selfReviewedPr(this.store, task)) {
+        return this.finishSelfReview(task, output);
+      }
+      const ref = taskRef(taskId);
+      const { end, notes, status } = reviewExit(posts, output);
+      const pr = reviewedPr(this.store, task);
+      if (end === ReviewEnd.changes && pr) {
+        const who = awaitAuthor(this.store, task, pr);
+        this.store.addTurn({
+          taskId,
+          role: TurnRole.trigger,
+          body: `${status}. Waiting on ${who}: a push, a reply or a review asked again wakes the agent to continue the review.`,
+        });
+        return { text: `${ref}: ${status}; waiting on ${who}` };
+      }
+      if (end === ReviewEnd.posted || end === ReviewEnd.changes) {
+        stopAwaiting(this.store, taskId);
+        const closed = await this.run(this.close(taskId));
+        const warn = closed.warnings.length
+          ? ` (${closed.warnings.join("; ")})`
+          : "";
+        return { text: `${ref}: ${status}; closed${warn}` };
+      }
+      if (end === ReviewEnd.approved) {
+        this.store.addTurn({ taskId, role: TurnRole.trigger, body: status! });
+        return { text: `${ref}: ${status}` };
+      }
+      if (!notes) {
+        return status ? { text: `${ref}: ${status}` } : null;
+      }
+      return this.sendNotes(taskId, notes);
+    });
   }
 
   // A review of the owner's own PR ended: its notes go to the task that
@@ -1026,14 +1172,14 @@ export class Desk {
     review: TaskRow,
     output: string,
   ): Promise<{ text: string; failed?: boolean } | null> {
-    const ref = store.taskRef(review.id);
+    const ref = taskRef(review.id);
     const { end, notes, status } = reviewExit(undefined, output);
     if (!notes && end !== ReviewEnd.approved) {
       return status ? { text: `${ref}: ${status}` } : null;
     }
-    const target = notes ? selfReviewTarget(review) : null;
+    const target = notes ? selfReviewTarget(this.store, review) : null;
     if (notes && !target) {
-      store.addTurn({
+      this.store.addTurn({
         taskId: review.id,
         role: TurnRole.trigger,
         body: `No open task works on this PR, so your notes stay here:\n\n${notes}`,
@@ -1044,7 +1190,7 @@ export class Desk {
       };
     }
     const sent = target ? await this.sendNotes(target.id, notes!) : null;
-    const closed = await this.close(review.id);
+    const closed = await this.run(this.close(review.id));
     const warn = closed.warnings.length
       ? ` (${closed.warnings.join("; ")})`
       : "";
@@ -1060,15 +1206,17 @@ export class Desk {
     taskId: number,
     notes: string,
   ): Promise<{ text: string; failed?: boolean }> {
-    const ref = store.taskRef(taskId);
-    const heard = await this.say(
-      taskId,
-      `My notes from the guided review in Plannotator (with the review findings riker posted there that I kept):\n\n${notes}`,
+    const ref = taskRef(taskId);
+    const heard = await this.run(
+      this.say(
+        taskId,
+        `My notes from the guided review in Plannotator (with the review findings riker posted there that I kept):\n\n${notes}`,
+      ),
     );
     if (heard) {
       return { text: `Your review notes went to ${ref}'s agent` };
     }
-    const started = await this.startAgent(taskId);
+    const started = await this.run(this.startAgent(taskId));
     if (started.type === "started" || started.type === "queued") {
       return { text: `${ref}'s agent resumed with your review notes` };
     }
@@ -1094,39 +1242,48 @@ export class Desk {
   // the task, Request Changes leaves it and its agent waiting on the
   // author. Anything else already reached the agent, which ran it, so
   // nothing is handed on.
-  async agentReviewClosed(
+  agentReviewClosed(
     taskId: number,
     output: string,
-  ): Promise<{ text: string; failed?: boolean }> {
-    const ref = store.taskRef(taskId);
-    const task = store.getTask(taskId);
-    if (task && selfReviewedPr(task)) {
-      const said = await this.finishSelfReview(task, output);
-      return said ?? { text: `${ref}: closed with nothing; it stays open` };
-    }
-    if (!task || !reviewedPr(task)) {
+  ): Effect.Effect<{ text: string; failed?: boolean }, MuxError | ProcError> {
+    return this.reach(
+      Door.mux,
+      Door.proc,
+    )(async () => {
+      const ref = taskRef(taskId);
+      const task = this.store.getTask(taskId);
+      if (task && selfReviewedPr(this.store, task)) {
+        const said = await this.finishSelfReview(task, output);
+        return said ?? { text: `${ref}: closed with nothing; it stays open` };
+      }
+      if (!task || !reviewedPr(this.store, task)) {
+        return {
+          text: `${ref} reviews no pull request asked of you`,
+          failed: true,
+        };
+      }
+      const end = reviewExit("github", output).end;
+      if (end === ReviewEnd.changes) {
+        const said = await this.run(
+          this.finishReview(taskId, "github", output),
+        );
+        const waiting = awaitsAuthor(this.store, taskId);
+        return waiting
+          ? {
+              text: `${said?.text ?? ref}. The task stays open, and so do you: you hear when ${waiting.author} pushes, replies or asks for a review again, and then continue the review from there.`,
+            }
+          : (said ?? { text: `${ref}: closed` });
+      }
+      if (end === ReviewEnd.posted) {
+        const said = await this.run(
+          this.finishReview(taskId, "github", output),
+        );
+        return said ?? { text: `${ref}: closed` };
+      }
       return {
-        text: `${ref} reviews no pull request asked of you`,
-        failed: true,
+        text: `${ref}: nothing was posted to GitHub; the task stays open`,
       };
-    }
-    const end = reviewExit("github", output).end;
-    if (end === ReviewEnd.changes) {
-      const said = await this.finishReview(taskId, "github", output);
-      const waiting = awaitsAuthor(taskId);
-      return waiting
-        ? {
-            text: `${said?.text ?? ref}. The task stays open, and so do you: you hear when ${waiting.author} pushes, replies or asks for a review again, and then continue the review from there.`,
-          }
-        : (said ?? { text: `${ref}: closed` });
-    }
-    if (end === ReviewEnd.posted) {
-      const said = await this.finishReview(taskId, "github", output);
-      return said ?? { text: `${ref}: closed` };
-    }
-    return {
-      text: `${ref}: nothing was posted to GitHub; the task stays open`,
-    };
+    });
   }
 
   private startAction(
@@ -1140,10 +1297,10 @@ export class Desk {
     | { error: string }
     | { title: string; turnId?: number; done: Promise<ActionResult> } {
     if (spec.via === ActionVia.agent) {
-      const text = invocation(spec, task);
+      const text = invocation(this.store, spec, task);
       return {
         title: spec.title,
-        done: this.say(task.id, text).then((ok) => ({
+        done: this.run(this.say(task.id, text)).then((ok) => ({
           ok,
           text: ok
             ? `${spec.title}: told the agent`
@@ -1151,8 +1308,10 @@ export class Desk {
         })),
       };
     }
-    const pr = reviewedPr(task);
+    const pr = reviewedPr(this.store, task);
     const run = startAction(
+      this.store,
+      this.options.seams,
       config,
       task,
       spec,
@@ -1180,27 +1339,33 @@ export class Desk {
     taskId: number,
     message?: MessageRow | null,
   ): string[] {
-    const task = store.getTask(taskId);
+    const task = this.store.getTask(taskId);
     if (!task || task.kind === Kind.home) {
       return [];
     }
     const queued: string[] = [];
-    for (const spec of triggeredBy(this.config(), event, task, message)) {
-      if (!store.claimActionRun(taskId, spec.name, event)) {
+    for (const spec of triggeredBy(
+      this.store,
+      this.config(),
+      event,
+      task,
+      message,
+    )) {
+      if (!this.store.claimActionRun(taskId, spec.name, event)) {
         continue;
       }
       queued.push(spec.name);
       this.autoRuns = this.autoRuns
         .then(async () => {
           const config = this.config();
-          const fresh = store.getTask(taskId);
+          const fresh = this.store.getTask(taskId);
           if (!fresh) {
             return;
           }
           // A run that never started is not kept as run: the next such
           // event tries again.
-          if (capReached(config)) {
-            store.releaseActionRun(taskId, spec.name, event);
+          if (capReached(this.store, config)) {
+            this.store.releaseActionRun(taskId, spec.name, event);
             log.info("auto action skipped: spend cap", {
               task: taskId,
               action: spec.name,
@@ -1210,7 +1375,7 @@ export class Desk {
           }
           const started = this.startAction(config, fresh, spec, event);
           if ("error" in started) {
-            store.releaseActionRun(taskId, spec.name, event);
+            this.store.releaseActionRun(taskId, spec.name, event);
             log.warn("auto action not started", {
               task: taskId,
               action: spec.name,
@@ -1253,104 +1418,177 @@ export class Desk {
   }
 
   // One line into the agent's window pointing it at its feedback.
-  nudge(taskId: number): Promise<boolean> {
-    return projects.nudge(taskId, nudgeText(taskId));
+  nudge(taskId: number): Effect.Effect<boolean, MuxError> {
+    return this.reach(Door.mux)(async () => {
+      return projects.nudge(
+        this.options.seams,
+        taskId,
+        nudgeText(this.store, taskId),
+      );
+    });
   }
 
   // ── projects ──────────────────────────────────────────────────────────
 
   createProject(name: string, repo?: string | null) {
-    return this.cannotAsync(`project_new ${name}`, "it made a project", () =>
-      projects.createProject(this.config(), { name, repo }),
-    );
+    return this.reach(Door.mux)(async () => {
+      return this.cannotAsync(`project_new ${name}`, "it made a project", () =>
+        projects.createProject(this.store, this.options.seams, this.config(), {
+          name,
+          repo,
+        }),
+      );
+    });
   }
 
   adoptableSessions() {
-    return projects.adoptableSessions();
+    return this.reach(Door.mux)(async () => {
+      return projects.adoptableSessions(this.options.seams);
+    });
   }
 
   adoptSession(sessionId: string) {
-    return this.cannotAsync("adopt", "it adopted a tmux session", () =>
-      projects.adoptSession(sessionId),
-    );
+    return this.reach(Door.mux)(async () => {
+      return this.cannotAsync("adopt", "it adopted a tmux session", () =>
+        projects.adoptSession(this.store, this.options.seams, sessionId),
+      );
+    });
   }
 
   // A project's new name: its tmux session and journal folder follow, and
   // the agents running in it keep running.
   renameProject(projectId: number, name: string) {
-    const before = store.getProject(projectId);
-    return this.cannotAsync(
-      `project_rename ${before?.name ?? projectId}`,
-      "it renamed a project: rename it back",
-      async () => {
-        const project = await projects.renameProject(projectId, name);
-        const dir = before ? renameProjectDir(before, project.name) : null;
-        return { project, from: before?.name ?? null, dir };
-      },
-    );
+    return this.reach(Door.mux)(async () => {
+      const before = this.store.getProject(projectId);
+      return this.cannotAsync(
+        `project_rename ${before?.name ?? projectId}`,
+        "it renamed a project: rename it back",
+        async () => {
+          const project = await projects.renameProject(
+            this.store,
+            this.options.seams,
+            projectId,
+            name,
+          );
+          const dir = before
+            ? renameProjectDir(this.store, before, project.name)
+            : null;
+          return { project, from: before?.name ?? null, dir };
+        },
+      );
+    });
   }
 
   archiveProject(projectId: number) {
-    const name = store.getProject(projectId)?.name ?? String(projectId);
-    return this.cannotAsync(
-      `project_archive ${name}`,
-      "it archived a project",
-      () => projects.archiveProject(projectId),
-    );
+    return this.reach(Door.mux)(async () => {
+      const name = this.store.getProject(projectId)?.name ?? String(projectId);
+      return this.cannotAsync(
+        `project_archive ${name}`,
+        "it archived a project",
+        () =>
+          projects.archiveProject(this.store, this.options.seams, projectId),
+      );
+    });
   }
 
   // Claudes started outside Riker, and making one a task in a project.
-  async strays(): Promise<Stray[]> {
-    // The fixture day never reads your real claudes.
-    return this.offline ? [] : findStrays();
+  strays(): Effect.Effect<Stray[], MuxError | ProcError> {
+    return this.reach(
+      Door.mux,
+      Door.proc,
+    )(async () => {
+      // The fixture day never reads your real claudes.
+      return this.offline ? [] : findStrays(this.store, this.options.seams);
+    });
   }
 
-  async adoptStray(stray: Stray, projectId: number): Promise<TaskRow> {
-    const project = store.getProject(projectId);
-    if (!project) {
-      throw new Error(`no project ${projectId}`);
-    }
-    return this.cannotAsync("adopt", "it adopted a claude", () =>
-      adoptStray(this.config(), stray, project),
-    );
+  adoptStray(
+    stray: Stray,
+    projectId: number,
+  ): Effect.Effect<TaskRow, MuxError | ProcError> {
+    return this.reach(
+      Door.mux,
+      Door.proc,
+    )(async () => {
+      const project = this.store.getProject(projectId);
+      if (!project) {
+        throw new Error(`no project ${projectId}`);
+      }
+      return this.cannotAsync("adopt", "it adopted a claude", () =>
+        adoptStray(
+          this.store,
+          this.options.seams,
+          this.config(),
+          stray,
+          project,
+        ),
+      );
+    });
   }
 
   // The project's file as the owner edits it, and what writing it back did.
   projectDoc(projectId: number): string | null {
-    const project = store.getProject(projectId);
-    return project ? renderProjectDoc(project, this.config()) : null;
+    const project = this.store.getProject(projectId);
+    return project
+      ? renderProjectDoc(this.store, this.options.seams, project, this.config())
+      : null;
   }
 
   // A new # heading renames the project, after the rest is written.
-  async editProject(projectId: number, text: string): Promise<string> {
-    const had = store.getProject(projectId)?.name ?? null;
-    const said = applyProjectDoc(this.options.config, projectId, text, "you");
-    const name = parseProjectDoc(text).name;
-    if (had === null || name === null || name === had) {
-      return said;
-    }
-    const { project } = await this.renameProject(projectId, name);
-    const renamed = `${had} is now ${project.name}`;
-    return said ? `${renamed}; ${said.slice(had.length + 2)}` : renamed;
+  editProject(
+    projectId: number,
+    text: string,
+  ): Effect.Effect<string, MuxError> {
+    return this.reach(Door.mux)(async () => {
+      const had = this.store.getProject(projectId)?.name ?? null;
+      const said = applyProjectDoc(
+        this.store,
+        this.options.seams,
+        this.options.config,
+        projectId,
+        text,
+        "you",
+      );
+      const name = parseProjectDoc(text).name;
+      if (had === null || name === null || name === had) {
+        return said;
+      }
+      const { project } = await this.run(this.renameProject(projectId, name));
+      const renamed = `${had} is now ${project.name}`;
+      return said ? `${renamed}; ${said.slice(had.length + 2)}` : renamed;
+    });
   }
 
   setTaskRepo(taskId: number, repo: string) {
-    repos.setTaskRepo(taskId, repo);
+    repos.setTaskRepo(this.store, taskId, repo);
   }
 
   clearTaskRepo(taskId: number) {
-    repos.clearTaskRepo(taskId);
+    repos.clearTaskRepo(this.store, taskId);
   }
 
   // ── repos and their checkouts ─────────────────────────────────────────
 
   repoReport(fresh = false) {
-    return repos.repoReport(this.config(), fresh);
+    return this.reach(Door.mux)(async () => {
+      return repos.repoReport(
+        this.store,
+        this.options.seams,
+        this.config(),
+        fresh,
+      );
+    });
   }
 
   // Where a repo is checked out, so a start that asked for it can run.
   mapRepo(repo: string, path: string) {
-    repos.mapRepo(this.options.config, repo, path);
+    repos.mapRepo(
+      this.store,
+      this.options.seams,
+      this.options.config,
+      repo,
+      path,
+    );
   }
 
   unmapRepo(repo: string) {
@@ -1358,45 +1596,57 @@ export class Desk {
   }
 
   cloneRepo(repo: string, dest?: string) {
-    return repos.cloneRepo(this.options.config, repo, dest);
+    return this.reach(Door.mux)(async () => {
+      return repos.cloneRepo(
+        this.store,
+        this.options.seams,
+        this.options.config,
+        repo,
+        dest,
+      );
+    });
   }
 
   renameRepo(from: string, to: string) {
-    return repos.renameRepo(this.options.config, from, to);
+    return repos.renameRepo(this.store, this.options.config, from, to);
   }
 
   allowMismatch(repo: string, path: string) {
-    repos.allowMismatch(repo, path);
+    repos.allowMismatch(this.store, repo, path);
   }
 
   removeProjectRepo(projectId: number, repo: string) {
-    store.removeProjectRepo(projectId, repo);
+    this.store.removeProjectRepo(projectId, repo);
   }
 
   // A task triage made, moved to another project, teaches triage where
   // such work goes. A running agent's window moves with it; a task that
   // never started has no window to move or session to wake. Undone, it goes
   // back, unless the move archived the project it left.
-  async moveTask(taskId: number, projectId: number): Promise<void> {
-    const task = store.getTask(taskId);
-    if (!task) {
-      return;
-    }
-    const from = task.project_id ? store.getProject(task.project_id) : null;
-    const day = localDay(new Date());
-    const before = snapshot(taskId, day);
-    await this.undos.trackAsync(
-      () => this.placeTask(task, projectId),
-      () =>
-        from?.status === ProjectStatus.active &&
-        store.getProject(from.id)?.status === ProjectStatus.archived
-          ? {
-              type: "cannot",
-              what: `project ${store.taskRef(taskId)}`,
-              why: `it archived project ${from.name}`,
-            }
-          : taskDraft("project", taskId, day, before),
-    );
+  moveTask(taskId: number, projectId: number): Effect.Effect<void, MuxError> {
+    return this.reach(Door.mux)(async () => {
+      const task = this.store.getTask(taskId);
+      if (!task) {
+        return;
+      }
+      const from = task.project_id
+        ? this.store.getProject(task.project_id)
+        : null;
+      const day = localDay(new Date());
+      const before = snapshot(this.store, taskId, day);
+      await this.undos.trackAsync(
+        () => this.placeTask(task, projectId),
+        () =>
+          from?.status === ProjectStatus.active &&
+          this.store.getProject(from.id)?.status === ProjectStatus.archived
+            ? {
+                type: "cannot",
+                what: `project ${taskRef(taskId)}`,
+                why: `it archived project ${from.name}`,
+              }
+            : taskDraft(this.store, "project", taskId, day, before),
+      );
+    });
   }
 
   private async placeTask(task: TaskRow, projectId: number): Promise<void> {
@@ -1407,29 +1657,38 @@ export class Desk {
       task.project_id !== projectId
     ) {
       const before = task.project_id
-        ? store.getProject(task.project_id)?.name
+        ? this.store.getProject(task.project_id)?.name
         : null;
       correct(
+        this.store,
+        this.options.seams,
+        this.runner,
         this.config(),
         {
           taskId,
           what: PROJECT_MOVE,
           before: before ?? "no project",
-          after: store.getProject(projectId)?.name ?? String(projectId),
+          after: this.store.getProject(projectId)?.name ?? String(projectId),
         },
         this.learnedNotice,
       );
     }
-    if (store.latestSession(taskId)?.kind === SessionKind.tmux) {
-      await projects.moveTask(this.config(), taskId, projectId);
+    if (this.store.latestSession(taskId)?.kind === SessionKind.tmux) {
+      await projects.moveTask(
+        this.store,
+        this.options.seams,
+        this.config(),
+        taskId,
+        projectId,
+      );
     } else {
-      store.updateTask(taskId, { project_id: projectId });
+      this.store.updateTask(taskId, { project_id: projectId });
     }
   }
 
   retitle(taskId: number, title: string): void {
     this.onTask("retitle", taskId, () =>
-      store.updateTask(taskId, { title: title.trim() }),
+      this.store.updateTask(taskId, { title: title.trim() }),
     );
   }
 
@@ -1444,13 +1703,13 @@ export class Desk {
     as: LinkKind = EdgeKind.refs,
   ): { heldBy: TaskRow } | null {
     return this.onTask("link", taskId, () =>
-      store.addEdge(taskId, as, url, by, title),
+      this.store.addEdge(taskId, as, url, by, title),
     );
   }
 
   unlink(taskId: number, url: string): boolean {
     return this.onTask("unlink", taskId, () =>
-      store.unlinkSubject(taskId, url),
+      this.store.unlinkSubject(taskId, url),
     );
   }
 
@@ -1463,17 +1722,17 @@ export class Desk {
     authorTaskId: number | null,
   ): NoteRow {
     return this.onTask("note", taskId, () =>
-      store.addNote(author, NoteLabel.note, body, authorTaskId, taskId),
+      this.store.addNote(author, NoteLabel.note, body, authorTaskId, taskId),
     );
   }
 
   takeNoteOff(taskId: number, noteId: number): boolean {
     return this.onTask("note off", taskId, () => {
-      const note = store.getNote(noteId);
+      const note = this.store.getNote(noteId);
       if (!note || note.for_task_id !== taskId || note.removed_at) {
         return false;
       }
-      store.setNoteRemoved(noteId, true);
+      this.store.setNoteRemoved(noteId, true);
       return true;
     });
   }
@@ -1491,26 +1750,28 @@ export class Desk {
   ):
     | { ok: true; manager: TaskRow; project: ProjectRow }
     | { ok: false; why: string } {
-    const task = store.getTask(taskId);
-    const project = task?.project_id ? store.getProject(task.project_id) : null;
+    const task = this.store.getTask(taskId);
+    const project = task?.project_id
+      ? this.store.getProject(task.project_id)
+      : null;
     if (!task) {
       return { ok: false, why: `no task ${taskId}` };
     }
-    const ref = store.taskRef(task.id);
+    const ref = taskRef(task.id);
     if (!project) {
       return {
         ok: false,
         why: `${ref} is in no project: only a project's plan has a manager to ask. Say what you would change under Next steps`,
       };
     }
-    const text = readPlan(project);
+    const text = readPlan(this.store, project);
     if (!text.trim()) {
       return {
         ok: false,
         why: `${project.name} has no plan, so no plan to change: say what you would change under Next steps`,
       };
     }
-    const manager = store.managerOf(project.id);
+    const manager = this.store.managerOf(project.id);
     if (manager?.status !== TaskStatus.open) {
       return {
         ok: false,
@@ -1532,8 +1793,9 @@ export class Desk {
       }
       named = found.step.text;
     }
-    const own = stepFor(plan, task)?.text;
+    const own = stepFor(this.store, plan, task)?.text;
     queueWakes(
+      this.store,
       new Map([
         [manager.id, [planChangeLine(task, change, by, { named, own })]],
       ]),
@@ -1544,20 +1806,22 @@ export class Desk {
 
   // The owner talks to a project on its row: its manager is made the first
   // time, and every line after continues the same conversation.
-  async sayToProject(
+  sayToProject(
     projectId: number,
     text: string,
     author = "you",
-  ): Promise<boolean> {
-    if (!text.trim() || !store.getProject(projectId)) {
-      return false;
-    }
-    const manager = store.ensureManager(projectId);
-    return this.say(manager.id, text, author);
+  ): Effect.Effect<boolean, MuxError> {
+    return this.reach(Door.mux)(async () => {
+      if (!text.trim() || !this.store.getProject(projectId)) {
+        return false;
+      }
+      const manager = this.store.ensureManager(projectId);
+      return this.run(this.say(manager.id, text, author));
+    });
   }
 
   ensureManager(projectId: number): TaskRow {
-    return store.ensureManager(projectId);
+    return this.store.ensureManager(projectId);
   }
 
   // A task already overseeing the project (an overview, an epic) becomes its
@@ -1567,46 +1831,48 @@ export class Desk {
     taskId: number,
     by = "you",
   ): { ok: true; project: ProjectRow } | { ok: false; why: string } {
-    const task = store.getTask(taskId);
+    const task = this.store.getTask(taskId);
     if (!task) {
       return { ok: false, why: `no task ${taskId}` };
     }
-    const ref = store.taskRef(taskId);
+    const ref = taskRef(taskId);
     if (task.kind === Kind.manager) {
       return { ok: false, why: `${ref} is already a manager` };
     }
     if (task.kind === Kind.home || task.kind === Kind.system) {
       return { ok: false, why: `${ref} is Riker's own, not project work` };
     }
-    const project = task.project_id ? store.getProject(task.project_id) : null;
+    const project = task.project_id
+      ? this.store.getProject(task.project_id)
+      : null;
     if (!project) {
       return {
         ok: false,
         why: `${ref} is in no project: move it into one first`,
       };
     }
-    const had = store.managerOf(project.id);
+    const had = this.store.managerOf(project.id);
     if (had) {
       return {
         ok: false,
-        why: `${project.name} already has a manager (${store.taskRef(had.id)})`,
+        why: `${project.name} already has a manager (${taskRef(had.id)})`,
       };
     }
     if (this.drivers.for(task).isLive(task)) {
       return { ok: false, why: `${ref}'s agent is running: stop it first` };
     }
     this.onTask("make manager", taskId, () =>
-      store.batch(() => {
+      this.store.batch(() => {
         if (task.status !== TaskStatus.open) {
-          store.reopen(taskId);
+          this.store.reopen(taskId);
         }
-        store.updateTask(taskId, {
+        this.store.updateTask(taskId, {
           kind: Kind.manager,
           agent_state: AgentState.none,
           agent_says: null,
           unread_result: 0,
         });
-        store.addTurn({
+        this.store.addTurn({
           taskId,
           role: TurnRole.trigger,
           body: `Made ${project.name}'s manager by ${by}`,
@@ -1618,13 +1884,13 @@ export class Desk {
 
   // Where the project stands, in its manager's or the owner's words.
   setStanding(projectId: number, text: string, by = "you"): void {
-    store.updateProject(projectId, {
+    this.store.updateProject(projectId, {
       standing: text.trim(),
       standing_at: now(),
     });
-    const manager = store.managerOf(projectId);
+    const manager = this.store.managerOf(projectId);
     if (manager && !by.startsWith("manager ")) {
-      store.addTurn({
+      this.store.addTurn({
         taskId: manager.id,
         role: TurnRole.trigger,
         body: `${by} wrote the standing:\n${text.trim()}`,
@@ -1644,20 +1910,21 @@ export class Desk {
     base: number,
     opts: { steps?: boolean } = {},
   ): PlanWrite | null {
-    const project = store.getProject(projectId);
+    const project = this.store.getProject(projectId);
     if (!project) {
       return null;
     }
     const wrote = (opts.steps ? writeSteps : writePlan)(
+      this.store,
       project,
       text,
       by,
       base,
     );
-    const manager = store.managerOf(projectId);
+    const manager = this.store.managerOf(projectId);
     const rewrote = wrote.ok && wrote.version.n !== base;
     if (rewrote && manager && !by.startsWith("manager ")) {
-      store.addTurn({
+      this.store.addTurn({
         taskId: manager.id,
         role: TurnRole.trigger,
         body: `${by} rewrote the plan (version ${wrote.version.n}).`,
@@ -1675,31 +1942,33 @@ export class Desk {
     by: string,
     brief?: string,
   ): StepLink {
-    const task = store.getTask(taskId);
-    const project = task?.project_id ? store.getProject(task.project_id) : null;
+    const task = this.store.getTask(taskId);
+    const project = task?.project_id
+      ? this.store.getProject(task.project_id)
+      : null;
     if (!task || !project) {
       return {
         ok: false,
-        why: `${task ? store.taskRef(task.id) : "that task"} is in no project: put it in one first (move project)`,
+        why: `${task ? taskRef(task.id) : "that task"} is in no project: put it in one first (move project)`,
       };
     }
     return this.cannot(
       "step",
       "a step's brief is a file with no history",
       () => {
-        const linked = linkStep(project, task, words, by, brief);
+        const linked = linkStep(this.store, project, task, words, by, brief);
         if (!linked.ok) {
           return linked;
         }
         if (linked.from === "summary") {
-          store.updateTask(task.id, { summary: "" });
+          this.store.updateTask(task.id, { summary: "" });
         }
-        const manager = store.managerOf(project.id);
+        const manager = this.store.managerOf(project.id);
         if (manager && !by.startsWith("manager ")) {
-          store.addTurn({
+          this.store.addTurn({
             taskId: manager.id,
             role: TurnRole.trigger,
-            body: `${by} linked ${store.taskRef(task.id)} into the step "${words}" (plan version ${linked.version.n}).`,
+            body: `${by} linked ${taskRef(task.id)} into the step "${words}" (plan version ${linked.version.n}).`,
           });
         }
         return linked;
@@ -1710,14 +1979,14 @@ export class Desk {
   // Version `n` of the plan put back as a new version. Its manager hears of
   // one it did not make, as of a rewrite.
   revertPlan(projectId: number, n: number, by: string): PlanRevert | null {
-    const project = store.getProject(projectId);
+    const project = this.store.getProject(projectId);
     if (!project) {
       return null;
     }
-    const put = revertPlan(project, n, by);
-    const manager = store.managerOf(projectId);
+    const put = revertPlan(this.store, project, n, by);
+    const manager = this.store.managerOf(projectId);
     if (put.ok && manager && !by.startsWith("manager ")) {
-      store.addTurn({
+      this.store.addTurn({
         taskId: manager.id,
         role: TurnRole.trigger,
         body: `${by} put the plan back to version ${n} (now version ${put.version.n}).`,
@@ -1731,22 +2000,30 @@ export class Desk {
   plan(
     projectId: number,
   ): { text: string; version: number; file: string } | null {
-    const project = store.getProject(projectId);
+    const project = this.store.getProject(projectId);
     if (!project) {
       return null;
     }
-    const now = currentPlan(project);
-    return { ...now, text: planSeed(project), file: planFile(project) };
+    const now = currentPlan(this.store, project);
+    return {
+      ...now,
+      text: planSeed(this.store, project),
+      file: planFile(this.store, project),
+    };
   }
 
   // A plan-driven project still holding a brief from before plans takes it
   // into its plan's opening: a version by Riker, the brief cleared.
   foldBriefs(): void {
-    for (const p of store.listProjects()) {
-      if (p.status !== ProjectStatus.active || !p.brief.trim() || !hasPlan(p)) {
+    for (const p of this.store.listProjects()) {
+      if (
+        p.status !== ProjectStatus.active ||
+        !p.brief.trim() ||
+        !hasPlan(this.store, p)
+      ) {
         continue;
       }
-      const now = currentPlan(p);
+      const now = currentPlan(this.store, p);
       this.writePlan(p.id, now.text, "riker", now.version);
     }
   }
@@ -1755,21 +2032,22 @@ export class Desk {
   // steps: its checklist is fenced into one, a version by Riker, and its
   // manager is woken to give each made step its brief file.
   fencePlans(): void {
-    for (const p of store.listProjects()) {
-      if (p.status !== ProjectStatus.active || !hasPlan(p)) {
+    for (const p of this.store.listProjects()) {
+      if (p.status !== ProjectStatus.active || !hasPlan(this.store, p)) {
         continue;
       }
-      const now = currentPlan(p);
+      const now = currentPlan(this.store, p);
       const fenced = fenceSteps(now.text);
       if (fenced === null) {
         continue;
       }
       const wrote = this.writePlan(p.id, fenced, "riker", now.version);
-      const manager = store.managerOf(p.id);
+      const manager = this.store.managerOf(p.id);
       if (!wrote?.ok || manager?.status !== TaskStatus.open) {
         continue;
       }
       queueWakes(
+        this.store,
         new Map([
           [
             manager.id,
@@ -1785,56 +2063,70 @@ export class Desk {
 
   // How far the plan is, in a few words; null for a bucket.
   planCounts(projectId: number): string | null {
-    const project = store.getProject(projectId);
-    return project ? planCounts(project) : null;
+    const project = this.store.getProject(projectId);
+    return project ? planCounts(this.store, project) : null;
   }
 
   // A project's doc off the project: only Riker's row goes.
   unlinkProject(projectId: number, url: string): boolean {
-    return store.removeProjectEdge(projectId, url);
+    return this.store.removeProjectEdge(projectId, url);
   }
 
   jumpToProject(projectId: number) {
-    return projects.jumpToProject(this.config(), projectId);
+    return this.reach(Door.mux)(async () => {
+      return projects.jumpToProject(
+        this.store,
+        this.options.seams,
+        this.config(),
+        projectId,
+      );
+    });
   }
 
   // Your own tmux client, moved to the task's window.
   jumpToTask(taskId: number) {
-    return projects.jump(taskId);
+    return this.reach(Door.mux)(async () => {
+      return projects.jump(this.options.seams, taskId);
+    });
   }
 
   // argv for the embedded terminal on the task's window.
   viewer(taskId: number) {
-    return projects.viewerArgv(taskId);
+    return projects.viewerArgv(this.store, this.options.seams, taskId);
   }
 
   // Whether vim has the keys in that viewer, so it gets k,j raw.
   vimFocused(taskId: number) {
-    return projects.vimFocused(taskId);
+    return projects.vimFocused(this.store, this.options.seams, taskId);
   }
 
   // ── drafts ────────────────────────────────────────────────────────────
 
-  async send(taskId: number): Promise<string> {
-    return this.cannotAsync(
-      `send ${store.taskRef(taskId)}`,
-      "it sent the draft",
-      async () => {
-        return sendPending(this.config(), taskId, this.drafts);
-      },
-    );
+  send(taskId: number): Effect.Effect<string> {
+    return this.reach()(async () => {
+      return this.cannotAsync(
+        `send ${taskRef(taskId)}`,
+        "it sent the draft",
+        async () => {
+          return sendPending(this.store, this.config(), taskId, this.drafts);
+        },
+      );
+    });
   }
 
   editDraft(taskId: number, text: string): boolean {
     const before = this.cannot(
-      `edit ${store.taskRef(taskId)}`,
+      `edit ${taskRef(taskId)}`,
       "the draft is edited again, not undone",
-      () => editPending(taskId, text, this.drafts),
+      () => editPending(this.store, taskId, text, this.drafts),
     );
     if (before === null) {
       return false;
     }
     correct(
+      this.store,
+      this.options.seams,
+      this.runner,
       this.config(),
       { taskId, what: "edited the draft before sending", before, after: text },
       this.learnedNotice,
@@ -1844,14 +2136,17 @@ export class Desk {
 
   dismissDraft(taskId: number): boolean {
     const words = this.cannot(
-      `dismiss ${store.taskRef(taskId)}`,
+      `dismiss ${taskRef(taskId)}`,
       "the draft is dropped; redraft asks for another",
-      () => dismissPending(taskId, this.drafts),
+      () => dismissPending(this.store, taskId, this.drafts),
     );
     if (words === null) {
       return false;
     }
     correct(
+      this.store,
+      this.options.seams,
+      this.runner,
       this.config(),
       { taskId, what: "dismissed the draft unsent", before: words },
       this.learnedNotice,
@@ -1861,11 +2156,14 @@ export class Desk {
 
   redraft(taskId: number, instruction: string): void {
     this.cannot(
-      `redraft ${store.taskRef(taskId)}`,
+      `redraft ${taskRef(taskId)}`,
       "it asked the agent for a new draft",
       () => {
-        const pending = store.pendingAction(taskId);
+        const pending = this.store.pendingAction(taskId);
         correct(
+          this.store,
+          this.options.seams,
+          this.runner,
           this.config(),
           {
             taskId,
@@ -1875,8 +2173,11 @@ export class Desk {
           },
           this.learnedNotice,
         );
-        store.retirePendingActions(taskId);
-        void this.say(taskId, `Redraft the reply: ${instruction}`);
+        this.store.retirePendingActions(taskId);
+        this.fork(
+          "redraft reply",
+          this.say(taskId, `Redraft the reply: ${instruction}`),
+        );
       },
     );
   }
@@ -1888,7 +2189,7 @@ export class Desk {
       const at = new Date();
       at.setDate(at.getDate() + Math.max(1, Math.round(days)));
       at.setHours(7, 0, 0, 0);
-      store.remindAt(taskId, at.toISOString(), by);
+      this.store.remindAt(taskId, at.toISOString(), by);
       return at.toISOString();
     });
   }
@@ -1903,7 +2204,7 @@ export class Desk {
     by = this.undos.by(),
   ): TimerRow {
     return this.onTask("follow-up", taskId, () =>
-      addFollowup(taskId, at, note, by),
+      addFollowup(this.store, taskId, at, note, by),
     );
   }
 
@@ -1915,7 +2216,7 @@ export class Desk {
     by = this.undos.by(),
   ): TimerRow {
     return this.onTask("schedule", taskId, () =>
-      addSchedule(taskId, rule, note, by),
+      addSchedule(this.store, taskId, rule, note, by),
     );
   }
 
@@ -1923,7 +2224,7 @@ export class Desk {
   // the owner's put-away: d brings the task back instead.
   unschedule(taskId: number, timerId?: number): TimerRow[] {
     return this.onTask("unschedule", taskId, () => {
-      const gone = store
+      const gone = this.store
         .timersForTask(taskId)
         .filter(
           (t) =>
@@ -1931,7 +2232,7 @@ export class Desk {
             (timerId === undefined || t.id === timerId),
         );
       for (const t of gone) {
-        store.setTimerState(t.id, TimerState.cancelled);
+        this.store.setTimerState(t.id, TimerState.cancelled);
       }
       return gone;
     });
@@ -1941,35 +2242,37 @@ export class Desk {
   // way ctrl+z takes it back. Nothing is learned from it: what an ignore
   // teaches is the owner's to say, and learning from every x would put
   // lines in LEARNED.md from tasks triage never saw.
-  async ignore(taskId: number, why = ""): Promise<void> {
-    const task = store.getTask(taskId);
-    if (!task) {
-      return;
-    }
-    const worked = store
-      .turnsForTask(taskId)
-      .some((t) => t.role === TurnRole.agent || t.role === TurnRole.you);
-    if (worked) {
-      await this.close(taskId);
-      return;
-    }
-    this.onTask("ignore", taskId, () => {
-      const by = this.undos.by();
-      void this.drivers.for(task).stop(task);
-      taskDropped(taskId, by, why);
-      for (const m of store.messagesForTask(taskId)) {
-        store.fileMessage(m.id, Verdict.fyi, `ignored by ${by}`, null);
+  ignore(taskId: number, why = ""): Effect.Effect<void, MuxError> {
+    return this.reach(Door.mux)(async () => {
+      const task = this.store.getTask(taskId);
+      if (!task) {
+        return;
       }
+      const worked = this.store
+        .turnsForTask(taskId)
+        .some((t) => t.role === TurnRole.agent || t.role === TurnRole.you);
+      if (worked) {
+        await this.run(this.close(taskId));
+        return;
+      }
+      this.onTask("ignore", taskId, () => {
+        const by = this.undos.by();
+        this.fork("stop ignored", this.drivers.for(task).stop(task));
+        taskDropped(this.store, taskId, by, why);
+        for (const m of this.store.messagesForTask(taskId)) {
+          this.store.fileMessage(m.id, Verdict.fyi, `ignored by ${by}`, null);
+        }
+      });
     });
   }
 
   // A done or dropped task open again. Its agent does not start: s does.
   reopen(taskId: number): string {
-    const task = store.getTask(taskId);
+    const task = this.store.getTask(taskId);
     if (!task) {
       return `no task ${taskId}`;
     }
-    const ref = store.taskRef(taskId);
+    const ref = taskRef(taskId);
     // Refused inside onTask too, so a reopen that changed nothing is no entry.
     return this.onTask("reopen", taskId, () => {
       if (
@@ -1978,19 +2281,22 @@ export class Desk {
       ) {
         return `${ref} is not done or dropped`;
       }
-      taskReopened(taskId, this.undos.by());
-      return `${ref} is open again${inTmux(task) ? "; s starts its agent" : ""}`;
+      taskReopened(this.store, taskId, this.undos.by());
+      return `${ref} is open again${inTmux(this.store, task) ? "; s starts its agent" : ""}`;
     });
   }
 
   setPriority(taskId: number, priority: Priority): void {
     this.onTask("priority", taskId, () => {
-      const task = store.getTask(taskId);
+      const task = this.store.getTask(taskId);
       if (!task || task.priority === priority) {
         return;
       }
-      store.updateTask(taskId, { priority, priority_pinned: 1 });
+      this.store.updateTask(taskId, { priority, priority_pinned: 1 });
       correct(
+        this.store,
+        this.options.seams,
+        this.runner,
         this.config(),
         {
           taskId,
@@ -2005,22 +2311,25 @@ export class Desk {
 
   setKind(taskId: number, kind: Kind): void {
     this.onTask("kind", taskId, () => {
-      const task = store.getTask(taskId);
+      const task = this.store.getTask(taskId);
       if (!task || task.kind === kind) {
         return;
       }
-      store.batch(() => {
-        store.updateTask(taskId, {
+      this.store.batch(() => {
+        this.store.updateTask(taskId, {
           kind,
           ...(kind === Kind.coding
             ? { converted_at: new Date().toISOString() }
             : {}),
         });
         if (kind === Kind.coding && task.agent_state === AgentState.none) {
-          holdForStart(taskId);
+          holdForStart(this.store, taskId);
         }
       });
       correct(
+        this.store,
+        this.options.seams,
+        this.runner,
         this.config(),
         {
           taskId,
@@ -2044,13 +2353,13 @@ export class Desk {
       taskId,
       () => {
         const day = localDay(at);
-        const wins = store.winsOn(day);
-        const ref = store.taskRef(taskId);
+        const wins = this.store.winsOn(day);
+        const ref = taskRef(taskId);
         if (!on) {
           if (!wins.includes(taskId)) {
             return { ok: true, text: `${ref} is not a Win today` };
           }
-          store.removeWin(day, taskId);
+          this.store.removeWin(day, taskId);
           return { ok: true, text: `${ref} is no longer a Win today` };
         }
         if (wins.includes(taskId)) {
@@ -2062,7 +2371,7 @@ export class Desk {
             text: `Today has ${MAX_WINS} Wins: unpin one first`,
           };
         }
-        store.addWin(day, taskId);
+        this.store.addWin(day, taskId);
         return {
           ok: true,
           text: `${ref} is a Win today (${wins.length + 1}/${MAX_WINS})`,
@@ -2075,9 +2384,9 @@ export class Desk {
   // A task's story on, off, or back to its project's and config's say.
   setStory(taskId: number, value: SwitchValue): string {
     return this.onTask("story", taskId, () => {
-      store.updateTask(taskId, { story: switchColumn(value) });
-      const task = store.getTask(taskId)!;
-      return `${store.taskRef(taskId)} ${switchWords("story", storySwitch(this.config(), task))}`;
+      this.store.updateTask(taskId, { story: switchColumn(value) });
+      const task = this.store.getTask(taskId)!;
+      return `${taskRef(taskId)} ${switchWords("story", storySwitch(this.store, this.config(), task))}`;
     });
   }
 
@@ -2091,8 +2400,8 @@ export class Desk {
       which,
       "a project's switches are not kept for undo; set it back",
       () => {
-        store.updateProject(projectId, { [which]: switchColumn(value) });
-        const project = store.getProject(projectId)!;
+        this.store.updateProject(projectId, { [which]: switchColumn(value) });
+        const project = this.store.getProject(projectId)!;
         if (which === "journal") {
           return `${project.name} ${switchWords("journal", journalSwitch(this.config(), project))}`;
         }
@@ -2106,27 +2415,34 @@ export class Desk {
   // doing so. The owner's only (no manager or agent move reaches it), and
   // two states with no undo: off is the pause, and on again is a toggle.
   setAutoStart(projectId: number, on: boolean): string {
-    const project = store.getProject(projectId);
+    const project = this.store.getProject(projectId);
     if (!project) {
       throw new Error(`no project ${projectId}`);
     }
-    store.setAutoStart(projectId, on);
+    this.store.setAutoStart(projectId, on);
     return on
       ? `${project.name}: auto-start on, its next ready step starts by itself; a step marked hold waits for you`
       : `${project.name}: auto-start off, no step starts without you`;
   }
 
   // What the Plan tab says of auto-start: its line and each step's why.
-  async autoView(projectId: number): Promise<AutoView | null> {
-    const project = store.getProject(projectId);
-    if (!project?.auto_start) {
-      return null;
-    }
-    return autoView(await readyStep(project, { config: this.config() }));
+  autoView(projectId: number): Effect.Effect<AutoView | null, MuxError> {
+    return this.reach(Door.mux)(async () => {
+      const project = this.store.getProject(projectId);
+      if (!project?.auto_start) {
+        return null;
+      }
+      return autoView(
+        await readyStep(this.store, project, {
+          config: this.config(),
+          mux: this.options.seams.mux,
+        }),
+      );
+    });
   }
 
   toggleAutoStart(projectId: number): string {
-    const project = store.getProject(projectId);
+    const project = this.store.getProject(projectId);
     if (!project) {
       throw new Error(`no project ${projectId}`);
     }
@@ -2140,8 +2456,8 @@ export class Desk {
       off ? "unpin" : "pin",
       "a story keeps every version; story_undo steps back one",
       () => {
-        const v = pin(taskId, line, off);
-        const ref = store.taskRef(taskId);
+        const v = pin(this.store, taskId, line, off);
+        const ref = taskRef(taskId);
         if (!v) {
           return off ? `${ref}: no such pinned line` : `${ref}: pinned already`;
         }
@@ -2153,7 +2469,7 @@ export class Desk {
   // The story as markdown for the owner's reader and $EDITOR, with when
   // and by whom; null when no session has been written up yet.
   storyDoc(taskId: number, all = false): { text: string; asOf: string } | null {
-    const v = store.currentStory(taskId);
+    const v = this.store.currentStory(taskId);
     if (!v) {
       return null;
     }
@@ -2174,8 +2490,8 @@ export class Desk {
       "story edit",
       "a story keeps every version; story_undo steps back one",
       () => {
-        const ref = store.taskRef(taskId);
-        const said = editStory(taskId, text);
+        const ref = taskRef(taskId);
+        const said = editStory(this.store, taskId, text);
         if ("error" in said) {
           return { ok: false, text: `${ref}: story not saved: ${said.error}` };
         }
@@ -2192,8 +2508,8 @@ export class Desk {
 
   // A project's journal file and what it says, for the reader and $EDITOR.
   journal(projectId: number): { file: string; text: string } | null {
-    const project = store.getProject(projectId);
-    return project ? readJournal(project) : null;
+    const project = this.store.getProject(projectId);
+    return project ? readJournal(this.store, project) : null;
   }
 
   // The owner's journal edit, made on a copy opened at `base`: laid over
@@ -2203,7 +2519,7 @@ export class Desk {
     base: string,
     edited: string,
   ): { ok: boolean; text: string } {
-    const project = store.getProject(projectId);
+    const project = this.store.getProject(projectId);
     if (!project) {
       return { ok: false, text: "That project is gone" };
     }
@@ -2211,7 +2527,7 @@ export class Desk {
       "journal edit",
       "it is a file: edit it again to take it back",
       () => {
-        const said = saveJournalEdit(project, base, edited);
+        const said = saveJournalEdit(this.store, project, base, edited);
         const name = `${project.name} journal`;
         switch (said) {
           case JournalSave.unchanged:
@@ -2238,8 +2554,8 @@ export class Desk {
       "story undo",
       "the version undone stays in the history",
       () => {
-        const v = undoStory(taskId);
-        const ref = store.taskRef(taskId);
+        const v = undoStory(this.store, taskId);
+        const ref = taskRef(taskId);
         return v
           ? `${ref}: story back to the version before`
           : `${ref}: no earlier story version`;
@@ -2250,8 +2566,8 @@ export class Desk {
   // A Win from an earlier day, still unfinished, pinned again for today.
   // A closed one stays where it came out.
   carryWin(taskId: number, at = new Date()): { ok: boolean; text: string } {
-    const task = store.getTask(taskId);
-    const ref = store.taskRef(taskId);
+    const task = this.store.getTask(taskId);
+    const ref = taskRef(taskId);
     if (!task) {
       return { ok: false, text: `no task ${ref}` };
     }
@@ -2264,7 +2580,7 @@ export class Desk {
   toggleWin(taskId: number, at = new Date()): { ok: boolean; text: string } {
     return this.setWin(
       taskId,
-      !store.winsOn(localDay(at)).includes(taskId),
+      !this.store.winsOn(localDay(at)).includes(taskId),
       at,
     );
   }
@@ -2273,10 +2589,10 @@ export class Desk {
   // when they close (lifecycle.blockerResolved).
   blockOn(taskId: number, blockerId: number, by: string): string {
     return this.onTask("block_on", taskId, () => {
-      const task = store.getTask(taskId);
-      const blocker = store.getTask(blockerId);
+      const task = this.store.getTask(taskId);
+      const blocker = this.store.getTask(blockerId);
       if (!task || !blocker) {
-        throw new Error(`no task ${store.taskRef(blockerId)}`);
+        throw new Error(`no task ${taskRef(blockerId)}`);
       }
       if (taskId === blockerId) {
         throw new Error("a task cannot wait on itself");
@@ -2285,52 +2601,50 @@ export class Desk {
         blocker.status === TaskStatus.done ||
         blocker.status === TaskStatus.dropped
       ) {
+        throw new Error(`${taskRef(blockerId)} is ${blocker.status} already`);
+      }
+      if (waitsOn(this.store, blockerId, taskId)) {
         throw new Error(
-          `${store.taskRef(blockerId)} is ${blocker.status} already`,
+          `${taskRef(blockerId)} already waits on ${taskRef(taskId)}`,
         );
       }
-      if (waitsOn(blockerId, taskId)) {
-        throw new Error(
-          `${store.taskRef(blockerId)} already waits on ${store.taskRef(taskId)}`,
-        );
-      }
-      store.batch(() => {
-        store.addBlocker(taskId, blockerId, by);
-        store.addTurn({
+      this.store.batch(() => {
+        this.store.addBlocker(taskId, blockerId, by);
+        this.store.addTurn({
           taskId,
           role: TurnRole.trigger,
-          body: `Blocked by ${store.taskRef(blockerId)}: ${blocker.title}`,
+          body: `Blocked by ${taskRef(blockerId)}: ${blocker.title}`,
         });
       });
-      return `${store.taskRef(taskId)} is blocked by ${store.taskRef(blockerId)}`;
+      return `${taskRef(taskId)} is blocked by ${taskRef(blockerId)}`;
     });
   }
 
   // No blocker: all of them.
   unblock(taskId: number, blockerId?: number): string {
     return this.onTask("unblock", taskId, () => {
-      const had = store.blockersOf(taskId);
+      const had = this.store.blockersOf(taskId);
       const gone =
         blockerId === undefined ? had : had.filter((id) => id === blockerId);
       if (gone.length === 0) {
-        return `${store.taskRef(taskId)} was not blocked by that`;
+        return `${taskRef(taskId)} was not blocked by that`;
       }
-      store.batch(() => {
-        store.removeBlocker(taskId, blockerId);
-        store.addTurn({
+      this.store.batch(() => {
+        this.store.removeBlocker(taskId, blockerId);
+        this.store.addTurn({
           taskId,
           role: TurnRole.trigger,
-          body: `No longer blocked by ${gone.map((id) => store.taskRef(id)).join(", ")}`,
+          body: `No longer blocked by ${gone.map((id) => taskRef(id)).join(", ")}`,
         });
       });
-      return `${store.taskRef(taskId)} is no longer blocked by ${gone.map((id) => store.taskRef(id)).join(", ")}`;
+      return `${taskRef(taskId)} is no longer blocked by ${gone.map((id) => taskRef(id)).join(", ")}`;
     });
   }
 
   waitOn(taskId: number, who: string): void {
     this.onTask("wait_on", taskId, () => {
-      store.updateTask(taskId, { waiting_on: who.trim() || null });
-      store.addTurn({
+      this.store.updateTask(taskId, { waiting_on: who.trim() || null });
+      this.store.addTurn({
         taskId,
         role: TurnRole.trigger,
         body: who.trim()
@@ -2343,35 +2657,35 @@ export class Desk {
   // The rail's folded projects outlive a restart. Stale ids are dropped on
   // the way in and out, so kv never keeps a project that is gone.
   foldedProjects(): Set<number> {
-    return readFolds(store.kvGet(RAIL_FOLDS), this.activeProjectIds());
+    return readFolds(this.store.kvGet(RAIL_FOLDS), this.activeProjectIds());
   }
 
   setFoldedProjects(folded: Set<number>): void {
     const live = new Set(this.activeProjectIds());
-    store.kvSet(
+    this.store.kvSet(
       RAIL_FOLDS,
       writeFolds([...folded].filter((id) => live.has(id))),
     );
   }
 
   private activeProjectIds(): number[] {
-    return store.listProjects().map((p) => p.id);
+    return this.store.listProjects().map((p) => p.id);
   }
 
   // The owner opened the task: a timer that fired on it stops ringing.
   seenTimers(taskId: number): void {
-    store.silenceTimers(taskId);
+    this.store.silenceTimers(taskId);
   }
 
   // The owner looked at the task: what nests under it is seen.
   seenTask(taskId: number): void {
-    store.markTaskSeen(taskId);
+    this.store.markTaskSeen(taskId);
   }
 
   readResult(taskId: number): void {
-    const task = store.getTask(taskId);
+    const task = this.store.getTask(taskId);
     if (task?.unread_result) {
-      store.updateTask(taskId, { unread_result: 0 });
+      this.store.updateTask(taskId, { unread_result: 0 });
     }
   }
 
@@ -2380,7 +2694,7 @@ export class Desk {
   // What triage asked for: wake the agents of the tasks it routed to.
   runEffects(effects: TriageEffect[]): void {
     for (const effect of effects) {
-      const task = store.getTask(effect.taskId);
+      const task = this.store.getTask(effect.taskId);
       if (!task) {
         continue;
       }
@@ -2402,11 +2716,11 @@ export class Desk {
   // The author of a PR the owner requested changes on pushed to it
   // (core/review-wait.ts): the review's agent hears it as it hears a timer.
   authorPushed(taskId: number, line: string): void {
-    const task = store.getTask(taskId);
+    const task = this.store.getTask(taskId);
     if (!task || task.status !== TaskStatus.open) {
       return;
     }
-    const turn = store.addTurn({
+    const turn = this.store.addTurn({
       taskId,
       role: TurnRole.trigger,
       body: line,
@@ -2421,15 +2735,15 @@ export class Desk {
   // plain task has no agent to wake.
   private wakeWithLine(task: TaskRow, turnId: number, reason: string): void {
     const driver = this.drivers.for(task);
-    if (!inTmux(task)) {
+    if (!inTmux(this.store, task)) {
       if (task.kind === Kind.general || task.kind === Kind.reply) {
         driver.wake(task, reason);
       }
       return;
     }
-    store.setPending([turnId], true);
+    this.store.setPending([turnId], true);
     if (driver.isLive(task)) {
-      void driver.deliver(task);
+      this.fork("line deliver", driver.deliver(task));
       return;
     }
     if (!driver.resumes(task)) {
@@ -2440,35 +2754,37 @@ export class Desk {
     // window it made.
     const inFlight = this.starting.get(task.id)?.done;
     if (inFlight) {
-      void inFlight
-        .then(async () => {
-          const fresh = store.getTask(task.id);
-          if (fresh && driver.isLive(fresh)) {
-            await driver.deliver(fresh);
-          }
-        })
-        .catch((err: unknown) =>
-          log.warn("line not delivered", {
-            task: task.id,
-            err: errorMessage(err),
-          }),
-        );
+      this.runner.spawn("line after start", () =>
+        inFlight
+          .then(async () => {
+            const fresh = this.store.getTask(task.id);
+            if (fresh && driver.isLive(fresh)) {
+              await this.run(driver.deliver(fresh));
+            }
+          })
+          .catch((err: unknown) =>
+            log.warn("line not delivered", {
+              task: task.id,
+              err: errorMessage(err),
+            }),
+          ),
+      );
       return;
     }
-    void this.startOnce(task.id, () => driver.start(task)).then(
-      (r) => {
-        if (r.type === "failed") {
-          log.warn("resume with a line failed", {
-            task: task.id,
-            err: r.error,
-          });
-        }
-      },
-      (err: unknown) =>
-        log.warn("resume with a line failed", {
-          task: task.id,
-          err: errorMessage(err),
-        }),
+    this.fork(
+      "line resume",
+      this.startOnce(task.id, driver.start(task)).pipe(
+        Effect.tap((r) =>
+          Effect.sync(() => {
+            if (r.type === "failed") {
+              log.warn("resume with a line failed", {
+                task: task.id,
+                err: r.error,
+              });
+            }
+          }),
+        ),
+      ),
     );
   }
 
@@ -2476,37 +2792,44 @@ export class Desk {
   // pass could make a duplicate, and "ignore" is the way back. It is
   // claimed like the worker claims, so the two never triage it at once; a
   // failure here is the owner's to see, so it is not retried for them.
-  async retriage(messageId: number): Promise<RetriageResult> {
-    const message = store.getMessage(messageId);
-    if (!message) {
-      return { ok: false, why: "no such message" };
-    }
-    if (message.task_id !== null) {
-      return {
-        ok: false,
-        why: `it is on ${store.taskRef(message.task_id)}: use ignore instead`,
-      };
-    }
-    const judge = this.options.triage;
-    if (!judge) {
-      return { ok: false, why: "no triage is installed" };
-    }
-    if (!store.claimMessage(messageId)) {
-      return { ok: false, why: "triage is running on it now" };
-    }
-    try {
-      const outcome = await judge.again(message, this.config());
-      this.afterTriage(outcome, message);
-      return { ok: true, outcome };
-    } catch (err) {
-      store.settleMessage(messageId, MessageState.failed);
-      throw err;
-    }
+  retriage(messageId: number): Effect.Effect<RetriageResult, BrainError> {
+    return this.reach(Door.brain)(async () => {
+      const message = this.store.getMessage(messageId);
+      if (!message) {
+        return { ok: false, why: "no such message" };
+      }
+      if (message.task_id !== null) {
+        return {
+          ok: false,
+          why: `it is on ${taskRef(message.task_id)}: use ignore instead`,
+        };
+      }
+      const judge = this.options.triage;
+      if (!judge) {
+        return { ok: false, why: "no triage is installed" };
+      }
+      if (!this.store.claimMessage(messageId)) {
+        return { ok: false, why: "triage is running on it now" };
+      }
+      try {
+        const outcome = await judge.again(
+          this.store,
+          this.options.seams,
+          message,
+          this.config(),
+        );
+        this.afterTriage(outcome, message);
+        return { ok: true, outcome };
+      } catch (err) {
+        this.store.settleMessage(messageId, MessageState.failed);
+        throw err;
+      }
+    });
   }
 
   // x on an Inbox message: read, so it leaves "actionable"; nothing else moves.
   readMessage(messageId: number): void {
-    store.markMessageRead(messageId);
+    this.store.markMessageRead(messageId);
   }
 
   // A message triage held for you (no escalation rule named it): m makes the
@@ -2514,28 +2837,34 @@ export class Desk {
   // FYI would be.
   heldToTask(messageId: number): TaskRow | null {
     return this.undos.track(() => {
-      const message = store.getMessage(messageId);
+      const message = this.store.getMessage(messageId);
       if (!message || message.task_id !== null) {
         return null;
       }
-      const outcome = this.options.triage?.fromHeld(message, this.config());
+      const outcome = this.options.triage?.fromHeld(
+        this.store,
+        message,
+        this.config(),
+      );
       if (!outcome) {
         return this.fyiToTask(messageId);
       }
       this.afterTriage(outcome, message);
-      return outcome.taskId === null ? null : store.getTask(outcome.taskId);
+      return outcome.taskId === null
+        ? null
+        : this.store.getTask(outcome.taskId);
     }, madeTask);
   }
 
   // An FYI that was work after all: it becomes a task and teaches triage.
   fyiToTask(messageId: number): TaskRow | null {
     return this.undos.track(() => {
-      const m = store.getMessage(messageId);
+      const m = this.store.getMessage(messageId);
       if (!m) {
         return null;
       }
-      const task = store.batch(() => {
-        const created = store.createTask({
+      const task = this.store.batch(() => {
+        const created = this.store.createTask({
           title: m.title.slice(0, 120) || m.body.slice(0, 80),
           summary: m.body.slice(0, 300),
           kind: Kind.general,
@@ -2545,14 +2874,14 @@ export class Desk {
           triageReason: "you made it a task",
           createdAt: m.received_at,
         });
-        store.fileMessage(
+        this.store.fileMessage(
           m.id,
           Verdict.general,
           "you made it a task",
           created.id,
         );
-        store.markMessageRead(m.id);
-        store.addTurn({
+        this.store.markMessageRead(m.id);
+        this.store.addTurn({
           taskId: created.id,
           role: TurnRole.incoming,
           author: m.author_name,
@@ -2563,6 +2892,9 @@ export class Desk {
         return created;
       });
       correct(
+        this.store,
+        this.options.seams,
+        this.runner,
         this.config(),
         {
           messageId,
@@ -2578,16 +2910,16 @@ export class Desk {
   }
 
   dismissIdea(ideaId: number): void {
-    store.setIdeaStatus(ideaId, IdeaStatus.dismissed);
+    this.store.setIdeaStatus(ideaId, IdeaStatus.dismissed);
   }
 
   ideaToTask(ideaId: number): TaskRow | null {
-    const idea = store.openIdeas().find((i) => i.id === ideaId);
+    const idea = this.store.openIdeas().find((i) => i.id === ideaId);
     if (!idea) {
       return null;
     }
     const task = this.newTask(idea.title, Kind.task, idea.body);
-    store.ideaTasked(ideaId, task.id);
+    this.store.ideaTasked(ideaId, task.id);
     return task;
   }
 
@@ -2597,47 +2929,67 @@ export class Desk {
   // else writes the proposed docs.
   acceptDocs(taskId: number): string {
     return this.cannot(
-      `accept ${store.taskRef(taskId)}`,
+      `accept ${taskRef(taskId)}`,
       "it wrote the proposed docs",
       () => {
-        const task = store.getTask(taskId);
+        const task = this.store.getTask(taskId);
         if (!task || task.kind !== Kind.system) {
           return "not a System task";
         }
-        if (!hasOpenProposals(taskId) && onboardingTask()?.id === taskId) {
+        if (
+          !hasOpenProposals(this.store, taskId) &&
+          onboardingTask(this.store)?.id === taskId
+        ) {
           return this.onboard();
         }
-        return this.closedDocs(task, acceptProposals(taskId));
+        return this.closedDocs(task, acceptProposals(this.store, taskId));
       },
     );
   }
 
   rejectDocs(taskId: number): string {
     return this.cannot(
-      `reject ${store.taskRef(taskId)}`,
+      `reject ${taskRef(taskId)}`,
       "it closed the proposal",
       () => {
-        const task = store.getTask(taskId);
+        const task = this.store.getTask(taskId);
         if (!task || task.kind !== Kind.system) {
           return "not a System task";
         }
-        return this.closedDocs(task, rejectProposals(taskId));
+        return this.closedDocs(task, rejectProposals(this.store, taskId));
       },
     );
   }
 
   // A System task y or x closed takes its interview's window with it.
   private closedDocs(task: TaskRow, said: string): string {
-    if (store.getTask(task.id)?.status !== TaskStatus.open && inTmux(task)) {
-      void this.drivers.for(task).close(task);
+    if (
+      this.store.getTask(task.id)?.status !== TaskStatus.open &&
+      inTmux(this.store, task)
+    ) {
+      this.fork("close review", this.drivers.for(task).close(task));
     }
     return said;
   }
 
   // Your notes on a proposal (from revdiff, or typed on the task) go back to
   // be redrafted.
-  redraftDocs(taskId: number, notes: string): Promise<string> {
-    return redraftProposals(this.config(), taskId, notes);
+  redraftDocs(
+    taskId: number,
+    notes: string,
+  ): Effect.Effect<string, BrainError | ProcError> {
+    return this.reach(
+      Door.brain,
+      Door.proc,
+    )(async () => {
+      return redraftProposals(
+        this.store,
+        this.options.seams,
+        this.config(),
+        taskId,
+        notes,
+      );
+    });
   }
 
   // The onboarding interview: interactive claude in the System task's own
@@ -2645,29 +2997,37 @@ export class Desk {
   // and hands drafts in on the same task. Again, it resumes that session.
   onboard(): string {
     return this.cannot("onboard", "it started the interview", () => {
-      let task = onboardingTask();
+      let task = onboardingTask(this.store);
       if (!task) {
         task = systemTask(
+          this.store,
           "Your docs: the interview",
           "riker interviews you in this task's terminal; its drafts land here.",
         );
-        store.kvSet(ONBOARD_TASK, String(task.id));
+        this.store.kvSet(ONBOARD_TASK, String(task.id));
       }
-      const ref = store.taskRef(task.id);
+      const ref = taskRef(task.id);
       const started = task;
-      void this.drivers
-        .for(started)
-        .start(started, { noWorktree: true })
-        .then((result) => {
-          if (result.type !== "failed" && result.type !== "needs") {
-            return;
-          }
-          store.addTurn({
-            taskId: started.id,
-            role: TurnRole.trigger,
-            body: `Could not start the interview: ${result.type === "failed" ? result.error : `it needs a ${result.need.what}`}. y tries again.`,
-          });
-        });
+      this.fork(
+        "onboard start",
+        this.drivers
+          .for(started)
+          .start(started, { noWorktree: true })
+          .pipe(
+            Effect.tap((result) =>
+              Effect.sync(() => {
+                if (result.type !== "failed" && result.type !== "needs") {
+                  return;
+                }
+                this.store.addTurn({
+                  taskId: started.id,
+                  role: TurnRole.trigger,
+                  body: `Could not start the interview: ${result.type === "failed" ? result.error : `it needs a ${result.need.what}`}. y tries again.`,
+                });
+              }),
+            ),
+          ),
+      );
       return `the interview is starting in ${ref}`;
     });
   }
@@ -2689,15 +3049,15 @@ export class Desk {
   // ── the Board's knowledge ─────────────────────────────────────────────
 
   addKnowledge(topic: string, title: string, body: string): void {
-    store.addKnowledge(topic, title, body, OWNER);
+    this.store.addKnowledge(topic, title, body, OWNER);
   }
 
   // The hooks are offered once, with the first project made or adopted.
   offerHooksOnce(): boolean {
-    if (store.kvGet(HOOKS_OFFERED)) {
+    if (this.store.kvGet(HOOKS_OFFERED)) {
       return false;
     }
-    store.kvSet(HOOKS_OFFERED, "1");
+    this.store.kvSet(HOOKS_OFFERED, "1");
     return true;
   }
 }
@@ -2708,13 +3068,18 @@ function madeTask(task: TaskRow | null): UndoDraft | null {
   return task
     ? {
         type: "cannot",
-        what: `new ${store.taskRef(task.id)}`,
+        what: `new ${taskRef(task.id)}`,
         why: "a task made is not unmade: x (ignore) drops it",
       }
     : null;
 }
 
-function waitsOn(from: number, to: number, seen = new Set<number>()): boolean {
+function waitsOn(
+  store: Store,
+  from: number,
+  to: number,
+  seen = new Set<number>(),
+): boolean {
   if (from === to) {
     return true;
   }
@@ -2722,5 +3087,5 @@ function waitsOn(from: number, to: number, seen = new Set<number>()): boolean {
     return false;
   }
   seen.add(from);
-  return store.blockersOf(from).some((id) => waitsOn(id, to, seen));
+  return store.blockersOf(from).some((id) => waitsOn(store, id, to, seen));
 }

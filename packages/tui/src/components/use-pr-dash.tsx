@@ -92,7 +92,7 @@ export function usePrDash() {
   }
 
   function togglePrDash(task: TaskRow, which?: PrRef): false | void {
-    const pr = which ?? taskPr(task);
+    const pr = which ?? taskPr(riker.store, task);
     if (!pr) {
       return false;
     }

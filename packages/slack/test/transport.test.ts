@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import type { Store } from "@riker/core/store";
+import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { DEFAULT_CONFIG, mergeConfig } from "@riker/core/config";
 import {
   ClaudeMcpTransport,
@@ -10,11 +11,14 @@ import {
   type ProcLike,
 } from "../src/claude-mcp";
 import { McpTransport } from "../src/mcp";
-import { rawToNewMessage } from "../src/shared";
-import { TokenTransport } from "../src/token";
+import { rawToNewMessage, SlackFailed, SlackUnset } from "../src/shared";
+import { slackApi, slackPost, TokenTransport } from "../src/token";
 import { slackTransport } from "../src/transport";
 import { slackConfig } from "../src/config";
 import { fakeBrain, freshHome } from "@riker/core/test/support/helpers";
+import { testSeams } from "@riker/core/test/support/seams";
+
+let store: Store;
 
 const TOOLS = [
   "Read",
@@ -175,6 +179,7 @@ describe("PersistentClaude", () => {
   test("one process across turns, a fresh one after maxTurns", async () => {
     const log = { argv: [] as string[][], asked: [] as string[] };
     const session = new PersistentClaude(() => ["claude", "-p"], {
+      store,
       maxTurns: 2,
       spawn: fakeProc([{ n: 1 }, { n: 2 }, { n: 3 }], log),
     });
@@ -188,11 +193,15 @@ describe("PersistentClaude", () => {
 });
 
 describe("claude-mcp transport", () => {
-  beforeEach(() => freshHome());
+  beforeEach(() => {
+    store = freshHome();
+  });
 
   test("the read session may only read; polls map to messages and move the cursor", async () => {
     const log = { argv: [] as string[][], asked: [] as string[] };
     const transport = new ClaudeMcpTransport({
+      store,
+      seams: testSeams(),
       model: "haiku",
       listTools: async () => TOOLS,
       spawn: fakeProc(
@@ -265,6 +274,8 @@ describe("claude-mcp transport", () => {
     const search = "mcp__claude_ai_Slack__slack_search_messages";
     const read = "mcp__claude_ai_Slack__slack_read_channel";
     const transport = new ClaudeMcpTransport({
+      store,
+      seams: testSeams(),
       model: "haiku",
       listTools: async () => TOOLS,
       spawn: fakeProc([], { argv: [], asked: [] }, [
@@ -285,7 +296,11 @@ describe("claude-mcp transport", () => {
   });
 
   test("the reader is asked for one round of lookups, my own DM lines among them", () => {
-    const argv = new ClaudeMcpTransport({ model: "haiku" }).readArgv({
+    const argv = new ClaudeMcpTransport({
+      store,
+      seams: testSeams(),
+      model: "haiku",
+    }).readArgv({
       server: "claude_ai_Slack",
       read: ["mcp__claude_ai_Slack__slack_read_channel"],
       write: [],
@@ -301,6 +316,8 @@ describe("claude-mcp transport", () => {
   test("no Slack server: polling says how to fix it", async () => {
     let looks = 0;
     const transport = new ClaudeMcpTransport({
+      store,
+      seams: testSeams(),
       model: "haiku",
       retryMs: 1,
       listTools: async () => {
@@ -315,13 +332,15 @@ describe("claude-mcp transport", () => {
         trackedThreads: [],
         firstLookSeconds: 60,
       }),
-    ).rejects.toThrow("no Slack MCP");
+    ).rejects.toThrow(SlackUnset);
     expect(looks).toBe(3);
   });
 
   test("a connector still connecting on the first look is found on the next", async () => {
     let looks = 0;
     const transport = new ClaudeMcpTransport({
+      store,
+      seams: testSeams(),
       model: "haiku",
       retryMs: 1,
       listTools: async () => (++looks === 1 ? ["Read"] : TOOLS),
@@ -334,6 +353,8 @@ describe("claude-mcp transport", () => {
   test("a send is its own call, allowed only the send tool, with the approved words", async () => {
     const calls = fakeBrain(() => ({ ok: true, ts: "1.2" }));
     const transport = new ClaudeMcpTransport({
+      store,
+      seams: testSeams(),
       model: "haiku",
       listTools: async () => TOOLS,
     });
@@ -358,12 +379,34 @@ describe("claude-mcp transport", () => {
   test("a send Slack did not confirm is an error, not a receipt", async () => {
     fakeBrain(() => ({ ok: false, error: "channel_not_found" }));
     const transport = new ClaudeMcpTransport({
+      store,
+      seams: testSeams(),
       model: "haiku",
       listTools: async () => TOOLS,
     });
     await expect(
       transport.send({ type: "slack_reply", channel: "C0", text: "x" }),
-    ).rejects.toThrow("channel_not_found");
+    ).rejects.toThrow(
+      new SlackFailed({ method: "send", detail: "channel_not_found" }),
+    );
+  });
+
+  test("a send whose model call failed is a SlackFailed with that cause", async () => {
+    fakeBrain(() => {
+      throw new Error("claude exited 1: overloaded");
+    });
+    const transport = new ClaudeMcpTransport({
+      store,
+      seams: testSeams(),
+      model: "haiku",
+      listTools: async () => TOOLS,
+    });
+    const err = await transport
+      .send({ type: "slack_reply", channel: "C0", text: "x" })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SlackFailed);
+    expect((err as SlackFailed).method).toBe("send");
+    expect((err as SlackFailed).message).toContain("overloaded");
   });
 });
 
@@ -387,10 +430,12 @@ describe("slack's section", () => {
 
 describe("transport selection", () => {
   test("from config; claude-mcp polls less often unless told", () => {
-    expect(slackTransport({ ...DEFAULT_CONFIG }).kind).toBe("token");
+    expect(slackTransport(store, { ...DEFAULT_CONFIG }, testSeams()).kind).toBe(
+      "token",
+    );
     const mcp = mergeConfig({ slack: { transport: "claude-mcp" } });
     expect(slackConfig.of(mcp).pollSeconds).toBe(180);
-    expect(slackTransport(mcp).kind).toBe("claude-mcp");
+    expect(slackTransport(store, mcp, testSeams()).kind).toBe("claude-mcp");
     expect(
       slackConfig.of(
         mergeConfig({ slack: { transport: "claude-mcp", pollSeconds: 90 } }),
@@ -409,6 +454,14 @@ describe("transport selection", () => {
     const t = new McpTransport();
     expect(t.available().ok).toBe(false);
     await expect(t.poll()).rejects.toThrow("not built yet");
+    await expect(t.poll()).rejects.toBeInstanceOf(SlackUnset);
+  });
+
+  test("token with no token refuses as SlackUnset", async () => {
+    const t = new TokenTransport(undefined);
+    expect(() =>
+      t.send({ type: "slack_reply", channel: "C1", text: "x" }),
+    ).toThrow(SlackUnset);
   });
 });
 
@@ -460,5 +513,44 @@ describe("claude-mcp own lines", () => {
     expect(
       ownLineWanted(line({ channel: "C2", thread_ts: "999.0" }), ctx),
     ).toBe(false);
+  });
+});
+
+describe("how a Web API call fails", () => {
+  test("ok: false is SlackFailed naming the method and Slack's error", async () => {
+    const fetched = spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ ok: false, error: "not_authed" }))
+      .mockResolvedValueOnce(Response.json({ ok: false, error: "not_authed" }));
+    try {
+      const err = await slackApi("xoxp-test")("auth.test", {}).catch(
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(SlackFailed);
+      expect((err as SlackFailed).method).toBe("auth.test");
+      expect((err as SlackFailed).message).toBe("slack auth.test: not_authed");
+      const posted = await slackPost("xoxp-test", {
+        type: "slack_reply",
+        channel: "C1",
+        text: "x",
+      }).catch((e: unknown) => e);
+      expect((posted as SlackFailed).message).toBe("Slack refused: not_authed");
+    } finally {
+      fetched.mockRestore();
+    }
+  });
+
+  test("Slack out of reach is SlackFailed with the network's error as cause", async () => {
+    const down = new TypeError("fetch failed");
+    const fetched = spyOn(globalThis, "fetch").mockRejectedValue(down);
+    try {
+      const err = await slackApi("xoxp-test")(
+        "conversations.history",
+        {},
+      ).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(SlackFailed);
+      expect((err as SlackFailed).cause).toBe(down);
+    } finally {
+      fetched.mockRestore();
+    }
   });
 });

@@ -1,21 +1,30 @@
 // Entry point for Riker.
 
 import { runApp } from "@andycmaj/opentui-app";
+import { Effect } from "effect";
 import { envVar } from "@riker/core/brand";
 import { App } from "./app";
 import { CrashGuard } from "./components/crash-guard";
 import { parseCLI } from "./cli";
 import { rikerPlugins } from "./plugins";
 import { fileConfig } from "@riker/core/config";
-import { Engine } from "@riker/core/engine";
+import {
+  Engine as EngineService,
+  engineRuntime,
+  type EngineSetup,
+} from "@riker/core/engine-layer";
+import type { Engine } from "@riker/core/engine";
 import { claimHome, releaseHome } from "@riker/core/home-lock";
 import { configureLog, logCrashes, logger } from "@riker/core/log";
-import { setMux, TmuxMux } from "@riker/core/mux";
+import { timedMux, TmuxMux } from "@riker/core/mux";
+import { liveSeams } from "@riker/core/seams";
 import { startPerf, timing } from "@riker/core/perf";
 import { paths } from "@riker/core/paths";
 import { exitCode } from "@riker/core/restart";
 import { CMD } from "@riker/core/brand";
 import { migrateHome } from "@riker/core/migrate-home";
+import { openDb } from "@riker/core/db";
+import { makeStore } from "@riker/core/store";
 
 let migrated: string[] | null = null;
 
@@ -47,17 +56,24 @@ logger("riker").info("start", {
   home: envVar("HOME") ?? null,
 });
 
-let engine: Engine;
-let started = () => {};
+let setup: EngineSetup;
+let started: (engine: Engine) => void = () => {};
 if (cli.sim) {
-  const { installSim } = await import("@riker/fixtures/sim/index");
-  ({ engine, started } = installSim(cli.sim));
+  const { simSetup } = await import("@riker/fixtures/sim/index");
+  ({ setup, started } = simSetup(cli.sim));
 } else if (cli.fixture) {
-  const { installFixture } = await import("@riker/fixtures/demo");
-  engine = installFixture(cli.fixture);
+  const { fixtureSetup } = await import("@riker/fixtures/demo");
+  setup = fixtureSetup(cli.fixture);
 } else {
-  setMux(new TmuxMux(config.get().tmuxSocket));
-  engine = new Engine({ config, plugins: rikerPlugins() });
+  const tmux = timedMux(new TmuxMux(config.get().tmuxSocket));
+  // riker.db under the home migrateHome settled; a fixture or the sim opens
+  // a scratch one of its own.
+  setup = {
+    config,
+    seams: liveSeams({ mux: tmux }),
+    store: makeStore(openDb()),
+    plugins: rikerPlugins(),
+  };
 }
 
 // Before the TUI takes the terminal, so the refusal is readable.
@@ -71,25 +87,36 @@ if (!claim.ok) {
   process.exit(1);
 }
 process.on("exit", () => releaseHome());
-engine.start();
-started();
+// The one runtime: building it starts the engine, and disposing it closes
+// the engine's scope, which stops its loops and interrupts its work.
+const runtime = engineRuntime(setup);
+const { engine } = await runtime.runPromise(EngineService.use(Effect.succeed));
+started(engine);
 // From process start; startup.first_frame is the screen itself.
 timing("startup.engine", performance.now());
 
 // opentui answers SIGHUP/SIGTERM by tearing the renderer down and nothing
-// more, so the engine's timers would keep a closed window's Riker running
+// more, so the engine's fibers would keep a closed window's Riker running
 // headless. The terminal is restored by the time this runs. A restart asked
 // for (CrashGuard) exits with the code the dev launcher restarts on.
+const exit = () => {
+  engine.store.db.close();
+  process.exit(exitCode());
+};
 await runApp(
   () => (
     <CrashGuard>
-      <App engine={engine} theme={engine.desk.config().theme} />
+      <App
+        engine={engine}
+        runtime={runtime}
+        theme={engine.desk.config().theme}
+      />
     </CrashGuard>
   ),
   {
+    exitOnDestroy: false,
     onDestroy: () => {
-      engine.stop();
-      process.exit(exitCode());
+      runtime.dispose().then(exit, exit);
     },
   },
 );

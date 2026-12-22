@@ -1,26 +1,35 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { Effect, Layer } from "effect";
 import { configSection } from "../src/config";
+import { Engine as EngineService } from "../src/engine-layer";
 import { Engine } from "../src/engine";
-import { setMux } from "../src/mux";
-import type {
-  Connector,
-  ConnectorContext,
-  DraftKind,
-  RikerPlugin,
+import {
+  type Connector,
+  type ConnectorContext,
+  type DraftKind,
+  Plugin,
+  pluginEnv,
+  pluginOf,
+  pluginsNow,
+  type RikerPlugin,
 } from "../src/plugins";
-import * as store from "../src/store";
+import { type Store, type NewMessage, taskRef } from "../src/store";
 import { Kind, MessageState, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { engineTest, runEngine } from "./support/effect";
+import { testSeams, useMux } from "./support/seams";
+
+let store: Store;
 
 const NOW = frozenClock();
 
 let engine: Engine | null = null;
 
 beforeEach(() => {
-  freshHome();
-  setMux(new FakeMux());
+  store = freshHome();
+  useMux(new FakeMux());
 });
 
 afterEach(() => {
@@ -32,7 +41,6 @@ class FakeConnector implements Connector {
   readonly label = "Fake";
   ctx: ConnectorContext | null = null;
   started = 0;
-  stopped = 0;
   constructor(readonly name = "fake") {}
   attach(ctx: ConnectorContext) {
     this.ctx = ctx;
@@ -41,12 +49,9 @@ class FakeConnector implements Connector {
     this.started++;
     this.ctx!.setStatus({ state: "ok", detail: "listening", at: null });
   }
-  stop() {
-    this.stopped++;
-  }
 }
 
-function message(n: number): store.NewMessage {
+function message(n: number): NewMessage {
   return {
     // Channel is still core's closed list (github, slack, owner).
     channel: "slack",
@@ -61,11 +66,13 @@ function message(n: number): store.NewMessage {
 }
 
 describe("a plugin's connectors", () => {
-  test("are attached at construction, started and stopped with the engine, and keyed by name", () => {
+  test("are attached at construction, started with the engine, and keyed by name", () => {
     const c = new FakeConnector();
     engine = new Engine({
+      store,
+      seams: testSeams(),
       config: testConfig(),
-      plugins: [{ name: "p", connectors: [c] }],
+      plugins: [pluginOf("p", { connectors: [c] })],
     });
     expect(c.ctx).not.toBeNull();
     expect(engine.status.fake).toMatchObject({
@@ -79,16 +86,16 @@ describe("a plugin's connectors", () => {
       state: "ok",
       detail: "listening",
     });
-    engine.stop();
-    expect(c.stopped).toBe(1);
   });
 
   test("are not started on the fixture day, and say so", () => {
     const c = new FakeConnector();
     engine = new Engine({
+      store,
+      seams: testSeams(),
       config: testConfig(),
       offline: true,
-      plugins: [{ name: "p", connectors: [c] }],
+      plugins: [pluginOf("p", { connectors: [c] })],
     });
     engine.start();
     expect(c.started).toBe(0);
@@ -102,12 +109,13 @@ describe("a plugin's connectors", () => {
     expect(
       () =>
         new Engine({
+          store,
+          seams: testSeams(),
           config: testConfig(),
           plugins: [
-            {
-              name: "a",
+            pluginOf("a", {
               connectors: [new FakeConnector("x"), new FakeConnector("x")],
-            },
+            }),
           ],
         }),
     ).toThrow("two connectors are called x");
@@ -116,9 +124,11 @@ describe("a plugin's connectors", () => {
   test("ingest inserts once; without triage the message waits untriaged", async () => {
     const c = new FakeConnector();
     engine = new Engine({
+      store,
+      seams: testSeams(),
       config: testConfig(),
       offline: true,
-      plugins: [{ name: "p", connectors: [c] }],
+      plugins: [pluginOf("p", { connectors: [c] })],
     });
     expect(c.ctx!.ingest([message(1), message(1)])).toBe(1);
     expect(await engine.triageInbox()).toBe(0);
@@ -128,14 +138,110 @@ describe("a plugin's connectors", () => {
   });
 });
 
+// A plugin as an outside package writes one: its parts made in its layer
+// from core's services, a finalizer for what it holds open.
+interface Seen {
+  store?: Store;
+  logged: string[];
+  closed: number;
+}
+
+function layered(seen: Seen) {
+  return {
+    name: "outside",
+    layer: Layer.effect(
+      Plugin,
+      Effect.gen(function* () {
+        const env = yield* pluginEnv;
+        seen.store = env.store;
+        const log = env.log("outside");
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            seen.closed++;
+          }),
+        );
+        return Plugin.of({
+          connectors: [new FakeConnector("outside")],
+          assistant: () => {
+            log.info("asked");
+            return ["## Outside"];
+          },
+        });
+      }),
+    ),
+  } satisfies RikerPlugin;
+}
+
+describe("a plugin's layer", () => {
+  test("gets core's services from context and is closed when the engine stops", () => {
+    const seen: Seen = { logged: [], closed: 0 };
+    engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+      plugins: [layered(seen)],
+    });
+    expect(seen.store).toBe(store);
+    expect(engine.connections().map((c) => c.name)).toEqual(["outside"]);
+    expect(seen.closed).toBe(0);
+    engine.stop();
+    expect(seen.closed).toBe(1);
+  });
+
+  test("takes the logger its context gives", () => {
+    const seen: Seen = { logged: [], closed: 0 };
+    const log = (scope: string) => {
+      const line = (msg: string) => {
+        seen.logged.push(`${scope}: ${msg}`);
+      };
+      return {
+        trace: line,
+        debug: line,
+        info: line,
+        warn: line,
+        error: line,
+        time: () => () => {},
+      };
+    };
+    const built = pluginsNow([layered(seen)], {
+      config: testConfig(),
+      store,
+      seams: testSeams(),
+      log,
+    });
+    expect(built.parts[0]!.assistant!(testConfig().get())).toEqual([
+      "## Outside",
+    ]);
+    expect(seen.logged).toEqual(["outside: asked"]);
+    built.close();
+    expect(seen.closed).toBe(1);
+  });
+
+  test("on the engine's layer, is built in its scope and closed with it", async () => {
+    const seen: Seen = { logged: [], closed: 0 };
+    await runEngine(
+      engineTest(store, new FakeMux(), {
+        offline: true,
+        plugins: [layered(seen)],
+      }),
+      Effect.gen(function* () {
+        const { engine: running } = yield* EngineService;
+        expect(seen.store).toBe(store);
+        expect(running.connections().map((c) => c.name)).toEqual(["outside"]);
+        expect(seen.closed).toBe(0);
+      }),
+    );
+    expect(seen.closed).toBe(1);
+  });
+});
+
 describe("a plugin's triage", () => {
   test("hears each fresh message and runs on the worker", async () => {
     const arrived: number[] = [];
     let ran = 0;
-    const plugin: RikerPlugin = {
-      name: "judge",
+    const plugin: RikerPlugin = pluginOf("judge", {
       triage: {
-        arrived: (m) => void arrived.push(m.id),
+        arrived: (_store, m) => void arrived.push(m.id),
         next: async () => {
           const due = store.dueMessages(NOW.toISOString())[0];
           if (!due || !store.claimMessage(due.id)) {
@@ -151,12 +257,14 @@ describe("a plugin's triage", () => {
         again: () => Promise.reject(new Error("unused")),
         fromHeld: () => null,
       },
-    };
+    });
     const c = new FakeConnector();
     engine = new Engine({
+      store,
+      seams: testSeams(),
       config: testConfig(),
       offline: true,
-      plugins: [plugin, { name: "p", connectors: [c] }],
+      plugins: [plugin, pluginOf("p", { connectors: [c] })],
     });
     c.ctx!.ingest([message(1), message(2)]);
     expect(arrived).toHaveLength(2);
@@ -173,19 +281,26 @@ describe("a plugin's triage", () => {
     expect(
       () =>
         new Engine({
+          store,
+          seams: testSeams(),
           config: testConfig(),
           plugins: [
-            { name: "a", triage: judge },
-            { name: "b", triage: judge },
+            pluginOf("a", { triage: judge }),
+            pluginOf("b", { triage: judge }),
           ],
         }),
     ).toThrow("more than one plugin brings triage");
   });
 
   test("without it, r says so", async () => {
-    engine = new Engine({ config: testConfig(), offline: true });
+    engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+      offline: true,
+    });
     const m = store.insertMessage(message(1))!;
-    expect(await engine.desk.retriage(m.id)).toEqual({
+    expect(await engine.desk.run(engine.desk.retriage(m.id))).toEqual({
       ok: false,
       why: "no triage is installed",
     });
@@ -226,20 +341,27 @@ describe("a plugin's drafts and guards", () => {
 
   test("a draft goes out through the kind that made it, in its words", async () => {
     engine = new Engine({
+      store,
+      seams: testSeams(),
       config: testConfig(),
       offline: true,
-      plugins: [{ name: "gh", drafts: [comment] }],
+      plugins: [pluginOf("gh", { drafts: [comment] })],
     });
     expect(
       engine.desk.drafts.describe(store.pendingAction(draft())!.action),
     ).toBe("comment on a/b");
-    expect(await engine.desk.send(draft())).toBe("commented");
+    expect(await engine.desk.run(engine.desk.send(draft()))).toBe("commented");
     expect(sent).toEqual(["thanks"]);
   });
 
   test("with no kind for its type, nothing goes and it says why", async () => {
-    engine = new Engine({ config: testConfig(), offline: true });
-    await expect(engine.desk.send(draft())).rejects.toThrow(
+    engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+      offline: true,
+    });
+    await expect(engine.desk.run(engine.desk.send(draft()))).rejects.toThrow(
       "nothing is connected to send a github_comment draft",
     );
   });
@@ -248,11 +370,13 @@ describe("a plugin's drafts and guards", () => {
     expect(
       () =>
         new Engine({
+          store,
+          seams: testSeams(),
           config: testConfig(),
           offline: true,
           plugins: [
-            { name: "a", drafts: [comment] },
-            { name: "b", drafts: [comment] },
+            pluginOf("a", { drafts: [comment] }),
+            pluginOf("b", { drafts: [comment] }),
           ],
         }),
     ).toThrow("two plugins draft github_comment");
@@ -260,16 +384,17 @@ describe("a plugin's drafts and guards", () => {
 
   test("a guard holds a move instead of running it", async () => {
     engine = new Engine({
+      store,
+      seams: testSeams(),
       config: testConfig(),
       offline: true,
       plugins: [
-        {
-          name: "g",
+        pluginOf("g", {
           guards: [
-            (verb, _args, by) =>
+            (_store, verb, _args, by) =>
               by === "remote" && verb === "done" ? "held for a yes" : null,
           ],
-        },
+        }),
       ],
     });
     const t = store.createTask({
@@ -277,7 +402,7 @@ describe("a plugin's drafts and guards", () => {
       kind: Kind.general,
       channel: "owner",
     });
-    const ref = store.taskRef(t.id);
+    const ref = taskRef(t.id);
     expect(await engine.runMove("done", { task: ref }, "remote")).toEqual({
       ok: true,
       result: "held for a yes",
@@ -295,20 +420,21 @@ describe("a plugin's config", () => {
     expect(
       () =>
         new Engine({
+          store,
+          seams: testSeams(),
           config: testConfig(),
           offline: true,
-          plugins: [{ name: "a", config: [repos] }],
+          plugins: [pluginOf("a", {}, [repos])],
         }),
     ).toThrow("config key repos is taken");
     expect(
       () =>
         new Engine({
+          store,
+          seams: testSeams(),
           config: testConfig(),
           offline: true,
-          plugins: [
-            { name: "a", config: [mine] },
-            { name: "b", config: [mine] },
-          ],
+          plugins: [pluginOf("a", {}, [mine]), pluginOf("b", {}, [mine])],
         }),
     ).toThrow("config key mine is taken");
   });

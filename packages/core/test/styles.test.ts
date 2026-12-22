@@ -6,7 +6,7 @@ import { turnSystem } from "../src/agents";
 import { assistantSystem } from "../src/assistant";
 import { DEFAULT_CONFIG, mergeConfig, type RikerConfig } from "../src/config";
 import { managerSystem } from "../src/manager";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import {
   STYLE_MAX_CHARS,
   pluginStyleFiles,
@@ -15,6 +15,8 @@ import {
   styleText,
 } from "../src/styles";
 import { freshHome } from "./support/helpers";
+
+let store: Store;
 
 const RULES = "Write plain English. Short sentences, active voice.";
 
@@ -75,7 +77,7 @@ const saved = process.env.CLAUDE_CONFIG_DIR;
 let plugins: { plain: string; many: string };
 
 beforeEach(() => {
-  freshHome();
+  store = freshHome();
   plugins = fakeClaudeDir();
 });
 
@@ -165,7 +167,7 @@ describe("a role's style in its system prompt", () => {
       repos: ["acme/api"],
     });
     const home = assistantSystem(config);
-    const manager = managerSystem(config, project);
+    const manager = managerSystem(store, config, project);
     const general = turnSystem(config);
     expect(home).toContain("## Writing style");
     expect(home).toContain(RULES);

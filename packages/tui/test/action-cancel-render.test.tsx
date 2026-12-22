@@ -7,10 +7,12 @@ import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
 import { setGuideTool } from "@riker/code-review-plannotator/guide";
 import { bigRepo } from "@riker/code-review-plannotator/test/support/repo";
-import { BrainError, setBrain, type BrainResult } from "@riker/core/brain";
+import { BrainStopped, type Brain, type BrainResult } from "@riker/core/brain";
 import { isRunning } from "@riker/core/action-runs";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { TurnRole } from "@riker/core/types";
+
+let store: Store;
 
 const ID = 6; // CSV import fails on a BOM: a coding task in the demo
 
@@ -29,18 +31,19 @@ afterEach(() => {
 test("a,x on a task cancels the guide running there", async () => {
   home = mkdtempSync(join(tmpdir(), "riker-action-cancel-"));
   process.env.RIKER_HOME = home;
-  const engine = installFixture("demo");
-  store.updateTask(ID, { worktree: bigRepo(1) });
-
   // Every model call waits until it is aborted.
   let asked = 0;
-  setBrain(async (call): Promise<BrainResult> => {
+  const brain: Brain = async (call): Promise<BrainResult> => {
     asked++;
     await new Promise<void>((r) =>
       call.signal?.addEventListener("abort", () => r()),
     );
-    throw new BrainError("stopped");
-  });
+    throw new BrainStopped();
+  };
+  const engine = installFixture("demo", { brain });
+  store = engine.store;
+  store.updateTask(ID, { worktree: bigRepo(1) });
+
   setGuideTool({
     async save() {
       throw new Error("a cancelled guide is never saved");
@@ -64,7 +67,7 @@ test("a,x on a task cancels the guide running there", async () => {
   setup.mockInput.pressEnter();
   await settle();
 
-  const started = await engine.desk.launchAction(ID, "guide");
+  const started = await engine.desk.run(engine.desk.launchAction(ID, "guide"));
   if (started.type !== "started") {
     throw new Error(`not started: ${JSON.stringify(started)}`);
   }

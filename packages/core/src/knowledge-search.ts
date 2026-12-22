@@ -9,13 +9,12 @@
 // With no model on disk, search is keywords alone and matching is off.
 
 import { createHash } from "node:crypto";
-import { dot, embedder, embedderSwapped, type Embedder } from "./embed";
-import { logger } from "./log";
+import { dot, modelEmbedder, type Embedder } from "./embed";
 import { toolsArgv } from "./self";
-import * as store from "./store";
+import type { Seams } from "./seams";
+import type { Store } from "./store";
 import type { KnowledgeRow } from "./types";
-
-const log = logger("knowledge");
+import * as proc from "./proc";
 
 // Cosine floors, set on bge-small over the live store (RIKER-0906): queries
 // with no answer top out near 0.50; a real answer is 0.58 and up.
@@ -62,6 +61,7 @@ export const SEARCH_NEW_VECTORS = 5;
 // another model or an older text (at most maxNew of them; the rest are left
 // out until a later call makes them).
 export async function liveVectors(
+  store: Store,
   e: Embedder,
   maxNew = Infinity,
 ): Promise<Map<number, Float32Array>> {
@@ -103,7 +103,11 @@ export function ftsQuery(text: string): string | null {
 
 // No keyword index (a SQLite without FTS5): entries with more of the words
 // first, the way search read before there was one.
-function substringHits(text: string, limit: number): KnowledgeRow[] {
+function substringHits(
+  store: Store,
+  text: string,
+  limit: number,
+): KnowledgeRow[] {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   return store
     .listKnowledge()
@@ -117,9 +121,13 @@ function substringHits(text: string, limit: number): KnowledgeRow[] {
     .map((x) => x.e);
 }
 
-function keywordHits(text: string, limit: number): KnowledgeRow[] {
+function keywordHits(
+  store: Store,
+  text: string,
+  limit: number,
+): KnowledgeRow[] {
   if (!store.knowledgeFts()) {
-    return substringHits(text, limit);
+    return substringHits(store, text, limit);
   }
   const match = ftsQuery(text);
   return match ? store.knowledgeKeywordHits(match, limit) : [];
@@ -145,17 +153,19 @@ export interface SearchResult {
 }
 
 export async function searchKnowledge(
+  store: Store,
+  seams: Pick<Seams, "embedder">,
   query: string,
-  opts: { limit?: number; embedder?: Embedder | null; maxNew?: number } = {},
+  opts: { limit?: number; maxNew?: number } = {},
 ): Promise<SearchResult> {
   const limit = opts.limit ?? 8;
-  const e = opts.embedder !== undefined ? opts.embedder : await embedder();
-  const lexical = keywordHits(query, CANDIDATES);
+  const e = await seams.embedder({});
+  const lexical = keywordHits(store, query, CANDIDATES);
   const score = new Map<number, number>();
   lexical.forEach((entry, rank) => score.set(entry.id, 1 / (RRF_K + rank)));
   const sims = new Map<number, number>();
   if (e) {
-    const vectors = await liveVectors(e, opts.maxNew);
+    const vectors = await liveVectors(store, e, opts.maxNew);
     const q = await e.embed(e.queryPrefix + query);
     nearest(q, vectors, CANDIDATES).forEach(({ id, similarity }, rank) => {
       sims.set(id, similarity);
@@ -184,19 +194,20 @@ export interface KnowledgeMatch {
 // Live entries that say much what `text` says: at or over `min`, closest
 // first. Empty with no model.
 export async function similarKnowledge(
+  store: Store,
+  seams: Pick<Seams, "embedder">,
   text: string,
   opts: {
     min?: number;
     limit?: number;
     exclude?: number[];
-    embedder?: Embedder | null;
   } = {},
 ): Promise<KnowledgeMatch[]> {
-  const e = opts.embedder !== undefined ? opts.embedder : await embedder();
+  const e = await seams.embedder({});
   if (!e) {
     return [];
   }
-  const vectors = await liveVectors(e);
+  const vectors = await liveVectors(store, e);
   const q = await e.embed(text);
   return nearest(q, vectors, opts.limit ?? 3, new Set(opts.exclude ?? []))
     .filter((n) => n.similarity >= (opts.min ?? MATCH_MIN))
@@ -208,18 +219,19 @@ export async function similarKnowledge(
 
 // What else in Knowledge is about what entry `id` is about.
 export async function relatedKnowledge(
+  store: Store,
+  seams: Pick<Seams, "embedder">,
   id: number,
-  opts: { limit?: number; embedder?: Embedder | null } = {},
+  opts: { limit?: number } = {},
 ): Promise<KnowledgeMatch[]> {
   const entry = store.getKnowledge(id);
   if (!entry) {
     return [];
   }
-  return similarKnowledge(entryText(entry), {
+  return similarKnowledge(store, seams, entryText(entry), {
     min: SEARCH_MIN,
     limit: opts.limit ?? 5,
     exclude: [id],
-    embedder: opts.embedder,
   });
 }
 
@@ -228,14 +240,16 @@ export async function relatedKnowledge(
 // maxNew 0: only entries that already have a vector (the engine's process
 // must not stop to embed a whole store; knowledge index does that).
 export async function closePairs(
-  opts: { min?: number; embedder?: Embedder | null; maxNew?: number } = {},
+  store: Store,
+  seams: Pick<Seams, "embedder">,
+  opts: { min?: number; maxNew?: number } = {},
 ): Promise<{ a: number; b: number; similarity: number }[]> {
-  const e = opts.embedder !== undefined ? opts.embedder : await embedder();
+  const e = await seams.embedder({});
   if (!e) {
     return [];
   }
   const min = opts.min ?? MATCH_MIN;
-  const list = [...(await liveVectors(e, opts.maxNew))];
+  const list = [...(await liveVectors(store, e, opts.maxNew))];
   const pairs: { a: number; b: number; similarity: number }[] = [];
   for (let i = 0; i < list.length; i++) {
     for (let j = i + 1; j < list.length; j++) {
@@ -289,19 +303,12 @@ export async function sameAsFiled(
 // so the TUI never stops for the model: the first run fetches it and embeds
 // the whole store, later ones only what is new. Its own clock: the engine's
 // advisor tick.
-export async function indexInBackground(): Promise<void> {
-  if (embedderSwapped()) {
+// A stand-in embedder (a test, the demo) has nothing to index.
+export async function indexInBackground(
+  seams: Pick<Seams, "embedder">,
+): Promise<void> {
+  if (seams.embedder !== modelEmbedder) {
     return;
   }
-  const proc = Bun.spawn([...toolsArgv(), "knowledge", "index"], {
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const code = await proc.exited;
-  if (code !== 0) {
-    log.warn("knowledge index failed", {
-      code,
-      stderr: (await new Response(proc.stderr).text()).slice(-500),
-    });
-  }
+  await proc.checked([...toolsArgv(), "knowledge", "index"]);
 }

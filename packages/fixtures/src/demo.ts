@@ -11,16 +11,17 @@ import { envVar, inAgentEnv } from "@riker/core/brand";
 import { markNoticesSeen } from "@riker/core/notices";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { setBrain, type BrainCall, type BrainResult } from "@riker/core/brain";
+import { type BrainCall, type BrainResult } from "@riker/core/brain";
 import { DEFAULT_CONFIG, fixedConfig } from "@riker/core/config";
 import { localDay } from "@riker/core/rail";
 import { reviewBrief } from "@riker/triage/triage";
-import { openDb, useDb } from "@riker/core/db";
+import { openDb } from "@riker/core/db";
 import { DocName, ensureDocs, readDoc, writeDoc } from "@riker/core/docs";
 import { Engine } from "@riker/core/engine";
+import type { EngineSetup } from "@riker/core/engine-layer";
 import type { MadeFile } from "@riker/core/files";
-import { setMux, TmuxMux } from "@riker/core/mux";
-import { setSender } from "@riker/core/outbound";
+import { timedMux, TmuxMux } from "@riker/core/mux";
+import { liveSeams, type Seams } from "@riker/core/seams";
 import { defaultHome, paths } from "@riker/core/paths";
 import {
   isScratchHome,
@@ -32,7 +33,12 @@ import { DEMO_AGENT_SUBCOMMAND, scriptArgv } from "@riker/core/self";
 import { recordSpend } from "@riker/core/spend";
 import { EdgeKind } from "@riker/core/edges";
 import { setMyOpenPrs } from "@riker/core/my-prs";
-import * as store from "@riker/core/store";
+import {
+  makeStore,
+  type Store,
+  type NewMessage,
+  taskRef,
+} from "@riker/core/store";
 import {
   STEPS_CLOSE,
   STEPS_OPEN,
@@ -70,7 +76,7 @@ interface SeedMessage {
   meta?: Record<string, unknown>;
 }
 
-function message(m: SeedMessage): store.NewMessage {
+function message(m: SeedMessage): NewMessage {
   return {
     channel: m.channel,
     externalId: m.id,
@@ -86,6 +92,7 @@ function message(m: SeedMessage): store.NewMessage {
 }
 
 function seedTask(
+  store: Store,
   m: SeedMessage,
   t: {
     title: string;
@@ -123,7 +130,7 @@ function seedTask(
   return task.id;
 }
 
-function endedSession(id: string, taskId: number): void {
+function endedSession(store: Store, id: string, taskId: number): void {
   store.createSession({
     id,
     taskId,
@@ -135,6 +142,7 @@ function endedSession(id: string, taskId: number): void {
 }
 
 function agentTurn(
+  store: Store,
   taskId: number,
   minutes: number,
   ran: number,
@@ -165,10 +173,11 @@ function madeFile(taskId: number, name: string, text: string): MadeFile {
   return { path, name, bytes: Buffer.byteLength(text) };
 }
 
-export function seedDemo(): void {
+export function seedDemo(store: Store): void {
   store.batch(() => {
     // 1. A general ask the agent answered; the decision is yours.
     const sam = seedTask(
+      store,
       {
         channel: "slack",
         id: "s:D01:1",
@@ -188,8 +197,8 @@ export function seedDemo(): void {
         reason: "a direct question that needs research, not a one-line answer",
       },
     );
-    endedSession(`demo-${sam}`, sam);
-    agentTurn(sam, 92, 2, {
+    endedSession(store, `demo-${sam}`, sam);
+    agentTurn(store, sam, 92, 2, {
       about:
         "Sam wants to know which payroll providers offer same-day pay to staff, and what it would cost Northwind.",
       did: "Compared three ways to offer it to our 540 staff, cheapest to switch on first:\n\n- **Payworth Instant** - built into the payroll we already run. No cost to us; staff pay $1.99 per transfer.\n- **Spendly Pay** - a separate app fed from Payworth. Free to staff; $2.50 per enrolled employee a month (about $8,100 a year at half take-up).\n- **ShiftCash** - a pay card, free to both sides, but it needs a new bank file every pay run.",
@@ -205,6 +214,7 @@ export function seedDemo(): void {
 
     // 2. A reply set up for one press.
     const ruth = seedTask(
+      store,
       {
         channel: "slack",
         id: "s:C07:2",
@@ -224,8 +234,8 @@ export function seedDemo(): void {
         priority: "important",
       },
     );
-    endedSession(`demo-${ruth}`, ruth);
-    const ruthTurn = agentTurn(ruth, 55, 1, {
+    endedSession(store, `demo-${ruth}`, ruth);
+    const ruthTurn = agentTurn(store, ruth, 55, 1, {
       about: "Ruth needs the copier seat count before she signs the renewal.",
       did: "**42 seats** are in use: the licence export lists 42 active users over the last 90 days, 18 fewer than the vendor's 60.",
       next: "The reply to Ruth is below, ready to send.",
@@ -242,6 +252,7 @@ export function seedDemo(): void {
 
     // 3. Coding work, held for your Start.
     const exp = seedTask(
+      store,
       {
         channel: "github",
         id: "gh:1:a",
@@ -277,6 +288,7 @@ export function seedDemo(): void {
 
     // 4. A review that is yours.
     const review = seedTask(
+      store,
       {
         channel: "github",
         id: "gh:2:a",
@@ -340,6 +352,7 @@ export function seedDemo(): void {
 
     // 5. An agent asking you something.
     const erin = seedTask(
+      store,
       {
         channel: "slack",
         id: "s:D03:1",
@@ -359,8 +372,8 @@ export function seedDemo(): void {
         priority: "urgent",
       },
     );
-    endedSession(`demo-${erin}`, erin);
-    const erinTurn = agentTurn(erin, 36, 1, {
+    endedSession(store, `demo-${erin}`, erin);
+    const erinTurn = agentTurn(store, erin, 36, 1, {
       about: "Erin wants September overtime broken out by site before 3pm.",
       did: "Found the September timesheet export; it has overtime for **five sites**, and two of them (Harbor, Westgate) closed mid-month.",
       next: "Which sites - all five, or only the three still open?",
@@ -383,6 +396,7 @@ export function seedDemo(): void {
 
     // 6. A coding agent finished on its own: stays until you read it.
     const csv = seedTask(
+      store,
       {
         channel: "github",
         id: "gh:3:a",
@@ -466,7 +480,7 @@ export function seedDemo(): void {
       fetched_at: ago(5),
       error: null,
     });
-    const csvTurn = agentTurn(csv, 80, 50, {
+    const csvTurn = agentTurn(store, csv, 80, 50, {
       about: "CSV import fails on a byte-order mark.",
       did: "Strip a UTF-8 BOM before parsing the header (`ledger/importers/bank.py`); added a regression test. **14 tests green.** Branch `fix/csv-bom`, PR #219.",
       next: "The close-out is below: comment and close #201.",
@@ -491,6 +505,7 @@ export function seedDemo(): void {
 
     // 7. Waiting on someone, gone quiet: slipped.
     const marcus = seedTask(
+      store,
       {
         channel: "slack",
         id: "s:C09:1",
@@ -513,6 +528,7 @@ export function seedDemo(): void {
 
     // 8. Someone else handles it.
     const devon = seedTask(
+      store,
       {
         channel: "github",
         id: "gh:4:a",
@@ -550,10 +566,11 @@ export function seedDemo(): void {
 
     // A follow-up the export fix's agent set for itself: its header says when.
     addFollowup(
+      store,
       exp,
       new Date(Date.now() + 20 * 3_600_000),
       "check the export PR's CI again and report",
-      `agent ${store.taskRef(exp)}`,
+      `agent ${taskRef(exp)}`,
     );
 
     // 10. Blocked on the export fix: release notes wait for it.
@@ -685,7 +702,7 @@ export function seedDemo(): void {
         error: null,
       });
     }
-    setMyOpenPrs(mine, ago(5));
+    setMyOpenPrs(store, mine, ago(5));
 
     // Today's Wins: the urgent export fix and Erin's question.
     const today = localDay(new Date());
@@ -920,16 +937,19 @@ export function seedDemo(): void {
     store.updateTask(exp, { project_id: ledger.id });
     store.updateTask(csv, { project_id: ledger.id });
     writeStepFile(
+      store,
       ledger,
       exp,
       "What to change\nRound each line in the export the way the GL does, and total from the rounded lines.\n\nWhy\nThe close checklist fails on a cent of drift every month.",
     );
     writeStepFile(
+      store,
       ledger,
       csv,
       "What to change\nRead bank CSVs in the encoding the bank sends (cp1252), not UTF-8.\n\nWhy\nImports with accented payee names fail and are fixed by hand.",
     );
     writePlan(
+      store,
       ledger,
       [
         "# ledger fixes",
@@ -972,7 +992,7 @@ export function seedDemo(): void {
 }
 
 // A week of made-up spend for the Cost tab.
-function seedSpend(): void {
+function seedSpend(store: Store): void {
   const tasks = store
     .listTasks()
     .filter((t) => t.kind !== Kind.coding)
@@ -987,6 +1007,7 @@ function seedSpend(): void {
     const at = new Date(Date.now() - ago * 86400_000);
     for (const [i, role] of roles.entries()) {
       recordSpend(
+        store,
         { role },
         "haiku",
         { costUsd: 0.05 * (i + 1) + ago * 0.03 },
@@ -995,6 +1016,7 @@ function seedSpend(): void {
     }
     for (const [i, t] of tasks.entries()) {
       recordSpend(
+        store,
         { role: SpendRole.general, taskId: t.id },
         "sonnet",
         {
@@ -1162,34 +1184,53 @@ export function useDemoHome(home: string): void {
   }
 }
 
-export function installFixture(name: string): Engine {
+// given: seams a test puts in place of the demo's own.
+export function installFixture(
+  name: string,
+  given: Partial<Seams> = {},
+): Engine {
+  return new Engine(fixtureSetup(name, given));
+}
+
+// What the demo's engine is built from, for an entry point that builds it
+// through the engine's layer (core/engine-layer.ts).
+export function fixtureSetup(
+  name: string,
+  given: Partial<Seams> = {},
+): EngineSetup {
   if (name !== "demo") {
     throw new Error(`unknown fixture "${name}" (try: demo)`);
   }
   useDemoHome(demoHome());
-  useDb(openDb());
+  const store = makeStore(openDb());
   // Coding agents run on a private tmux server, never your own.
   const config = fixedConfig({
     ...DEFAULT_CONFIG,
     autostart: false,
     tmuxSocket: "riker-demo",
   });
-  setMux(new TmuxMux(config.get().tmuxSocket));
+  const tmux = timedMux(new TmuxMux(config.get().tmuxSocket));
   ensureDocs();
   if (store.listTasks().length === 0) {
     // A new home: nothing to tell it about upgrading.
-    markNoticesSeen();
-    seedDemo();
-    seedSpend();
+    markNoticesSeen(store);
+    seedDemo(store);
+    seedSpend(store);
   }
-  setBrain(demoBrain);
-  setSender(async () => {
-    await sleep(300);
-    return "the demo: nothing was sent (in your own riker this is where it goes)";
+  const seams = liveSeams({
+    mux: tmux,
+    brain: demoBrain,
+    sender: async () => {
+      await sleep(300);
+      return "the demo: nothing was sent (in your own riker this is where it goes)";
+    },
+    ...given,
   });
   const fake = fileURLToPath(new URL("./fake-claude.ts", import.meta.url));
-  return new Engine({
+  return {
     config,
+    seams,
+    store,
     offline: true,
     noWorktrees: true,
     plugins: [triagePlugin(), githubPlugin(), slackPlugin()],
@@ -1197,5 +1238,5 @@ export function installFixture(name: string): Engine {
       ...launch,
       argv: [...scriptArgv(fake, DEMO_AGENT_SUBCOMMAND), task.title],
     }),
-  });
+  };
 }

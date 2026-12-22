@@ -5,13 +5,15 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { Engine } from "../src/engine";
 import { runMove } from "../src/moves";
-import { setMux } from "../src/mux";
-import type { DraftKind } from "../src/plugins";
-import * as store from "../src/store";
+import { type DraftKind, pluginOf } from "../src/plugins";
+import { type Store, taskRef } from "../src/store";
 import { transcript } from "../src/transcript";
 import { ActionState, Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
+import { testSeams, useMux } from "./support/seams";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
+
+let store: Store;
 
 let engine: Engine | null = null;
 let sent: string[] = [];
@@ -26,15 +28,17 @@ const comment: DraftKind = {
 };
 
 beforeEach(() => {
-  freshHome();
-  setMux(new FakeMux());
+  store = freshHome();
+  useMux(new FakeMux());
   // The correction's learning call: nothing to learn here.
   fakeBrain(() => ({ line: null }));
   sent = [];
   engine = new Engine({
+    store,
+    seams: testSeams(),
     config: testConfig(),
     offline: true,
-    plugins: [{ name: "gh", drafts: [comment] }],
+    plugins: [pluginOf("gh", { drafts: [comment] })],
   });
 });
 
@@ -99,10 +103,10 @@ test("a dismissal is kept as a correction, with the words dropped", () => {
 
 test("the dismiss move drops it, and refuses when none waits", async () => {
   const { taskId } = draft();
-  const ref = store.taskRef(taskId);
-  const said = await runMove(engine!.desk, "dismiss", { task: ref });
+  const ref = taskRef(taskId);
+  const said = await runMove(store, engine!.desk, "dismiss", { task: ref });
   expect(said.result).toBe(`dismissed the draft on ${ref}`);
   expect(store.pendingAction(taskId)).toBeNull();
-  const again = await runMove(engine!.desk, "dismiss", { task: ref });
+  const again = await runMove(store, engine!.desk, "dismiss", { task: ref });
   expect(again.result).toContain(`${ref} has no draft waiting`);
 });

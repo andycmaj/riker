@@ -21,11 +21,12 @@ import { triagePlugin } from "@riker/triage";
 import { githubPlugin } from "@riker/github";
 import { slackPlugin } from "@riker/slack";
 import { DEFAULT_CONFIG, fixedConfig } from "@riker/core/config";
-import { db, openDb, useDb } from "@riker/core/db";
+import { openDb } from "@riker/core/db";
 import { Engine } from "@riker/core/engine";
-import { setMux, TmuxMux } from "@riker/core/mux";
+import { timedMux, TmuxMux } from "@riker/core/mux";
+import { liveSeams } from "@riker/core/seams";
 import { readModel } from "@riker/core/read-model";
-import * as store from "@riker/core/store";
+import { makeStore, type Store } from "@riker/core/store";
 
 const { values: args } = parseArgs({
   options: {
@@ -39,6 +40,7 @@ const WRITES = Number(args.writes);
 
 const home = mkdtempSync(join(tmpdir(), "riker-rail-bench-"));
 const engine = args.db ? copyHome(args.db) : bigHome();
+const store = engine.store;
 
 const median = (xs: number[]) => {
   const s = [...xs].sort((a, b) => a - b);
@@ -138,7 +140,7 @@ console.log(
 );
 
 // read.rail alone.
-const reads = readModel(() => {}, engine.desk);
+const reads = readModel(store, () => {}, engine.desk);
 const railTimes: number[] = [];
 for (let i = 0; i < 20; i++) {
   const t0 = performance.now();
@@ -156,9 +158,9 @@ process.exit(0);
 function copyHome(from: string): Engine {
   process.env.RIKER_HOME = home;
   copyFileSync(from, join(home, "riker.db"));
-  useDb(openDb());
-  setMux(new TmuxMux("riker-bench"));
   return new Engine({
+    store: makeStore(openDb()),
+    seams: liveSeams({ mux: timedMux(new TmuxMux("riker-bench")) }),
     config: fixedConfig({ ...DEFAULT_CONFIG, autostart: false }),
     offline: true,
     noWorktrees: true,
@@ -169,14 +171,14 @@ function copyHome(from: string): Engine {
 function bigHome(): Engine {
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
-  seedBigHome();
+  seedBigHome(engine.store);
   return engine;
 }
 
 // Roughly the home the lag was seen on: about 1,400 tasks, 344 of them
 // Code Reviews with a thread of messages each, and a long Home chat.
-function seedBigHome() {
-  const d = db();
+function seedBigHome(store: Store) {
+  const d = store.db;
   const at = (i: number) =>
     new Date(Date.UTC(2026, 10, 1) + i * 60_000).toISOString();
   d.transaction(() => {

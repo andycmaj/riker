@@ -2,10 +2,9 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { Engine } from "@riker/core/engine";
 import { linkPr } from "@riker/core/feedback";
 import { GhBudget } from "../src/gate";
-import { setMux } from "@riker/core/mux";
 import type { PrFetch } from "../src/pr-status";
 import { githubPlugin } from "../src/index";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { Kind, PrState } from "@riker/core/types";
 import { FakeMux } from "@riker/core/test/support/fake-mux";
 import {
@@ -13,10 +12,13 @@ import {
   prStatusOf,
   testConfig,
 } from "@riker/core/test/support/helpers";
+import { testSeams, useMux } from "@riker/core/test/support/seams";
+
+let store: Store;
 
 beforeEach(() => {
-  freshHome();
-  setMux(new FakeMux());
+  store = freshHome();
+  useMux(new FakeMux());
 });
 
 function prTask(n: number) {
@@ -26,7 +28,7 @@ function prTask(n: number) {
     channel: "github",
     repo: "acme/ledger",
   });
-  linkPr(t.id, `https://github.com/acme/ledger/pull/${n}`);
+  linkPr(store, t.id, `https://github.com/acme/ledger/pull/${n}`);
   return t;
 }
 
@@ -66,6 +68,8 @@ function fakeGithub(options: {
   };
   const github = githubPlugin({ api, prs, clock });
   const engine = new Engine({
+    store,
+    seams: testSeams(),
     config: testConfig(),
     offline: true,
     plugins: [github],
@@ -215,7 +219,7 @@ describe("a task's PR at its turn's end", () => {
     const { github, calls } = fakeGithub({ prs: merged });
     await github.refreshTask(store.getTask(t.id)!);
     expect(calls).toEqual(["graphql"]);
-    expect(prStatusOf(t.id)?.state).toBe("merged");
+    expect(prStatusOf(store, t.id)?.state).toBe("merged");
     await github.refreshTask(store.getTask(t.id)!);
     expect(calls).toEqual(["graphql"]);
   });
@@ -245,7 +249,7 @@ describe("a task's PR at its turn's end", () => {
       "rate_limit",
       "repos/acme/ledger/pulls/8",
     ]);
-    expect(prStatusOf(t.id)).toMatchObject({
+    expect(prStatusOf(store, t.id)).toMatchObject({
       state: "merged",
       number: 8,
       error: null,
@@ -270,7 +274,7 @@ describe("a task's PR at its turn's end", () => {
       pulls: { "repos/acme/ledger/pulls/10": { state: "open", merged: false } },
     });
     await github.poll();
-    const before = prStatusOf(t.id);
+    const before = prStatusOf(store, t.id);
     expect(before?.state).toBe("open");
     limited = true;
     calls.length = 0;
@@ -280,7 +284,7 @@ describe("a task's PR at its turn's end", () => {
       "rate_limit",
       "repos/acme/ledger/pulls/10",
     ]);
-    expect(prStatusOf(t.id)).toEqual(before);
+    expect(prStatusOf(store, t.id)).toEqual(before);
   });
 });
 
@@ -344,6 +348,8 @@ describe("what one poll costs", () => {
       "notifications answered",
       "graphql answered",
     ]);
-    expect(prStatusOf(store.listTasks()[0]!.id)?.state).toBe(PrState.open);
+    expect(prStatusOf(store, store.listTasks()[0]!.id)?.state).toBe(
+      PrState.open,
+    );
   });
 });

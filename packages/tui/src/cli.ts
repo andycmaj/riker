@@ -12,8 +12,8 @@ import { loadConfig } from "@riker/core/config";
 import { databaseReport } from "@riker/core/db-report";
 import { migrateHome, planHomeMigration } from "@riker/core/migrate-home";
 import { paths } from "@riker/core/paths";
-import { db } from "@riker/core/db";
-import { setMux, TmuxMux } from "@riker/core/mux";
+import { openDb } from "@riker/core/db";
+import { timedMux, TmuxMux } from "@riker/core/mux";
 import { copyLegacyTags } from "@riker/core/projects";
 import { VERSION } from "@riker/core/version";
 
@@ -228,7 +228,7 @@ const migrate = defineCommand({
     // The database's own migrations: --check reads it without opening it
     // for writing; otherwise it is opened, which migrates it.
     if (!args.check) {
-      db();
+      openDb().close();
     }
     console.log(databaseReport(paths.db()).join("\n"));
     // Windows aug tagged get Riker's tags too (the engine also does this at
@@ -236,9 +236,9 @@ const migrate = defineCommand({
     if (args.check) {
       console.log("copy @aug_* tags on live tmux windows to @riker_*");
     } else {
-      setMux(new TmuxMux(loadConfig().tmuxSocket));
+      const mux = timedMux(new TmuxMux(loadConfig().tmuxSocket));
       console.log(
-        `tmux: tagged ${await copyLegacyTags()} sessions and windows`,
+        `tmux: tagged ${await copyLegacyTags({ mux })} sessions and windows`,
       );
     }
   },

@@ -5,8 +5,14 @@
 // effects outside Riker's own rows (an agent started, a draft sent, a project
 // archived) is kept as one that cannot be undone, so ctrl+z says so instead
 // of reaching past it to an older one. In memory: a restart starts empty.
+//
+// The move under way rides with the code that makes it: through awaits in
+// Node's async context, and through an Effect in its fiber's context.
+// Effect's scheduler runs many fibers from one callback, so a fiber never
+// reads the async context; the bridges (`carry`, `within`) hand it across.
 
 import { AsyncLocalStorage } from "node:async_hooks";
+import { Context, Effect, Fiber } from "effect";
 import type { RikerConfig } from "./config";
 import { holdForStart, holdReleased, HELD_FOR_START } from "./lifecycle";
 import * as projects from "./projects";
@@ -14,7 +20,7 @@ import { briefEditable } from "./read-model";
 import { isClosed } from "./rows";
 import { MAX_WINS } from "./rail";
 import { EdgeKind } from "./edges";
-import * as store from "./store";
+import { type Store, taskRef } from "./store";
 import {
   AgentState,
   Kind,
@@ -25,6 +31,7 @@ import {
   type TaskRow,
   type TimerRow,
 } from "./types";
+import type { Seams } from "./seams";
 
 const FIELDS = [
   "status",
@@ -95,7 +102,11 @@ const PART_WORDS: Partial<Record<Part, string>> = {
   notes: "notes",
 };
 
-export function snapshot(taskId: number, day: string): TaskSnap | null {
+export function snapshot(
+  store: Store,
+  taskId: number,
+  day: string,
+): TaskSnap | null {
   const task = store.getTask(taskId);
   if (!task) {
     return null;
@@ -184,12 +195,13 @@ export type UndoDraft =
 
 // A task move's entry, or none when it changed nothing.
 export function taskDraft(
+  store: Store,
   what: string,
   taskId: number,
   day: string,
   before: TaskSnap | null,
 ): UndoDraft | null {
-  const after = snapshot(taskId, day);
+  const after = snapshot(store, taskId, day);
   if (!before || !after) {
     return null;
   }
@@ -201,7 +213,7 @@ export function taskDraft(
 
 export function label(entry: UndoEntry | UndoDraft): string {
   return entry.type === "task"
-    ? `${entry.what} ${store.taskRef(entry.taskId)}`
+    ? `${entry.what} ${taskRef(entry.taskId)}`
     : entry.what;
 }
 
@@ -215,9 +227,16 @@ interface Frame {
 
 export const UNDO_DEPTH = 50;
 
+const MoveFrame = Context.Reference<Frame | undefined>("riker/MoveFrame", {
+  defaultValue: () => undefined,
+});
+
 export class UndoStack {
   private entries: UndoEntry[] = [];
   private scope = new AsyncLocalStorage<Frame>();
+  // A synchronous track's frame while its body runs, ahead of the fiber's:
+  // nothing else runs until it returns.
+  private held: Frame | undefined;
 
   constructor(private depth = UNDO_DEPTH) {}
 
@@ -248,7 +267,7 @@ export class UndoStack {
   // One desk method's change, recorded once however many others it calls.
   // The scope rides through awaits, so two moves at once never mix.
   track<T>(fn: () => T, draft: (value: T) => UndoDraft | null): T {
-    const outer = this.scope.getStore();
+    const outer = this.current();
     if (outer?.inside) {
       return fn();
     }
@@ -257,7 +276,14 @@ export class UndoStack {
       recorded: false,
       inside: true,
     };
-    const value = this.scope.run(frame, fn);
+    const held = this.held;
+    this.held = frame;
+    let value: T;
+    try {
+      value = this.scope.run(frame, fn);
+    } finally {
+      this.held = held;
+    }
     if (outer) {
       outer.recorded = true;
     }
@@ -269,7 +295,7 @@ export class UndoStack {
     fn: () => Promise<T>,
     draft: (value: T) => UndoDraft | null,
   ): Promise<T> {
-    const outer = this.scope.getStore();
+    const outer = this.current();
     if (outer?.inside) {
       return fn();
     }
@@ -286,17 +312,62 @@ export class UndoStack {
     return value;
   }
 
+  // trackAsync for an Effect: its frame rides in the fiber's context.
+  trackEffect<A, E, R>(
+    effect: Effect.Effect<A, E, R>,
+    draft: (value: A) => UndoDraft | null,
+  ): Effect.Effect<A, E, R> {
+    return Effect.suspend(() => {
+      const outer = this.current();
+      if (outer?.inside) {
+        return effect;
+      }
+      const frame: Frame = {
+        by: outer?.by ?? "you",
+        recorded: false,
+        inside: true,
+      };
+      return effect.pipe(
+        Effect.provideService(MoveFrame, frame),
+        Effect.tap((value) =>
+          Effect.sync(() => {
+            if (outer) {
+              outer.recorded = true;
+            }
+            this.keep(frame.by, draft(value));
+          }),
+        ),
+      );
+    });
+  }
+
+  // An Effect made now, to run as the move under way now wherever it runs.
+  carry<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> {
+    const frame = this.current();
+    return frame ? Effect.provideService(effect, MoveFrame, frame) : effect;
+  }
+
+  // Promise code an Effect starts, run as the fiber's move.
+  within<T>(fn: () => Promise<T>): Promise<T> {
+    const frame = this.current();
+    return frame ? this.scope.run(frame, fn) : fn();
+  }
+
+  private current(): Frame | undefined {
+    if (this.held) {
+      return this.held;
+    }
+    const fiber = Fiber.getCurrent();
+    return fiber?.getRef(MoveFrame) ?? this.scope.getStore();
+  }
+
   // Who is making the move under way: the move bus's asker, else the owner.
   by(): string {
-    return this.scope.getStore()?.by ?? "you";
+    return this.current()?.by ?? "you";
   }
 
   // A move that went through no desk method: it cannot be undone.
-  cannot(
-    what: string,
-    why: string,
-    by = this.scope.getStore()?.by ?? "you",
-  ): void {
+  cannot(what: string, why: string, by = this.current()?.by ?? "you"): void {
     this.keep(by, { type: "cannot", what, why });
   }
 
@@ -328,6 +399,8 @@ function words(parts: Part[]): string {
 // be undone or the task changed since; either way it leaves the stack, so
 // the next ctrl+z reaches the move before it.
 export async function revert(
+  store: Store,
+  seams: Pick<Seams, "mux">,
   config: RikerConfig,
   entry: UndoEntry,
 ): Promise<UndoResult> {
@@ -338,8 +411,8 @@ export async function revert(
       text: `Can't undo ${name}${whose(entry)}: ${entry.why}`,
     };
   }
-  const ref = store.taskRef(entry.taskId);
-  const now = snapshot(entry.taskId, entry.day);
+  const ref = taskRef(entry.taskId);
+  const now = snapshot(store, entry.taskId, entry.day);
   if (!now) {
     return { ok: false, text: `Can't undo ${name}: ${ref} is gone` };
   }
@@ -354,7 +427,7 @@ export async function revert(
   }
   const { before } = entry;
   const has = (p: Part) => entry.parts.includes(p);
-  if (has("summary") && !briefEditable(entry.taskId)) {
+  if (has("summary") && !briefEditable(store, entry.taskId)) {
     return {
       ok: false,
       text: `Can't undo ${name}: its agent already started from that brief`,
@@ -374,7 +447,13 @@ export async function revert(
     before.fields.project_id !== null &&
     store.latestSession(task.id)?.kind === SessionKind.tmux
   ) {
-    await projects.moveTask(config, task.id, before.fields.project_id);
+    await projects.moveTask(
+      store,
+      seams,
+      config,
+      task.id,
+      before.fields.project_id,
+    );
   }
 
   store.batch(() => {
@@ -389,9 +468,9 @@ export async function revert(
     }
     if (has("held")) {
       if (before.held) {
-        holdForStart(task.id);
+        holdForStart(store, task.id);
       } else {
-        holdReleased(task.id);
+        holdReleased(store, task.id);
       }
     }
     if (has("blockers")) {

@@ -55,7 +55,7 @@ export function useDocReview() {
     if (task.kind !== Kind.system) {
       return false;
     }
-    const files = writeReview(task.id);
+    const files = writeReview(riker.store, task.id);
     if (!files) {
       showToast(
         `nothing to review here: ${key(Commands.DOC_ACCEPT)} accepts, ${key(Commands.DOC_REJECT)} rejects`,
@@ -98,9 +98,11 @@ export function useDocReview() {
           return;
         }
         showToast("redrafting from your notes…", 3000);
-        void riker.desk.redraftDocs(task.id, notes).then((line) => {
-          showToast(line, 4000);
-        });
+        riker.spawn("redraftDocs", () =>
+          riker.run(riker.desk.redraftDocs(task.id, notes)).then((line) => {
+            showToast(line, 4000);
+          }),
+        );
       },
     });
     setTimeout(() => setActivePane("canvas"), 0);

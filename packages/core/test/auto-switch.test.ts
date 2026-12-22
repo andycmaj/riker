@@ -1,9 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { db } from "../src/db";
 import { Engine } from "../src/engine";
 import { managerSystem } from "../src/manager";
 import { managerAsker } from "../src/moves";
-import { setMux } from "../src/mux";
 import {
   droppedHolds,
   HOLD,
@@ -16,21 +14,24 @@ import {
   parseProjectDoc,
   renderProjectDoc,
 } from "../src/project-doc";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import { Kind } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { testSeams, useMux } from "./support/seams";
+
+let store: Store;
 
 frozenClock();
 
 let engine: Engine;
 
 beforeEach(() => {
-  freshHome({ repos: { "acme/api": "/src/api" } });
+  store = freshHome({ repos: { "acme/api": "/src/api" } });
   fakeBrain(() => null);
-  setMux(new FakeMux());
-  engine = new Engine({ config: testConfig() });
+  useMux(new FakeMux());
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
 });
 
 function project(name = "Billing") {
@@ -46,7 +47,7 @@ const steps = (...lines: string[]) =>
 
 const toggles = (projectId: number) =>
   (
-    db()
+    store.db
       .query("SELECT kind FROM project_events WHERE project_id = ? ORDER BY id")
       .all(projectId) as { kind: string }[]
   ).map((e) => e.kind);
@@ -91,7 +92,7 @@ describe("the auto-start switch", () => {
     const agent = await engine.runMove(
       "auto",
       { project: "Billing", to: "on" },
-      `agent ${store.taskRef(work.id)}`,
+      `agent ${taskRef(work.id)}`,
     );
     expect(agent).toMatchObject({ ok: false });
     expect(store.getProject(p.id)!.auto_start).toBe(0);
@@ -108,11 +109,11 @@ describe("the auto-start switch", () => {
 
   test("the manager is told, while it is on, that Riker starts the next step", () => {
     const p = project();
-    const off = managerSystem(config(), store.getProject(p.id)!);
+    const off = managerSystem(store, config(), store.getProject(p.id)!);
     expect(off).not.toContain("Auto-start is on");
     expect(off).toContain("Hold any step whose work is a decision");
     engine.desk.setAutoStart(p.id, true);
-    expect(managerSystem(config(), store.getProject(p.id)!)).toContain(
+    expect(managerSystem(store, config(), store.getProject(p.id)!)).toContain(
       "Auto-start is on: after your turn on a wake, Riker starts",
     );
   });
@@ -127,11 +128,18 @@ describe("the auto-start switch", () => {
 
   test("the project doc shows it on its Auto-start line and sets it", () => {
     const p = project();
-    const text = renderProjectDoc(store.getProject(p.id)!, config());
+    const text = renderProjectDoc(
+      store,
+      testSeams(),
+      store.getProject(p.id)!,
+      config(),
+    );
     expect(text).toContain("\nAuto-start: off\n");
     expect(parseProjectDoc(text).autoStart).toBe(false);
 
     const said = applyProjectDoc(
+      store,
+      testSeams(),
       testConfig(),
       p.id,
       text.replace("Auto-start: off", "Auto-start: on"),

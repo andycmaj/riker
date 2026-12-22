@@ -10,8 +10,10 @@ import { pressKeys } from "./support/keys";
 import { App } from "../src/app";
 import { RAIL_WIDTH } from "../src/components/rail-row-shell";
 import { installFixture } from "@riker/fixtures/demo";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { Kind, Priority } from "@riker/core/types";
+
+let store: Store;
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -26,6 +28,7 @@ async function boot(kind: Kind) {
   home = mkdtempSync(join(tmpdir(), "riker-canvas-next-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   const task = store.createTask({
     title: "Retry failed sends",
     kind,

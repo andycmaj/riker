@@ -22,12 +22,13 @@ import {
 import { claudeDir } from "./capabilities";
 import { logger } from "./log";
 import { conversationSwitched } from "./lifecycle";
-import { mux } from "./mux";
 import { CMD, envName, LEGACY, legacyOption, option } from "./brand";
 import { ensureHome, homeAliases, paths } from "./paths";
 import { toolsArgv, shellQuote } from "./self";
-import * as store from "./store";
+import type { Store } from "./store";
 import { Channel, Kind, SessionKind, TurnRole } from "./types";
+import type { Seams } from "./seams";
+import * as proc from "./proc";
 
 const log = logger("adopt");
 
@@ -41,14 +42,11 @@ export interface GitInfo {
 }
 
 function git(cwd: string, args: string[]): string | null {
-  const r = Bun.spawnSync(["git", "-C", cwd, ...args], {
-    stdout: "pipe",
-    stderr: "ignore",
-  });
-  if (r.exitCode !== 0) {
+  const r = proc.runSync(["git", "-C", cwd, ...args]);
+  if (r.code !== 0) {
     return null;
   }
-  return r.stdout.toString().trim() || null;
+  return r.stdout.trim() || null;
 }
 
 // owner/repo from a GitHub remote, in either URL form.
@@ -98,6 +96,8 @@ const STARTS = new Set(["prompt", "tool", "notification"]);
 // Resolves the pane to a task (making one if the window has none) and the
 // claude's session row, then hands off to the ordinary hook path.
 export async function adoptHook(
+  store: Store,
+  seams: Pick<Seams, "mux">,
   event: string,
   payload: HookPayload,
   paneId: string,
@@ -107,7 +107,7 @@ export async function adoptHook(
   if (!sessionId) {
     return null;
   }
-  const pane = await mux().paneInfo(paneId);
+  const pane = await seams.mux.paneInfo(paneId);
   if (!pane?.projectId) {
     return null;
   }
@@ -140,7 +140,7 @@ export async function adoptHook(
       role: TurnRole.trigger,
       body: `Picked up a claude you started in ${project.name}`,
     });
-    await mux().tagWindow(pane.windowId, task.id);
+    await seams.mux.tagWindow(pane.windowId, task.id);
     taskId = task.id;
     log.info("adopted", {
       task: task.id,
@@ -160,10 +160,10 @@ export async function adoptHook(
       .find((s) => !s.ended_at && s.tmux_window === pane.windowId);
     if (
       left &&
-      conversationSwitched({ taskId, sessionId: left.id }, sessionId)
+      conversationSwitched(store, { taskId, sessionId: left.id }, sessionId)
     ) {
       const env = { taskId, sessionId };
-      handleHook(event, payload, env);
+      handleHook(store, event, payload, env);
       return env;
     }
     store.createSession({
@@ -176,14 +176,18 @@ export async function adoptHook(
     });
   }
   const env = { taskId, sessionId };
-  handleHook(event, payload, env);
+  handleHook(store, event, payload, env);
   return env;
 }
 
 // For riker-tools run by hand inside an adopted window: the task comes from
 // the window's tag, the session from its newest live claude.
-export async function paneEnv(paneId: string): Promise<HookEnv | null> {
-  const pane = await mux().paneInfo(paneId);
+export async function paneEnv(
+  store: Store,
+  seams: Pick<Seams, "mux">,
+  paneId: string,
+): Promise<HookEnv | null> {
+  const pane = await seams.mux.paneInfo(paneId);
   if (!pane?.taskId) {
     return null;
   }

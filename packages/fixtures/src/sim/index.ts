@@ -12,28 +12,29 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   claudeBrain,
-  setBrain,
   type BrainCall,
   type BrainResult,
 } from "@riker/core/brain";
 import { DEFAULT_CONFIG, fixedConfig } from "@riker/core/config";
 import { markNoticesSeen } from "@riker/core/notices";
-import { openDb, useDb } from "@riker/core/db";
+import { openDb } from "@riker/core/db";
 import { ensureDocs } from "@riker/core/docs";
-import { Engine } from "@riker/core/engine";
+import type { Engine } from "@riker/core/engine";
+import type { EngineSetup } from "@riker/core/engine-layer";
 import { configureLog, logger } from "@riker/core/log";
 import {
-  setMux,
+  timedMux,
   TmuxMux,
   type MadeWorktree,
   type Worktree,
 } from "@riker/core/mux";
-import { setSender } from "@riker/core/outbound";
+import type { Sender } from "@riker/core/outbound";
 import { taskPr } from "@riker/core/pr";
 import { setGuidePrReviews } from "@riker/core/run-action";
 import { paths } from "@riker/core/paths";
+import { liveSeams } from "@riker/core/seams";
 import { DEMO_AGENT_SUBCOMMAND, scriptArgv } from "@riker/core/self";
-import * as store from "@riker/core/store";
+import { makeStore, type Store } from "@riker/core/store";
 import { Kind, SpendRole, type TaskRow } from "@riker/core/types";
 import { demoBrain, demoHome, useDemoHome } from "../demo";
 import { makeCheckout, repoRoot, worktreeFor } from "./checkout";
@@ -63,7 +64,7 @@ export interface SimOptions {
   scenario?: string;
 }
 
-function seed(file: string): SimState {
+function seed(store: Store, file: string): SimState {
   const source = repoRoot(dirname(fileURLToPath(import.meta.url)));
   const checkout = makeCheckout(source, paths.home());
   const work = store.createTask({
@@ -89,11 +90,11 @@ function seed(file: string): SimState {
 
 // The demo's canned brain, but triage names a task after what it is about
 // rather than "A demo ask".
-async function simBrain(call: BrainCall): Promise<BrainResult> {
+async function simBrain(call: BrainCall, store: Store): Promise<BrainResult> {
   // A task action (the guided review) runs only on the owner's word, and
   // a canned answer reviews nothing: it is the one real model call.
   if (call.spend?.role === SpendRole.action) {
-    return claudeBrain(call);
+    return claudeBrain(call, store);
   }
   const result = await demoBrain(call);
   const where = call.prompt.match(/^Where: (.+)$/m)?.[1];
@@ -113,11 +114,11 @@ async function simBrain(call: BrainCall): Promise<BrainResult> {
 
 // A task about a sim PR starts in a worktree on that PR's branch, so an
 // agent (or a task action) has a real diff in front of it.
-function simCwd(task: TaskRow, file: string): string | null {
+function simCwd(store: Store, task: TaskRow, file: string): string | null {
   if (task.worktree) {
     return task.worktree;
   }
-  const pr = taskPr(task);
+  const pr = taskPr(store, task);
   const s = loadState(file);
   const pull =
     pr?.repo === s.repo ? s.pulls.find((p) => p.number === pr.number) : null;
@@ -153,9 +154,11 @@ class SimMux extends TmuxMux {
   }
 }
 
-export function installSim(opts: SimOptions): {
-  engine: Engine;
-  started: () => void;
+// What the sim's engine is built from, and what to do once it runs: hear
+// the state file's writes now, and play the scenario.
+export function simSetup(opts: SimOptions): {
+  setup: EngineSetup;
+  started: (engine: Engine) => void;
 } {
   if (opts.scenario && !SCENARIOS[opts.scenario]) {
     throw new Error(
@@ -163,13 +166,13 @@ export function installSim(opts: SimOptions): {
     );
   }
   useDemoHome(demoHome(process.env, "riker-sim-"));
-  useDb(openDb());
+  const store = makeStore(openDb());
   ensureDocs();
-  markNoticesSeen();
+  markNoticesSeen(store);
   const file = statePath(paths.home());
   // The onboarding interview is not what the sim is for.
   store.kvSet("onboard.offered", new Date().toISOString());
-  const state = loadState(file).checkout ? loadState(file) : seed(file);
+  const state = loadState(file).checkout ? loadState(file) : seed(store, file);
   pointAt(paths.home());
 
   const haiku = opts.brain === SimBrain.haiku;
@@ -191,14 +194,11 @@ export function installSim(opts: SimOptions): {
     log: { enabled: true, level: "info" },
   });
   configureLog(() => config.get().log);
-  setMux(new SimMux(config.get().tmuxSocket, file));
+  const tmux = timedMux(new SimMux(config.get().tmuxSocket, file));
   // Its PRs are not on GitHub: a review opens on the worktree, not the PR.
   setGuidePrReviews(false);
-  if (!haiku) {
-    setBrain(simBrain);
-  }
   // Send lands on the sim's GitHub as the owner's own doing.
-  setSender(async (draft) => {
+  const sender: Sender = async (draft) => {
     if (draft.type !== "github_comment") {
       return "the sim has no Slack: nothing was sent";
     }
@@ -229,6 +229,11 @@ export function installSim(opts: SimOptions): {
       return said.join("; ");
     })();
     return `sim: ${done}`;
+  };
+  const seams = liveSeams({
+    mux: tmux,
+    brain: haiku ? claudeBrain : simBrain,
+    sender,
   });
   const fake = fileURLToPath(new URL("../fake-claude.ts", import.meta.url));
   const github = githubPlugin({
@@ -237,36 +242,43 @@ export function installSim(opts: SimOptions): {
     mine: simMyPrs(file),
     reviews: simReviews(file),
   });
-  const engine = new Engine({
+  const setup: EngineSetup = {
     config,
+    seams,
+    store,
     noWorktrees: true,
     plugins: [triagePlugin(), github, slackPlugin()],
     launchOverride: (task, launch) => {
-      const cwd = simCwd(task, file) ?? launch.cwd;
+      const cwd = simCwd(store, task, file) ?? launch.cwd;
       const argv = haiku
         ? [launch.argv[0], "--model", "haiku", ...launch.argv.slice(1)]
         : [...scriptArgv(fake, DEMO_AGENT_SUBCOMMAND), task.title];
       return { ...launch, cwd, argv };
     },
-  });
+  };
 
-  const started = () => {
+  const started = (engine: Engine) => {
     // A write to the state file is heard now, not on the next poll.
     let timer: ReturnType<typeof setTimeout> | null = null;
     watch(dirname(file), () => {
       if (timer) {
         clearTimeout(timer);
       }
-      timer = setTimeout(() => void github.connector.poll(true), 300);
+      timer = setTimeout(() => {
+        engine.spawn("sim poll", () => github.connector.poll(true));
+      }, 300);
     });
-    if (opts.scenario) {
-      void playScenario(opts.scenario, file, {
-        onApplied: (done) => {
-          log.info("scenario", { said: done.said });
-          linkOpened(loadState(file), done);
-        },
-      }).catch((err) => log.error("scenario failed", { err }));
+    const scenario = opts.scenario;
+    if (scenario) {
+      engine.spawn("scenario", () =>
+        playScenario(scenario, file, {
+          onApplied: (done) => {
+            log.info("scenario", { said: done.said });
+            linkOpened(store, loadState(file), done);
+          },
+        }),
+      );
     }
   };
-  return { engine, started };
+  return { setup, started };
 }

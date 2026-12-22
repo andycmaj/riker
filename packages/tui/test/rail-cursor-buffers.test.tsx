@@ -11,8 +11,10 @@ import { TextBuffer } from "@opentui/core";
 import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { installFixture } from "@riker/fixtures/demo";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { frozenClock } from "@riker/core/test/support/clock";
+
+let store: Store;
 
 frozenClock();
 
@@ -61,6 +63,7 @@ async function writesPerKey(extra: number): Promise<number[]> {
   home = mkdtempSync(join(tmpdir(), "riker-rail-cursor-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   for (let i = 0; i < extra; i++) {
     store.createTask({
       title: `Filler task ${i}`,
@@ -133,6 +136,7 @@ test("the highlight follows the cursor and leaves the row it left", async () => 
   home = mkdtempSync(join(tmpdir(), "riker-rail-cursor-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
+  store = engine.store;
   const setup = await testRender(() => <App engine={engine} />, {
     width: 140,
     height: 45,

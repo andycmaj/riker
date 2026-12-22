@@ -1,14 +1,19 @@
 import { beforeEach, expect, test } from "bun:test";
 import { localDay } from "@riker/core/rail";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
 import { Verdict } from "@riker/core/types";
 import { config, fakeBrain, freshHome } from "@riker/core/test/support/helpers";
 import { askVerdict } from "../src/triage";
 import { frozenClock } from "@riker/core/test/support/clock";
+import { testSeams } from "@riker/core/test/support/seams";
+
+let store: Store;
 
 const NOW = frozenClock();
 
-beforeEach(() => freshHome());
+beforeEach(() => {
+  store = freshHome();
+});
 
 test("triage's model call is spent as triage", async () => {
   fakeBrain(
@@ -32,7 +37,7 @@ test("triage's model call is spent as triage", async () => {
     receivedAt: NOW.toISOString(),
     meta: { channel: "C1", ts: "1" },
   })!;
-  await askVerdict(m, [m], null, config());
+  await askVerdict(store, testSeams(), m, [m], null, config());
   expect(store.spendByRole(localDay(NOW)).map((r) => r.role)).toEqual([
     "triage",
   ]);

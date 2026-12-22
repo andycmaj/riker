@@ -8,11 +8,15 @@ import {
   suggestMentions,
 } from "../src/mentions";
 import { taskClosed } from "../src/lifecycle";
-import * as store from "../src/store";
+import { type Store, taskRef, parseTaskRef } from "../src/store";
 import { Kind, ProjectStatus, TaskStatus } from "../src/types";
 import { freshHome } from "./support/helpers";
 
-beforeEach(() => freshHome());
+let store: Store;
+
+beforeEach(() => {
+  store = freshHome();
+});
 
 function task(title: string) {
   return store.createTask({ title, kind: Kind.general, channel: "owner" });
@@ -23,8 +27,10 @@ function project(name: string) {
 }
 
 const suggestTasks = (query: string) =>
-  suggestMentions(query).flatMap((m) => (m.type === "task" ? [m.task] : []));
-const refs = (query: string) => suggestMentions(query).map(mentionRef);
+  suggestMentions(store, query).flatMap((m) =>
+    m.type === "task" ? [m.task] : [],
+  );
+const refs = (query: string) => suggestMentions(store, query).map(mentionRef);
 
 describe("@ mentions", () => {
   test("the query is the @word left of the cursor", () => {
@@ -49,7 +55,7 @@ describe("@ mentions", () => {
     const done = task("Fix old thing");
     const dropped = task("Fix nothing");
     store.updateTask(later.id, { status: TaskStatus.later });
-    taskClosed(done.id);
+    taskClosed(store, done.id);
     store.updateTask(dropped.id, { status: TaskStatus.dropped });
     expect(suggestTasks("fix").map((t) => t.id)).toEqual([later.id, open.id]);
     expect(suggestTasks(String(done.id))).toEqual([]);
@@ -67,16 +73,16 @@ describe("@ mentions", () => {
     project("riker bootstrap");
     const old = project("augury");
     store.updateProject(old.id, { status: ProjectStatus.archived });
-    expect(refs("fix")).toEqual([store.taskRef(fix.id), "fixtures"]);
+    expect(refs("fix")).toEqual([taskRef(fix.id), "fixtures"]);
     expect(refs("boot")).toEqual(["riker-bootstrap"]);
     // A whole name beats a name it begins.
     expect(refs("fixtures")).toEqual(["fixtures"]);
     // A number is a task ref, never a project.
-    expect(refs(String(fix.id))).toEqual([store.taskRef(fix.id)]);
+    expect(refs(String(fix.id))).toEqual([taskRef(fix.id)]);
     // "riker" (or "aug", from before the rename) may be a ref on its way; a
     // project it begins comes first.
-    expect(refs("riker")).toEqual(["riker-bootstrap", store.taskRef(fix.id)]);
-    expect(refs("aug")).toEqual([store.taskRef(fix.id)]);
+    expect(refs("riker")).toEqual(["riker-bootstrap", taskRef(fix.id)]);
+    expect(refs("aug")).toEqual([taskRef(fix.id)]);
   });
 
   test("a project's ref finds it again, whatever its name holds", () => {
@@ -84,14 +90,14 @@ describe("@ mentions", () => {
     const m: Mention = { type: "project", project: p };
     expect(mentionRef(m)).toBe("Q4-ledger-export");
     expect(mentionAt(`about @${mentionRef(m)}`)?.query).toBe(mentionRef(m));
-    expect(findProject(mentionRef(m))?.id).toBe(p.id);
+    expect(findProject(store, mentionRef(m))?.id).toBe(p.id);
   });
 
   test("a ref copied with its @ still names what it named", () => {
     const t = task("Fix the build");
     const p = project("riker bootstrap");
-    expect(store.parseTaskRef(`@${store.taskRef(t.id)}`)).toBe(t.id);
-    expect(findProject("@riker-bootstrap")?.id).toBe(p.id);
+    expect(parseTaskRef(`@${taskRef(t.id)}`)).toBe(t.id);
+    expect(findProject(store, "@riker-bootstrap")?.id).toBe(p.id);
   });
 
   test("the Assistant reads back the projects a message names", () => {
@@ -99,6 +105,7 @@ describe("@ mentions", () => {
     project("ledger");
     expect(
       mentionedProjects(
+        store,
         "move it to @riker-bootstrap, not @nothing or ledger",
       ).map((p) => p.id),
     ).toEqual([a.id]);
@@ -107,8 +114,8 @@ describe("@ mentions", () => {
   test("the Assistant reads back the tasks a message names", () => {
     const a = task("one");
     const b = task("two");
-    const refs = `about @${store.taskRef(a.id)} and ${store.taskRef(b.id).toLowerCase()} and AUG-0999`;
-    expect(mentionedTasks(refs).map((t) => t.id)).toEqual([a.id, b.id]);
+    const refs = `about @${taskRef(a.id)} and ${taskRef(b.id).toLowerCase()} and AUG-0999`;
+    expect(mentionedTasks(store, refs).map((t) => t.id)).toEqual([a.id, b.id]);
   });
 });
 
@@ -117,18 +124,18 @@ test("projects match by name or session, ignoring case and punctuation", () => {
     name: "riker bootstrap",
     tmuxSession: "riker-bootstrap",
   });
-  expect(findProject("RIKER-Bootstrap")?.name).toBe("riker bootstrap");
-  expect(findProject("rikerbootstrap")?.name).toBe("riker bootstrap");
-  expect(findProject("riker")).toBeNull();
+  expect(findProject(store, "RIKER-Bootstrap")?.name).toBe("riker bootstrap");
+  expect(findProject(store, "rikerbootstrap")?.name).toBe("riker bootstrap");
+  expect(findProject(store, "riker")).toBeNull();
 });
 
 describe("status line", () => {
   test("shows the ref and title, and priority only when not regular", () => {
     const t = task("Starship statusline");
-    expect(statusLine(t)).toBe(`${store.taskRef(t.id)} Starship statusline`);
+    expect(statusLine(t)).toBe(`${taskRef(t.id)} Starship statusline`);
     store.updateTask(t.id, { priority: "urgent" });
     expect(statusLine(store.getTask(t.id)!)).toBe(
-      `${store.taskRef(t.id)} Starship statusline · urgent`,
+      `${taskRef(t.id)} Starship statusline · urgent`,
     );
   });
 

@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { EdgeKind } from "../src/edges";
 import { threadsByTask } from "../src/followed";
-import { setMux } from "../src/mux";
 import { prsByTask } from "../src/pr";
 import {
   buildRail,
@@ -13,7 +12,7 @@ import {
   sourceMark,
   SOURCE_MARK,
 } from "../src/rail";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import {
   Kind,
   PrChecks,
@@ -25,12 +24,15 @@ import {
 import { FakeMux } from "./support/fake-mux";
 import { freshHome } from "./support/helpers";
 import { frozenClock } from "./support/clock";
+import { useMux } from "./support/seams";
+
+let store: Store;
 
 const NOW = frozenClock();
 
 beforeEach(() => {
-  freshHome();
-  setMux(new FakeMux());
+  store = freshHome();
+  useMux(new FakeMux());
 });
 
 const THREAD = "https://acme.slack.com/archives/C1/p1700000000000100";
@@ -76,7 +78,7 @@ function read(
 }
 
 function rail() {
-  const { prs, states } = prsByTask();
+  const { prs, states } = prsByTask(store);
   return buildRail({
     tasks: store.listTasks(),
     pendingActions: new Set(),
@@ -84,7 +86,7 @@ function rail() {
     now: NOW,
     prs,
     prStates: states,
-    threads: threadsByTask(),
+    threads: threadsByTask(store),
   }).find((s) => s.section === "tasks")!;
 }
 

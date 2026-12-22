@@ -1,18 +1,19 @@
 import { beforeEach, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
-import { paneCommand, setMux } from "../src/mux";
+import { paneCommand } from "../src/mux";
 import { runInPane } from "../src/pane";
 import { FakeMux } from "./support/fake-mux";
+import { testSeams, useMux } from "./support/seams";
 
 let fake: FakeMux;
 
 beforeEach(() => {
   fake = new FakeMux();
-  setMux(fake);
+  useMux(fake);
 });
 
 test("without --wait it splits the caller's window and answers the pane", async () => {
-  const result = await runInPane({
+  const result = await runInPane(testSeams(), {
     paneId: "%3",
     cwd: "/repo",
     argv: ["revdiff", "HEAD"],
@@ -32,7 +33,7 @@ test("without --wait it splits the caller's window and answers the pane", async 
 });
 
 test("--wait blocks until the pane closes and passes its exit code on", async () => {
-  const running = runInPane({
+  const running = runInPane(testSeams(), {
     paneId: "%3",
     cwd: "/repo",
     argv: ["revdiff"],
@@ -49,7 +50,7 @@ test("--wait blocks until the pane closes and passes its exit code on", async ()
 });
 
 test("a pane killed before its command finished counts as a failure", async () => {
-  const running = runInPane({
+  const running = runInPane(testSeams(), {
     paneId: "%3",
     cwd: "/repo",
     argv: ["revdiff"],
@@ -64,7 +65,7 @@ test("a pane killed before its command finished counts as a failure", async () =
 });
 
 test("waiting reads the exit file and asks tmux only every aliveMs", async () => {
-  const running = runInPane({
+  const running = runInPane(testSeams(), {
     paneId: "%3",
     cwd: "/repo",
     argv: ["revdiff"],
@@ -82,7 +83,7 @@ test("waiting reads the exit file and asks tmux only every aliveMs", async () =>
 });
 
 test("an exit file still being written is not read as a code", async () => {
-  const running = runInPane({
+  const running = runInPane(testSeams(), {
     paneId: "%3",
     cwd: "/repo",
     argv: ["revdiff"],

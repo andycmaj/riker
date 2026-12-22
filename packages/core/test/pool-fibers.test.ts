@@ -1,0 +1,179 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+import { Effect } from "effect";
+import { AgentPool } from "../src/agents";
+import type { BrainCall, BrainResult } from "../src/brain";
+import { Engine as EngineService } from "../src/engine-layer";
+import { EndReason } from "../src/lifecycle";
+import type { Store } from "../src/store";
+import { UndoStack } from "../src/undo";
+import { AgentState, Kind, TurnStatus } from "../src/types";
+import { engineTest, runEngine } from "./support/effect";
+import { FakeMux } from "./support/fake-mux";
+import { freshHome, withLimit } from "./support/helpers";
+import { testSeams, useBrain, useMux } from "./support/seams";
+
+let store: Store;
+
+beforeEach(() => {
+  store = freshHome();
+});
+
+function chatTask(title: string): number {
+  return store.createTask({ title, kind: Kind.general, channel: "owner" }).id;
+}
+
+// A brain call that answers only when aborted, with what it saw.
+function heldBrain() {
+  const calls: BrainCall[] = [];
+  let called = () => {};
+  const first = new Promise<void>((r) => (called = r));
+  useBrain(
+    (call) =>
+      new Promise<BrainResult>((_, reject) => {
+        calls.push(call);
+        call.signal?.addEventListener("abort", () =>
+          reject(new Error("aborted")),
+        );
+        called();
+      }),
+  );
+  return { calls, first };
+}
+
+function lastTurn(taskId: number) {
+  return store.turnsForTask(taskId).at(-1)!;
+}
+
+describe("the pool's turns are fibers", () => {
+  test("Stop interrupts the turn: its brain call is aborted and the turn is kept as stopped", async () => {
+    const id = chatTask("Look into it");
+    const brain = heldBrain();
+    const pool = new AgentPool({
+      store,
+      seams: testSeams(),
+      config: withLimit(2),
+    });
+    const ran = Effect.runPromise(pool.request(id, "go", "owner"));
+    await brain.first;
+    expect(pool.isRunning(id)).toBe(true);
+
+    await Effect.runPromise(pool.stop(id));
+
+    expect(pool.isRunning(id)).toBe(false);
+    expect(brain.calls[0]!.signal?.aborted).toBe(true);
+    expect(lastTurn(id)).toMatchObject({
+      status: TurnStatus.failed,
+      body: "Stopped; s resumes it.",
+    });
+    expect(store.latestSession(id)!.end_reason).toBe(EndReason.stop);
+    expect(store.getTask(id)!.agent_state).toBe(AgentState.stopped);
+    expect(await ran).toBe(true);
+  });
+
+  test("a second request while a turn runs starts none", async () => {
+    const id = chatTask("Look into it");
+    const brain = heldBrain();
+    const pool = new AgentPool({
+      store,
+      seams: testSeams(),
+      config: withLimit(2),
+    });
+    const ran = Effect.runPromise(pool.request(id, "go", "owner"));
+    await brain.first;
+    expect(await Effect.runPromise(pool.request(id, "again", "owner"))).toBe(
+      false,
+    );
+    expect(brain.calls).toHaveLength(1);
+    await Effect.runPromise(pool.stop(id));
+    await ran;
+  });
+
+  test("stopAll interrupts every turn", async () => {
+    const [a, b] = [chatTask("A"), chatTask("B")];
+    const brain = heldBrain();
+    const pool = new AgentPool({
+      store,
+      seams: testSeams(),
+      config: withLimit(4),
+    });
+    const ran = [a, b].map((id) =>
+      Effect.runPromise(pool.request(id, "go", "owner")),
+    );
+    await brain.first;
+    expect(pool.runningCount()).toBe(2);
+
+    await Effect.runPromise(pool.stopAll());
+
+    expect(pool.runningCount()).toBe(0);
+    expect(brain.calls.every((c) => c.signal?.aborted)).toBe(true);
+    expect([lastTurn(a).body, lastTurn(b).body]).toEqual([
+      "Stopped; s resumes it.",
+      "Stopped; s resumes it.",
+    ]);
+    await Promise.all(ran);
+  });
+
+  test("closing the engine's layer interrupts a turn mid-call", async () => {
+    useMux(new FakeMux());
+    const brain = heldBrain();
+    const id = chatTask("Look into it");
+    await runEngine(
+      engineTest(store, new FakeMux()),
+      Effect.gen(function* () {
+        const { engine } = yield* EngineService;
+        yield* Effect.promise(() =>
+          engine.desk.run(engine.desk.say(id, "what broke?")),
+        );
+        yield* Effect.promise(() => brain.first);
+        expect(engine.pool.isRunning(id)).toBe(true);
+      }),
+    );
+    expect(brain.calls[0]!.signal?.aborted).toBe(true);
+    expect(lastTurn(id).body).toBe("Stopped; s resumes it.");
+  });
+});
+
+describe("a desk Effect's move", () => {
+  // Two moves at once, each held until the test lets it go: the one let go
+  // first resumes in a fiber the other move's scheduling may run.
+  test("runs as the move that made it, whichever fiber resumes first", async () => {
+    const undos = new UndoStack();
+    const seen: string[] = [];
+    const gates = new Map<string, () => void>();
+    const step = (name: string) =>
+      undos.trackEffect(
+        Effect.promise(() => new Promise<void>((r) => gates.set(name, r))).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              seen.push(`${name}:${undos.by()}`);
+            }),
+          ),
+          Effect.andThen(
+            Effect.promise(() =>
+              undos.within(async () => {
+                await Promise.resolve();
+                seen.push(`${name} awaited:${undos.by()}`);
+              }),
+            ),
+          ),
+        ),
+        () => ({ type: "cannot", what: name, why: "it reached out" }),
+      );
+    const run = (by: string, name: string) =>
+      undos.asMove(by, () => Effect.runPromise(undos.carry(step(name))));
+    const one = run("manager RIKER-0001", "one");
+    const two = run("you", "two");
+    gates.get("two")!();
+    gates.get("one")!();
+    const [first, second] = await Promise.all([one, two]);
+
+    expect(seen.sort()).toEqual([
+      "one awaited:manager RIKER-0001",
+      "one:manager RIKER-0001",
+      "two awaited:you",
+      "two:you",
+    ]);
+    expect([first.recorded, second.recorded]).toEqual([true, true]);
+    expect(undos.size).toBe(2);
+  });
+});

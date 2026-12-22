@@ -10,20 +10,22 @@ import {
   codingBrief,
 } from "../src/agents";
 import { Engine } from "../src/engine";
-import { setMux } from "../src/mux";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import { Kind, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
 import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { TEST_NOW, withClock } from "./support/clock";
+import { testSeams, useMux } from "./support/seams";
+
+let store: Store;
 
 let engine: Engine;
 
 beforeEach(() => {
-  freshHome({ repos: {} });
+  store = freshHome({ repos: {} });
   fakeBrain(() => null);
-  setMux(new FakeMux());
-  engine = new Engine({ config: testConfig() });
+  useMux(new FakeMux());
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
 });
 
 const at = (min: number) =>
@@ -80,7 +82,7 @@ describe("converting to coding carries the conversation", () => {
       did: "coding agent wrap-up",
     });
 
-    const brief = codingBrief(config(), store.getTask(t.id)!);
+    const brief = codingBrief(store, config(), store.getTask(t.id)!);
     expect(brief).toContain("before it became coding work");
     expect(brief).toContain("END-OF-LONG");
     for (let i = 0; i < CODING_BRIEF_TURNS + 5; i++) {
@@ -97,7 +99,7 @@ describe("converting to coding carries the conversation", () => {
     const t = engine.desk.newTask("Fix it", Kind.coding);
     store.addTurn({ taskId: t.id, role: TurnRole.you, body: "do it" });
     agentSaid(t.id, 1, "agent answer here");
-    const brief = codingBrief(config(), store.getTask(t.id)!);
+    const brief = codingBrief(store, config(), store.getTask(t.id)!);
     expect(brief).toContain("do it");
     expect(brief).not.toContain("agent answer here");
     expect(brief).not.toContain("before it became coding work");
@@ -115,7 +117,7 @@ describe("converting to coding carries the conversation", () => {
       });
     }
     engine.desk.setKind(t.id, Kind.coding);
-    const brief = codingBrief(config(), store.getTask(t.id)!);
+    const brief = codingBrief(store, config(), store.getTask(t.id)!);
     expect(brief).toContain("turn 5 ");
     expect(brief).not.toContain("turn 0 ");
     expect(brief).toMatch(/\d earlier turns left out to keep this under/);
@@ -130,7 +132,7 @@ describe("converting to coding carries the conversation", () => {
         started_at: new Date(TEST_NOW.getTime() - 1000).toISOString(),
       });
       engine.desk.setKind(t.id, Kind.coding);
-      const launch = codingLaunch(config(), store.getTask(t.id)!, {
+      const launch = codingLaunch(store, config(), store.getTask(t.id)!, {
         resume: "11111111-2222-3333-4444-555555555555",
       });
       const file =

@@ -2,18 +2,25 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { BrainCall } from "../src/brain";
-import { db } from "../src/db";
 import { Engine } from "../src/engine";
 import { managerModel } from "../src/manager";
 import { managerAsker } from "../src/moves";
-import { setMux } from "../src/mux";
 import { planFile, STEPS_CLOSE, STEPS_OPEN } from "../src/plan";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import { EdgeKind } from "../src/edges";
 import { Kind, TaskStatus, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
-import { config, fakeBrain, freshHome, testConfig } from "./support/helpers";
+import {
+  config,
+  fakeBrain,
+  freshHome,
+  holdTurn,
+  testConfig,
+} from "./support/helpers";
 import { frozenClock, TEST_NOW } from "./support/clock";
+import { testSeams, useMux } from "./support/seams";
+
+let store: Store;
 
 frozenClock();
 
@@ -24,10 +31,10 @@ let engine: Engine;
 let calls: BrainCall[];
 
 beforeEach(() => {
-  freshHome({ repos: { "acme/api": "/src/api" } });
+  store = freshHome({ repos: { "acme/api": "/src/api" } });
   calls = fakeBrain(() => null);
-  setMux(new FakeMux());
-  engine = new Engine({ config: testConfig() });
+  useMux(new FakeMux());
+  engine = new Engine({ store, seams: testSeams(), config: testConfig() });
 });
 
 function project(name = "Billing") {
@@ -43,14 +50,14 @@ function taskIn(projectId: number, title: string) {
 }
 
 function writePlanFile(p: { id: number }, text: string) {
-  const file = planFile(store.getProject(p.id)!);
+  const file = planFile(store, store.getProject(p.id)!);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, text);
 }
 
 const kinds = (taskId: number) =>
   (
-    db()
+    store.db
       .query("SELECT kind, detail FROM task_events WHERE task_id = ?")
       .all(taskId) as { kind: string; detail: string | null }[]
   ).filter((e) => e.kind !== "created");
@@ -129,25 +136,22 @@ describe("blocked and unblocked events", () => {
     const a = taskIn(p.id, "a");
     const c = taskIn(p.id, "c");
     store.addBlocker(c.id, a.id, "you");
-    await engine.desk.close(a.id);
+    await engine.desk.run(engine.desk.close(a.id));
     expect(kinds(c.id).map((e) => e.kind)).toEqual(["blocked", "unblocked"]);
   });
 });
 
 describe("waking a plan's manager", () => {
-  const busy = () =>
-    (engine.pool as unknown as { running: Map<number, unknown> }).running;
-
   test("linked tasks closing, merging and getting blocked wake the manager on the next look, one turn on its model", async () => {
     const { exported, shipped, stray, manager } = planned();
     expect(engine.wakeManagers(T0)).toEqual([]);
 
-    await engine.desk.close(exported.id);
+    await engine.desk.run(engine.desk.close(exported.id));
     store.updateTask(shipped.id, { merged_at: "2026-11-13T09:00:00Z" });
     store.addBlocker(shipped.id, stray.id, "you");
-    await engine.desk.close(stray.id);
+    await engine.desk.run(engine.desk.close(stray.id));
     expect(engine.wakeManagers(T0)).toEqual([manager.id]);
-    const reason = `${store.taskRef(exported.id)} done, ${store.taskRef(shipped.id)} merged, ${store.taskRef(shipped.id)} blocked, ${store.taskRef(shipped.id)} unblocked: revise the plan`;
+    const reason = `${taskRef(exported.id)} done, ${taskRef(shipped.id)} merged, ${taskRef(shipped.id)} blocked, ${taskRef(shipped.id)} unblocked: revise the plan`;
     expect(triggers(manager.id)).toEqual([reason]);
     await until(() => calls.length === 1 && !engine.pool.isRunning(manager.id));
     expect(calls[0].model).toBe(managerModel(config()));
@@ -159,16 +163,21 @@ describe("waking a plan's manager", () => {
 
   test("a running engine wakes the manager within its 250ms watch, with no batch timer", async () => {
     const { exported, manager } = planned();
-    engine = new Engine({ config: testConfig(), offline: true });
+    engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+      offline: true,
+    });
     engine.start();
     try {
       await Bun.sleep(300);
       const t = performance.now();
-      await engine.desk.close(exported.id);
+      await engine.desk.run(engine.desk.close(exported.id));
       await until(() => triggers(manager.id).length === 1, 1500);
       expect(performance.now() - t).toBeLessThan(1000);
       expect(triggers(manager.id)).toEqual([
-        `${store.taskRef(exported.id)} done: revise the plan`,
+        `${taskRef(exported.id)} done: revise the plan`,
       ]);
     } finally {
       engine.stop();
@@ -185,7 +194,7 @@ describe("waking a plan's manager", () => {
     store.updateTask(shipped.id, { merged_at: "2026-11-13T09:01:00Z" });
     expect(engine.wakeManagers(T0 + 1000)).toEqual([manager.id]);
     expect(triggers(manager.id).at(-1)).toBe(
-      `${store.taskRef(shipped.id)} merged: revise the plan`,
+      `${taskRef(shipped.id)} merged: revise the plan`,
     );
   });
 
@@ -208,7 +217,7 @@ describe("waking a plan's manager", () => {
   test("a manager mid-turn gets no second turn: its events wake it once the turn ends, saying how long they waited", () => {
     const { exported, shipped, manager } = planned();
     engine.wakeOnEvents(T0);
-    busy().set(manager.id, {});
+    let free = holdTurn(engine.pool, manager.id);
     store.updateTask(exported.id, { merged_at: "2026-11-13T09:00:00Z" });
     expect(engine.wakeOnEvents(T0)).toEqual([]);
     store.updateTask(shipped.id, { merged_at: "2026-11-13T09:01:00Z" });
@@ -216,12 +225,12 @@ describe("waking a plan's manager", () => {
     expect(engine.wakeOnEvents(T0 + 60_000)).toEqual([]);
     expect(triggers(manager.id)).toEqual([]);
 
-    busy().delete(manager.id);
+    free();
     expect(engine.wakeOnEvents(T0 + 95_000)).toEqual([manager.id]);
     expect(triggers(manager.id)).toEqual([
-      `${store.taskRef(exported.id)} merged, ${store.taskRef(shipped.id)} merged (held 1m 35s behind another turn): revise the plan`,
+      `${taskRef(exported.id)} merged, ${taskRef(shipped.id)} merged (held 1m 35s behind another turn): revise the plan`,
     ]);
-    busy().set(manager.id, {});
+    free = holdTurn(engine.pool, manager.id);
     expect(engine.wakeOnEvents(T0 + 96_000)).toEqual([]);
   });
 
@@ -237,17 +246,21 @@ describe("waking a plan's manager", () => {
     pool.waiting = [];
     expect(engine.wakeManagers(T0 + 2000)).toEqual([manager.id]);
     expect(triggers(manager.id)).toEqual([
-      `${store.taskRef(exported.id)} merged: revise the plan`,
+      `${taskRef(exported.id)} merged: revise the plan`,
     ]);
   });
 
   test("a held wake is kept across a restart", () => {
     const { exported, manager } = planned();
     engine.wakeManagers(T0);
-    busy().set(manager.id, {});
+    holdTurn(engine.pool, manager.id);
     store.updateTask(exported.id, { merged_at: "2026-11-13T09:00:00Z" });
     engine.wakeManagers(T0);
-    const again = new Engine({ config: testConfig() });
+    const again = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+    });
     expect(again.wakeOnEvents(T0 + 1000)).toEqual([manager.id]);
   });
 
@@ -255,13 +268,13 @@ describe("waking a plan's manager", () => {
     const { exported, shipped, stray, manager } = planned();
     engine.wakeManagers(T0);
     const by = managerAsker(manager);
-    await engine.runMove("done", { task: store.taskRef(exported.id) }, by);
+    await engine.runMove("done", { task: taskRef(exported.id) }, by);
     expect(store.getTask(exported.id)!.closed_by).toBe(by);
     await engine.runMove(
       "block_on",
       {
-        task: store.taskRef(shipped.id),
-        on: store.taskRef(stray.id),
+        task: taskRef(shipped.id),
+        on: taskRef(stray.id),
       },
       by,
     );
@@ -280,8 +293,8 @@ describe("waking a plan's manager", () => {
     const work = taskIn(bucket.id, "Answer a ticket");
     store.ensureManager(bucket.id);
     engine.wakeManagers(T0);
-    await engine.desk.close(lone.id);
-    await engine.desk.close(work.id);
+    await engine.desk.run(engine.desk.close(lone.id));
+    await engine.desk.run(engine.desk.close(work.id));
     expect(engine.wakeManagers(T0)).toEqual([]);
     expect(store.kvGet("manager.wakes")).toBeNull();
   });
@@ -289,10 +302,10 @@ describe("waking a plan's manager", () => {
   test("a closed manager is not woken", () => {
     const { exported, manager } = planned();
     engine.wakeManagers(T0);
-    busy().set(manager.id, {});
+    const free = holdTurn(engine.pool, manager.id);
     store.updateTask(exported.id, { merged_at: "2026-11-13T09:00:00Z" });
     engine.wakeManagers(T0);
-    busy().delete(manager.id);
+    free();
     store.updateTask(manager.id, { status: TaskStatus.done });
     expect(engine.wakeManagers(T0 + 1000)).toEqual([]);
     expect(triggers(manager.id)).toEqual([]);

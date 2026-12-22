@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { db } from "../src/db";
 import { formatReviews, markReviewsRead, unreadReviews } from "../src/feedback";
 import { subjectsBlock } from "../src/lookup";
 import { EdgeKind } from "../src/edges";
@@ -14,7 +13,7 @@ import {
   type ReadThread,
   type ReviewRules,
 } from "../src/reviews";
-import * as store from "../src/store";
+import type { Store } from "../src/store";
 import { parseSubject, SubjectType } from "../src/subjects";
 import {
   AgentState,
@@ -27,7 +26,11 @@ import {
 } from "../src/types";
 import { freshHome } from "./support/helpers";
 
-beforeEach(() => freshHome());
+let store: Store;
+
+beforeEach(() => {
+  store = freshHome();
+});
 
 const T0 = "2026-12-01T10:00:00Z";
 const at = (min: number) =>
@@ -197,7 +200,7 @@ describe("a task with a review on its PR", () => {
 
   test("each review is a Subject submitted_for the PR and authored_by its reviewer", () => {
     setup();
-    const edges = db()
+    const edges = store.db
       .query(
         "SELECT from_key, kind, to_key FROM edges WHERE from_key LIKE '%/review/%' ORDER BY from_key, kind",
       )
@@ -236,7 +239,7 @@ describe("a task with a review on its PR", () => {
     const before = store.reviewsOfPr(KEY);
     const v = () =>
       (
-        db()
+        store.db
           .query("SELECT v FROM table_versions WHERE name = 'subjects'")
           .get() as { v: number }
       ).v;
@@ -260,7 +263,7 @@ describe("a task with a review on its PR", () => {
 
   test("puts the task in phase feedback, its lane worded by the review, the review a row under its PR", () => {
     const t = setup();
-    const held = prsByTask();
+    const held = prsByTask(store);
     expect(held.feedback.get(t.id)).toBe("changes requested");
     const facts = { hasPendingAction: false, feedback: "changes requested" };
     expect(phaseOf(t, facts)).toBe(Phase.feedback);
@@ -302,28 +305,28 @@ describe("a task with a review on its PR", () => {
 
   test("its agent reads the reviews in its brief and once in riker-tools feedback", () => {
     const t = setup();
-    const brief = subjectsBlock(t.id);
+    const brief = subjectsBlock(store, t.id);
     expect(brief).toContain("Reviews waiting on you:");
     expect(brief).toContain(
       "- github:acme/app#4/review/1 @octo changes requested, 1 open threads: Some thoughts.",
     );
     // An approval with no threads is handled: not waiting.
     expect(brief).not.toContain("review/2");
-    const unread = unreadReviews(t.id);
+    const unread = unreadReviews(store, t.id);
     expect(unread.map((r) => r.meta.author)).toEqual(["octo", "jane"]);
     const text = formatReviews(unread);
     expect(text).toContain("review by @octo: changes requested");
     expect(text).toContain("- src/a.ts:3: Why?");
     expect(text).toContain("review by @jane: approved (handled: approved)");
-    markReviewsRead(t.id, unread);
-    expect(unreadReviews(t.id)).toEqual([]);
+    markReviewsRead(store, t.id, unread);
+    expect(unreadReviews(store, t.id)).toEqual([]);
   });
 
   test("a PR GitHub calls ready to merge, or one not open, asks nothing", () => {
     const ready = setup("clean");
-    expect(prsByTask().feedback.get(ready.id)).toBeUndefined();
-    freshHome();
+    expect(prsByTask(store).feedback.get(ready.id)).toBeUndefined();
+    store = freshHome();
     const merged = setup("unknown", PrState.merged);
-    expect(prsByTask().feedback.get(merged.id)).toBeUndefined();
+    expect(prsByTask(store).feedback.get(merged.id)).toBeUndefined();
   });
 });

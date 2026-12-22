@@ -64,17 +64,24 @@ export function scriptArgv(script: string, subcommand: string): string[] {
 }
 
 // riker-tools lives in @riker/cli, which depends on core: the entry point that
-// starts Riker (or riker-tools itself) says where it is.
+// starts Riker (or riker-tools itself) says where it is, once. It is process
+// configuration, not a seam (core/seams.ts): it calls nothing, and every
+// engine in a process names the same file.
 let entry: string | null = null;
 
-export function setToolsEntry(path: string): void {
+// null: none said yet.
+export function setToolsCliPath(path: string | null): void {
   entry = path;
 }
 
-export function toolsEntry(): string {
+export function currentToolsCliPath(): string | null {
+  return entry;
+}
+
+export function toolsCliPath(): string {
   if (!entry) {
     throw new Error(
-      "riker-tools entry not set: the entry point calls setToolsEntry",
+      "riker-tools path not set: the entry point calls setToolsCliPath",
     );
   }
   return entry;
@@ -141,13 +148,13 @@ function readText(file: string): string | null | undefined {
 // (Riker run from a checkout since removed): a start says so rather than
 // handing an agent a command that fails where the owner cannot see it.
 export function toolsMissing(): string | null {
-  return COMPILED || existsSync(toolsEntry()) ? null : toolsEntry();
+  return COMPILED || existsSync(toolsCliPath()) ? null : toolsCliPath();
 }
 
 export function toolsArgv(): string[] {
   return COMPILED
     ? [process.execPath, TOOLS_SUBCOMMAND]
-    : [bunPath(), toolsEntry()];
+    : [bunPath(), toolsCliPath()];
 }
 
 // Quoted for a shell line (hook commands and the agent's brief are shell).
@@ -189,7 +196,7 @@ export function toolsEnv(): Record<string, string> {
 // paths spelled either way in case a model writes them out anyway.
 export function toolsRules(...args: string[]): string[] {
   const tail = args.map(shellQuote).join(" ");
-  const entry = [toolsEntry(), ...args].map(shellQuote).join(" ");
+  const entry = [toolsCliPath(), ...args].map(shellQuote).join(" ");
   return [
     ...new Set([
       `${TOOLS_NAME}${tail ? ` ${tail}` : ""}`,

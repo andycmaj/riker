@@ -3,6 +3,7 @@
 // An attached agent still gets Esc; the toast says to detach first. Info
 // toasts go on their own.
 
+import { Effect } from "effect";
 import { afterEach, expect, test } from "bun:test";
 import { pressKeys } from "./support/keys";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -14,7 +15,9 @@ import { App } from "../src/app";
 import { createToasts, MAX_ERRORS } from "../src/context/toast";
 import { errorHint } from "../src/components/toast";
 import { installFixture } from "@riker/fixtures/demo";
-import * as store from "@riker/core/store";
+import type { Store } from "@riker/core/store";
+
+let store: Store;
 
 let destroy: (() => void) | undefined;
 let home: string | undefined;
@@ -95,6 +98,7 @@ async function boot(opts: { undoSays?: string } = {}) {
   process.env.RIKER_HOME = home;
   const log = join(home, "agent-bytes");
   const engine = installFixture("demo");
+  store = engine.store;
   const csv = store.listTasks().find((t) => t.title === CSV);
   if (!csv) {
     throw new Error("demo has no CSV task");
@@ -104,7 +108,7 @@ async function boot(opts: { undoSays?: string } = {}) {
   engine.desk.viewer = async () => ({ argv: agent(log) });
   const said = opts.undoSays;
   if (said) {
-    engine.desk.undo = async () => ({ ok: false, text: said });
+    engine.desk.undo = () => Effect.succeed({ ok: false, text: said });
   }
 
   const setup = await testRender(() => <App engine={engine} />, {

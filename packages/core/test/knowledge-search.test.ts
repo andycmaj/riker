@@ -1,10 +1,10 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hasKnowledgeFts, openDb } from "../src/db";
 import { filedThisSession } from "../src/digests";
-import { normalize, setEmbedder, type Embedder } from "../src/embed";
+import { normalize, type Embedder } from "../src/embed";
 import { handleDone } from "../src/hooks";
 import { knowledgeHints, knowledgeSection } from "../src/knowledge";
 import {
@@ -16,9 +16,12 @@ import {
   similarKnowledge,
 } from "../src/knowledge-search";
 import { sessionStarted } from "../src/lifecycle";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import { Kind, SessionKind } from "../src/types";
 import { config, freshHome } from "./support/helpers";
+import { testSeams, useEmbedder } from "./support/seams";
+
+let store: Store;
 
 // A stand-in model: words in buckets, so texts sharing words are close and
 // a few words count as one (what a real model does for meaning).
@@ -55,8 +58,7 @@ const add = (topic: string, title: string, body: string, author = "agent") =>
 
 describe("keyword search", () => {
   beforeEach(() => {
-    freshHome();
-    setEmbedder(null);
+    store = freshHome();
   });
 
   test("any word may match; retired entries stay out", async () => {
@@ -68,7 +70,11 @@ describe("keyword search", () => {
     const one = add("ci", "runner pools", "pools scale from zero");
     const gone = add("ci", "merge queue old", "queue facts no longer true");
     store.retireKnowledge(gone.id, "wrong");
-    const { hits, semantic } = await searchKnowledge("merge queue pools");
+    const { hits, semantic } = await searchKnowledge(
+      store,
+      testSeams(),
+      "merge queue pools",
+    );
     expect(semantic).toBe(false);
     expect(hits.map((h) => h.entry.id).sort(byNumber)).toEqual([
       both.id,
@@ -79,19 +85,30 @@ describe("keyword search", () => {
 
   test("a word nothing has does not hide the words something has", async () => {
     const e = add("ci", "windows runner image", "built nightly");
-    const { hits } = await searchKnowledge("windows runner image build pnpm");
+    const { hits } = await searchKnowledge(
+      store,
+      testSeams(),
+      "windows runner image build pnpm",
+    );
     expect(hits.map((h) => h.entry.id)).toEqual([e.id]);
   });
 
   test("hyphens, colons and quotes are words, not query syntax", async () => {
     const e = add("kafka", "dev-int ACLs", 'limit is 1500 "per env"');
     expect(ftsQuery('dev-int: "acl" OR')).toBe('"dev-int" OR "acl" OR "or"');
-    expect((await searchKnowledge("dev-int")).hits[0].entry.id).toBe(e.id);
-    expect((await searchKnowledge('"per env" NOT')).hits[0].entry.id).toBe(
-      e.id,
+    expect(
+      (await searchKnowledge(store, testSeams(), "dev-int")).hits[0].entry.id,
+    ).toBe(e.id);
+    expect(
+      (await searchKnowledge(store, testSeams(), '"per env" NOT')).hits[0].entry
+        .id,
+    ).toBe(e.id);
+    expect(
+      (await searchKnowledge(store, testSeams(), "mock-main")).hits,
+    ).toEqual([]);
+    expect((await searchKnowledge(store, testSeams(), "- : *")).hits).toEqual(
+      [],
     );
-    expect((await searchKnowledge("mock-main")).hits).toEqual([]);
-    expect((await searchKnowledge("- : *")).hits).toEqual([]);
   });
 
   test("the index follows merges: the merged entry is found, the old ones are not", async () => {
@@ -100,7 +117,7 @@ describe("keyword search", () => {
     const merged = add("nx", "task-stats counts DTE twice", "the reason");
     store.retireKnowledge(a.id, `merged into #${merged.id}`, merged.id);
     store.retireKnowledge(b.id, `merged into #${merged.id}`, merged.id);
-    const { hits } = await searchKnowledge("task-stats");
+    const { hits } = await searchKnowledge(store, testSeams(), "task-stats");
     expect(hits.map((h) => h.entry.id)).toEqual([merged.id]);
   });
 });
@@ -130,33 +147,38 @@ describe("an existing database gets the keyword index", () => {
 
 describe("search by meaning", () => {
   beforeEach(() => {
-    freshHome();
-    setEmbedder(fake);
+    store = freshHome();
+    useEmbedder(fake);
     embeds = 0;
   });
-  afterEach(() => setEmbedder(null));
 
   test("finds an entry in other words, and says nothing for an unrelated query", async () => {
     const outage = add("ci", "Actions outage", "outage");
     add("tauri", "signing certificates", "leaf certs last three days");
-    const { hits, semantic } = await searchKnowledge("downtime");
+    const { hits, semantic } = await searchKnowledge(
+      store,
+      testSeams(),
+      "downtime",
+    );
     expect(semantic).toBe(true);
     expect(hits).toHaveLength(1);
     expect(hits[0].entry.id).toBe(outage.id);
     expect(hits[0].keyword).toBe(false);
     expect(hits[0].similarity).toBeGreaterThan(0.55);
-    expect((await searchKnowledge("kubernetes helm chart")).hits).toEqual([]);
+    expect(
+      (await searchKnowledge(store, testSeams(), "kubernetes helm chart")).hits,
+    ).toEqual([]);
   });
 
   test("vectors are made once, again only for an entry whose text changed", async () => {
     add("a", "one", "x");
     add("b", "two", "y");
-    await liveVectors(fake);
+    await liveVectors(store, fake);
     expect(embeds).toBe(2);
-    await liveVectors(fake);
+    await liveVectors(store, fake);
     expect(embeds).toBe(2);
     const other = { ...fake, name: "fake-2" };
-    await liveVectors(other);
+    await liveVectors(store, other);
     expect(embeds).toBe(4);
   });
 
@@ -164,7 +186,7 @@ describe("search by meaning", () => {
     for (let i = 0; i < 4; i++) {
       add("t", `entry ${i}`, "body");
     }
-    const vectors = await liveVectors(fake, 2);
+    const vectors = await liveVectors(store, fake, 2);
     expect(vectors.size).toBe(2);
     const newest = store
       .listKnowledge()
@@ -181,16 +203,21 @@ describe("search by meaning", () => {
     );
     const b = add("riker", "git push rejected: proxy", "gateway 403 on push");
     const c = add("tilt", "slot labels", "tilt slots by namespace");
-    const close = await similarKnowledge("git push 403 gateway proxy", {
-      min: 0.7,
-    });
+    const close = await similarKnowledge(
+      store,
+      testSeams(),
+      "git push 403 gateway proxy",
+      {
+        min: 0.7,
+      },
+    );
     expect(close.map((m) => m.entry.id).sort(byNumber)).toEqual(
       [a.id, b.id].sort(byNumber),
     );
-    const related = await relatedKnowledge(a.id);
+    const related = await relatedKnowledge(store, testSeams(), a.id);
     expect(related[0].entry.id).toBe(b.id);
     expect(related.map((m) => m.entry.id)).not.toContain(c.id);
-    const pairs = await closePairs({ min: 0.7 });
+    const pairs = await closePairs(store, testSeams(), { min: 0.7 });
     expect(pairs).toHaveLength(1);
     expect([pairs[0].a, pairs[0].b].sort(byNumber)).toEqual(
       [a.id, b.id].sort(byNumber),
@@ -202,7 +229,7 @@ describe("done does not file again what the session already added", () => {
   let n = 0;
   function session(taskId: number) {
     const id = `sess-${++n}`;
-    sessionStarted({
+    sessionStarted(store, {
       id,
       taskId,
       kind: SessionKind.tmux,
@@ -213,7 +240,7 @@ describe("done does not file again what the session already added", () => {
   }
 
   function codingTask() {
-    freshHome({ journal: { enabled: true }, story: { enabled: true } });
+    store = freshHome({ journal: { enabled: true }, story: { enabled: true } });
     const project = store.createProject({ name: "P", tmuxSession: "p" });
     return store.createTask({
       title: "Look into runner queues",
@@ -229,11 +256,14 @@ describe("done does not file again what the session already added", () => {
   ) {
     const task = store.getTask(env.taskId)!;
     const filed = await filedThisSession(
+      store,
+      testSeams(),
       task,
       store.getSession(env.sessionId),
       learned,
     );
     handleDone(
+      store,
       env,
       { summary: "s", digest: { learned, filed } },
       undefined,
@@ -242,13 +272,11 @@ describe("done does not file again what the session already added", () => {
     return store.latestDigest(task.id)!;
   }
 
-  afterEach(() => setEmbedder(null));
-
   test("the same words: the line points at the entry knowledge add made", async () => {
-    setEmbedder(null);
+    useEmbedder(null);
     const task = codingTask();
     const env = session(task.id);
-    const ref = store.taskRef(task.id);
+    const ref = taskRef(task.id);
     const added = add(
       "app ci",
       "xlarge runner queue is cold start",
@@ -266,14 +294,14 @@ describe("done does not file again what the session already added", () => {
   });
 
   test("other words, same meaning: the model matches it", async () => {
-    setEmbedder(fake);
+    useEmbedder(fake);
     const task = codingTask();
     const env = session(task.id);
     const added = add(
       "riker-repo",
       "git push 403 was gateway",
       "pushes rejected with 403 by gateway",
-      `agent ${store.taskRef(task.id)}`,
+      `agent ${taskRef(task.id)}`,
     );
     const d = await done(env, [
       "knowledge:riker-repo: git push rejected 403 by gateway",
@@ -283,9 +311,9 @@ describe("done does not file again what the session already added", () => {
   });
 
   test("a new fact, or one filed in an earlier session, is written", async () => {
-    setEmbedder(fake);
+    useEmbedder(fake);
     const task = codingTask();
-    const ref = store.taskRef(task.id);
+    const ref = taskRef(task.id);
     const earlier = add(
       "ci",
       "runner queue cold start",
@@ -308,10 +336,9 @@ describe("done does not file again what the session already added", () => {
 
 describe("the doc pass hears what the index knows", () => {
   beforeEach(() => {
-    freshHome();
-    setEmbedder(fake);
+    store = freshHome();
+    useEmbedder(fake);
   });
-  afterEach(() => setEmbedder(null));
 
   test("replaces and close pairs are facts on both entries", async () => {
     const old = add("nx", "per-run lists miss DTE tasks", "a guess");
@@ -328,8 +355,10 @@ describe("the doc pass hears what the index knows", () => {
       "gateway rejected pushes",
     );
     const b = add("riker", "git push 403: proxy", "gateway rejected push");
-    const hints = await knowledgeHints(() => closePairs({ min: 0.7 }));
-    const { text } = knowledgeSection(config(), () => null, hints);
+    const hints = await knowledgeHints(store, () =>
+      closePairs(store, testSeams(), { min: 0.7 }),
+    );
+    const { text } = knowledgeSection(store, config(), () => null, hints);
     expect(text).toContain(`Fact: its author says it replaces #${old.id}`);
     expect(text).toContain(`Fact: #${fix.id} says it replaces this one`);
     expect(text).toMatch(

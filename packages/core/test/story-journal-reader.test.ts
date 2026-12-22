@@ -17,15 +17,18 @@ import {
   EndReason,
 } from "../src/lifecycle";
 import { editStory, parseStory, pin, storyMarkdown } from "../src/story";
-import * as store from "../src/store";
+import { type Store, taskRef } from "../src/store";
 import { readFileSync } from "node:fs";
 import { Kind, SessionKind } from "../src/types";
 import { config, freshHome, testConfig } from "./support/helpers";
+import { testSeams } from "./support/seams";
+
+let store: Store;
 
 let n = 0;
 
 function setup() {
-  freshHome({ journal: { enabled: true }, story: { enabled: true } });
+  store = freshHome({ journal: { enabled: true }, story: { enabled: true } });
   const project = store.createProject({
     name: `Reader ${++n}`,
     tmuxSession: `r${n}`,
@@ -41,7 +44,7 @@ function setup() {
 
 function start(taskId: number) {
   const id = `reader-sess-${++n}`;
-  sessionStarted({
+  sessionStarted(store, {
     id,
     taskId,
     kind: SessionKind.tmux,
@@ -55,12 +58,13 @@ describe("the story as markdown", () => {
   test("a heading per part, the owner's pins first, empty parts left out", () => {
     const { task } = setup();
     handleDone(
+      store,
       start(task.id),
       { summary: "did it", digest: { next: ["n1", "n2"] } },
       undefined,
       config(),
     );
-    pin(task.id, "owner goal");
+    pin(store, task.id, "owner goal");
     const md = storyMarkdown(store.currentStory(task.id));
     expect(md).toBe(
       "## Pinned by the owner\n\n- owner goal\n\n## Now\n\n- did it\n\n## Next steps\n\n- n1\n- n2",
@@ -101,6 +105,7 @@ describe("the story as markdown", () => {
   test("a rewrite is a new version by the owner; the same parts make none", () => {
     const { task } = setup();
     handleDone(
+      store,
       start(task.id),
       { summary: "half", digest: { next: ["finish"] } },
       undefined,
@@ -108,6 +113,7 @@ describe("the story as markdown", () => {
     );
     const before = store.storiesFor(task.id).length;
     const same = editStory(
+      store,
       task.id,
       storyMarkdown(store.currentStory(task.id), true),
     );
@@ -118,7 +124,7 @@ describe("the story as markdown", () => {
       "- finish",
       "- finish\n- then test",
     );
-    const edited = editStory(task.id, md);
+    const edited = editStory(store, task.id, md);
     expect("version" in edited && edited.version?.by).toBe("owner");
     const cur = store.currentStory(task.id)!;
     expect(cur.next).toBe("finish\nthen test");
@@ -128,8 +134,12 @@ describe("the story as markdown", () => {
 
   test("the desk's edit says what happened and ctrl+z names it", async () => {
     const { task } = setup();
-    const engine = new Engine({ config: testConfig() });
-    const ref = store.taskRef(task.id);
+    const engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+    });
+    const ref = taskRef(task.id);
     expect(engine.desk.storyDoc(task.id)).toBeNull();
     const saved = engine.desk.editStory(
       task.id,
@@ -148,16 +158,19 @@ describe("the story as markdown", () => {
       text: `${ref}: story unchanged`,
     });
     expect(engine.desk.editStory(task.id, "oops").ok).toBe(false);
-    expect((await engine.desk.undo()).text).toContain("story edit");
+    expect((await engine.desk.run(engine.desk.undo())).text).toContain(
+      "story edit",
+    );
   });
 });
 
 describe("the journal as markdown", () => {
   test("its plain lines become headings and list items; markers go; owner text stays", async () => {
     const { project, task } = setup();
-    await journalTick(config());
+    await journalTick(store, testSeams(), config());
     const ref = start(task.id);
     handleDone(
+      store,
       ref,
       {
         summary: "built it",
@@ -166,14 +179,18 @@ describe("the journal as markdown", () => {
       undefined,
       config(),
     );
-    sessionEnded(ref, EndReason.exited);
-    workMerged(task.id, "merged by hand");
-    await journalTick(config());
+    sessionEnded(store, ref, EndReason.exited);
+    workMerged(store, task.id, "merged by hand");
+    await journalTick(store, testSeams(), config());
 
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+    });
     const found = engine.desk.journal(project.id)!;
     const md = journalMarkdown(`${found.text}\nMy own note.\n`);
-    const r = store.taskRef(task.id);
+    const r = taskRef(task.id);
     expect(md).toStartWith(`# ${project.name}: journal\n`);
     expect(md).toContain("## Now");
     expect(md).toMatch(
@@ -192,7 +209,11 @@ describe("the journal as markdown", () => {
 
   test("no journal yet: nothing to read", () => {
     const { project } = setup();
-    const engine = new Engine({ config: testConfig() });
+    const engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+    });
     expect(engine.desk.journal(project.id)).toBeNull();
   });
 });
@@ -203,31 +224,35 @@ describe("saving an edit of the journal", () => {
 
   function opened() {
     const { project } = setup();
-    writeJournal(project, entry(1), "2026-11-24T10:00:00Z");
-    const base = readFileSync(journalFile(project), "utf8");
+    writeJournal(store, project, entry(1), "2026-11-24T10:00:00Z");
+    const base = readFileSync(journalFile(store, project), "utf8");
     return { project, base };
   }
 
   test("as it was: written whole; the same text: nothing", () => {
     const { project, base } = opened();
-    expect(saveJournalEdit(project, base, base)).toBe(JournalSave.unchanged);
-    expect(saveJournalEdit(project, base, `${base}\nMy note.\n`)).toBe(
+    expect(saveJournalEdit(store, project, base, base)).toBe(
+      JournalSave.unchanged,
+    );
+    expect(saveJournalEdit(store, project, base, `${base}\nMy note.\n`)).toBe(
       JournalSave.saved,
     );
-    expect(readFileSync(journalFile(project), "utf8")).toBe(
+    expect(readFileSync(journalFile(store, project), "utf8")).toBe(
       `${base}\nMy note.\n`,
     );
   });
 
   test("an entry written while it was open is kept beside the owner's note", () => {
     const { project, base } = opened();
-    writeJournal(project, entry(2), "2026-11-24T11:00:00Z");
+    writeJournal(store, project, entry(2), "2026-11-24T11:00:00Z");
     const edited = base.replace(
       /journal\n/,
       "journal\n\nMy note under the title.\n",
     );
-    expect(saveJournalEdit(project, base, edited)).toBe(JournalSave.merged);
-    const now = readFileSync(journalFile(project), "utf8");
+    expect(saveJournalEdit(store, project, base, edited)).toBe(
+      JournalSave.merged,
+    );
+    const now = readFileSync(journalFile(store, project), "utf8");
     expect(now).toContain("My note under the title.");
     expect(now).toContain(entry(2));
     expect(now).toContain(entry(1));
@@ -235,22 +260,27 @@ describe("saving an edit of the journal", () => {
 
   test("both on the same lines: nothing written, the engine's entry stays", () => {
     const { project, base } = opened();
-    writeJournal(project, entry(2), "2026-11-24T11:00:00Z");
-    const engineWrote = readFileSync(journalFile(project), "utf8");
+    writeJournal(store, project, entry(2), "2026-11-24T11:00:00Z");
+    const engineWrote = readFileSync(journalFile(store, project), "utf8");
     expect(
       saveJournalEdit(
+        store,
         project,
         base,
         base.replace("(task 1)", "(task 1, edited)"),
       ),
     ).toBe(JournalSave.conflict);
-    expect(readFileSync(journalFile(project), "utf8")).toBe(engineWrote);
+    expect(readFileSync(journalFile(store, project), "utf8")).toBe(engineWrote);
   });
 
   test("the desk says which", () => {
     const { project, base } = opened();
-    const engine = new Engine({ config: testConfig() });
-    writeJournal(project, entry(2), "2026-11-24T11:00:00Z");
+    const engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+    });
+    writeJournal(store, project, entry(2), "2026-11-24T11:00:00Z");
     expect(
       engine.desk.saveJournal(project.id, base, `${base}\nEnd note.\n`),
     ).toEqual({

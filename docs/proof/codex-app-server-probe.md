@@ -243,6 +243,26 @@ but still runs under the seatbelt, where SQLite cannot open a database for
 writing. The probe script is not kept in the repo; its shape is run 6's
 `Server` replaced by `@riker/harness-codex`'s client.
 
+## Run 11: Riker's tools served to a general task (0.177.0)
+
+`packages/harness-codex/script/pool-check.ts --codex-home ~/.codex --model
+gpt-6-luna`, at the model's default effort in that home: a scratch
+`RIKER_HOME`, two turns of one task through the pool. The first asks for a
+lookup and a retitle. The second resumes the thread and asks for a note on
+another task. No tools are sent on the resume.
+
+```
+first:   done, "It was titled “Count the seats”; I retitled it “Seats counted.”"
+steps:   ["riker_lookup task RIKER-0001",
+          "riker_move retitle RIKER-0001 Seats counted"]
+second:  done, "Left “42 seats” as note N1."
+steps:   ["riker_move note RIKER-0002 42 seats"]
+thread:  01a29fb6-4680-74e3-88f3-d873c2e1da6b in both turns
+title:   "Seats counted"
+moves:   retitle, asked_by "agent RIKER-0001", done
+         note, asked_by "agent RIKER-0001", done
+```
+
 ## probe.ts
 
 ```ts

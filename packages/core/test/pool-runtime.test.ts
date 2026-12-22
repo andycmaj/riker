@@ -128,7 +128,9 @@ describe("a general task on codex", () => {
     expect(session).toMatchObject({
       runtime: "codex",
       runtime_id: "thread-1",
-      instructions_hash: instructionsHash(turnInstructions(testConfig().get())),
+      instructions_hash: instructionsHash(
+        turnInstructions(testConfig().get(), []),
+      ),
     });
   });
 
@@ -176,6 +178,73 @@ describe("a general task on codex", () => {
     const steps = JSON.parse(store.turnsForTask(id).at(-1)!.steps ?? "[]");
     expect(steps[0]).toBe(
       "runs on claude: the general role is granted a connector, which codex cannot load",
+    );
+  });
+});
+
+describe("Riker's tools on codex", () => {
+  function engine(): Engine {
+    return new Engine({ store, seams: testSeams(), config: testConfig() });
+  }
+  const run = (e: Engine, id: number) =>
+    Effect.runPromise(e.pool.request(id, "test", "owner"));
+
+  test("are served with the call; its instructions and rules leave riker-tools out", async () => {
+    await run(engine(), generalTask("codex"));
+    const call = codex[0]!;
+    expect(call.served!.map((t) => t.name)).toEqual([
+      "riker_lookup",
+      "riker_move",
+    ]);
+    expect(call.system).toContain("riker_lookup, riker_move");
+    expect(call.system).toContain("- retitle {task: RIKER-0000, title: <");
+    expect(call.system).not.toMatch(/riker-tools (task|move|gh-get|<)/);
+    expect(call.allow!.filter((r) => r.includes("riker-tools"))).toEqual([]);
+    expect(call.env).toBeUndefined();
+  });
+
+  test("a claude turn is served none and keeps riker-tools on Bash", async () => {
+    await run(engine(), generalTask());
+    const call = claude[0]!;
+    expect(call.served).toBeUndefined();
+    expect(call.system).toContain("on Bash as riker-tools <command>");
+    expect(call.system).not.toContain("riker_move");
+    expect(call.allow).toContain("Bash(riker-tools move retitle:*)");
+  });
+
+  test("a call moves the turn's own task, asked by its agent", async () => {
+    const id = generalTask("codex");
+    let said: unknown;
+    useBrain(
+      routeRuntimes(fakeClaude, {
+        codex: async (call, s) => {
+          said = await call
+            .served!.find((t) => t.name === "riker_move")!
+            .call({
+              verb: "retitle",
+              args: { task: taskRef(id), title: "Seats counted" },
+            });
+          return fakeCodex(call, s);
+        },
+      }),
+    );
+    await run(engine(), id);
+    expect(said).toMatchObject({ ok: true });
+    expect(store.getTask(id)!.title).toBe("Seats counted");
+    expect(store.db.query("SELECT asked_by, status FROM moves").all()).toEqual([
+      { asked_by: `agent ${taskRef(id)}`, status: "done" },
+    ]);
+  });
+
+  test("a changed tool changes the hash, so a thread never keeps an old one", () => {
+    const tool = {
+      name: "t",
+      description: "one",
+      inputSchema: {},
+      call: async () => ({ ok: true, text: "" }),
+    };
+    expect(instructionsHash("same", [tool])).not.toBe(
+      instructionsHash("same", [{ ...tool, description: "two" }]),
     );
   });
 });

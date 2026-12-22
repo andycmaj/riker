@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { GH_GET_TOOL, serveTools } from "@riker/core/agent-tools";
 import { Engine } from "@riker/core/engine";
 import { linkPr } from "@riker/core/feedback";
 import { SendError } from "@riker/core/outbound";
@@ -564,6 +565,45 @@ describe("the poll through the client", () => {
 });
 
 describe("an agent's read (gh-get)", () => {
+  test("as a served tool: the same GET, and a bad path or a failure is an answer", async () => {
+    const gh = fakeGh(
+      () => http(200, core(4000), [{ body: "nit" }]),
+      () => http(404, core(3999), {}, "gh: Not Found (HTTP 404)"),
+    );
+    const engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+      plugins: [githubPlugin({ run: gh.run, clock: clock() })],
+    });
+    const task = store.createTask({
+      title: "t",
+      kind: Kind.general,
+      channel: "manual",
+    });
+    const get = serveTools(engine.tools, task).find(
+      (t) => t.name === GH_GET_TOOL,
+    )!;
+    expect(await get.call({ path: "repos/a/b/pulls/3/comments" })).toEqual({
+      ok: true,
+      text: JSON.stringify([{ body: "nit" }]),
+    });
+    expect(gh.calls[0]).toEqual([
+      "api",
+      "-i",
+      "--method",
+      "GET",
+      "--",
+      "repos/a/b/pulls/3/comments",
+    ]);
+    expect(await get.call({ path: "graphql" })).toMatchObject({ ok: false });
+    expect(gh.calls).toHaveLength(1);
+    expect(await get.call({ path: "repos/a/b/pulls/9" })).toEqual({
+      ok: false,
+      text: "gh: Not Found (HTTP 404)",
+    });
+  });
+
   test("is always a GET, with the path after -- so it is never a flag", async () => {
     const gh = fakeGh(() => http(200, core(4000), [{ body: "nit" }]));
     const client = new GithubClient({ run: gh.run, clock: clock() });

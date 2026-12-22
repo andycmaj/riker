@@ -32,7 +32,8 @@ other way (a new package gets a line in its `ALLOWED`).
   holds under that key as written, the plugin reads it whole with
   `section.of(config)`), a `reviews` source (what the guide reads beside a
   PR asked of the owner, the commit they last reviewed, and where a PR's
-  head is now) and
+  head is now), `tools` an agent Riker serves its tools to may call
+  (`core/agent-tools.ts`) and
   `assistant` lines for the Assistant's system prompt. Core's vocabulary stays open: a `Channel` is a string, a
   `DraftAction` a `type` plus the plugin's own fields. An entry point hands
   the engine its list (`rikerPlugins()` in `tui/src/plugins.ts`, which
@@ -99,7 +100,9 @@ other way (a new package gets a line in its `ALLOWED`).
   substitution or subshell never; an accepted command may write past
   Codex's writable roots, so the rules are the gate, though it still runs
   under Codex's seatbelt, where SQLite cannot write: `riker-tools` fails
-  there), declines returned as `denied`, nothing
+  there, so Riker's tools come with the call, `Thought.served`, go on the
+  thread as dynamic tools and are answered in the engine,
+  `core/agent-tools.ts`), declines returned as `denied`, nothing
   asked of the owner, tokens but no dollars, failures as core's tagged
   brain errors. A strict `outputSchema` stops the model running tools, so
   a thought with tools works in one turn and answers in the schema
@@ -111,9 +114,10 @@ other way (a new package gets a line in its `ALLOWED`).
   plugin stays on claude (`claudeOnly`), and Home, managers and coding
   agents always do. A chat session keeps its runtime, that runtime's id
   for it (`sessions.runtime_id`, a Codex thread, which a resume names) and
-  its instructions' hash (a Codex thread keeps the ones it started with,
-  so a change starts a new session). Tests script `test/support/fake-server.ts`, an
-  app-server in memory; `script/smoke.ts` is one real turn. Riker never
+  the hash of its instructions and served tools (a Codex thread keeps the
+  ones it started with, so a change starts a new session). Tests script `test/support/fake-server.ts`, an
+  app-server in memory; `script/smoke.ts` is one real turn,
+  `script/pool-check.ts` two through the pool, with a lookup and moves. Riker never
   installs Codex (docs/codex-app-server-plan.md).
 - **`@riker/fixtures`**: the demo day, the offline GitHub sim and a fake
   claude.

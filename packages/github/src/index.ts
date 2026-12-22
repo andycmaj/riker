@@ -8,7 +8,8 @@ import {
   type ReviewSource,
   type RikerPlugin,
 } from "@riker/core/plugins";
-import { GithubClient, type GhRun } from "./client";
+import { GH_GET_TOOL, textArg, type AgentTool } from "@riker/core/agent-tools";
+import { GithubClient, whyNotGettable, type GhRun } from "./client";
 import { GithubConnector, type GithubOptions } from "./connector";
 import { githubConfig, type GithubConfig } from "./config";
 import { githubComment, type GithubComment } from "./draft";
@@ -30,6 +31,40 @@ const GITHUB_LINES = [
   "## GitHub",
   "Look up issues, PRs and runs with gh's read commands: gh pr view|list|diff|checks|status, gh issue view|list|status, gh search, gh run view|list, gh repo view. Nothing that writes (no comments, no gh api).",
 ];
+
+// riker-tools gh-get, for an agent Riker serves its tools to.
+function ghGetTool(client: GithubClient): AgentTool {
+  return {
+    name: GH_GET_TOOL,
+    description:
+      "GET one GitHub REST path, private repos included; never writes.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: {
+          type: "string",
+          description:
+            "a REST path with no leading slash: repos/owner/repo/pulls/N/comments",
+        },
+        jq: {
+          type: "string",
+          description: "filter the answer with this jq expression",
+        },
+      },
+      required: ["path"],
+      additionalProperties: false,
+    },
+    async run(_caller, args) {
+      const path = textArg(args.path);
+      const why = whyNotGettable(path);
+      if (why) {
+        return { ok: false, text: why };
+      }
+      const jq = textArg(args.jq) || undefined;
+      return { ok: true, text: await client.get(path, jq) };
+    },
+  };
+}
 
 // The connector and client are made when the layer is built, over core's
 // services; `connector` and `client` reach the last ones built (a test's).
@@ -68,6 +103,7 @@ export function githubPlugin(
             options.graphql ??
               ((query, vars) => client.graphql(query, vars, { owner: true })),
           ),
+        tools: [ghGetTool(client)],
         assistant: () => GITHUB_LINES,
       });
     }),

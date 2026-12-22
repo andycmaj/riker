@@ -6,6 +6,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { shmRuns } from "./support/leaks";
 
 const root = join(import.meta.dir, "../../..");
 
@@ -42,6 +43,14 @@ function alive(pid: number): boolean {
     return false;
   }
 }
+
+test("a run uses /dev/shm only when it is a tmpfs that runs scripts", () => {
+  const disk = "/dev/sda1 / ext4 rw,noexec 0 0\n";
+  const shm = (opts: string) => `${disk}tmpfs /dev/shm tmpfs ${opts} 0 0\n`;
+  expect(shmRuns(shm("rw,nosuid,nodev"))).toBe(true);
+  expect(shmRuns(shm("rw,nosuid,nodev,noexec"))).toBe(false);
+  expect(shmRuns(disk)).toBe(false);
+});
 
 test("a clean run passes and removes its temp folder", async () => {
   const result = await run("clean");

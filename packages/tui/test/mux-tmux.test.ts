@@ -69,6 +69,10 @@ function clients(socket: string): { name: string; session: string }[] {
 afterEach(() => {
   for (const s of servers.splice(0)) {
     tmux(s, "kill-server");
+    // tmux leaves the socket file behind. Its path is made here, since a
+    // server that ended by itself cannot be asked.
+    const dir = process.env.TMUX_TMPDIR || "/tmp";
+    rmSync(`${dir}/tmux-${process.getuid!()}/${s}`, { force: true });
   }
 });
 

@@ -39,7 +39,7 @@ export const realTmp = tmpdir();
 // tmpfs on Linux; macOS has none. Tests run scripts they write there, so a
 // noexec mount (Docker's default) is passed over. A TMPDIR the caller set is
 // kept.
-const base = !process.env.TMPDIR && shmRuns() ? "/dev/shm" : realTmp;
+const base = !process.env.TMPDIR && shmRuns(mounts()) ? "/dev/shm" : realTmp;
 const runs = join(base, "riker-test-runs");
 mkdirSync(runs, { recursive: true });
 sweepStale(runs);
@@ -162,10 +162,10 @@ function isDemoHome(path: string): boolean {
 
 type Proc = { pid: number; command: string };
 
-// The run's own processes: everything under this one, and any orphan that
-// names a path in the run's folder (a helper that left its session, like
-// nvim's `--embed` server, is reparented to init, or to a subreaper such as
-// systemd's user manager on Linux).
+// The run's own processes: everything under this one, and any process that
+// names a path in the run's folder, whoever its parent is (a helper that left
+// its session, like nvim's `--embed` server, is reparented to init, or to a
+// subreaper such as systemd's user manager on Linux).
 function leftovers(): Proc[] {
   const ps = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid=,stat=,command="]);
   const rows = ps.stdout
@@ -201,21 +201,25 @@ function namesRun(command: string): boolean {
   return command.includes(runDir) || command.includes(`/private${runDir}`);
 }
 
-function shmRuns(): boolean {
+// Empty on macOS, which has no /proc.
+function mounts(): string {
   try {
-    return readFileSync("/proc/mounts", "utf8")
-      .split("\n")
-      .some((line) => {
-        const [, mount, type, opts = ""] = line.split(" ");
-        return (
-          mount === "/dev/shm" &&
-          type === "tmpfs" &&
-          !opts.split(",").includes("noexec")
-        );
-      });
+    return readFileSync("/proc/mounts", "utf8");
   } catch {
-    return false;
+    return "";
   }
+}
+
+// Whether /dev/shm is a tmpfs that runs scripts, by /proc/mounts' text.
+export function shmRuns(mounts: string): boolean {
+  return mounts.split("\n").some((line) => {
+    const [, mount, type, opts = ""] = line.split(" ");
+    return (
+      mount === "/dev/shm" &&
+      type === "tmpfs" &&
+      !opts.split(",").includes("noexec")
+    );
+  });
 }
 
 // A run stopped before its end left its folder: removed once its process is

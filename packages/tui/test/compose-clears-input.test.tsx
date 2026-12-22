@@ -34,7 +34,9 @@ async function boot(editor: string) {
   home = mkdtempSync(join(tmpdir(), "riker-compose-"));
   process.env.RIKER_HOME = home;
   const script = join(home, "fake-editor.sh");
-  writeFileSync(script, `#!/bin/sh\n${editor}\n`);
+  // An editor that quits at once can open and close between two looks, so
+  // the Canvas's "Editing" header is never seen.
+  writeFileSync(script, `#!/bin/sh\nsleep 0.5\n${editor}\n`);
   chmodSync(script, 0o755);
   delete process.env.VISUAL;
   process.env.EDITOR = script;

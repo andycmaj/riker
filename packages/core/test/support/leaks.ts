@@ -33,7 +33,12 @@ const DEMO_PREFIXES = ["riker-demo-", "riker-sim-"];
 const SETTLE_MS = 3000;
 
 export const realTmp = tmpdir();
-const runs = join(realTmp, "riker-test-runs");
+// Each test home's database is made new, and its schema's commits each fsync:
+// about 1.5s a home on a Linux disk, next to nothing on tmpfs. /dev/shm is
+// tmpfs on Linux; macOS has none. A TMPDIR the caller set is kept.
+const base =
+  !process.env.TMPDIR && existsSync("/dev/shm") ? "/dev/shm" : realTmp;
+const runs = join(base, "riker-test-runs");
 mkdirSync(runs, { recursive: true });
 sweepStale(runs);
 const rikerBefore = new Set(rikerNames());
@@ -157,7 +162,8 @@ type Proc = { pid: number; command: string };
 
 // The run's own processes: everything under this one, and any orphan that
 // names a path in the run's folder (a helper that left its session, like
-// nvim's `--embed` server, is reparented to init).
+// nvim's `--embed` server, is reparented to init, or to a subreaper such as
+// systemd's user manager on Linux).
 function leftovers(): Proc[] {
   const ps = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid=,stat=,command="]);
   const rows = ps.stdout
@@ -184,8 +190,7 @@ function leftovers(): Proc[] {
   }
   return rows.filter(
     (row) =>
-      row.pid !== process.pid &&
-      (ours.has(row.pid) || (row.ppid === 1 && namesRun(row.command))),
+      row.pid !== process.pid && (ours.has(row.pid) || namesRun(row.command)),
   );
 }
 

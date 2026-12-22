@@ -33,8 +33,11 @@ function tmux(socket: string, ...args: string[]): string {
   return run.stdout.toString().trim();
 }
 
+// A name of its own each time: kill-server returns before the server is
+// gone, and a next test on the same socket would reach the dying one.
+let made = 0;
 function server(tag: string): string {
-  const name = `riker-test-${tag}-${process.pid}`;
+  const name = `riker-test-${tag}-${process.pid}-${++made}`;
   servers.push(name);
   return name;
 }
@@ -167,9 +170,11 @@ describe.skipIf(!hasTmux)("viewer session", () => {
       () => clients(s).find((c) => c.name === other)?.session !== "outer",
     );
     expect(clients(s).find((c) => c.name === other)?.session).toBe("proj");
-    expect(tmux(s, "display", "-p", "-c", other, "#{window_id}")).toBe(
-      windowId,
-    );
+    // tmux 3.8's `display -c` with no -t reads another window than the
+    // client's; list-clients reads each client's own.
+    expect(
+      tmux(s, "list-clients", "-F", "#{client_name} #{window_id}").split("\n"),
+    ).toContain(`${other} ${windowId}`);
   });
 
   // On tmux's default window-size (latest), a resize counts as the viewer's

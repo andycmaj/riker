@@ -97,7 +97,12 @@ import {
 import { ActionCard, ChatTurn } from "./chat-turn";
 import { useTaskStanding, type TaskItem } from "./rail-row-shell";
 import { ChatBubbles, talksInBubbles } from "./chat-bubbles";
-import { actionTermId, unlessTyping, type TaskActions } from "./task-actions";
+import {
+  actionTermId,
+  sideTermId,
+  unlessTyping,
+  type TaskActions,
+} from "./task-actions";
 import { docReviewId } from "./use-doc-review";
 import { lensDashId, prDashId, usePrDash } from "./use-pr-dash";
 import { viewerId, viewerUnavailable } from "./use-viewer";
@@ -137,9 +142,9 @@ function agentTerminal(
   return live && !viewerUnavailable(task.id) ? viewerId(task.id) : undefined;
 }
 
-// ghdash (P), a System task's diff in revdiff (e) or a task action's
-// terminal (the guide's review, a quiz) takes the Canvas over the chat
-// and the agent.
+// ghdash (P), a System task's diff in revdiff (e), a task action's
+// terminal (the guide's review, a quiz) or a side shell with no agent
+// window to split takes the Canvas over the chat and the agent.
 function overTerminal(
   terminals: Terminals,
   taskId: number,
@@ -148,6 +153,7 @@ function overTerminal(
     prDashId(taskId),
     docReviewId(taskId),
     actionTermId(taskId),
+    sideTermId(taskId),
   ]) {
     const t = terminals.get(id);
     if (t?.running) {

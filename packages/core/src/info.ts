@@ -67,10 +67,10 @@ function section(
 // The task's story switch, as the Task section's field.
 function storyWords(store: Store, config: RikerConfig, task: TaskRow): string {
   const s = storySwitch(store, config, task);
-  return `${s.on ? "on" : "off"} (${s.from}); J flips it, V reads it`;
+  return `${s.on ? "on" : "off"} (${s.from}); move story flips it, o,s reads it`;
 }
 
-// The project's journal switch (J flips it), its file and its tasks'
+// The project's journal switch (move journal flips it), its file and its tasks'
 // story default.
 function journalSection(
   store: Store,
@@ -81,7 +81,7 @@ function journalSection(
   const s = section("Journal", [
     [
       "switch",
-      `${switchWords("journal", journalSwitch(config, project))}; J flips it, V reads it`,
+      `${switchWords("journal", journalSwitch(config, project))}; move journal flips it, o,j reads it`,
     ],
     ["stories", switchWords("stories", projectStoryDefault(config, project))],
   ]);

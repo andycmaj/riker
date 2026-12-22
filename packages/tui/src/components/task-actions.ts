@@ -10,6 +10,10 @@ export type TaskActions = CommandHandlers;
 // review, a quiz when the agent has no window).
 export const actionTermId = (taskId: number) => `action-${taskId}`;
 
+// The shell or nvim t,s and t,v open on the Canvas when the task has no
+// agent window to split.
+export const sideTermId = (taskId: number) => `side-${taskId}`;
+
 // Handlers that decline while a text box has focus, so typed keys reach it.
 export function unlessTyping(
   handlers: CommandHandlers,

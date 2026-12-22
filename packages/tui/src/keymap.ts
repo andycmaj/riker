@@ -530,9 +530,16 @@ const taskActions: BindingSpec<HelpCtx>[] = [
   },
   {
     key: "t,s",
-    cmd: Commands.STORY_SWITCH,
-    help: "story",
-    desc: "story on/off: the task's state of play, kept from each finished session",
+    cmd: Commands.SIDE_SHELL,
+    help: "shell",
+    desc: "a shell beside the agent, in the task's checkout (exit closes it; the agent runs on)",
+    relevant: isWork,
+  },
+  {
+    key: "t,v",
+    cmd: Commands.SIDE_NVIM,
+    help: "nvim",
+    desc: "nvim beside the agent, in the task's checkout (one side pane: open, it gets the keys)",
     relevant: isWork,
   },
   {
@@ -617,13 +624,6 @@ const taskActions: BindingSpec<HelpCtx>[] = [
     cmd: Commands.PROJECT_RENAME,
     help: "rename",
     desc: "rename the project: its tmux session and journal folder follow, its agents keep running",
-    relevant: inProject,
-  },
-  {
-    key: "p,j",
-    cmd: Commands.JOURNAL_SWITCH,
-    help: "journal",
-    desc: "journal on/off: the project's file of finished sessions and task events",
     relevant: inProject,
   },
   {

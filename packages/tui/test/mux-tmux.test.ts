@@ -470,6 +470,44 @@ describe.skipIf(!hasTmux)("split pane", () => {
     rmSync(exitFile, { force: true });
   });
 
+  test("a side pane opens beside the agent, is found again, and closing it leaves the agent", async () => {
+    const s = server("s");
+    tmux(s, "new-session", "-d", "-s", "proj", "-x", "200", "-y", "50");
+    const windowId = tmux(s, "display", "-p", "-t", "proj:", "#{window_id}");
+    const agent = tmux(s, "display", "-p", "-t", windowId, "#{pane_id}");
+    const mux = new TmuxMux(s);
+
+    expect(await mux.taggedPane(windowId, "side")).toBeNull();
+    const side = await mux.splitPane({
+      paneId: windowId,
+      cwd: "/tmp",
+      argv: ["cat"],
+      zoom: false,
+      side: true,
+      tag: "side",
+    });
+    expect(await mux.taggedPane(windowId, "side")).toBe(side);
+    expect(await mux.taggedPane(windowId, "other")).toBeNull();
+    // Beside, not under: both panes start on the window's top row.
+    const tops = tmux(s, "list-panes", "-t", windowId, "-F", "#{pane_top}");
+    expect(tops.split("\n")).toEqual(["0", "0"]);
+
+    tmux(s, "select-pane", "-t", agent);
+    await mux.selectPane(side);
+    expect(tmux(s, "display", "-p", "-t", windowId, "#{pane_id}")).toBe(side);
+
+    tmux(s, "send-keys", "-t", side, "C-d");
+    await until(
+      () =>
+        !tmux(s, "list-panes", "-a", "-F", "#{pane_id}")
+          .split("\n")
+          .includes(side),
+    );
+    expect(await mux.paneAlive(agent)).toBe(true);
+    expect(await mux.windowPanes(windowId)).toEqual([agent]);
+    expect(await mux.taggedPane(windowId, "side")).toBeNull();
+  });
+
   test("a tagged window says how to reach riker-tools", async () => {
     const s = server("s");
     tmux(s, "new-session", "-d", "-s", "proj");

@@ -90,7 +90,6 @@ const CHANGES: [string, string][] = [
   ["o", Commands.OPEN_URL],
   ["O", Commands.EDIT_FILE],
   ["P", Commands.PR_DASH],
-  ["J", Commands.STORY_SWITCH],
   ["V", Commands.STORY_READ],
   ["N", Commands.NEW_TASK],
   ["a / ^a", Commands.GO_HOME],

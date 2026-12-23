@@ -1,7 +1,7 @@
 // What the views read, each read naming the tables it queries. The TUI
 // passes a `track` that subscribes to those tables' versions, so a write
-// re-runs only the views over what it touched. Views read through here and
-// never import the store.
+// re-runs only the views over what it touched. Views (TUI components) read
+// through here, never from the store directly.
 
 import { syncView } from "./sync-setup";
 import { buildPrLens, lensPrs } from "./my-prs";

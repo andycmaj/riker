@@ -700,6 +700,8 @@ export class Syncer {
 
     const pSubject = projectSubject(project.id);
     let pItem = itemFor(store, target.name, pSubject);
+    // An adopted item: its URL stands in for the id until the target's
+    // putProject returns the real one (SyncTarget.putProject).
     if (!pItem?.remote && b.itemUrl) {
       saveItem(store, target.name, pSubject, {
         project_id: project.id,

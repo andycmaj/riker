@@ -56,7 +56,7 @@ import {
   type Connector,
   type ConnectorContext,
   type ConnectorStatus,
-  type PluginParts,
+  type PluginContributions,
   pluginsNow,
   type RikerPlugin,
   type Triage,
@@ -101,7 +101,7 @@ export interface EngineOptions {
   // The plugins' parts, in their order, when the caller built their layers
   // (engine-layer.ts, in its scope); else the engine builds them now and
   // closes them at stop.
-  pluginParts?: readonly PluginParts[];
+  pluginContributions?: readonly PluginContributions[];
   // Runs the engine's loops, the desk's start hold and the work they fire,
   // and says what time it is (core/runner.ts). Plain timers unless engine-layer.ts
   // hands in fibers.
@@ -186,7 +186,7 @@ export class Engine {
       }
       keys.add(section.key);
     }
-    let plugins = options.pluginParts;
+    let plugins = options.pluginContributions;
     if (plugins) {
       this.closePlugins = () => {};
     } else {

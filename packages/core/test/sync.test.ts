@@ -80,11 +80,15 @@ function task(
   return store.getTask(t.id)!;
 }
 
-function bound(p: ProjectRow, s = settings()): void {
+function bound(
+  p: ProjectRow,
+  s = settings(),
+  itemUrl: string | null = null,
+): void {
   const id = addProposal(store, {
     projectId: p.id,
     settings: s,
-    itemUrl: null,
+    itemUrl,
     by: "you",
   });
   expect(acceptProposal(store, id)).not.toBeNull();
@@ -249,6 +253,29 @@ describe("the tick", () => {
     const target = new FakeTarget();
     expect(await syncer(target).tick(AT)).toEqual({ written: 0, failed: 0 });
     expect(target.projects).toEqual([]);
+  });
+
+  test("an adopted item goes out with its URL as the id; the id the target resolves is used from then on", async () => {
+    const p = project();
+    task(p, "Poll issues");
+    const url = "https://tracker.example/board/9";
+    bound(p, settings(), url);
+    const target = new FakeTarget();
+    const s = syncer(target);
+    await s.tick(AT);
+    expect(target.projects[0].remote).toEqual({ id: url, url });
+    const resolved = { id: "node-1", url };
+    expect(itemFor(store, "fake", projectSubject(p.id))?.remote).toEqual(
+      resolved,
+    );
+    expect(target.tasks[0].parent).toEqual(resolved);
+
+    store.setProjectDone(p.id, true);
+    await s.tick(later(1000));
+    expect(target.projects[1]).toEqual({
+      fields: { name: "Billing", state: "Done" },
+      remote: resolved,
+    });
   });
 
   test("the project first, then its tasks under it, then the plan again with their links", async () => {

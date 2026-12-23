@@ -216,7 +216,7 @@ export interface ReviewSource {
 }
 
 // What a plugin brings, once its layer is built.
-export interface PluginParts {
+export interface PluginContributions {
   triage?: Triage;
   connectors?: Connector[];
   drafts?: DraftKind[];
@@ -233,7 +233,7 @@ export interface PluginParts {
 }
 
 // The service every plugin's layer provides.
-export class Plugin extends Context.Service<Plugin, PluginParts>()(
+export class Plugin extends Context.Service<Plugin, PluginContributions>()(
   "riker/Plugin",
 ) {}
 
@@ -252,7 +252,7 @@ export interface RikerPlugin {
 // A plugin whose parts need nothing from core (a test's, a stand-in).
 export function pluginOf(
   name: string,
-  parts: PluginParts,
+  parts: PluginContributions,
   config?: ConfigSection<object>[],
 ): RikerPlugin {
   return { name, config, layer: Layer.succeed(Plugin, parts) };
@@ -280,7 +280,7 @@ export const pluginEnv: Effect.Effect<PluginEnv, never, PluginNeeds> =
 // Each plugin's parts, in order, its layer built in the caller's scope.
 export const buildPlugins = (
   plugins: readonly RikerPlugin[],
-): Effect.Effect<PluginParts[], never, PluginNeeds | Scope.Scope> =>
+): Effect.Effect<PluginContributions[], never, PluginNeeds | Scope.Scope> =>
   Effect.forEach(plugins, (p) =>
     Layer.build(p.layer).pipe(Effect.map((ctx) => Context.get(ctx, Plugin))),
   );
@@ -292,7 +292,7 @@ export const buildPlugins = (
 export function pluginsNow(
   plugins: readonly RikerPlugin[],
   env: Omit<PluginEnv, "log"> & { log?: PluginEnv["log"] },
-): { parts: PluginParts[]; close(): void } {
+): { parts: PluginContributions[]; close(): void } {
   const scope = Scope.makeUnsafe();
   const brain: Seams["brain"] = (call, store) => env.seams.brain(call, store);
   let build = buildPlugins(plugins).pipe(

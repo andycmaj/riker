@@ -56,7 +56,7 @@ docs. `core/x.ts` means `packages/core/src/x.ts`.
   on a wake turn (asker `manager RIKER-N woken`) may never `start`.
 - **A project can be mirrored to a tracker outside Riker** (`core/sync.ts`),
   one way, only once the owner binds it. A plugin brings the tracker as a
-  `SyncTarget` in `PluginParts.syncTargets` (`core/sync-target.ts`, which
+  `SyncTarget` in `PluginContributions.syncTargets` (`core/sync-target.ts`, which
   imports nothing). Binding is a proposal the owner approves: `sync_setup`
   (`p,s`, or `p,c` to edit a binding; `desk.setupSync`) starts an interview in a System task's window
   (`core/sync-setup.ts`, its brief picked in `codingLaunch`), whose agent

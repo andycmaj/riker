@@ -1,7 +1,7 @@
 // Riker's own tools, as an agent on a runtime that cannot run riker-tools
 // calls them: one registry of a name, an input schema and a handler that
 // takes the calling task. The engine holds it (Engine.tools), a plugin adds
-// its own (PluginParts.tools, @riker/github's gh_get), and serveTools binds
+// its own (PluginContributions.tools, @riker/github's gh_get), and serveTools binds
 // it to one task for a Thought, whose runtime carries the calls. Who asks is
 // the task the tools were bound to, never what a call or an env var says.
 //

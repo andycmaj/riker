@@ -1,6 +1,6 @@
 // What a sync target implements: one tracker outside Riker that bound
 // projects and their tasks are mirrored to (core/sync.ts). A plugin brings
-// it in PluginParts.syncTargets. It imports nothing, so a target's package
+// it in PluginContributions.syncTargets. It imports nothing, so a target's package
 // and core's sync both take it without pulling in the engine.
 
 // An item a target keeps for a project or a task: its own id there, and
@@ -58,6 +58,10 @@ export interface SyncTarget {
   // The one line the owner reads before approving: where items go and who
   // can see them.
   summary(settings: SyncSettings): string;
+  // Creates the project's item, or updates `remote`. For an item the owner
+  // adopted, `remote.id` is its URL, because core cannot know the
+  // tracker's own id: resolve it (a Project's node id, say) and return
+  // that id. Core stores what is returned and hands it back next time.
   putProject(
     fields: ProjectFields,
     remote: RemoteItem | null,

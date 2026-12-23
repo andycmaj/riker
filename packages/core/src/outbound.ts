@@ -6,7 +6,7 @@ import type { TurnAnswer } from "./agents";
 import type { RikerConfig } from "./config";
 import { draftSent } from "./lifecycle";
 import { logger } from "./log";
-import type { DraftKind, PluginParts } from "./plugins";
+import type { DraftKind, PluginContributions } from "./plugins";
 import type { Seams } from "./seams";
 import type { Store } from "./store";
 import {
@@ -89,7 +89,7 @@ export class Drafts {
   }
 
   static of(
-    plugins: readonly PluginParts[],
+    plugins: readonly PluginContributions[],
     seams?: Pick<Seams, "sender">,
   ): Drafts {
     return new Drafts(

@@ -41,6 +41,10 @@ export class FakeTarget implements SyncTarget {
       return Promise.reject(this.fail);
     }
     this.projects.push({ fields, remote });
+    // An adopted item arrives with its URL as the id: resolve it.
+    if (remote?.id === remote?.url && remote) {
+      return Promise.resolve({ id: `node-${++this.n}`, url: remote.url });
+    }
     return Promise.resolve(this.made(remote));
   }
   putTask(

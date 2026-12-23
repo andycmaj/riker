@@ -91,7 +91,7 @@ const logged =
 export const engineLayer = (
   options: Omit<
     EngineOptions,
-    "config" | "seams" | "store" | "runner" | "jobs" | "pluginParts"
+    "config" | "seams" | "store" | "runner" | "jobs" | "pluginContributions"
   > = {},
 ): Layer.Layer<Engine, never, Config | Db | Seams> =>
   Layer.effect(
@@ -173,10 +173,10 @@ export const engineLayer = (
         },
         run: (job, run) => awaitWork(jobEffect(job, run)),
       };
-      const pluginParts = yield* buildPlugins(options.plugins ?? []);
+      const pluginContributions = yield* buildPlugins(options.plugins ?? []);
       const engine = new RikerEngine({
         ...options,
-        pluginParts,
+        pluginContributions,
         config,
         seams,
         store,

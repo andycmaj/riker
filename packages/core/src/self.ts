@@ -74,10 +74,6 @@ export function setToolsCliPath(path: string | null): void {
   entry = path;
 }
 
-export function currentToolsCliPath(): string | null {
-  return entry;
-}
-
 export function toolsCliPath(): string {
   if (!entry) {
     throw new Error(

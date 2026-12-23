@@ -954,6 +954,7 @@ What a web app does, and what Riker does instead:
 
 ```sh
 bun run typecheck
+bun run health      # fallow: dead code, copied code, complexity (docs/codebase-health.md)
 bun test            # core logic: triage gates, rail, lanes, agents, hooks, learning, ingest
 bun run demo        # drive in tmux: tmux new -d -s riker 'bun run demo'; tmux capture-pane -p -t riker
 bun run docs:screenshots [name...]  # retake docs/screenshots from the demo (needs tmux and Chrome)

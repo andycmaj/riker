@@ -9,8 +9,8 @@ The repo is a Bun workspace. Use `bun`, never npm. Nothing is built: a
 package imports another by name from its `src/`.
 
 - `bun install` installs, and points git at `.githooks`.
-- `bun run check` runs `bun run typecheck`, `bun run lint`, then
-  `bun test`, in about four minutes.
+- `bun run check` runs `bun run typecheck`, `bun run lint`,
+  `bun run deadcode`, then `bun test`, in about four minutes.
 - `bun run format` fixes the braces and the formatting that lint names.
 - `bun run demo` runs the TUI on the fixture day. Try a change there or on
   a scratch `RIKER_HOME`: `bun dev` on the real home is refused while the
@@ -39,6 +39,9 @@ hooks and the pass record.
 - Never raise a count in `packages/cli/script/raw-baseline.json` to get
   past lint. Move the new site onto a port
   ([typescript.md](docs/agents/typescript.md)).
+- Never re-save `packages/cli/script/fallow-baseline.json` to get past
+  `bun run deadcode`. Delete what nothing uses
+  ([codebase-health.md](docs/codebase-health.md)).
 - A comment says why, never what changed or a task ref
   ([comments.md](docs/agents/comments.md)).
 - If the change adds or renames something `docs/architecture.html` shows,

@@ -3,7 +3,8 @@
 Lint, the ratchet on raw timers, clocks and spawns, and the type rules.
 
 - `bun run lint` is oxlint then `oxfmt --check`; show it passing beside
-  `bun run typecheck` (`bun run check` runs both, then the tests). oxlint (`.oxlintrc.json`) runs its correctness
+  `bun run typecheck` (`bun run check` runs both, then dead code and the
+  tests). oxlint (`.oxlintrc.json`) runs its correctness
   rules (no unused imports or variables, among them; `no-control-regex` is
   off, since terminal code matches escapes), wants every `if`, `else`,
   `for` and `while` body braced, nested ones too, and runs type-aware rules
@@ -36,6 +37,15 @@ Lint, the ratchet on raw timers, clocks and spawns, and the type rules.
     today's count, so a count only goes down.
   - A file you are already changing for other work is a good place to
     move one more site.
+- `bun run deadcode` (fallow, `.fallowrc.json`) fails on an unused file,
+  export, type or dependency, or an import cycle, that is not in
+  `packages/cli/script/fallow-baseline.json`. Delete what nothing uses;
+  a false positive gets a setting with its reason in `.fallowrc.json`.
+  Never re-save the baseline to get past one. When you delete a finding
+  the baseline lists, run `bun run deadcode:baseline` and commit the
+  shorter file. `bun run health` is the full report (copies and
+  complexity too), never a gate.
+  [codebase-health.md](../codebase-health.md) says more.
 - Never use `any`. Node/Bun types only.
 - Comments follow [comments.md](comments.md). No JSDoc.
 - Enums as `const X = {...} as const`, never TS `enum`.

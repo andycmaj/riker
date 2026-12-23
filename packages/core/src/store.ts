@@ -86,13 +86,7 @@ import {
   type Verdict,
 } from "./types";
 
-export {
-  noteReadBy,
-  parseTaskRef,
-  projectRepos,
-  taskRef,
-  turnSteps,
-} from "./rows";
+export { parseTaskRef, projectRepos, taskRef } from "./rows";
 
 type Listener = () => void;
 

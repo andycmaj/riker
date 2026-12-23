@@ -189,22 +189,6 @@ export function measure<T>(op: string, fn: () => T, fields?: PerfFields): T {
   }
 }
 
-export async function measureAsync<T>(
-  op: string,
-  fn: () => Promise<T>,
-  fields?: PerfFields,
-): Promise<T> {
-  if (!perfOn()) {
-    return fn();
-  }
-  const started = performance.now();
-  try {
-    return await fn();
-  } finally {
-    timing(op, performance.now() - started, fields);
-  }
-}
-
 // How often something happened (a table bump, a tmux event).
 export function count(op: string, n = 1): void {
   if (!perfOn()) {

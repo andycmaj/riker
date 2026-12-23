@@ -49,11 +49,8 @@ export {
   Db,
   DbLocked,
   Embedder,
-  liveSeams,
   Mux,
-  PrHeld,
   Sender,
-  type Seams,
   StraySource,
 } from "./services";
 

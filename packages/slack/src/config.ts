@@ -68,9 +68,11 @@ export interface RemoteConfig {
   channel?: string;
   // Default 15 with a token, 60 under claude-mcp (each read is a turn).
   pollSeconds: number;
-  // Posts to the same conversation when a task's agent finished (coding
-  // work, or work it closed) or is waiting for you. None by default.
-  notify: ("finished" | "waiting")[];
+  // Posts to the same conversation, in each task's own thread, when its
+  // agent finished (coding work, or work it closed) or is waiting for you,
+  // when a review waits on its PR (feedback) or its PR's checks fail
+  // (checks). None by default.
+  notify: ("finished" | "waiting" | "feedback" | "checks")[];
 }
 
 const REMOTE_DEFAULTS: RemoteConfig = {

@@ -13,6 +13,7 @@ import {
 } from "../src/confirm";
 import {
   notification,
+  prNotifications,
   REPLY_MARK,
   Remote,
   RemoteNotPrivate,
@@ -27,15 +28,23 @@ import { confirmGuard, slackAssistant } from "../src/index";
 import { remoteConfig } from "../src/config";
 import { SlackFailed, SlackUnset } from "../src/shared";
 import { type Store, taskRef } from "@riker/core/store";
+import { EdgeKind } from "@riker/core/edges";
+import { reviewNodes } from "@riker/core/reviews";
 import {
   AgentState,
   Kind,
+  PrChecks,
+  PrMergeable,
+  PrQueue,
+  PrReview,
+  PrState,
+  SessionKind,
   TaskStatus,
   TurnRole,
   TurnStatus,
 } from "@riker/core/types";
 import { freshHome, testConfig } from "@riker/core/test/support/helpers";
-import { frozenClock } from "@riker/core/test/support/clock";
+import { advanceClock, frozenClock } from "@riker/core/test/support/clock";
 import { testSeams, useBrain } from "@riker/core/test/support/seams";
 
 let store: Store;
@@ -50,8 +59,13 @@ class FakeLink implements RemoteLink {
   members = [ME];
   messages: RemoteMessage[] = [];
   queries: RemoteQuery[] = [];
-  posts: { channel: string; threadTs?: string; text: string; ts?: string }[] =
-    [];
+  posts: {
+    channel: string;
+    threadTs?: string;
+    text: string;
+    ts?: string;
+    broadcast?: boolean;
+  }[] = [];
   failPost = false;
   private nextTs = 1000;
 
@@ -65,12 +79,17 @@ class FakeLink implements RemoteLink {
     };
   }
 
-  async post(channel: string, threadTs: string | undefined, text: string) {
+  async post(
+    channel: string,
+    threadTs: string | undefined,
+    text: string,
+    broadcast?: boolean,
+  ) {
     if (this.failPost) {
       throw new Error("slack unreachable");
     }
     const ts = String(this.nextTs++ + NOW.getTime() / 1000);
-    this.posts.push({ channel, threadTs, text, ts });
+    this.posts.push({ channel, threadTs, text, ts, broadcast });
     return ts;
   }
 
@@ -95,11 +114,11 @@ function owner(
   return { ts: nowTs(1), user: ME, bot: false, text, ...extra };
 }
 
-async function settled(): Promise<void> {
+async function settled(taskId?: number): Promise<void> {
   for (let i = 0; i < 100; i++) {
-    const home = store.homeTask();
+    const id = taskId ?? store.homeTask().id;
     const running = store
-      .turnsForTask(home.id)
+      .turnsForTask(id)
       .some((t) => t.status === TurnStatus.running);
     if (!running) {
       return;
@@ -559,7 +578,7 @@ describe("notifications", () => {
     await remote.tick();
   }
 
-  test("a coding agent finishing, and one waiting, are posted once; a reply names the task", async () => {
+  test("a coding agent finishing, and one waiting, are posted once, each top-level in its task's own thread", async () => {
     const coding = store.createTask({
       title: "fix login",
       kind: Kind.coding,
@@ -590,18 +609,329 @@ describe("notifications", () => {
     expect(link.posts.at(-1)?.text).toBe(
       `${REPLY_MARK} ${taskRef(chat.id)} is waiting for you: answer Ruth\n> Send it as is?`,
     );
+    expect(link.posts.at(-1)?.threadTs).toBeUndefined();
     await remote.tick();
     expect(link.posts).toHaveLength(2);
 
-    // The finished post's thread is read, and a reply there is about its task.
+    // The coding task's next news goes in its thread, shown in the
+    // conversation too.
     const finishedTs = link.posts[0]!.ts!;
+    store.updateTask(coding.id, {
+      agent_state: AgentState.waiting,
+      agent_says: "Squash?",
+    });
+    await remote.tick();
+    expect(link.posts.at(-1)).toMatchObject({
+      threadTs: finishedTs,
+      broadcast: true,
+      text: `${REPLY_MARK} ${ref} is waiting for you: fix login\n> Squash?`,
+    });
     expect(link.queries.at(-1)?.threads).toContain(finishedTs);
-    link.messages = [owner("what changed?", { threadTs: finishedTs })];
+  });
+
+  test("a reply in a chat task's thread goes to its agent, and its answer comes back there", async () => {
+    const chat = store.createTask({
+      title: "answer Ruth",
+      kind: Kind.general,
+      channel: "owner",
+    });
+    await on(["waiting"]);
+    store.updateTask(chat.id, {
+      agent_state: AgentState.waiting,
+      agent_says: "Send it as is?",
+    });
+    await remote.tick();
+    const thread = link.posts.at(-1)!.ts!;
+
+    store.updateTask(chat.id, { agent_state: AgentState.ready });
+    await remote.tick();
+    // The agent's answer ends on a question, so it waits again.
+    useBrain(async (call) => ({
+      text: "",
+      structured: {
+        about: "answer Ruth",
+        did: "Sent it.",
+        next: "Tell Ruth's team too?",
+        state: "asking",
+      },
+      sessionId: call.sessionId ?? call.resume ?? null,
+      durationMs: 1,
+      isError: false,
+    }));
+    const before = link.posts.length;
+    link.messages = [owner("yes, send it", { threadTs: thread })];
+    await remote.tick();
+    const said = store
+      .turnsForTask(chat.id)
+      .findLast((t) => t.role === TurnRole.you);
+    expect(said).toMatchObject({ body: "yes, send it", author: SLACK_AUTHOR });
+    // Home heard nothing.
+    expect(
+      store
+        .turnsForTask(store.homeTask().id)
+        .some((t) => t.body.includes("yes, send it")),
+    ).toBe(false);
+
+    await settled(chat.id);
+    await remote.tick();
+    expect(store.getTask(chat.id)?.agent_state).toBe(AgentState.waiting);
+    // The answer alone: not also a "waiting" notice.
+    const after = link.posts.slice(before);
+    expect(after).toHaveLength(1);
+    expect(after[0]?.threadTs).toBe(thread);
+    expect(after[0]?.text).toContain("Sent it.");
+  });
+
+  test("a reply in a closed task's thread goes to Home, naming the task", async () => {
+    const coding = store.createTask({
+      title: "fix login",
+      kind: Kind.coding,
+      channel: "owner",
+    });
+    await on(["finished"]);
+    store.updateTask(coding.id, {
+      agent_state: AgentState.ready,
+      status: TaskStatus.done,
+      closed_by: "agent",
+    });
+    await remote.tick();
+    const thread = link.posts.at(-1)!.ts!;
+    link.messages = [owner("what changed?", { threadTs: thread })];
     await remote.tick();
     const said = store
       .turnsForTask(store.homeTask().id)
       .findLast((t) => t.role === TurnRole.you);
-    expect(said?.body).toBe(`(About ${ref}) what changed?`);
+    expect(said?.body).toBe(`(About ${taskRef(coding.id)}) what changed?`);
+  });
+
+  describe("a reply in a coding task's thread", () => {
+    let coding: ReturnType<Store["createTask"]>;
+    let told: boolean;
+    let codingRemote: Remote;
+
+    beforeEach(async () => {
+      coding = store.createTask({
+        title: "fix login",
+        kind: Kind.coding,
+        channel: "owner",
+      });
+      told = true;
+      // The tmux driver's say, without tmux: the line is kept, and sent
+      // when a window is there.
+      codingRemote = new Remote({
+        store,
+        link,
+        config: testConfig(),
+        say: async (id, text, author) => {
+          store.addTurn({
+            taskId: id,
+            role: TurnRole.you,
+            author,
+            body: text,
+            pending: !told,
+          });
+          return told;
+        },
+        wake: () => undefined,
+        runMove: () => Promise.resolve({ ok: true, result: "" }),
+      });
+      await on(["finished"]);
+      store.updateTask(coding.id, { agent_state: AgentState.ready });
+      await codingRemote.tick();
+    });
+
+    test("with no agent running says the line waits for its start", async () => {
+      told = false;
+      const thread = link.posts.at(-1)!.ts!;
+      link.messages = [owner("also fix logout", { threadTs: thread })];
+      await codingRemote.tick();
+      expect(link.posts.at(-1)).toMatchObject({
+        threadTs: thread,
+        text: `${REPLY_MARK} ${taskRef(coding.id)}'s agent is not running: your line waits in its chat until it starts.`,
+      });
+      expect(store.pendingTurns(coding.id).map((t) => t.body)).toEqual([
+        "also fix logout",
+      ]);
+    });
+
+    test("is answered with what the agent said when its turn ended", async () => {
+      const thread = link.posts.at(-1)!.ts!;
+      const transcript = `${process.env.TMPDIR}/remote-transcript.jsonl`;
+      await Bun.write(
+        transcript,
+        `${JSON.stringify({
+          type: "assistant",
+          message: {
+            content: [{ type: "text", text: "**Fixed** logout too." }],
+          },
+        })}\n`,
+      );
+      const session = store.createSession({
+        id: "s-coding",
+        taskId: coding.id,
+        kind: SessionKind.tmux,
+        cwd: "/tmp",
+        startedBy: "owner",
+      });
+      store.updateSession(session.id, { transcript_path: transcript });
+      link.messages = [owner("also fix logout", { threadTs: thread })];
+      await codingRemote.tick();
+      // Nothing from the agent since the line: no answer yet.
+      const posts = link.posts.length;
+      await codingRemote.tick();
+      expect(link.posts).toHaveLength(posts);
+
+      // A hook after the line: its turn runs.
+      advanceClock(60_000);
+      store.updateTask(coding.id, { agent_state: AgentState.working });
+      store.updateSession(session.id, { state: AgentState.working });
+      await codingRemote.tick();
+      expect(link.posts).toHaveLength(posts);
+
+      store.updateTask(coding.id, { agent_state: AgentState.idle });
+      await codingRemote.tick();
+      expect(link.posts.at(-1)).toMatchObject({
+        threadTs: thread,
+        text: `${REPLY_MARK} *Fixed* logout too.`,
+      });
+      await codingRemote.tick();
+      expect(link.posts).toHaveLength(posts + 1);
+    });
+  });
+
+  test("a review waiting on a task's PR, and its checks failing, are posted once", async () => {
+    const t = store.createTask({
+      title: "ship it",
+      kind: Kind.coding,
+      channel: "owner",
+    });
+    const url = "https://github.com/acme/app/pull/4";
+    const key = "github:acme/app#4";
+    store.addEdge(t.id, EdgeKind.worksOn, url, "agent");
+    const read = (checks: PrChecks) =>
+      store.setPrStatus({
+        subject_key: key,
+        repo: "acme/app",
+        number: 4,
+        url,
+        state: PrState.open,
+        checks,
+        review: PrReview.changes,
+        mergeable: PrMergeable.clean,
+        queue: PrQueue.none,
+        queue_position: null,
+        queue_reason: null,
+        fetched_at: NOW.toISOString(),
+        error: null,
+        merge_state: "blocked",
+      });
+    read(PrChecks.pass);
+    await on(["feedback", "checks"]);
+    expect(link.posts).toHaveLength(0);
+
+    read(PrChecks.fail);
+    await remote.tick();
+    const ref = taskRef(t.id);
+    expect(link.posts.map((p) => p.text)).toEqual([
+      `${REPLY_MARK} ${ref} checks failing on app#4: ship it`,
+    ]);
+
+    store.setPrReviews(
+      { repo: "acme/app", number: 4, key },
+      reviewNodes(
+        [
+          {
+            id: 1,
+            state: "CHANGES_REQUESTED",
+            body: "Needs a test.",
+            submittedAt: NOW.toISOString(),
+            author: "octo",
+            bot: false,
+            commit: "abc",
+            comments: 0,
+          },
+        ],
+        [],
+        {
+          since: "2000-01-01T00:00:00Z",
+          headAt: null,
+          me: new Set(["me"]),
+          ignoreBots: new Set(),
+        },
+      ),
+      NOW.toISOString(),
+    );
+    await remote.tick();
+    expect(link.posts.at(-1)).toMatchObject({
+      threadTs: link.posts[0]!.ts,
+      broadcast: true,
+      text: `${REPLY_MARK} ${ref} has feedback on its PR (changes requested): ship it`,
+    });
+    await remote.tick();
+    expect(link.posts).toHaveLength(2);
+  });
+
+  test("turning PR news on takes stock first: what already waits is not posted", async () => {
+    const t = store.createTask({
+      title: "ship it",
+      kind: Kind.coding,
+      channel: "owner",
+    });
+    const url = "https://github.com/acme/app/pull/4";
+    store.addEdge(t.id, EdgeKind.worksOn, url, "agent");
+    store.setPrStatus({
+      subject_key: "github:acme/app#4",
+      repo: "acme/app",
+      number: 4,
+      url,
+      state: PrState.open,
+      checks: PrChecks.fail,
+      review: PrReview.required,
+      mergeable: PrMergeable.clean,
+      queue: PrQueue.none,
+      queue_position: null,
+      queue_reason: null,
+      fetched_at: NOW.toISOString(),
+      error: null,
+    });
+    await on(["finished"]);
+    await remote.tick();
+    await on(["finished", "checks"]);
+    await remote.tick();
+    expect(link.posts).toHaveLength(0);
+  });
+
+  test("PR news: only new, only open tasks, nothing on a look from before PRs were watched", () => {
+    const t = store.createTask({
+      title: "ship it",
+      kind: Kind.coding,
+      channel: "owner",
+    });
+    const task = store.getTask(t.id)!;
+    const all: NotifyWhen[] = ["feedback", "checks"];
+    const now = { a: "idle", f: "review submitted", c: ["app#4", "app#5"] };
+    expect(prNotifications(task, { a: "idle" }, now, all)).toEqual([]);
+    expect(
+      prNotifications(task, { a: "idle", f: "", c: ["app#4"] }, now, all),
+    ).toEqual([
+      `${REPLY_MARK} ${taskRef(t.id)} has feedback on its PR (review submitted): ship it`,
+      `${REPLY_MARK} ${taskRef(t.id)} checks failing on app#5: ship it`,
+    ]);
+    expect(prNotifications(task, now, now, all)).toEqual([]);
+    expect(
+      prNotifications(task, { a: "idle", f: "", c: [] }, now, ["checks"]),
+    ).toEqual([
+      `${REPLY_MARK} ${taskRef(t.id)} checks failing on app#4, app#5: ship it`,
+    ]);
+    store.updateTask(t.id, { status: TaskStatus.done, closed_by: "you" });
+    expect(
+      prNotifications(
+        store.getTask(t.id)!,
+        { a: "idle", f: "", c: [] },
+        now,
+        all,
+      ),
+    ).toEqual([]);
   });
 
   test("only what was turned on", async () => {

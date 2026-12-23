@@ -32,6 +32,9 @@ The rules for every call to GitHub and Slack. `core/x.ts` means
   conversation only the owner is in (self-DM or a private channel), hears
   the owner's own plain lines into Home (author `SLACK_AUTHOR`, core's
   `heardVia("Slack")`) and posts the Assistant's answer in the thread,
-  marked `[riker]`. A turn answering Slack asks as `SLACK_ASKER`
+  marked `[riker]`. `remote.notify` posts a task's news (agent finished
+  or waiting, PR feedback, failing checks) in that task's own thread, and
+  a reply there goes to the task's agent, not Home. A turn answering
+  Slack asks as `SLACK_ASKER`
   (`askedVia`); `runMove` holds the moves in `CONFIRM_MOVES`
   for the owner's yes in that thread (`confirm.ts`, the plugin's move guard).

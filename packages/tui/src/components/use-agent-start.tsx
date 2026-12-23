@@ -19,7 +19,7 @@ import { useRepos } from "./use-repos";
 // attach rides the dialogs' restarts with the rest of the options, and so
 // does pickedRepo: the repo was chosen in these dialogs, so dismissing a
 // later one forgets it and the next start asks again.
-type Start = StartOptions & { attach?: boolean; pickedRepo?: boolean };
+type Start = Partial<StartOptions> & { attach?: boolean; pickedRepo?: boolean };
 
 export function useAgentStart(
   dialogs: Dialogs,

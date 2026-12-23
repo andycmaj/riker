@@ -198,7 +198,9 @@ describe("a riker-tools that is gone", () => {
       channel: "github",
       repo: "acme/api",
     });
-    const r = await startTask(store, testSeams(), config(), task.id);
+    const r = await startTask(store, testSeams(), config(), task.id, {
+      by: "owner",
+    });
     expect(r).toEqual({
       type: "failed",
       error: `riker-tools is gone (${join(wt, TOOLS)}): restart Riker from a checkout that has it`,

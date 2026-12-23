@@ -13,10 +13,12 @@ import type { ProcError } from "./proc";
 import type { Store } from "./store";
 import { SELF } from "./brand";
 import type { AgentPool, CodingLaunch } from "./agents";
+import { agentStarted } from "./auto-start";
 import type { RikerConfig, ConfigSource } from "./config";
 import { startCancelled } from "./lifecycle";
 import { logger } from "./log";
-import type { ReviewStart } from "./pr-head";
+import type { ReviewSource } from "./plugins";
+import { reviewStart } from "./pr-head";
 import * as projects from "./projects";
 import type { Seams } from "./seams";
 import { onboardingTask } from "./proposals";
@@ -24,7 +26,6 @@ import { checkMapped, pathNeed, repoChoices, type PathNeed } from "./repos";
 import {
   Kind,
   SessionKind,
-  TaskEventKind,
   TurnRole,
   type ProjectRow,
   type TaskRow,
@@ -38,10 +39,9 @@ export interface StartOptions {
   branch?: string;
   // Coding: work in a scratch folder with no worktree.
   noWorktree?: boolean;
-  // Coding, a PR asked of the owner: brought to its head first.
-  review?: ReviewStart;
-  // Who asked for it, for its `started` event: `owner`, `auto`, an asker.
-  by?: string;
+  // Who or what asked for it, for its `started` event: `owner`, an asker or
+  // a StartCause. Required, so a new way to start an agent has to say.
+  by: string;
 }
 
 // What a coding start still needs from the owner before it can run. The
@@ -61,6 +61,16 @@ export type StartResult =
   // so this one did nothing.
   | { type: "starting" };
 
+// Why a start with no one waiting for its answer did not run, for the
+// task's thread; null when it did, or will.
+export function whyNotStarted(result: StartResult): string | null {
+  return result.type === "failed"
+    ? result.error
+    : result.type === "needs"
+      ? `it needs a ${result.need.what}`
+      : null;
+}
+
 export type CloseResult = projects.CloseResult;
 
 // A coding start fails as tmux, wt or git does (the mux), or as the git
@@ -70,7 +80,7 @@ export type StartError = MuxError | ProcError;
 export interface AgentDriver {
   start(
     task: TaskRow,
-    opts?: StartOptions,
+    opts: StartOptions,
   ): Effect.Effect<StartResult, StartError>;
   // The owner's Stop: whatever is running ends, and Start resumes it.
   stop(task: TaskRow): Effect.Effect<void, MuxError>;
@@ -95,6 +105,9 @@ export interface DriverOptions {
   store: Store;
   // Read at each start, so a repo mapped mid-start is seen on the retry.
   config: ConfigSource;
+  // Where the head of a PR under review is read before its agent starts;
+  // undefined is said, never left out, or a review would read old code.
+  reviews: ReviewSource | undefined;
   // Fixture mode has no checkouts: coding windows open in scratch.
   noWorktrees?: boolean;
   // Replaces the coding agent's command line (fixture mode's fake claude).
@@ -134,7 +147,7 @@ export class ChatDriver implements AgentDriver {
     return this.pool.store;
   }
 
-  start(task: TaskRow, opts: StartOptions = {}): Effect.Effect<StartResult> {
+  start(task: TaskRow, opts: StartOptions): Effect.Effect<StartResult> {
     return Effect.sync(() => this.startNow(task, opts));
   }
 
@@ -154,6 +167,9 @@ export class ChatDriver implements AgentDriver {
       });
     }
     this.heard(task);
+    if (!this.isLive(task)) {
+      agentStarted(this.store, task.id, opts.by);
+    }
     const reason = note
       ? "the owner sent it with a note"
       : "the owner pressed Start";
@@ -224,7 +240,7 @@ export class TmuxDriver implements AgentDriver {
 
   start(
     task: TaskRow,
-    opts: StartOptions = {},
+    opts: StartOptions,
   ): Effect.Effect<StartResult, StartError> {
     return Effect.suspend(() => this.startNow(task, opts));
   }
@@ -289,12 +305,6 @@ export class TmuxDriver implements AgentDriver {
         Effect.sync(() => {
           if (result.type !== "started") {
             this.startFailed(task, result);
-          } else {
-            this.store.addTaskEvent(
-              task.id,
-              TaskEventKind.started,
-              opts.by ?? "owner",
-            );
           }
         }),
       ),
@@ -329,12 +339,7 @@ export class TmuxDriver implements AgentDriver {
   // A start that waited its turn has no one to answer: what stopped it goes
   // on the thread, and the task is left for the owner's Start.
   private startFailed(task: TaskRow, result: StartResult): void {
-    const why =
-      result.type === "failed"
-        ? result.error
-        : result.type === "needs"
-          ? `it needs a ${result.need.what}`
-          : "";
+    const why = whyNotStarted(result) ?? "";
     log.error("queued start failed", { task: task.id, why });
     startCancelled(this.store, task.id);
     this.store.addTurn({
@@ -373,12 +378,13 @@ export class TmuxDriver implements AgentDriver {
       this.config(),
       task.id,
       {
+        by: opts.by,
         note: note || undefined,
         branch: opts.branch?.trim() || undefined,
         noWorktree,
         resume,
         launchOverride: this.options.launchOverride,
-        ...(opts.review ? { review: opts.review } : {}),
+        review: reviewStart(this.store, this.options.reviews, task),
       },
     );
     switch (result.type) {

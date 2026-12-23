@@ -69,6 +69,7 @@ import { notesBlock } from "./task-notes";
 import { stepBrief } from "./plan";
 import { docDraftsDir, paths } from "./paths";
 import { ONBOARD_START, onboardBrief } from "./onboard";
+import { SYNC_SETUP_START, setupProject, syncSetupBrief } from "./sync-setup";
 import { TOOLS_NAME, toolsCommand, toolsEnv, toolsRules } from "./self";
 import { reviewedPr, selfReviewedPr, type PrRef } from "./pr";
 import { selfReviewTarget } from "./review-from-pr";
@@ -1351,9 +1352,12 @@ export function codingLaunch(
   }
   argv.push("--settings", JSON.stringify(hookSettings()));
   const interview = task.kind === Kind.system;
-  const brief = interview
-    ? onboardBrief(config, task)
-    : codingBrief(store, config, task);
+  const syncSetup = interview && setupProject(store, task) !== null;
+  const brief = syncSetup
+    ? syncSetupBrief(store, task)
+    : interview
+      ? onboardBrief(config, task)
+      : codingBrief(store, config, task);
   argv.push(
     "--append-system-prompt-file",
     launchFile(task.id, "brief.md", brief),
@@ -1365,9 +1369,11 @@ export function codingLaunch(
   const note = opts.note ? ownerNote(task.id, opts.note) : null;
   const first = opts.resume
     ? (note?.inFile ?? note?.text ?? "")
-    : interview
-      ? ONBOARD_START
-      : `Work ${taskRef(task.id)}: ${task.title}.${note ? ` ${note.inFile ?? `Note from the owner: ${note.text}`}` : ""} Start by reading the notes board, then the task brief in your system prompt.`;
+    : syncSetup
+      ? SYNC_SETUP_START
+      : interview
+        ? ONBOARD_START
+        : `Work ${taskRef(task.id)}: ${task.title}.${note ? ` ${note.inFile ?? `Note from the owner: ${note.text}`}` : ""} Start by reading the notes board, then the task brief in your system prompt.`;
   if (first) {
     argv.push(first);
   }

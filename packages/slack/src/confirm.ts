@@ -13,7 +13,8 @@ export const SLACK_ASKER = askedVia("Slack");
 // How long a held move waits for the owner's yes.
 export const CONFIRM_MINUTES = 10;
 
-// The moves that wait for a yes: they spend money or end work.
+// The moves that wait for a yes: they spend money, end work, or change
+// what a project sends outside Riker.
 export const CONFIRM_MOVES: ReadonlySet<string> = new Set([
   "start",
   "stop",
@@ -21,6 +22,10 @@ export const CONFIRM_MOVES: ReadonlySet<string> = new Set([
   "ignore",
   "project_archive",
   "action",
+  "sync_setup",
+  "sync_unbind",
+  "project_done",
+  "project_reopen",
 ]);
 
 const KEY = "slack.remote.confirm";
@@ -32,6 +37,10 @@ const VERB_WORDS: Record<string, string> = {
   ignore: "ignore",
   project_archive: "archive project",
   action: "run an action on",
+  sync_setup: "set up sync for project",
+  sync_unbind: "stop syncing project",
+  project_done: "mark done project",
+  project_reopen: "reopen project",
 };
 
 // The move in the owner's words: "stop the agent on RIKER-0012 (fix the

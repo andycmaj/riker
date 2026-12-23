@@ -103,6 +103,25 @@ import {
 } from "./action-runs";
 import { capReached } from "./spend";
 import {
+  acceptProposal,
+  addProposal,
+  bindingFor,
+  parseSettings,
+  proposalOnTask,
+  rejectProposal,
+  setProposalTask,
+  unbind,
+  type Syncer,
+} from "./sync";
+import {
+  linkSetupTask,
+  openSetupTask,
+  proposalText,
+  setupTitle,
+  syncView,
+  type SyncView,
+} from "./sync-setup";
+import {
   ActionEvent,
   ActionVia,
   actionBase,
@@ -224,6 +243,8 @@ export interface DeskOptions {
   guards?: readonly MoveGuard[];
   // Where the guide reads a PR's context, on a review asked of the owner.
   reviews?: ReviewSource;
+  // Mirrors bound projects to the plugins' trackers (core/sync.ts).
+  syncer?: Syncer;
 }
 
 // Who a start event names: the owner's keys ask as "you".
@@ -3126,6 +3147,10 @@ export class Desk {
         if (!task || task.kind !== Kind.system) {
           return "not a System task";
         }
+        const sync = proposalOnTask(this.store, taskId);
+        if (sync) {
+          return this.closedDocs(task, this.approveSync(sync.id, taskId));
+        }
         if (
           !hasOpenProposals(this.store, taskId) &&
           onboardingTask(this.store)?.id === taskId
@@ -3145,6 +3170,15 @@ export class Desk {
         const task = this.store.getTask(taskId);
         if (!task || task.kind !== Kind.system) {
           return "not a System task";
+        }
+        const sync = proposalOnTask(this.store, taskId);
+        if (sync) {
+          rejectProposal(this.store, sync.id);
+          taskClosed(this.store, taskId);
+          return this.closedDocs(
+            task,
+            "sync proposal rejected: nothing is bound or written",
+          );
         }
         return this.closedDocs(task, rejectProposals(this.store, taskId));
       },
@@ -3220,6 +3254,204 @@ export class Desk {
       );
       return `the interview is starting in ${ref}`;
     });
+  }
+
+  // ── project sync (core/sync.ts) ───────────────────────────────────────
+
+  syncTargets(): string[] {
+    return this.options.syncer?.targetNames() ?? [];
+  }
+
+  // The interview that drafts a project's binding, or a change to it, in
+  // a System task's own window; what it drafts waits there for y.
+  setupSync(projectId: number): string {
+    return this.cannot("sync setup", "it started the sync setup", () => {
+      const project = this.store.getProject(projectId);
+      if (!project) {
+        return `no project ${projectId}`;
+      }
+      if (this.syncTargets().length === 0) {
+        return "no sync target installed: a plugin brings one";
+      }
+      let task = openSetupTask(this.store, projectId);
+      if (!task) {
+        const editing = bindingFor(this.store, projectId) !== null;
+        task = systemTask(
+          this.store,
+          setupTitle(project, editing),
+          "riker interviews you in this task's terminal about where this project goes and how its states map; the binding it drafts waits here for your approval.",
+        );
+        linkSetupTask(this.store, projectId, task.id);
+      }
+      const started = task;
+      this.fork(
+        "sync setup start",
+        this.drivers
+          .for(started)
+          .start(started, { noWorktree: true })
+          .pipe(
+            Effect.tap((result) =>
+              Effect.sync(() => {
+                if (result.type !== "failed" && result.type !== "needs") {
+                  return;
+                }
+                this.store.addTurn({
+                  taskId: started.id,
+                  role: TurnRole.trigger,
+                  body: `Could not start the sync setup: ${result.type === "failed" ? result.error : `it needs a ${result.need.what}`}.`,
+                });
+              }),
+            ),
+          ),
+      );
+      return `${project.name}: sync setup starting in ${taskRef(started.id)}`;
+    });
+  }
+
+  // What the interview reads: the targets, or one target's shape.
+  describeSync(
+    target: string | null,
+    where: Record<string, unknown>,
+  ): Effect.Effect<string> {
+    return this.reach()(async () => {
+      const names = this.syncTargets();
+      if (!target) {
+        return names.length
+          ? `sync targets: ${names.join(", ")}`
+          : "no sync target installed";
+      }
+      const t = this.options.syncer?.target(target);
+      if (!t) {
+        return `no sync target ${target}: the targets are ${names.join(", ") || "none"}`;
+      }
+      try {
+        return await t.describe(where);
+      } catch (err) {
+        return `${target} could not be read: ${errorMessage(err)}`;
+      }
+    });
+  }
+
+  // A drafted binding, checked by core and by its target, put on the
+  // project's setup task for the owner's approval. Nothing is bound here.
+  proposeSync(
+    projectId: number,
+    text: string,
+    itemUrl: string | null,
+    by: string,
+  ): Effect.Effect<string> {
+    return this.cannotEffect(
+      "sync propose",
+      "it put a sync proposal up: reject it on its task",
+      this.reach()(async () => {
+        const project = this.store.getProject(projectId);
+        if (!project) {
+          return `no project ${projectId}`;
+        }
+        const parsed = parseSettings(text, this.syncTargets());
+        if (!parsed.ok) {
+          return `not proposed:\n- ${parsed.errors.join("\n- ")}`;
+        }
+        const target = this.options.syncer!.target(parsed.settings.target)!;
+        let errors: string[];
+        try {
+          errors = await target.check(parsed.settings);
+        } catch (err) {
+          errors = [`${target.name} could not check it: ${errorMessage(err)}`];
+        }
+        if (errors.length > 0) {
+          return `not proposed:\n- ${errors.join("\n- ")}`;
+        }
+        let task = openSetupTask(this.store, projectId);
+        if (!task) {
+          task = systemTask(
+            this.store,
+            setupTitle(project, bindingFor(this.store, projectId) !== null),
+            "A drafted sync binding waits here for your approval.",
+          );
+          linkSetupTask(this.store, projectId, task.id);
+        }
+        const id = addProposal(this.store, {
+          projectId,
+          settings: parsed.settings,
+          itemUrl,
+          by,
+        });
+        setProposalTask(this.store, id, task.id);
+        this.store.addTurn({
+          taskId: task.id,
+          role: TurnRole.trigger,
+          body: proposalText(
+            project,
+            parsed.settings,
+            target.summary(parsed.settings),
+            itemUrl,
+          ),
+        });
+        return `proposed on ${taskRef(task.id)}: the owner approves (y) or rejects (x) it there`;
+      }),
+    );
+  }
+
+  private approveSync(proposalId: number, taskId: number): string {
+    const p = acceptProposal(this.store, proposalId);
+    if (!p) {
+      return "that proposal is no longer open";
+    }
+    taskClosed(this.store, taskId);
+    const project = this.store.getProject(p.projectId);
+    this.syncNow(p.projectId);
+    return `${project?.name ?? "the project"} now syncs to ${p.settings.target}`;
+  }
+
+  unbindSync(projectId: number): string {
+    return this.cannot("sync unbind", "it stopped a project's sync", () => {
+      const project = this.store.getProject(projectId);
+      if (!project) {
+        return `no project ${projectId}`;
+      }
+      return unbind(this.store, projectId)
+        ? `${project.name}: sync stopped; nothing in the target was deleted`
+        : `${project.name} is not synced`;
+    });
+  }
+
+  // A pass now, for one project or every bound one.
+  syncNow(projectId?: number): string {
+    const syncer = this.options.syncer;
+    if (!syncer) {
+      return "no sync target installed";
+    }
+    if (projectId !== undefined && !bindingFor(this.store, projectId)) {
+      return `${this.store.getProject(projectId)?.name ?? "that project"} is not synced: set it up first`;
+    }
+    this.runner.spawn("sync now", () =>
+      syncer.tick(new Date(this.runner.now()), projectId),
+    );
+    return "syncing now";
+  }
+
+  // The owner's mark: a project done, or open again. Never from its plan.
+  setProjectDone(projectId: number, done: boolean): string {
+    const project = this.store.getProject(projectId);
+    if (!project) {
+      throw new Error(`no project ${projectId}`);
+    }
+    if (!this.store.setProjectDone(projectId, done)) {
+      return done
+        ? `${project.name} is already done`
+        : `${project.name} is not done`;
+    }
+    return done ? `${project.name}: marked done` : `${project.name}: reopened`;
+  }
+
+  syncView(projectId: number): SyncView | null {
+    return syncView(
+      this.store,
+      projectId,
+      this.options.syncer ?? null,
+      new Date(this.runner.now()),
+    );
   }
 
   // A line the owner said, written straight into LEARNED.md.

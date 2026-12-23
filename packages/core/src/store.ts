@@ -2712,6 +2712,26 @@ export function makeStore(db: Database) {
     });
   }
 
+  // Done or open again by the owner's word only; a project already so is
+  // left as it is, so nothing is written twice.
+  function setProjectDone(projectId: number, done: boolean): boolean {
+    const project = getProject(projectId);
+    if (!project || Boolean(project.done_at) === done) {
+      return false;
+    }
+    batch(() => {
+      const at = now();
+      updateProject(projectId, { done_at: done ? at : null });
+      run(
+        "INSERT INTO project_events (project_id, kind, at) VALUES (?, ?, ?)",
+        projectId,
+        done ? ProjectEventKind.done : ProjectEventKind.reopened,
+        at,
+      );
+    });
+    return true;
+  }
+
   function projectEventsAfter(id: number): ProjectEventRow[] {
     return db
       .query<ProjectEventRow, [number]>(
@@ -3574,6 +3594,7 @@ export function makeStore(db: Database) {
     taskEventsAfter,
     addTaskEvent,
     setAutoStart,
+    setProjectDone,
     projectEventsAfter,
     lastProjectEventId,
     lastTaskEventId,

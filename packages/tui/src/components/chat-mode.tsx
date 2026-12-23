@@ -224,6 +224,8 @@ export function ChatMode() {
         started: false,
         pr: false,
         inProject: true,
+        synced: riker.syncStatus(item.project.id) !== null,
+        projectDone: Boolean(riker.project(item.project.id)?.done_at),
       };
     }
     // A PR in the PR lens no task has: open it, show it in ghdash, or make

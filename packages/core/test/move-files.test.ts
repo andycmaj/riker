@@ -69,6 +69,7 @@ describe("the engine never opens a path a move names", () => {
         "propose_doc",
         "request_plan_changes",
         "review_closed",
+        "sync_propose",
       ].sort(),
     );
     for (const [verb, spec] of Object.entries(MOVES)) {

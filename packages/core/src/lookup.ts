@@ -2,6 +2,8 @@
 // model reads back. The Assistant and agents look things up here before they
 // move anything.
 
+import { now } from "./db";
+import { syncLines, syncView } from "./sync-setup";
 import { EdgeKind } from "./edges";
 import { peopleBlock } from "./people";
 import { reviewWord } from "./reviews";
@@ -291,9 +293,11 @@ export function projectDetail(
   return [
     projectLine(store, p),
     config ? projectSwitches(config, p) : "",
+    p.done_at ? `Marked done by the owner ${p.done_at.slice(0, 10)}` : "",
     purposeBlock(store, p),
     standingBlock(p),
     managerLine(store, p),
+    syncBlock(store, p),
     links.length
       ? `\nDocs:\n${links.map((l) => `- ${linkLine(l)}`).join("\n")}`
       : "",
@@ -303,6 +307,12 @@ export function projectDetail(
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+// Where the project syncs to, and what fails there; nothing when unbound.
+function syncBlock(store: Store, p: ProjectRow): string {
+  const view = syncView(store, p.id, null, new Date(now()));
+  return view ? `\n${syncLines(view, false).join("\n")}` : "";
 }
 
 // What the project is for: a plan-driven project's plan opening and where
@@ -346,9 +356,11 @@ export function projectBrief(store: Store, p: ProjectRow): string {
   const links = store.linksForProject(p.id);
   return [
     projectLine(store, p),
+    p.done_at ? `Marked done by the owner ${p.done_at.slice(0, 10)}` : "",
     purposeBlock(store, p),
     standingBlock(p),
     managerLine(store, p),
+    syncBlock(store, p),
     links.length
       ? `\nDocs:\n${links.map((l) => `- ${linkLine(l)}`).join("\n")}`
       : "",

@@ -3,6 +3,7 @@
 // re-runs only the views over what it touched. Views read through here and
 // never import the store.
 
+import { syncView } from "./sync-setup";
 import { buildPrLens, lensPrs } from "./my-prs";
 import { Table } from "./db";
 import { documents } from "./documents";
@@ -179,6 +180,12 @@ function reads(store: Store, desk: LiveCheck) {
     plan: [
       [T.projects, T.planVersions, T.tasks, T.edges, T.subjects, T.kv],
       on(projectPlan),
+    ],
+    // A bound project's sync. The read model has no syncer: the summary and
+    // the pause are riker-tools sync's.
+    syncStatus: [
+      [T.syncBindings, T.syncItems, T.tasks],
+      (projectId: number) => syncView(store, projectId, null, new Date(0)),
     ],
     knowledge: [[T.knowledge], store.listKnowledge],
     notes: [[T.notes, T.tasks], store.listNotes],

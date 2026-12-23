@@ -1762,6 +1762,21 @@ export function useActions(dialogs: Dialogs) {
   ): TaskActions {
     // The project a row is in: its own row, or a task filed under it. The
     // project's keys reach it from either.
+    // The interview runs in its System task's window: it opens there.
+    const syncSetup = () => {
+      const item = get();
+      if (item?.type !== "project") {
+        return false;
+      }
+      showToast(desk.setupSync(item.project.id), 4000);
+    };
+    const markDone = (done: boolean) => {
+      const item = get();
+      if (item?.type !== "project") {
+        return false;
+      }
+      showToast(desk.setProjectDone(item.project.id, done), 3000);
+    };
     const projectOf = (): number | null => {
       const item = get();
       if (item?.type === "project") {
@@ -1933,6 +1948,17 @@ export function useActions(dialogs: Dialogs) {
         }
         riker.spawn("side", () => openSide(item.task, SideProgram.nvim));
       },
+      [Commands.SYNC_SETUP]: () => syncSetup(),
+      [Commands.SYNC_EDIT]: () => syncSetup(),
+      [Commands.SYNC_NOW]: () => {
+        const item = get();
+        if (item?.type !== "project") {
+          return false;
+        }
+        showToast(desk.syncNow(item.project.id), 3000);
+      },
+      [Commands.PROJECT_DONE]: () => markDone(true),
+      [Commands.PROJECT_REOPEN]: () => markDone(false),
       [Commands.AUTO_START]: () => {
         const id = projectOf();
         if (id === null) {

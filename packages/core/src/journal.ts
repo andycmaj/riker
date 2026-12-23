@@ -619,6 +619,8 @@ const PROJECT_WORDS: Record<ProjectEventKind, string> = {
     "auto-start turned on: the plan starts its next ready step by itself",
   [ProjectEventKind.autoOff]:
     "auto-start turned off: no step starts without you",
+  [ProjectEventKind.done]: "marked done by you",
+  [ProjectEventKind.reopened]: "reopened by you",
 };
 
 export function projectLine(e: ProjectEventRow): string {

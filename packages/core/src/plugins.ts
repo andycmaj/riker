@@ -15,6 +15,7 @@
 // reverse, and plugins never import each other.
 
 import { Context, Effect, Exit, Layer, Scope, type Schedule } from "effect";
+import type { SyncTarget } from "./sync-target";
 import type { Store } from "./store";
 import type { AgentTool } from "./agent-tools";
 import type { TurnAnswer } from "./agents";
@@ -227,6 +228,8 @@ export interface PluginParts {
   // Lines for the Assistant's system prompt (core/assistant.ts): what this
   // plugin lets it look up, and how a line heard from its place is answered.
   assistant?(config: RikerConfig): string[];
+  // Trackers a project can be mirrored to (core/sync.ts).
+  syncTargets?: SyncTarget[];
 }
 
 // The service every plugin's layer provides.

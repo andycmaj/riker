@@ -11,6 +11,7 @@ import {
 } from "../src/read-model";
 import { EdgeKind } from "../src/edges";
 import { planFile } from "../src/plan";
+import { acceptProposal, addProposal } from "../src/sync";
 import { setMyOpenPrs } from "../src/my-prs";
 import { makeStore, type Store, type NewTask } from "../src/store";
 import {
@@ -191,6 +192,21 @@ describe("read model", () => {
       cacheWrite: 0,
     });
 
+    acceptProposal(
+      store,
+      addProposal(store, {
+        projectId: project.id,
+        settings: {
+          target: "fake",
+          taskStates: {},
+          projectStates: {},
+          targetSettings: {},
+        },
+        itemUrl: "https://tracker.example/i/1",
+        by: "you",
+      }),
+    );
+
     const queried: string[] = [];
     const d = store.db;
     const query = d.query.bind(d);
@@ -238,6 +254,7 @@ describe("read model", () => {
       projectLinks: (r) => r.projectLinks(project.id),
       projectSummary: (r) => r.projectSummary(project),
       plan: (r) => r.plan(project.id),
+      syncStatus: (r) => r.syncStatus(project.id),
       knowledge: (r) => r.knowledge(),
       notes: (r) => r.notes(),
       searchSources: (r) => r.searchSources([plain.id, withPr.id]),

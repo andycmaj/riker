@@ -26,6 +26,7 @@ import { checkMerge, checkMerges } from "./merge";
 import { authorPushes } from "./review-wait";
 import { ReviewMergeAct, settleMergedReviews } from "./review-merge";
 import { journalTick } from "./journal";
+import { Syncer } from "./sync";
 import { NextStepAsker } from "./next-step";
 import {
   dueWakes,
@@ -166,6 +167,9 @@ export class Engine {
   // Riker's own tools and the plugins', which the pool binds to a task.
   readonly tools: readonly AgentTool[];
 
+  // Mirrors bound projects to the plugins' trackers (core/sync.ts).
+  readonly syncer: Syncer;
+
   // Closes the plugins' layers this engine built itself.
   private readonly closePlugins: () => void;
 
@@ -209,6 +213,12 @@ export class Engine {
       this.status = { ...this.status, [c.name]: off("not started") };
     }
     this.store = options.store;
+    this.syncer = new Syncer({
+      store: options.store,
+      seams: options.seams,
+      config,
+      targets: plugins.flatMap((p) => p.syncTargets ?? []),
+    });
     const drafts = Drafts.of(plugins, options.seams);
     this.tools = [
       ...rikerTools({
@@ -252,6 +262,7 @@ export class Engine {
       drafts,
       guards: plugins.flatMap((p) => p.guards ?? []),
       reviews: plugins.find((p) => p.reviews)?.reviews,
+      syncer: this.syncer,
     });
     for (const c of this.connectors) {
       c.attach(this.connectorContext(c));
@@ -394,6 +405,11 @@ export class Engine {
     });
     this.runner.after(20_000, () => {
       this.spawn("advisor", () => this.advisorTick());
+    });
+    this.runner.every("engine.sync", 15_000, () => {
+      this.jobs.spawn(Job.sync, () =>
+        this.syncer.tick(new Date(this.runner.now())),
+      );
     });
     // A local merge needs no network, so it has its own clock.
     this.spawn("merges", () => this.checkMerges());

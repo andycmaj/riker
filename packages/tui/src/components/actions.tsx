@@ -2034,6 +2034,7 @@ export function useActions(dialogs: Dialogs) {
     retitle,
     jumpToProject,
     openEditor: editor.openEditor,
+    editConfig: editor.editConfig,
     editProject: editor.editProject,
     showRepos,
     start,

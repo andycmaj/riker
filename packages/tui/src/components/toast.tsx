@@ -63,8 +63,10 @@ export function Toast() {
         <DismissKey />
       </Show>
       <Show when={newest() || toasts.info()}>
+        {/* A view mounted while a toast is up is drawn after it. */}
         <box
           position="absolute"
+          zIndex={TOAST_PRIORITY}
           top={1}
           left="50%"
           marginLeft={-Math.floor(width() / 2)}

@@ -406,16 +406,49 @@ function mtimeOf(file: string): number | null {
   }
 }
 
-function readFile(file: string): RikerConfig {
-  let raw: DeepPartial<RikerConfig> = {};
-  if (existsSync(file)) {
-    try {
-      raw = JSON.parse(readFileSync(file, "utf8")) as DeepPartial<RikerConfig>;
-    } catch {
-      raw = {};
-    }
+function parseFile(
+  file: string,
+): { raw: DeepPartial<RikerConfig> } | { trouble: string } {
+  if (!existsSync(file)) {
+    return { raw: {} };
   }
-  return mergeConfig(raw);
+  try {
+    const raw: unknown = JSON.parse(readFileSync(file, "utf8"));
+    return raw && typeof raw === "object" && !Array.isArray(raw)
+      ? { raw: raw as DeepPartial<RikerConfig> }
+      : { trouble: "it must hold one JSON object" };
+  } catch (err) {
+    return { trouble: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+// Why config.json cannot be read, or null when it can (or is missing).
+export function configTrouble(file = paths.config()): string | null {
+  const read = parseFile(file);
+  return "trouble" in read ? read.trouble : null;
+}
+
+// Settings read once at start, some only in part (an action's key, a
+// poll's pace): a change to one is in full use after a restart.
+const READ_AT_START = [
+  "theme",
+  "mouse",
+  "keys",
+  "actions",
+  "tmuxSocket",
+  "github",
+  "slack",
+  "remote",
+];
+
+// Which of the settings that differ between two configs need a restart.
+export function needsRestart(was: RikerConfig, now: RikerConfig): string[] {
+  return READ_AT_START.filter((key) => !Bun.deepEquals(was[key], now[key]));
+}
+
+function readFile(file: string): RikerConfig {
+  const read = parseFile(file);
+  return mergeConfig("raw" in read ? read.raw : {});
 }
 
 // One read of config.json, for an entry point that needs a setting before
@@ -435,7 +468,8 @@ export interface ConfigSource {
   update(change: (config: RikerConfig) => RikerConfig): RikerConfig;
 }
 
-// ~/.riker/config.json, re-read when its mtime changes.
+// ~/.riker/config.json, re-read when its mtime changes. One saved half
+// edited, so it does not parse, leaves the last good config in use.
 export function fileConfig(file = paths.config()): ConfigSource {
   let cached: RikerConfig | undefined;
   let cachedMtime: number | null = null;
@@ -444,7 +478,11 @@ export function fileConfig(file = paths.config()): ConfigSource {
     if (cached && mtime === cachedMtime) {
       return cached;
     }
-    cached = readFile(file);
+    const read = parseFile(file);
+    if ("raw" in read) {
+      cached = mergeConfig(read.raw);
+    }
+    cached ??= mergeConfig({});
     cachedMtime = mtime;
     return cached;
   };

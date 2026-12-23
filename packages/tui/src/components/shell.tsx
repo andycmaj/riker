@@ -28,7 +28,7 @@ import { RailLegend } from "./rail";
 import { useKeyFor } from "./ui";
 import { useFocusBindings } from "./footer";
 import { logger } from "@riker/core/log";
-import { paletteEntries, type PaletteExtra } from "../palette";
+import { paletteEntries, PaletteGroup, type PaletteExtra } from "../palette";
 
 export interface ShellApi {
   dialogs: Dialogs;
@@ -229,6 +229,13 @@ export function useShell(opts: {
       group: "Connections",
       label: "Run the Advisor now",
       run: advisor,
+    },
+    {
+      id: "edit-config",
+      group: PaletteGroup.anywhere,
+      label: "Edit config",
+      hint: "config.json",
+      run: actions.editConfig,
     },
     ...Object.values(DocName).map((name) => ({
       id: `doc-${name}`,

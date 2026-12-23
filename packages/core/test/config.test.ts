@@ -2,12 +2,14 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync, utimesSync, writeFileSync } from "node:fs";
 import {
   configSection,
+  configTrouble,
   CORE_KEYS,
   DEFAULT_CONFIG,
   fileConfig,
   fixedConfig,
   loadConfig,
   mergeConfig,
+  needsRestart,
 } from "../src/config";
 import { paths } from "../src/paths";
 import { freshHome } from "./support/helpers";
@@ -39,6 +41,33 @@ describe("config", () => {
     const next = config.get();
     expect(next.autostart).toBe(true);
     expect(next.triage.noise).toEqual([{ reason: "digest", body: "x" }]);
+  });
+
+  test("a save that does not parse keeps the last good config, and says why", () => {
+    const file = paths.config();
+    const config = fileConfig();
+    writeFileSync(file, JSON.stringify({ maxActiveAgents: 9 }));
+    utimesSync(file, 1_000, 1_000);
+    expect(config.get().maxActiveAgents).toBe(9);
+    expect(configTrouble()).toBeNull();
+
+    let at = 2_000;
+    for (const text of ['{ "maxActiveAgents": 3,', "null", "[]", ""]) {
+      writeFileSync(file, text);
+      utimesSync(file, at, at);
+      at += 1_000;
+      expect(config.get().maxActiveAgents).toBe(9);
+      expect(configTrouble()).not.toBeNull();
+    }
+  });
+
+  test("only settings read at start need a restart", () => {
+    const was = mergeConfig({});
+    expect(needsRestart(was, mergeConfig({}))).toEqual([]);
+    expect(needsRestart(was, mergeConfig({ maxActiveAgents: 9 }))).toEqual([]);
+    expect(
+      needsRestart(was, mergeConfig({ theme: "mono", slack: { x: 1 } })),
+    ).toEqual(["theme", "slack"]);
   });
 
   test("an update is written to the file and read back without a reload", () => {

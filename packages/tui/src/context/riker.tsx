@@ -179,6 +179,9 @@ interface RikerContextValue extends ReadModel {
   // Chat focuses the box once it is mounted, then clears this.
   wantsInput: Accessor<boolean>;
   setWantsInput: (on: boolean) => void;
+  // The same for the Canvas: an editor just opened there takes the keys.
+  wantsCanvas: Accessor<boolean>;
+  setWantsCanvas: (on: boolean) => void;
 }
 
 const [RikerContext, useRiker] =
@@ -368,6 +371,7 @@ export function RikerProvider(
 
   const homeId = reads.home().id;
   const [wantsInput, setWantsInput] = createSignal(false);
+  const [wantsCanvas, setWantsCanvas] = createSignal(false);
 
   const rail = createMemo(() => reads.rail(now(), pending()));
 
@@ -854,6 +858,8 @@ export function RikerProvider(
         goHome,
         wantsInput,
         setWantsInput,
+        wantsCanvas,
+        setWantsCanvas,
       }}
     >
       <MotionContext.Provider value={motion}>

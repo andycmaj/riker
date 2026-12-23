@@ -123,6 +123,10 @@ tool, and the rules each one keeps. `core/x.ts` means `packages/core/src/x.ts`.
   the engine refuses one that takes a core key. Writes (`noise`, a repo
   mapped mid-start) are `update()` on the desk. `loadConfig()` is one read
   for an entry point that has no source (riker-tools' log and tmux server).
+  A file that does not parse leaves the last good config in use
+  (`configTrouble` says why). The palette's Edit config opens the file and
+  names the changed keys read only at start (`needsRestart`): a new setting
+  read at start goes in `READ_AT_START`.
 - **The agent lifecycle is `core/lifecycle.ts`.** Every change to a task's
   `agent_state` or a session's state is one of its named transitions
   (`sessionStarted`, `sessionActivity`, `sessionEnded`, `turnFinished`,

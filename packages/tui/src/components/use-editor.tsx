@@ -13,10 +13,15 @@ import {
   removeDraft,
   writeDraft,
 } from "@riker/core/drafts";
+import { configTrouble, needsRestart } from "@riker/core/config";
+import { paths } from "@riker/core/paths";
 import { taskRef } from "@riker/core/rows";
 import type { TaskRow } from "@riker/core/types";
 
 export const EDITOR_ID = "editor";
+
+// Empty counts as unset, as in git.
+const ownEditor = () => process.env.VISUAL || process.env.EDITOR;
 
 export function useEditor() {
   const riker = useRiker();
@@ -25,15 +30,17 @@ export function useEditor() {
   const { showToast } = useToast();
   const desk = riker.desk;
 
-  // done runs when the editor exits, before the Canvas comes back.
+  // done runs when the editor exits, before the Canvas comes back; after
+  // says where the keys go then, the Canvas unless given.
   function openEditor(
     file: string,
     title: string,
     done?: (code: number | null) => void,
+    after: () => void = () => setActivePane("canvas"),
   ) {
     riker.setMode(ViewMode.chat);
     terminals.close(EDITOR_ID);
-    const editor = process.env.VISUAL ?? process.env.EDITOR ?? "vi";
+    const editor = ownEditor() || "vi";
     terminals.open({
       id: EDITOR_ID,
       title,
@@ -44,10 +51,50 @@ export function useEditor() {
         // may read what done leaves.
         done?.(code);
         terminals.close(EDITOR_ID);
-        setActivePane("canvas");
+        after();
       },
     });
-    setTimeout(() => setActivePane("canvas"), 0);
+    // From the Board, this pane's focus is gone with it: Chat takes it.
+    setTimeout(() => riker.setWantsCanvas(true), 0);
+  }
+
+  // config.json itself, over Home, and back to Home once it closes. The
+  // config source reads a save by itself; this says what waits for a
+  // restart, or that the file does not parse.
+  function editConfig() {
+    const was = desk.config();
+    const file = paths.config();
+    riker.selectTask(riker.homeId);
+    if (!ownEditor()) {
+      showToast("EDITOR is not set: opened in vi", 5000);
+    }
+    openEditor(
+      file,
+      "config.json",
+      () => {
+        const trouble = configTrouble(file);
+        if (trouble) {
+          showToast(
+            `config.json is not valid (${trouble}): Riker keeps the last config it could read. Run Edit config to fix it.`,
+            0,
+            "error",
+          );
+          return;
+        }
+        const now = desk.config();
+        if (Bun.deepEquals(was, now)) {
+          return;
+        }
+        const restart = needsRestart(was, now);
+        showToast(
+          restart.length > 0
+            ? `Config saved. Restart Riker for all of it to apply: ${restart.join(", ")}`
+            : "Config saved and in use",
+          restart.length > 0 ? 8000 : 3000,
+        );
+      },
+      riker.goHome,
+    );
   }
 
   function editDraft(task: TaskRow): false | void {
@@ -234,6 +281,7 @@ export function useEditor() {
 
   return {
     openEditor,
+    editConfig,
     editDraft,
     editBrief,
     editProject,

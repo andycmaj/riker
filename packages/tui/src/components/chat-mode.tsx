@@ -148,6 +148,14 @@ export function ChatMode() {
     setActivePane("input");
   });
 
+  createEffect(() => {
+    if (!riker.wantsCanvas()) {
+      return;
+    }
+    riker.setWantsCanvas(false);
+    setActivePane("canvas");
+  });
+
   // A key on the rail acts on the row under the cursor; on the Canvas, on the
   // selected row.
   const canvasActions = shell.actions.taskActions(riker.selected, () =>

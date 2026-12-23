@@ -185,7 +185,14 @@ twice its budget, prompts cut it with a note.
 
 ### Configuration
 
-The configuration file is `~/.riker/config.json`. Every key is optional. The
+The configuration file is `~/.riker/config.json`. To edit it from any view,
+open the palette (`:`), press `tab` for All, and pick _Edit config_. The file
+opens in `$EDITOR` on the Canvas. When the editor closes, Riker goes back to
+Home and uses the new values. It names the changed keys that need a restart.
+If the file is not valid JSON, Riker says so and keeps the last configuration
+that it read.
+
+Every key is optional. The
 `github`, `slack` and `remote` keys belong to their plugins (`@riker/github`,
 `@riker/slack`). Each plugin reads its own defaults under what you write:
 

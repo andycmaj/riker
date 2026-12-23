@@ -51,7 +51,7 @@
     "no-raw-timer": 1
   },
   "packages/core/src/desk.ts": {
-    "no-raw-clock": 11
+    "no-raw-clock": 10
   },
   "packages/core/src/doc-pass.ts": {
     "no-raw-clock": 2

@@ -2199,7 +2199,7 @@ export class Desk {
 
   remind(taskId: number, days: number, by = this.undos.by()): string {
     return this.onTask("remind", taskId, () => {
-      const at = new Date();
+      const at = this.now();
       at.setDate(at.getDate() + Math.max(1, Math.round(days)));
       at.setHours(7, 0, 0, 0);
       this.store.remindAt(taskId, at.toISOString(), by);

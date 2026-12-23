@@ -85,6 +85,7 @@ import {
 import { toggleEarlier } from "./updates-timeline";
 import {
   movePlanCursor,
+  pagePlan,
   PlanTab,
   ProjectTab,
   projectTab,
@@ -288,6 +289,14 @@ export function Canvas(props: {
       scroll();
     }
   };
+  const page = (pages: number) => () => {
+    const p = shownPlan();
+    if (p && scrollRef) {
+      pagePlan(scrollRef, p.reading, p.id, pages);
+    } else {
+      scrollRef?.scrollBy(pages, "viewport");
+    }
+  };
   const openStep = () => {
     const p = shownPlan();
     if (!p) {
@@ -316,8 +325,8 @@ export function Canvas(props: {
           const p = shownPlan();
           return p && toggleAllSteps(p.reading, p.id) ? undefined : false;
         },
-        [Commands.SCROLL_PAGEDOWN]: () => scrollRef?.scrollBy(0.8, "viewport"),
-        [Commands.SCROLL_PAGEUP]: () => scrollRef?.scrollBy(-0.8, "viewport"),
+        [Commands.SCROLL_PAGEDOWN]: page(0.8),
+        [Commands.SCROLL_PAGEUP]: page(-0.8),
         [Commands.BACK_TO_RAIL]: leave,
         [Commands.ESCAPE_RAIL]: leave,
         [Commands.CANVAS_TAB_1]: () => showTab(TaskTab.brief),
@@ -364,14 +373,14 @@ export function Canvas(props: {
     ),
   );
 
-  // A newly selected item opens at its newest line; task tabs place their
-  // own (task-tabs.tsx).
+  // A newly selected item opens at its newest line; task tabs and the Plan
+  // place their own (task-tabs.tsx, plan-tab.tsx).
   createEffect(
     on(
       () => riker.selectedKey(),
       () =>
         queueMicrotask(() => {
-          if (!tabbed()) {
+          if (!tabbed() && !shownPlan()) {
             scrollRef?.scrollTo(scrollRef.scrollHeight);
           }
         }),

@@ -133,6 +133,15 @@ tool, and the rules each one keeps. `core/x.ts` means `packages/core/src/x.ts`.
   `inTmux(task)` (coding, and the onboarding interview's System task) and
   nothing above the driver branches on it. What a coding
   start still needs comes back as `needs: repo | path | branch`.
+  A rule about a change lives with the change, not with its callers: what
+  is true of every start happens at the launch, in the driver, whether it
+  ran at once or waited its turn. `agentStarted` (`core/auto-start.ts`)
+  writes the `started` event and clears a failed auto-start, and
+  `reviewStart` (`core/pr-head.ts`) brings a review's worktree to its PR's
+  head. `StartOptions.by` is required, so a new way to start an agent has
+  to say who or what asked. The desk keeps what concerns the caller: one
+  start at a time, ctrl+z, and saying on the task why a start no one waits
+  on did not run.
 - **Other processes ask for moves through `core/moves.ts`.** One registry
   (verb, args, help, example, run) feeds `riker-tools move <verb>` and its
   `--help`, the Assistant's prompt and the engine's dispatch, which runs each

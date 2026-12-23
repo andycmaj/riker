@@ -27,6 +27,8 @@ import { type Store, taskRef, projectRepos } from "./store";
 import {
   AgentState,
   Kind,
+  StartCause,
+  TaskEventKind,
   TaskStatus,
   type ProjectRow,
   type TaskRow,
@@ -98,7 +100,19 @@ export function markAutoFailed(
   keepFailures(store, { ...failures(store), [taskId]: why });
 }
 
-export function clearAutoFailed(store: Store, taskId: number): void {
+const UNATTENDED: ReadonlySet<string> = new Set(Object.values(StartCause));
+
+// Every launch of a task's agent says so here, from the driver, so no way
+// of asking for one can leave it out. A step whose start by itself failed is
+// skipped until someone starts it, which this is unless no one asked.
+export function agentStarted(store: Store, taskId: number, by: string): void {
+  store.addTaskEvent(taskId, TaskEventKind.started, by);
+  if (!UNATTENDED.has(by)) {
+    clearAutoFailed(store, taskId);
+  }
+}
+
+function clearAutoFailed(store: Store, taskId: number): void {
   const f = failures(store);
   if (taskId in f) {
     delete f[taskId];

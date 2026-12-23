@@ -729,7 +729,15 @@ export interface SpendByTask extends SpendTotal {
   task_id: number;
 }
 
-// What happened to a task (task_events, written by triggers in db.ts).
+// What asked for a start when no one did: the `started` event's detail.
+export const StartCause = {
+  auto: "auto",
+  timer: "timer",
+  push: "the author's push",
+} as const;
+
+// What happened to a task (task_events, written by triggers in db.ts, but
+// for `started`: agentStarted in core/auto-start.ts).
 export const TaskEventKind = {
   created: "created",
   done: "done",
@@ -746,7 +754,7 @@ export const TaskEventKind = {
   blocked: "blocked",
   unblocked: "unblocked",
   // Its agent was started; detail is who started it (`owner`, `manager
-  // RIKER-N`, `auto`, an agent or the Assistant by its asker).
+  // RIKER-N`, a StartCause, an agent or the Assistant by its asker).
   started: "started",
 } as const;
 export type TaskEventKind = (typeof TaskEventKind)[keyof typeof TaskEventKind];

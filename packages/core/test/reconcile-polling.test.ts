@@ -25,7 +25,7 @@ beforeEach(async () => {
       channel: "github",
       repo: "acme/api",
     });
-    await startTask(store, testSeams(), config(), t.id);
+    await startTask(store, testSeams(), config(), t.id, { by: "owner" });
   }
   fake.stateCalls = 0;
 });

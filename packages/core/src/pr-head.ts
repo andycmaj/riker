@@ -9,9 +9,12 @@
 
 import { patchFor } from "@riker/code-review-plannotator/guide";
 import { errorMessage, logger } from "./log";
-import type { PrRef } from "./pr";
+import { type PrRef, reviewedPr, selfReviewedPr, taskPr } from "./pr";
 import type { PrHead, ReviewSource } from "./plugins";
 import * as proc from "./proc";
+import type { Store } from "./store";
+import { actionBase } from "./task-actions";
+import type { TaskRow } from "./types";
 
 const log = logger("pr-head");
 
@@ -159,6 +162,39 @@ export interface ReviewStart {
   head: HeadInput;
   // The PR's base branch, as its last read said.
   base: string;
+}
+
+// Where the task's PR head is read before its worktree is: none without a
+// PR or a source that can tell (the sim).
+export function prHead(
+  store: Store,
+  source: ReviewSource | undefined,
+  task: TaskRow,
+): HeadInput | undefined {
+  const pr = taskPr(store, task);
+  if (!pr || !source?.head) {
+    return undefined;
+  }
+  return {
+    pr,
+    source: { head: source.head.bind(source) },
+    rewrite: reviewedPr(store, task)?.url === pr.url,
+  };
+}
+
+// An agent started on a PR under review reads the PR as pushed: its worktree
+// (made by wt from refs that may be old) is brought to the head first, with
+// the base fetched. Undefined for a task that reviews none.
+export function reviewStart(
+  store: Store,
+  source: ReviewSource | undefined,
+  task: TaskRow,
+): ReviewStart | undefined {
+  const head =
+    reviewedPr(store, task) || selfReviewedPr(store, task)
+      ? prHead(store, source, task)
+      : undefined;
+  return head ? { head, base: actionBase(store, task) } : undefined;
 }
 
 export interface ReviewReady {

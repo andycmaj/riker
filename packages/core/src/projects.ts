@@ -22,6 +22,7 @@ import {
 } from "./mux";
 import type { MadeCheckout } from "./action-runs";
 import { paths } from "./paths";
+import { agentStarted } from "./auto-start";
 import { readyReview, type ReviewStart } from "./pr-head";
 import { checkMapped, pathNeed, repoPath, type PathNeed } from "./repos";
 import { type Store, taskRef, projectRepos } from "./store";
@@ -242,6 +243,8 @@ async function ensureSession(
 // ── tasks ────────────────────────────────────────────────────────────────
 
 export interface StartOptions {
+  // Who or what asked, for the `started` event (core/driver.ts).
+  by: string;
   resume?: string;
   note?: string;
   branch?: string;
@@ -274,7 +277,7 @@ export async function startTask(
   seams: Pick<Seams, "mux">,
   config: RikerConfig,
   taskId: number,
-  opts: StartOptions = {},
+  opts: StartOptions,
 ): Promise<StartResult> {
   let task = store.getTask(taskId);
   if (!task) {
@@ -388,7 +391,7 @@ export async function startTask(
     });
     await seams.mux.tagWindow(window.id, task.id);
 
-    const row = recordStart(store, task, launch, window.id, opts.resume);
+    const row = recordStart(store, task, launch, window.id, opts);
     return {
       type: "started",
       session: row,
@@ -629,7 +632,7 @@ function recordStart(
   task: TaskRow,
   launch: CodingLaunch,
   windowId: string,
-  resume: string | undefined,
+  { by, resume }: Pick<StartOptions, "by" | "resume">,
 ): SessionRow {
   return store.batch(() => {
     const session = sessionStarted(store, {
@@ -647,6 +650,7 @@ function recordStart(
         ? "Continued the coding session"
         : `Started a coding session in ${launch.cwd}`,
     });
+    agentStarted(store, task.id, by);
     return session;
   });
 }

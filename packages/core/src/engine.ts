@@ -66,6 +66,7 @@ import {
   ProjectEventKind,
   SessionKind,
   TaskEventKind,
+  StartCause,
   TaskStatus,
   TurnRole,
   type ProjectRow,
@@ -231,6 +232,7 @@ export class Engine {
       tools: (task) => serveTools(this.tools, task),
       runner: this.runner,
     });
+    const reviews = plugins.find((p) => p.reviews)?.reviews;
     this.drivers = new Drivers({
       pool: this.pool,
       store: options.store,
@@ -238,6 +240,7 @@ export class Engine {
       config,
       noWorktrees: options.noWorktrees,
       launchOverride: options.launchOverride,
+      reviews,
       runner: this.runner,
     });
     this.desk = new Desk({
@@ -251,7 +254,7 @@ export class Engine {
       triage: this.judge ?? undefined,
       drafts,
       guards: plugins.flatMap((p) => p.guards ?? []),
-      reviews: plugins.find((p) => p.reviews)?.reviews,
+      reviews,
     });
     for (const c of this.connectors) {
       c.attach(this.connectorContext(c));
@@ -830,12 +833,12 @@ export class Engine {
     }
     const task = v.task;
     let result = await this.desk.run(
-      this.desk.startAgent(task.id, { by: "auto" }),
+      this.desk.startAgent(task.id, { by: StartCause.auto }),
     );
     if (result.type === "needs" && result.need.what === "branch") {
       result = await this.desk.run(
         this.desk.startAgent(task.id, {
-          by: "auto",
+          by: StartCause.auto,
           branch: result.need.suggested,
         }),
       );

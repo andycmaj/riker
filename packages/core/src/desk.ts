@@ -25,6 +25,7 @@ import {
   type Drivers,
   type StartError,
   type StartOptions,
+  whyNotStarted,
   type StartResult,
 } from "./driver";
 import { nudgeText } from "./feedback";
@@ -70,12 +71,7 @@ import {
   type StepLink,
 } from "./plan";
 import { planChangeLine, queueWakes } from "./manager";
-import {
-  autoView,
-  clearAutoFailed,
-  readyStep,
-  type AutoView,
-} from "./auto-start";
+import { autoView, readyStep, type AutoView } from "./auto-start";
 import { noteRef } from "./task-notes";
 import { dismissPending, Drafts, editPending, sendPending } from "./outbound";
 import * as repos from "./repos";
@@ -105,7 +101,6 @@ import { capReached } from "./spend";
 import {
   ActionEvent,
   ActionVia,
-  actionBase,
   actionNamed,
   invocation,
   makesCheckout,
@@ -130,13 +125,13 @@ import type {
   TriageEffect,
   TriageOutcome,
 } from "./plugins";
-import { reviewedPr, selfReviewedPr, taskPr } from "./pr";
+import { reviewedPr, selfReviewedPr } from "./pr";
 import {
   reviewFromPr,
   selfReviewTarget,
   type ReviewFromPr,
 } from "./review-from-pr";
-import type { HeadInput, ReviewStart } from "./pr-head";
+import { type HeadInput, prHead } from "./pr-head";
 import {
   AgentState,
   Channel,
@@ -148,7 +143,7 @@ import {
   Priority,
   ProjectStatus,
   SessionKind,
-  TaskEventKind,
+  StartCause,
   TaskStatus,
   TimerKind,
   TimerState,
@@ -666,14 +661,14 @@ export class Desk {
   // comes back as `needs`; the caller asks the owner and calls again.
   startAgent(
     taskId: number,
-    opts: StartOptions = {},
+    opts: Partial<StartOptions> = {},
   ): Effect.Effect<StartResult, StartError> {
     return Effect.suspend(() => this.startNow(taskId, opts));
   }
 
   private startNow(
     taskId: number,
-    opts: StartOptions,
+    opts: Partial<StartOptions>,
   ): Effect.Effect<StartResult, StartError> {
     const task = this.store.getTask(taskId);
     if (!task) {
@@ -685,28 +680,8 @@ export class Desk {
         error: "a System task has no agent: accept or reject it",
       });
     }
-    const review = opts.review ?? this.reviewStart(task);
     const by = startedBy(opts.by ?? this.undos.by());
-    const withReview = { ...opts, by, ...(review ? { review } : {}) };
-    const driver = this.drivers.for(task);
-    // A live agent only hears the note: nothing started.
-    const start = Effect.suspend(() => {
-      const live = driver.isLive(task);
-      return driver.start(task, withReview).pipe(
-        Effect.tap((result) =>
-          Effect.sync(() => {
-            if (result.type === "started" && !live) {
-              this.store.addTaskEvent(taskId, TaskEventKind.started, by);
-            }
-            // Its start by itself failed before: started now, it is no
-            // longer skipped.
-            if (result.type === "started" && by !== "auto") {
-              clearAutoFailed(this.store, taskId);
-            }
-          }),
-        ),
-      );
-    });
+    const start = this.drivers.for(task).start(task, { ...opts, by });
     return this.startOnce(
       taskId,
       this.undos.trackEffect(start, (r) =>
@@ -1093,31 +1068,8 @@ export class Desk {
     });
   }
 
-  // Where the task's PR head is read before a guide reads its worktree:
-  // none without a PR or a source that can tell (the sim).
   private prHead(task: TaskRow): HeadInput | undefined {
-    const pr = taskPr(this.store, task);
-    const source = this.options.reviews;
-    if (!pr || !source?.head) {
-      return undefined;
-    }
-    const head = source.head.bind(source);
-    return {
-      pr,
-      source: { head },
-      rewrite: reviewedPr(this.store, task)?.url === pr.url,
-    };
-  }
-
-  // An agent started on a PR asked of the owner reviews the PR as pushed:
-  // its worktree (made by wt from refs that may be old) is brought to the
-  // head first, with the base fetched.
-  private reviewStart(task: TaskRow): ReviewStart | undefined {
-    const head =
-      reviewedPr(this.store, task) || selfReviewedPr(this.store, task)
-        ? this.prHead(task)
-        : undefined;
-    return head ? { head, base: actionBase(this.store, task) } : undefined;
+    return prHead(this.store, this.options.reviews, task);
   }
 
   // A guide's review closed (`output` is what plannotator printed). A
@@ -2885,7 +2837,7 @@ export class Desk {
         continue;
       }
       if (effect.type === "timer") {
-        this.wakeWithLine(task, effect.turnId, effect.reason);
+        this.wakeWithLine(task, effect.turnId, effect.reason, StartCause.timer);
         continue;
       }
       this.drivers
@@ -2911,7 +2863,7 @@ export class Desk {
       role: TurnRole.trigger,
       body: line,
     });
-    this.wakeWithLine(task, turn.id, line);
+    this.wakeWithLine(task, turn.id, line, StartCause.push);
   }
 
   // A line for the agent came due (a follow-up or schedule, core/timers.ts,
@@ -2919,7 +2871,12 @@ export class Desk {
   // hears it in its window, or resumes with it when it has a session to
   // resume. One that never started keeps the line for the owner's Start. A
   // plain task has no agent to wake.
-  private wakeWithLine(task: TaskRow, turnId: number, reason: string): void {
+  private wakeWithLine(
+    task: TaskRow,
+    turnId: number,
+    reason: string,
+    by: string,
+  ): void {
     const driver = this.drivers.for(task);
     if (!inTmux(this.store, task)) {
       if (task.kind === Kind.general || task.kind === Kind.reply) {
@@ -2959,13 +2916,15 @@ export class Desk {
     }
     this.fork(
       "line resume",
-      this.startOnce(task.id, driver.start(task)).pipe(
+      this.startOnce(task.id, driver.start(task, { by })).pipe(
         Effect.tap((r) =>
           Effect.sync(() => {
-            if (r.type === "failed") {
-              log.warn("resume with a line failed", {
-                task: task.id,
-                err: r.error,
+            const why = whyNotStarted(r);
+            if (why) {
+              this.store.addTurn({
+                taskId: task.id,
+                role: TurnRole.trigger,
+                body: `Could not resume: ${why}. Press Start to try again.`,
               });
             }
           }),
@@ -3198,17 +3157,21 @@ export class Desk {
         "onboard start",
         this.drivers
           .for(started)
-          .start(started, { noWorktree: true })
+          .start(started, {
+            noWorktree: true,
+            by: startedBy(this.undos.by()),
+          })
           .pipe(
             Effect.tap((result) =>
               Effect.sync(() => {
-                if (result.type !== "failed" && result.type !== "needs") {
+                const why = whyNotStarted(result);
+                if (!why) {
                   return;
                 }
                 this.store.addTurn({
                   taskId: started.id,
                   role: TurnRole.trigger,
-                  body: `Could not start the interview: ${result.type === "failed" ? result.error : `it needs a ${result.need.what}`}. y tries again.`,
+                  body: `Could not start the interview: ${why}. y tries again.`,
                 });
               }),
             ),

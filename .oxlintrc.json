@@ -8,6 +8,7 @@
     // Terminal code matches escape sequences on purpose.
     "no-control-regex": "off",
     "typescript/no-floating-promises": "error",
+    "riker/package-boundaries": "error",
     "riker/no-unyielded-effect": "error",
     "riker/no-raw-timer": "error",
     "riker/no-raw-clock": "error",
@@ -32,6 +33,25 @@
     {
       "files": ["packages/*/test/**"],
       "rules": { "riker/no-wall-clock": "error" }
+    },
+    // A plugin is a layer (core/plugins.ts): core's logger reaches it from
+    // context, so an outside package needs no copy of core's log state.
+    {
+      "files": ["packages/{triage,github,slack}/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@riker/core/log",
+                "importNames": ["logger"],
+                "message": "A plugin takes core's logger from its layer (pluginEnv)."
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }

@@ -37,6 +37,16 @@ Lint, the ratchet on raw timers, clocks and spawns, and the type rules.
     today's count, so a count only goes down.
   - A file you are already changing for other work is a good place to
     move one more site.
+- `riker/package-boundaries` (`packages/cli/script/lint-rules.ts`) holds
+  the one-way packages ([packages.md](packages.md)) in `src`, `test` and
+  `script`. It refuses an import that `ALLOWED` in that file does not give
+  the package, an import by relative path into another package, and an
+  import in `src` of a package that `package.json` leaves out. To let a
+  package import another, change `ALLOWED`, the only list of who may import
+  whom.
+- `no-restricted-imports` (`.oxlintrc.json`) refuses core's `logger` in a
+  plugin's `src`: a plugin takes it from its layer
+  ([effect.md](effect.md)).
 - `bun run deadcode` (fallow, `.fallowrc.json`) fails on an unused file,
   export, type or dependency, or an import cycle, that is not in
   `packages/cli/script/fallow-baseline.json`. Delete what nothing uses;

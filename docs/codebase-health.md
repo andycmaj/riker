@@ -61,7 +61,7 @@ The configuration already turns off two rules:
 
 - `unused-class-members`: the TUI calls `Desk` and `Engine` methods through
   its Solid context. fallow cannot follow that without type data.
-- `package-cycle`: `packages/core/test/boundaries.test.ts` holds the
+- `package-cycle`: the lint rule `riker/package-boundaries` holds the
   direction between packages. Every cycle that fallow found ran through a
   script in `packages/*/script/`.
 

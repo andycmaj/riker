@@ -10,9 +10,11 @@ One root `tsconfig.json` and one `bun test` cover them all. Dependencies run
 one way: cli → tui → fixtures → {triage, github, slack} → core →
 code-review-plannotator, and the harnesses (`harness-claude`,
 `harness-codex`) → core, brought by tui, fixtures and slack; the three
-plugins never import each other, and
-`packages/core/test/boundaries.test.ts` fails on an import that goes the
-other way (a new package gets a line in its `ALLOWED`).
+plugins never import each other. The lint rule `riker/package-boundaries`
+refuses an import that goes the other way. `ALLOWED` in
+`packages/cli/script/lint-rules.ts` says which package may import which, and
+a new package gets a line there
+([typescript.md](typescript.md)).
 
 - **`@riker/core`**: the domain (below: `core/x.ts` means
   `packages/core/src/x.ts`), its embedded text (`defaults/`, Riker's plugin

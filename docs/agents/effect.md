@@ -86,7 +86,7 @@ to use" and "Gotchas"; read them, not your memory of v3.
 - **A plugin is a layer.** Its `layer` makes its parts from core's
   services (`yield* pluginEnv`: the store, config, the brain and mux,
   the logger) and hands them to its constructors; nothing in a plugin
-  package imports core's `logger` (`boundaries.test.ts`) or reaches for a
+  package imports core's `logger` (lint refuses it) or reaches for a
   store. What it holds open (a Slack session) closes in a finalizer
   (`Effect.addFinalizer`), which runs when the engine stops. The engine's
   layer builds each plugin's layer in its own scope (`buildPlugins`); an

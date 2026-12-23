@@ -51,7 +51,7 @@
     "no-raw-timer": 1
   },
   "packages/core/src/desk.ts": {
-    "no-raw-clock": 11
+    "no-raw-clock": 10
   },
   "packages/core/src/doc-pass.ts": {
     "no-raw-clock": 2
@@ -96,7 +96,7 @@
     "no-raw-clock": 1
   },
   "packages/core/src/moves.ts": {
-    "no-raw-clock": 7,
+    "no-raw-clock": 3,
     "no-raw-timer": 1
   },
   "packages/core/src/mux.ts": {
@@ -129,7 +129,7 @@
     "no-raw-clock": 5
   },
   "packages/core/src/timers.ts": {
-    "no-raw-clock": 2
+    "no-raw-clock": 1
   },
   "packages/core/src/turn-check.ts": {
     "no-raw-clock": 1

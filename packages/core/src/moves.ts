@@ -539,13 +539,13 @@ export const MOVES: Record<string, MoveSpec> = {
       if (!args.in?.trim() === !args.at?.trim()) {
         throw new MoveError("followup needs --in or --at, not both");
       }
+      // Read once: dueIn rounds down, so a later read says 23h for --in 1d.
+      const now = desk.now();
       const at = timerArg(() =>
-        args.in?.trim()
-          ? parseIn(args.in, new Date())
-          : parseAt(args.at!, new Date()),
+        args.in?.trim() ? parseIn(args.in, now) : parseAt(args.at!, now),
       );
       const timer = desk.followup(task!.id, at, args.note);
-      return `${timerRef(timer.id)}: ${ref(task)} ${timerLine(timer, new Date())}`;
+      return `${timerRef(timer.id)}: ${ref(task)} ${timerLine(timer, now)}`;
     },
   },
   schedule: {
@@ -604,7 +604,7 @@ export const MOVES: Record<string, MoveSpec> = {
           args.note?.trim() || (args.brief?.trim() ?? ""),
         ),
       );
-      return `${timerRef(timer.id)}: ${ref(task)} ${timerLine(timer, new Date())}`;
+      return `${timerRef(timer.id)}: ${ref(task)} ${timerLine(timer, desk.now())}`;
     },
   },
   unschedule: {

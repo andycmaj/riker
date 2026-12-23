@@ -75,7 +75,7 @@ one that its runner backs.
 | `Config` | `core/config.ts` `ConfigSource` | `fileConfig()` | `fixedConfig()` |
 | `Db` | `db.ts` `shared` | open, migrate, refuse a newer schema; close in its finalizer | `freshHome()`'s database |
 | `Store` | `store.ts` functions | the same synchronous functions over `Db` | same, over a scratch `Db` |
-| `Brain` | `brain.ts` `impl`/`setBrain` | `claudeBrain`, with spend recording as a layer around it | `fakeBrain()`, a held brain (`Deferred` per call) |
+| `Brain` | `brain.ts` `impl`/`setBrain` | `claudeRuntime`, with spend recording as a layer around it | `fakeBrain()`, a held brain (`Deferred` per call) |
 | `Mux` | `mux.ts` `current`/`setMux` | `TmuxMux` wrapped in `timedMux` | `FakeMux` |
 | `Sender`, `Embedder`, `StraySource`, `Self` | `outbound.ts`, `embed.ts`, `strays.ts`, `self.ts` | today's defaults | today's fakes |
 | `Pool` | `agents.ts` `AgentPool` | its queue and reasons as they are; runs in a `FiberMap` keyed by task id, so stopping a task interrupts its fiber | same |
@@ -277,7 +277,7 @@ What was built:
   sites in 84 files. A file that gains a site fails lint, and a test
   fails until a file that loses one lowers its count
   (`bun run lint:baseline`).
-- An Effect section in AGENTS.md.
+- An Effect doc for agents, `docs/agents/effect.md`, linked from AGENTS.md.
 
 The converted tests are stronger, not only steadier. Five one-line
 mutations of the code under test were each run against the converted
@@ -331,8 +331,8 @@ daemon comes first.
 - **Learning curve.** Generators, the error and requirement channels,
   and layers. Most of Riker's code is written by agents, and v4 shipped on
   2026-10-01, so models know v3 better than v4: v3's `Context.Tag` is
-  v4's `Context.Service`. Mitigations: pin the version, add an AGENTS.md
-  section with the five idioms Riker uses, and point agents at
+  v4's `Context.Service`. Mitigations: pin the version, add an agents'
+  doc with the five idioms Riker uses, and point agents at
   `node_modules/effect/src`, whose doc comments carry "When to use" and
   "Gotchas" with examples. Measure the agent cost in stage 0.
 - **Function coloring.** Code that calls an Effect-returning function

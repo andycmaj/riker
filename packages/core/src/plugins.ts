@@ -16,6 +16,7 @@
 
 import { Context, Effect, Exit, Layer, Scope, type Schedule } from "effect";
 import type { Store } from "./store";
+import type { AgentTool } from "./agent-tools";
 import type { TurnAnswer } from "./agents";
 import type { ConfigSection, ConfigSource, RikerConfig } from "./config";
 import type { Logger } from "./log";
@@ -221,6 +222,8 @@ export interface PluginParts {
   guards?: MoveGuard[];
   // Where the guide reads a PR's context (at most one plugin's is used).
   reviews?: ReviewSource;
+  // Tools an agent Riker serves its tools to may call too.
+  tools?: AgentTool[];
   // Lines for the Assistant's system prompt (core/assistant.ts): what this
   // plugin lets it look up, and how a line heard from its place is answered.
   assistant?(config: RikerConfig): string[];

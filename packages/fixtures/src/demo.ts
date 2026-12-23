@@ -11,7 +11,7 @@ import { envVar, inAgentEnv } from "@riker/core/brand";
 import { markNoticesSeen } from "@riker/core/notices";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type BrainCall, type BrainResult } from "@riker/core/brain";
+import { type Thought, type ThoughtResult } from "@riker/core/brain";
 import { DEFAULT_CONFIG, fixedConfig } from "@riker/core/config";
 import { localDay } from "@riker/core/rail";
 import { reviewBrief } from "@riker/triage/triage";
@@ -1038,11 +1038,11 @@ function seedSpend(store: Store): void {
 
 const STEPS = ["Read the thread", "WebSearch the ask", "Read notes.md"];
 
-export async function demoBrain(call: BrainCall): Promise<BrainResult> {
+export async function demoBrain(call: Thought): Promise<ThoughtResult> {
   const props = (call.schema?.properties ?? {}) as Record<string, unknown>;
   // Made-up costs, so the Board's Cost tab and the status line have figures.
   const agentTurn = "did" in props;
-  const done = (structured: unknown): BrainResult => ({
+  const done = (structured: unknown): ThoughtResult => ({
     text: "",
     structured,
     sessionId: call.sessionId ?? call.resume ?? null,

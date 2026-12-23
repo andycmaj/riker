@@ -25,6 +25,9 @@
     "lint": "oxlint packages && oxfmt --check packages",
     "lint:baseline": "bun run packages/cli/script/raw-baseline.ts",
     "format": "oxlint --fix packages; oxfmt packages",
+    "deadcode": "fallow dead-code",
+    "deadcode:baseline": "fallow --no-baseline --save-baseline packages/cli/script/fallow-baseline.json --format json --quiet > /dev/null && oxfmt packages/cli/script/fallow-baseline.json",
+    "health": "fallow --no-baseline",
     "check": "bun packages/cli/script/check.ts",
     "push": "bun packages/cli/script/check.ts push",
     "prepare": "bun packages/cli/script/check.ts install-hooks"
@@ -32,6 +35,7 @@
   "devDependencies": {
     "@types/bun": "latest",
     "@types/node": "25.2.0",
+    "fallow": "3.59.1",
     "oxfmt": "0.78.0",
     "oxlint": "1.93.0",
     "oxlint-tsgolint": "7.0.2006",

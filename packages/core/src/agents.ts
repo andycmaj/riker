@@ -9,7 +9,7 @@ import { Effect, Fiber, FiberMap } from "effect";
 import { envName, SELF } from "./brand";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   assistantCall,
   movesHelp,
@@ -22,7 +22,13 @@ import {
   pictureKey,
   projectPicture,
 } from "./manager";
-import { think, type BrainCall } from "./brain";
+import {
+  GH_GET_TOOL,
+  LOOKUP_TOOL,
+  MOVE_TOOL,
+  servedMovesHelp,
+} from "./agent-tools";
+import { CLAUDE_RUNTIME, think, type ServedTool, type Thought } from "./brain";
 import {
   capabilityAllow,
   capabilityGrant,
@@ -35,6 +41,7 @@ import {
   grantedNote,
   grantSteps,
   lastDenials,
+  SERVED_HOWTO,
   SHELL_HOWTO,
 } from "./capabilities";
 import { styleLines } from "./styles";
@@ -86,8 +93,6 @@ import {
   type TaskRow,
   type TurnRow,
 } from "./types";
-
-export { transcript };
 
 // ── the general agent's turn ─────────────────────────────────────────────
 
@@ -200,16 +205,75 @@ export function chatMovesHelp(): string {
   return movesHelp((verb) => AGENT_MOVES.has(verb) || OWN_TASK_MOVES.has(verb));
 }
 
-export function generalAllow(config: RikerConfig): string[] {
+// With its tools served, no rule lets riker-tools through on Bash.
+export function generalAllow(config: RikerConfig, served = false): string[] {
   return [
     ...GENERAL_ALLOW,
-    ...agentToolRules(),
-    ...chatToolRules(),
+    ...(served ? [] : [...agentToolRules(), ...chatToolRules()]),
     ...capabilityAllow("general", config),
   ];
 }
 
-export function turnSystem(config: RikerConfig): string {
+// What a general agent is told about Riker's tools, whichever way it calls
+// them.
+const OWNER_ASKS =
+  "- When the owner, in this chat, tells you to change this task (retitle it, set its priority, block it on another task, link something, put it away, rewrite its brief), make that move on it and say what you did. Never tell the owner to do it in the UI.";
+const BRIEF_AND_DONE =
+  "- brief only when the owner asks for it in this chat. Marking the task done is always the owner's: never try it, and when you think the work is finished say so under Next steps.";
+const GH_ON_BASH =
+  "GitHub, private repos included: gh pr view|list|diff|checks|status, gh issue view|list|status, gh search, gh run view|list, gh repo view";
+
+function bashToolLines(): string[] {
+  return [
+    `Riker's own tools, on Bash as ${TOOLS_NAME} <command>:`,
+    "- tasks [words] | task RIKER-0000 | projects | project <name>: look up the owner's work and projects (a project is a tmux session coding tasks run in, with its repos, docs and plan).",
+    "Moves, run as move <verb> ... (the running Riker makes it and prints one line back):",
+    chatMovesHelp(),
+    "- RIKER-0000 above is this task's ref, or one you made (new --from this task). note goes on any task; brief only on this one.",
+    OWNER_ASKS,
+    "- Another task this one waits for is block_on --on RIKER-0000 (unblock takes it off); wait_on names a person only.",
+    BRIEF_AND_DONE,
+    "- When the owner asks for work done elsewhere (a coding task in a project, a follow-up), make it with new --from this task's ref, then say its ref. The owner starts it. Make a project (project_new) only when they ask for one.",
+    "- A move's own flags: move <verb> --help.",
+    "A move that fails says why (no such project: it lists the ones there are). Report that to the owner rather than guessing.",
+    "",
+    `${GH_ON_BASH}, and ${TOOLS_NAME} gh-get <path> [--jq <expr>] for any other REST read (a PR's review comments: ${TOOLS_NAME} gh-get repos/owner/repo/pulls/N/comments). gh api itself is not available. Nothing that writes.`,
+  ];
+}
+
+// For an agent on a runtime whose shell cannot run riker-tools.
+function servedToolLines(served: readonly ServedTool[]): string[] {
+  const has = (name: string) => served.some((t) => t.name === name);
+  return [
+    `Riker's own tools, which you call as tools, never on Bash (${TOOLS_NAME} does not run here): ${served.map((t) => t.name).join(", ") || "none"}.`,
+    ...(has(LOOKUP_TOOL)
+      ? [
+          `- ${LOOKUP_TOOL}: the owner's work and projects (a project is a tmux session coding tasks run in, with its repos, docs and plan).`,
+        ]
+      : []),
+    ...(has(MOVE_TOOL)
+      ? [
+          `Moves, each a ${MOVE_TOOL} call with a verb and its args by name (? marks one you may leave out; --name in the words below is the arg name). The running Riker makes it and answers with one line:`,
+          servedMovesHelp(),
+          "- RIKER-0000 above is this task's ref, or one you made (new, whose from is this task). note goes on any task; brief only on this one.",
+          OWNER_ASKS,
+          "- Another task this one waits for is block_on (unblock takes it off); wait_on names a person only.",
+          BRIEF_AND_DONE,
+          "- When the owner asks for work done elsewhere (a coding task in a project, a follow-up), make it with new, then say its ref. The owner starts it. Make a project (project_new) only when they ask for one.",
+          "A move that fails says why (no such project: it lists the ones there are). Report that to the owner rather than guessing.",
+        ]
+      : []),
+    "",
+    `${GH_ON_BASH}${has(GH_GET_TOOL) ? `, and the ${GH_GET_TOOL} tool for any other REST read (a PR's review comments: path repos/owner/repo/pulls/N/comments)` : ""}. gh api itself is not available. Nothing that writes.`,
+  ];
+}
+
+// `served`: the tools Riker answers itself, when the turn's runtime takes
+// them; without it, they are riker-tools on Bash.
+export function turnInstructions(
+  config: RikerConfig,
+  served?: readonly ServedTool[],
+): string {
   return [
     forPrompt(config, DocName.assistant),
     docsBlock(config, { persona: true, job: true, style: true, learned: true }),
@@ -219,21 +283,9 @@ export function turnSystem(config: RikerConfig): string {
     "When a reply to the person who asked is owed, put the exact words in action.text; the owner presses Send. Never claim you sent anything.",
     "If the owner already answered the thread themselves, say so, leave no action, and recommend closing.",
     "",
-    `Riker's own tools, on Bash as ${TOOLS_NAME} <command>:`,
-    "- tasks [words] | task RIKER-0000 | projects | project <name>: look up the owner's work and projects (a project is a tmux session coding tasks run in, with its repos, docs and plan).",
-    "Moves, run as move <verb> ... (the running Riker makes it and prints one line back):",
-    chatMovesHelp(),
-    "- RIKER-0000 above is this task's ref, or one you made (new --from this task). note goes on any task; brief only on this one.",
-    "- When the owner, in this chat, tells you to change this task (retitle it, set its priority, block it on another task, link something, put it away, rewrite its brief), make that move on it and say what you did. Never tell the owner to do it in the UI.",
-    "- Another task this one waits for is block_on --on RIKER-0000 (unblock takes it off); wait_on names a person only.",
-    "- brief only when the owner asks for it in this chat. Marking the task done is always the owner's: never try it, and when you think the work is finished say so under Next steps.",
-    "- When the owner asks for work done elsewhere (a coding task in a project, a follow-up), make it with new --from this task's ref, then say its ref. The owner starts it. Make a project (project_new) only when they ask for one.",
-    "- A move's own flags: move <verb> --help.",
-    "A move that fails says why (no such project: it lists the ones there are). Report that to the owner rather than guessing.",
-    "",
-    `GitHub, private repos included: gh pr view|list|diff|checks|status, gh issue view|list|status, gh search, gh run view|list, gh repo view, and ${TOOLS_NAME} gh-get <path> [--jq <expr>] for any other REST read (a PR's review comments: ${TOOLS_NAME} gh-get repos/owner/repo/pulls/N/comments). gh api itself is not available. Nothing that writes.`,
+    ...(served ? servedToolLines(served) : bashToolLines()),
     grantedNote("general", config),
-    SHELL_HOWTO,
+    served ? SERVED_HOWTO : SHELL_HOWTO,
     connectorNote("general", config),
     docsNote("general", config),
     notionNote("general", config),
@@ -249,27 +301,40 @@ export function generalCall(
   turns: TurnRow[],
   reason: string,
   resumed = false,
+  served?: readonly ServedTool[],
 ): Pick<
-  BrainCall,
+  Thought,
   | "prompt"
   | "system"
   | "schema"
   | "model"
   | "tools"
   | "allow"
+  | "served"
   | "pluginDirs"
   | "env"
 > {
   const grant = capabilityGrant("general", config);
   return {
-    prompt: turnPrompt(store, task, turns, reason, resumed),
-    system: turnSystem(config),
+    prompt: turnPrompt(
+      store,
+      task,
+      turns,
+      reason,
+      resumed,
+      served ? SERVED_HOWTO : SHELL_HOWTO,
+    ),
+    system: turnInstructions(config, served),
     schema: TURN_SCHEMA,
     model: config.brain.agentModel,
     tools: [...GENERAL_TOOLS, ...grant.tools],
-    allow: generalAllow(config),
+    allow: generalAllow(config, served !== undefined),
+    served,
     pluginDirs: grant.pluginDirs,
-    env: { [envName("TASK_ID")]: String(task.id), ...toolsEnv() },
+    // riker-tools' own: who is asking, and where it is.
+    env: served
+      ? undefined
+      : { [envName("TASK_ID")]: String(task.id), ...toolsEnv() },
   };
 }
 
@@ -304,6 +369,7 @@ export function turnPrompt(
   turns: TurnRow[],
   reason: string,
   resumed = false,
+  howto = SHELL_HOWTO,
 ): string {
   const message = lastIncoming(store, task.id);
   // A resumed session remembers the conversation: re-sending it would pay
@@ -332,7 +398,7 @@ export function turnPrompt(
       : "The conversation so far, oldest first:",
     transcript(fresh),
     "",
-    deniedNote(turns),
+    deniedNote(turns, howto),
     `Why you are being run now: ${reason}.`,
   ]
     .filter((line) => line !== "")
@@ -348,6 +414,9 @@ export interface PoolOptions {
   drafts?: Drafts;
   // The plugins' lines for the Assistant's system prompt.
   assistantLines?: (config: RikerConfig) => string[];
+  // Riker's tools bound to a task, for a turn on a runtime that is not
+  // claude (core/agent-tools.ts).
+  tools?: (task: TaskRow) => ServedTool[];
   // Runs the turns it takes off its queue (core/runner.ts).
   runner?: Runner;
 }
@@ -366,11 +435,50 @@ function chatResume(
   store: Store,
   taskId: number,
   history: TurnRow[],
+  runtime: string,
 ): string | undefined {
   const prior = store.latestSession(taskId);
-  return prior?.kind === SessionKind.chat && !lastDenials(history).length
+  return prior?.kind === SessionKind.chat &&
+    (prior.runtime ?? CLAUDE_RUNTIME) === runtime &&
+    !lastDenials(history).length
     ? prior.id
     : undefined;
+}
+
+// The runtime a task's chat turns run on: its own (the runtime move), else
+// its role's default (config.runtime). Home and a project's manager stay
+// on claude.
+export function runtimeFor(task: TaskRow, config: RikerConfig): string {
+  if (task.kind === Kind.home || task.kind === Kind.manager) {
+    return CLAUDE_RUNTIME;
+  }
+  return task.runtime || config.runtime.general || CLAUDE_RUNTIME;
+}
+
+// What keeps a general turn on claude whatever runtime it names: a
+// connector or a plugin granted to the role, which only claude loads.
+export function claudeOnly(config: RikerConfig): string | null {
+  const grant = capabilityGrant("general", config);
+  if (grant.pluginDirs.length) {
+    return "a plugin";
+  }
+  if (grant.allow.some((rule) => rule.startsWith("mcp__"))) {
+    return "a connector";
+  }
+  return null;
+}
+
+// A session on another runtime keeps the instructions and the tools it
+// started with (a Codex thread does), so a change to either starts a new one.
+export function instructionsHash(
+  text: string,
+  served: readonly ServedTool[] = [],
+): string {
+  const hash = createHash("sha256").update(text);
+  for (const { name, description, inputSchema } of served) {
+    hash.update(JSON.stringify([name, description, inputSchema]));
+  }
+  return hash.digest("hex").slice(0, 16);
 }
 
 // Why a turn leaves the session it would resume for a new one (config.chat),
@@ -604,7 +712,48 @@ export class AgentPool {
   }
 
   resumes(taskId: number): string | undefined {
-    return chatResume(this.store, taskId, this.store.turnsForTask(taskId));
+    const task = this.store.getTask(taskId);
+    return task
+      ? chatResume(
+          this.store,
+          taskId,
+          this.store.turnsForTask(taskId),
+          this.runtimeOf(task, this.options.config.get()).runtime,
+        )
+      : undefined;
+  }
+
+  // The runtime a task's next turn runs on, and why it is not the one the
+  // task names when it is not.
+  private runtimeOf(
+    task: TaskRow,
+    config: RikerConfig,
+  ): { runtime: string; kept: string | null } {
+    const wanted = runtimeFor(task, config);
+    const kept = wanted === CLAUDE_RUNTIME ? null : claudeOnly(config);
+    return kept
+      ? {
+          runtime: CLAUDE_RUNTIME,
+          kept: `runs on claude: the general role is granted ${kept}, which ${wanted} cannot load`,
+        }
+      : { runtime: wanted, kept: null };
+  }
+
+  // A general call as another runtime takes it: that runtime's model from
+  // config (brain.agentModel is claude's), or its own default.
+  private onRuntime(
+    runtime: string,
+    config: RikerConfig,
+    call: ReturnType<typeof generalCall>,
+  ): ReturnType<typeof generalCall> & Pick<Thought, "runtime"> {
+    if (runtime === CLAUDE_RUNTIME) {
+      return call;
+    }
+    return {
+      ...call,
+      runtime,
+      model: config.runtime.models[runtime] || undefined,
+    };
   }
 
   // One chat turn. Interrupted (Stop, or the engine's stop), its brain
@@ -631,11 +780,21 @@ export class AgentPool {
         ? this.store.getProject(task.project_id)
         : null;
     const runsRiker = home || project !== null;
-    const prior = chatResume(this.store, taskId, history);
+    const { runtime, kept } = this.runtimeOf(task, config);
+    const onClaude = runtime === CLAUDE_RUNTIME;
+    const prior = chatResume(this.store, taskId, history, runtime);
     const priorRow = prior ? this.store.getSession(prior) : null;
     const idle = priorRow
       ? leaveSession(priorRow, history, runsRiker, config)
       : null;
+    const served = onClaude ? undefined : (this.options.tools?.(task) ?? []);
+    const instructions = served
+      ? instructionsHash(turnInstructions(config, served), served)
+      : null;
+    const changed =
+      instructions && priorRow && priorRow.instructions_hash !== instructions
+        ? "its instructions changed"
+        : null;
     // Home picks its model per turn; a session keeps the model it started on.
     const pick = home
       ? homeModel(
@@ -652,7 +811,7 @@ export class AgentPool {
       project && priorRow && !idle && was !== managerModel(config)
         ? `model ${was} to ${managerModel(config)}`
         : null;
-    const left = idle ?? pick?.leave ?? managerLeave;
+    const left = idle ?? pick?.leave ?? managerLeave ?? changed;
     if (left) {
       log.info("new session", { task: taskId, left: prior, why: left });
     }
@@ -670,6 +829,12 @@ export class AgentPool {
           cwd,
           startedBy: SELF,
         });
+        if (!resume && !onClaude) {
+          this.store.updateSession(sessionId, {
+            runtime,
+            instructions_hash: instructions,
+          });
+        }
         return this.store.addTurn({
           taskId,
           role: TurnRole.agent,
@@ -699,7 +864,10 @@ export class AgentPool {
       }
     };
 
-    const steps: string[] = [];
+    const steps: string[] = kept ? [kept] : [];
+    if (kept) {
+      this.store.updateTurn(turn.id, { steps: JSON.stringify(steps) });
+    }
     const lines = runsRiker
       ? (this.options.assistantLines?.(config) ?? [])
       : [];
@@ -732,13 +900,18 @@ export class AgentPool {
               where,
               lines,
             )
-          : generalCall(
-              this.store,
+          : this.onRuntime(
+              runtime,
               config,
-              task,
-              history,
-              reason,
-              Boolean(resume),
+              generalCall(
+                this.store,
+                config,
+                task,
+                history,
+                reason,
+                Boolean(resume),
+                served,
+              ),
             );
       if (!resume && call.model) {
         this.store.updateSession(sessionId, { model: call.model });
@@ -754,7 +927,10 @@ export class AgentPool {
       const result = await think(this.store, this.options.seams, {
         ...call,
         cwd,
-        ...(resume ? { resume } : { sessionId }),
+        // Another runtime resumes by its own id for the session.
+        ...(resume
+          ? { resume: priorRow?.runtime_id ?? resume }
+          : { sessionId }),
         spend: {
           role: home
             ? SpendRole.assistant
@@ -784,6 +960,9 @@ export class AgentPool {
                 { files: false },
               ),
       });
+      if (!onClaude && result.sessionId) {
+        this.store.updateSession(sessionId, { runtime_id: result.sessionId });
+      }
       // Kept on the turn: the owner sees what was refused and, for a
       // connector, what to grant; the next turn's prompt names both.
       if (result.denied?.length) {

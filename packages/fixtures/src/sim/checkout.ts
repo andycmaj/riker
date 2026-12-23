@@ -156,30 +156,25 @@ export interface DiffLines {
   lines: { path: string; line: number }[];
 }
 
-// Every file the diff touches, a deleted one too (GitHub lists it as
-// removed), and the new side of each hunk: where a line comment can sit. A
-// deleted file has no new side, so only its `--- a/` line names it.
+// Every file the diff touches, as GitHub lists them: a deleted one by its
+// old name, a renamed one by its new name (a rename with no edit has no
+// hunk, so the patch alone would miss it); and the new side of each hunk:
+// where a line comment can sit.
 export function diffLines(
   checkout: string,
   base: string,
   head: string,
 ): DiffLines {
-  const out = git(checkout, ["diff", "-U0", "--no-color", `${base}...${head}`]);
-  const files: string[] = [];
+  const range = `${base}...${head}`;
+  const files = git(checkout, ["diff", "--name-only", range])
+    .split("\n")
+    .filter(Boolean);
+  const out = git(checkout, ["diff", "-U0", "--no-color", range]);
   const lines: DiffLines["lines"] = [];
   let path: string | null = null;
-  let oldPath: string | null = null;
   for (const row of out.split("\n")) {
-    if (row.startsWith("--- ")) {
-      oldPath = row === "--- /dev/null" ? null : row.slice(6);
-      continue;
-    }
     if (row.startsWith("+++ ")) {
       path = row === "+++ /dev/null" ? null : row.slice(6);
-      const named = path ?? oldPath;
-      if (named) {
-        files.push(named);
-      }
       continue;
     }
     const hunk = row.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/);

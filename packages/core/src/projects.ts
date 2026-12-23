@@ -792,14 +792,6 @@ export async function closeTask(
   return result;
 }
 
-export function projectIsEmpty(store: Store, projectId: number): boolean {
-  return store
-    .tasksForProject(projectId)
-    .every(
-      (t) => t.status === TaskStatus.done || t.status === TaskStatus.dropped,
-    );
-}
-
 export async function archiveProject(
   store: Store,
   seams: Pick<Seams, "mux">,

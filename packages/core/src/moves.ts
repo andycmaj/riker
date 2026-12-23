@@ -5,7 +5,9 @@
 // waits, the desk claims it, runs it, and writes back one line of result.
 
 import type { NoiseRule } from "./config";
+import { runtimesOf } from "./brain";
 import type { Desk } from "./desk";
+import { inTmux } from "./driver";
 import { SwitchValue } from "./digests";
 import { DocName, head } from "./docs";
 import { docNamed, propose } from "./proposals";
@@ -808,6 +810,37 @@ export const MOVES: Record<string, MoveSpec> = {
       }
       desk.setPriority(task!.id, level);
       return `${ref(task)} is ${level}`;
+    },
+  },
+  runtime: {
+    help: "Run the task's chat turns on another runtime (claude, codex), or back on its role's default",
+    example: "RIKER-0012 --to codex",
+    task: true,
+    args: {
+      to: {
+        help: "a runtime this Riker has, or default",
+        required: true,
+      },
+    },
+    run(desk, task, args) {
+      const to = args.to.trim();
+      if (inTmux(desk.store, task!)) {
+        throw new MoveError(
+          `${ref(task)} runs as interactive claude in tmux, not in chat turns`,
+        );
+      }
+      if (to === "default") {
+        desk.setRuntime(task!.id, null);
+        return `${ref(task)} runs on its role's default (${desk.config().runtime.general})`;
+      }
+      const known = runtimesOf(desk.seams.brain);
+      if (!known.includes(to)) {
+        throw new MoveError(
+          `no ${to} runtime here: ${[...known, "default"].join(" | ")}`,
+        );
+      }
+      desk.setRuntime(task!.id, to);
+      return `${ref(task)} runs on ${to} from its next turn`;
     },
   },
   tell: {
@@ -1864,6 +1897,9 @@ const ANY_TASK_MOVES: ReadonlySet<string> = new Set(["note", "unnote"]);
 // an agent: only the owner's yes does.
 const WOKEN = " woken";
 
+export const agentAsker = (taskId: number): string =>
+  `agent ${taskRef(taskId)}`;
+
 export const managerAsker = (manager: TaskRow, woken = false): string =>
   `manager ${taskRef(manager.id)}${woken ? WOKEN : ""}`;
 
@@ -2117,18 +2153,45 @@ export async function drainMoves(
     if (!store.claimMove(move.id)) {
       continue;
     }
-    const args = JSON.parse(move.args) as Record<string, string>;
-    const outcome = await runMove(store, desk, move.verb, args, move.asked_by);
-    log.info("move", {
-      id: move.id,
-      verb: move.verb,
-      by: move.asked_by,
-      ok: outcome.ok,
-    });
-    store.finishMove(move.id, outcome.ok, outcome.result);
+    await runClaimed(store, desk, move);
     ran++;
   }
   return ran;
+}
+
+async function runClaimed(
+  store: Store,
+  desk: Desk,
+  move: MoveRow,
+): Promise<MoveOutcome> {
+  const args = JSON.parse(move.args) as Record<string, string>;
+  const outcome = await runMove(store, desk, move.verb, args, move.asked_by);
+  log.info("move", {
+    id: move.id,
+    verb: move.verb,
+    by: move.asked_by,
+    ok: outcome.ok,
+  });
+  store.finishMove(move.id, outcome.ok, outcome.result);
+  return outcome;
+}
+
+// A move asked for in the engine's own process (an agent's tool call): made
+// now, and kept in the moves table like one riker-tools asks for. Claimed in
+// the write that adds it, so the drain never takes it too.
+export function makeMove(
+  store: Store,
+  desk: Desk,
+  verb: string,
+  args: Record<string, string>,
+  by: string,
+): Promise<MoveOutcome> {
+  const move = store.batch(() => {
+    const row = store.enqueueMove(verb, args, by);
+    store.claimMove(row.id);
+    return row;
+  });
+  return runClaimed(store, desk, move);
 }
 
 export interface WaitOptions {

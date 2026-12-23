@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { turnSystem } from "../src/agents";
+import { turnInstructions } from "../src/agents";
 import { assistantSystem } from "../src/assistant";
 import { DEFAULT_CONFIG, mergeConfig, type RikerConfig } from "../src/config";
 import { managerSystem } from "../src/manager";
@@ -168,7 +168,7 @@ describe("a role's style in its system prompt", () => {
     });
     const home = assistantSystem(config);
     const manager = managerSystem(store, config, project);
-    const general = turnSystem(config);
+    const general = turnInstructions(config);
     expect(home).toContain("## Writing style");
     expect(home).toContain(RULES);
     expect(home).not.toContain("Be terse.");
@@ -188,7 +188,7 @@ describe("a role's style in its system prompt", () => {
 
   test("a style not found leaves the prompt as it was", () => {
     const config = withStyles({ general: "gone:gone" });
-    expect(turnSystem(config)).toBe(turnSystem(DEFAULT_CONFIG));
+    expect(turnInstructions(config)).toBe(turnInstructions(DEFAULT_CONFIG));
   });
 
   test("config.json's capabilities.styles is kept by the merge", () => {

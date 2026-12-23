@@ -1,0 +1,37 @@
+# GitHub and Slack
+
+The rules for every call to GitHub and Slack. `core/x.ts` means
+`packages/core/src/x.ts`.
+
+- **Every gh call goes through `@riker/github` `client.ts`** (the poll,
+  PR status, the guide's review context, Send, an agent's `riker-tools
+  gh-get`): `gh api -i`, so GitHub's
+  rate-limit headers are read on every answer, and a call into a paused
+  budget fails as `GhThrottled` ("rate limited until 14:05") before gh
+  runs; any other failure is a `GhFailed` or `GhEmpty`. Nothing there
+  retries. Tests fake gh with `githubPlugin({ run })`; the
+  `api`/`prs` seams (sim, older tests) replace whole calls instead.
+- **When Riker may call GitHub is `@riker/github` `gate.ts`**: a spent
+  budget (REST or GraphQL) pauses until its reset, kept in `kv` across
+  restarts; a secondary limit honors `retry-after`, else waits a minute and
+  doubles while it recurs; under `REST_RESERVE`/`GRAPHQL_RESERVE` a budget
+  waits for the reset (the owner's Send still goes); a failed poll backs
+  off (doubling, jittered, capped); a PR that keeps failing backs off
+  alone. Each backoff is a `Schedule` it steps per failure. The engine's GitHub status line says each of these.
+- **Slack goes through a `SlackTransport`** (`@riker/slack`): `token`,
+  `claude-mcp` (a persistent `claude -p` whose session can only read, plus a
+  one-shot send call), or `mcp` (a stub). claude.ai connectors load even with
+  `--setting-sources ""`, but under `-p` they connect before the first request
+  only with `MCP_CONNECTION_NONBLOCKING=false` (`brainEnv`), and a tool runs
+  only if a granted capability names it. A call with no `mcp__` rule gets
+  `--strict-mcp-config` and loads none: late-connecting connectors re-add
+  their schemas every resumed turn and miss the prompt cache (Knowledge #26,
+  claude 2.1.322).
+- **The Slack remote is `@riker/slack` `remote.ts`** (`docs/slack-remote.md`):
+  opt-in (`remote.enabled`), separate from the triage poller. It reads one
+  conversation only the owner is in (self-DM or a private channel), hears
+  the owner's own plain lines into Home (author `SLACK_AUTHOR`, core's
+  `heardVia("Slack")`) and posts the Assistant's answer in the thread,
+  marked `[riker]`. A turn answering Slack asks as `SLACK_ASKER`
+  (`askedVia`); `runMove` holds the moves in `CONFIRM_MOVES`
+  for the owner's yes in that thread (`confirm.ts`, the plugin's move guard).

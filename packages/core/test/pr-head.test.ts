@@ -11,7 +11,7 @@ import {
   setGuideTool,
 } from "@riker/code-review-plannotator/guide";
 import { ANSWER, sh } from "@riker/code-review-plannotator/test/support/repo";
-import { type BrainResult } from "../src/brain";
+import { type ThoughtResult } from "../src/brain";
 import { Engine } from "../src/engine";
 import { paths } from "../src/paths";
 import { type PrHead, type ReviewSource, pluginOf } from "../src/plugins";
@@ -291,7 +291,7 @@ describe("the guide on a PR pushed to since its worktree was made", () => {
     useMux(new FakeMux());
     w = world();
     prompts = [];
-    useBrain(async (req): Promise<BrainResult> => {
+    useBrain(async (req): Promise<ThoughtResult> => {
       prompts.push(req.prompt);
       return {
         text: `\`\`\`json\n${JSON.stringify(ANSWER)}\n\`\`\``,

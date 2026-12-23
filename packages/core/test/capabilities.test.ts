@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { generalAllow, turnSystem } from "../src/agents";
+import { generalAllow, turnInstructions } from "../src/agents";
 import { assistantAllow, assistantSystem } from "../src/assistant";
 import {
   CAPABILITIES,
@@ -349,8 +349,8 @@ describe("capabilities", () => {
     expect(assistantAllow(DEFAULT_CONFIG)).toEqual(
       expect.arrayContaining(toolsRules()),
     );
-    expect(turnSystem(DEFAULT_CONFIG)).toContain("gh-get <path>");
-    expect(turnSystem(DEFAULT_CONFIG)).toContain(
+    expect(turnInstructions(DEFAULT_CONFIG)).toContain("gh-get <path>");
+    expect(turnInstructions(DEFAULT_CONFIG)).toContain(
       "gh api itself is not available",
     );
   });
@@ -367,7 +367,7 @@ describe("capabilities", () => {
         expect.arrayContaining(toolsRules("move", verb)),
       );
     }
-    const system = turnSystem(DEFAULT_CONFIG);
+    const system = turnInstructions(DEFAULT_CONFIG);
     expect(system).toContain("- move block_on RIKER-0000 --on <");
     expect(system).toContain("- move brief RIKER-0000");
     expect(system).not.toContain("- move done ");
@@ -729,7 +729,7 @@ describe("Claude Docs grants", () => {
 
   test("every headless agent is told where grants live; Docs rules only once granted", () => {
     const none = withCaps({});
-    for (const system of [turnSystem(none), assistantSystem(none)]) {
+    for (const system of [turnInstructions(none), assistantSystem(none)]) {
       expect(system).toContain("capabilities.grants.");
       expect(system).toContain("docs.write (make and edit Claude Docs");
       expect(system).toContain("Granted to you now: none");
@@ -738,7 +738,7 @@ describe("Claude Docs grants", () => {
     const writes = withCaps({
       grants: { general: ["docs.write"], assistant: ["docs.read"] },
     });
-    const general = turnSystem(writes);
+    const general = turnInstructions(writes);
     expect(general).toContain("Granted to you now: docs.write");
     expect(general).toContain("## Claude Docs");
     expect(general).toContain("one pending block per section");

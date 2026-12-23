@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { autoFailed } from "../src/auto-start";
-import type { BrainCall } from "../src/brain";
+import type { Thought } from "../src/brain";
 import { Engine } from "../src/engine";
 import { HELD_FOR_START } from "../src/lifecycle";
 import { managerAsker } from "../src/moves";
@@ -35,7 +35,7 @@ frozenClock();
 
 let engine: Engine;
 let fake: FakeMux;
-let calls: BrainCall[];
+let calls: Thought[];
 
 function setup(maxActiveAgents = 4) {
   store = freshHome({ repos: { "acme/api": "/src/api" }, maxActiveAgents });

@@ -201,13 +201,14 @@ export async function similarKnowledge(
     min?: number;
     limit?: number;
     exclude?: number[];
+    maxNew?: number;
   } = {},
 ): Promise<KnowledgeMatch[]> {
   const e = await seams.embedder({});
   if (!e) {
     return [];
   }
-  const vectors = await liveVectors(store, e);
+  const vectors = await liveVectors(store, e, opts.maxNew);
   const q = await e.embed(text);
   return nearest(q, vectors, opts.limit ?? 3, new Set(opts.exclude ?? []))
     .filter((n) => n.similarity >= (opts.min ?? MATCH_MIN))
@@ -222,7 +223,7 @@ export async function relatedKnowledge(
   store: Store,
   seams: Pick<Seams, "embedder">,
   id: number,
-  opts: { limit?: number } = {},
+  opts: { limit?: number; maxNew?: number } = {},
 ): Promise<KnowledgeMatch[]> {
   const entry = store.getKnowledge(id);
   if (!entry) {
@@ -231,8 +232,37 @@ export async function relatedKnowledge(
   return similarKnowledge(store, seams, entryText(entry), {
     min: SEARCH_MIN,
     limit: opts.limit ?? 5,
+    maxNew: opts.maxNew,
     exclude: [id],
   });
+}
+
+// ── as text, for riker-tools and an agent's tool call ────────────────────
+
+export function knowledgeLine(
+  e: KnowledgeRow,
+  similarity?: number | null,
+): string {
+  const close =
+    similarity === undefined || similarity === null
+      ? ""
+      : ` (${similarity.toFixed(2)})`;
+  return `#${e.id} [${e.topic}] ${e.title}${close}`;
+}
+
+export function searchLines({ hits }: SearchResult): string[] {
+  return hits.length
+    ? hits.map(
+        (h) =>
+          `${knowledgeLine(h.entry, h.similarity)}\n  ${h.entry.body.replace(/\n/g, "\n  ")}`,
+      )
+    : ["nothing in Knowledge matches"];
+}
+
+export function relatedLines(related: KnowledgeMatch[]): string[] {
+  return related.length
+    ? related.map((m) => `  ${knowledgeLine(m.entry, m.similarity)}`)
+    : ["  nothing related (or no local model yet)"];
 }
 
 // Pairs of live entries at or over `min`, closest first: what the doc pass

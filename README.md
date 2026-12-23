@@ -215,6 +215,7 @@ The configuration file is `~/.riker/config.json`. Every key is optional. The
   "maxActiveAgents": 4,
   "spend": { "capEnabled": true, "dailyUsd": 25 },
   "chat": { "idleMinutes": 55, "homeMaxTokens": 60000 },
+  "runtime": { "general": "claude", "models": { "codex": "" } },
   "inbox": { "expireDays": 14 },
   "worktreeCommand": "wt -C {repo_path} switch {create} {branch} --no-cd --format json -y",
   "autostart": true,
@@ -286,6 +287,16 @@ hour. If a session last answered more than `idleMinutes` ago, the next turn
 starts a new session that reads the conversation back. That costs less than
 writing the whole old session to the cache again. Home also starts over after
 its context passes `homeMaxTokens`. `0` turns either limit off.
+
+`runtime` picks what a general task's chat turns run on. `general` is the
+default for every general task: `claude`, or `codex` once you have run
+`riker configure codex` (Riker's own Codex home, signed in once). One task
+can differ: `move runtime RIKER-0012 --to codex`, and `--to default` puts it
+back. `models` names the model per runtime, since `brain.agentModel` is a
+claude model; empty lets that runtime pick its own. A task stays on claude
+when the general role is granted a connector or a plugin, which only claude
+loads, and its turn says so. Home, project managers and coding agents always
+run on claude.
 
 `inbox.expireDays` is how long a message or Advisor idea stays in the Inbox.
 Riker counts from its arrival, whatever it led to. After that, Riker archives
@@ -943,13 +954,15 @@ What a web app does, and what Riker does instead:
 
 ```sh
 bun run typecheck
+bun run health      # fallow: dead code, copied code, complexity (docs/codebase-health.md)
 bun test            # core logic: triage gates, rail, lanes, agents, hooks, learning, ingest
 bun run demo        # drive in tmux: tmux new -d -s riker 'bun run demo'; tmux capture-pane -p -t riker
 bun run docs:screenshots [name...]  # retake docs/screenshots from the demo (needs tmux and Chrome)
 bun run bench:rail [--db path]      # time j/k, a write and read.rail on the real App (a large made-up home, or a copy of a riker.db)
 ```
 
-See [AGENTS.md](AGENTS.md) for the layout and conventions.
+See [AGENTS.md](AGENTS.md) and the topic docs it links in
+[docs/agents/](docs/agents/) for the layout and conventions.
 
 # Credit
 

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import { AgentPool } from "../src/agents";
-import type { BrainCall, BrainResult } from "../src/brain";
+import type { Thought, ThoughtResult } from "../src/brain";
 import { Engine as EngineService } from "../src/engine-layer";
 import { EndReason } from "../src/lifecycle";
 import type { Store } from "../src/store";
@@ -24,12 +24,12 @@ function chatTask(title: string): number {
 
 // A brain call that answers only when aborted, with what it saw.
 function heldBrain() {
-  const calls: BrainCall[] = [];
+  const calls: Thought[] = [];
   let called = () => {};
   const first = new Promise<void>((r) => (called = r));
   useBrain(
     (call) =>
-      new Promise<BrainResult>((_, reject) => {
+      new Promise<ThoughtResult>((_, reject) => {
         calls.push(call);
         call.signal?.addEventListener("abort", () =>
           reject(new Error("aborted")),

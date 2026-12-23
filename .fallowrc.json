@@ -1,0 +1,34 @@
+// fallow: dead code, duplication and complexity (docs/codebase-health.md).
+// `bun run health` reports everything; `bun run deadcode` is the gate that
+// `bun run check` runs, failing only on findings not in the baseline.
+{
+  "$schema": "./node_modules/fallow/schema.json",
+  "minimumVersion": "3.59.1",
+  // Benches and evals run by hand: their imports stay reachable, and a file
+  // nothing imports is not reported as unused.
+  "supportEntry": ["packages/*/script/**"],
+  // Each package exports "./*" so its siblings can import any file, which
+  // makes every src file an entry point. Nothing outside this repo imports
+  // them, so an export still needs an importer.
+  "includeEntryExports": true,
+  // An export only its own file uses is not dead code.
+  "ignoreExportsUsedInFile": true,
+  // Tools on PATH, not npm packages.
+  "ignoreBinaries": ["claude", "plannotator", "riker-tools", "tmux"],
+  // The files our own fallow and oxfmt scripts name are not code.
+  "ignoreCommandEntries": ["fallow", "oxfmt"],
+  "rules": {
+    // The TUI calls Desk and Engine methods through its Solid context,
+    // which fallow cannot follow without type data: every finding was a
+    // false positive.
+    "unused-class-members": "off",
+    // packages/core/test/boundaries.test.ts holds the package direction.
+    // Every cycle fallow finds runs through a script under packages/*/script.
+    "package-cycle": "off"
+  },
+  // A test's describe block is long by design.
+  "health": { "ignore": ["packages/*/test/**"] },
+  "baselines": {
+    "deadCode": "packages/cli/script/fallow-baseline.json"
+  }
+}

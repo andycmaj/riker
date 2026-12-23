@@ -125,7 +125,16 @@ export const GH_READS = [
 // Rules match a command's prefix, and each part of `a && b` must match on its
 // own; `cd` into another folder never does, nor `git -C <dir> log` a
 // `git log` rule. Said to every headless shell.
-export const SHELL_HOWTO = `Run one command per Bash call, written out in full and starting with the command itself: no \`cd <dir> &&\` in front, no shell variables ($B), no chaining with ; or &&. Put each URL or argument with spaces in double quotes (a bare & in a URL splits the command). A quoted argument may span lines, blank ones too, but one with a line starting with # (a Markdown heading) is denied: such text goes in a file. Anything else is denied without asking. Search and read files with the Grep, Glob and Read tools, not grep, find or cat on the shell. For gh, pass --repo owner/repo rather than changing into a checkout. Run git in the folder you start in, never with -C <dir>: write \`git log ...\`, not \`git -C /path log ...\`. A denied call means the command did not match, not that Bash is off: write it again that way (Riker's tools as ${TOOLS_NAME} <command>) and try once more before giving up. Never ask the owner to allow a command: they cannot, Riker sets what you may run.`;
+const shellHowto = (rikerTools: string) =>
+  `Run one command per Bash call, written out in full and starting with the command itself: no \`cd <dir> &&\` in front, no shell variables ($B), no chaining with ; or &&. Put each URL or argument with spaces in double quotes (a bare & in a URL splits the command). A quoted argument may span lines, blank ones too, but one with a line starting with # (a Markdown heading) is denied: such text goes in a file. Anything else is denied without asking. Search and read files with the Grep, Glob and Read tools, not grep, find or cat on the shell. For gh, pass --repo owner/repo rather than changing into a checkout. Run git in the folder you start in, never with -C <dir>: write \`git log ...\`, not \`git -C /path log ...\`. A denied call means the command did not match, not that Bash is off: write it again that way (${rikerTools}) and try once more before giving up. Never ask the owner to allow a command: they cannot, Riker sets what you may run.`;
+
+export const SHELL_HOWTO = shellHowto(
+  `Riker's tools as ${TOOLS_NAME} <command>`,
+);
+// For an agent Riker serves its tools to (core/agent-tools.ts).
+export const SERVED_HOWTO = shellHowto(
+  "Riker's tools are never on Bash: call them as tools",
+);
 
 export const DENIED_STEP = "denied: ";
 // Said beside a denied connector call: what the owner sets to let it run.
@@ -172,7 +181,7 @@ export function refusalLines(steps: string[]): string[] {
 
 // The next turn names the denied calls: a shell call is told how to write it
 // instead, a connector call what the owner would grant to let it run.
-export function deniedNote(turns: TurnRow[]): string {
+export function deniedNote(turns: TurnRow[], howto = SHELL_HOWTO): string {
   const steps = stepsOf(lastAgentTurn(turns));
   const denied = steps.filter((s) => s.startsWith(DENIED_STEP));
   if (!denied.length) {
@@ -186,7 +195,7 @@ export function deniedNote(turns: TurnRow[]): string {
       ? [
           "Your last turn was denied these calls, because they did not match an allowed command:",
           ...shell.map((s) => `- ${s.slice(DENIED_STEP.length)}`),
-          `Do not repeat them. ${SHELL_HOWTO}`,
+          `Do not repeat them. ${howto}`,
         ].join("\n")
       : "",
     connector.length

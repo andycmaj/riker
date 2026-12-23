@@ -15,7 +15,7 @@ import {
   unanswered,
   whereSection,
 } from "./assistant";
-import type { BrainCall } from "./brain";
+import type { Thought } from "./brain";
 import {
   capabilityGrant,
   connectorNote,
@@ -227,7 +227,7 @@ export function managerCall(
   picture: string,
   lines: readonly string[] = [],
 ): Pick<
-  BrainCall,
+  Thought,
   "prompt" | "system" | "model" | "tools" | "allow" | "pluginDirs" | "env"
 > {
   const grant = capabilityGrant("manager", config);

@@ -10,11 +10,8 @@ import { slackConfig, slackPlugin } from "@riker/slack";
 import { watch } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  claudeBrain,
-  type BrainCall,
-  type BrainResult,
-} from "@riker/core/brain";
+import type { Thought, ThoughtResult } from "@riker/core/brain";
+import { claudeRuntime } from "@riker/harness-claude";
 import { DEFAULT_CONFIG, fixedConfig } from "@riker/core/config";
 import { markNoticesSeen } from "@riker/core/notices";
 import { openDb } from "@riker/core/db";
@@ -90,11 +87,11 @@ function seed(store: Store, file: string): SimState {
 
 // The demo's canned brain, but triage names a task after what it is about
 // rather than "A demo ask".
-async function simBrain(call: BrainCall, store: Store): Promise<BrainResult> {
+async function simBrain(call: Thought, store: Store): Promise<ThoughtResult> {
   // A task action (the guided review) runs only on the owner's word, and
   // a canned answer reviews nothing: it is the one real model call.
   if (call.spend?.role === SpendRole.action) {
-    return claudeBrain(call, store);
+    return claudeRuntime(call, store);
   }
   const result = await demoBrain(call);
   const where = call.prompt.match(/^Where: (.+)$/m)?.[1];
@@ -232,7 +229,7 @@ export function simSetup(opts: SimOptions): {
   };
   const seams = liveSeams({
     mux: tmux,
-    brain: haiku ? claudeBrain : simBrain,
+    brain: haiku ? claudeRuntime : simBrain,
     sender,
   });
   const fake = fileURLToPath(new URL("../fake-claude.ts", import.meta.url));

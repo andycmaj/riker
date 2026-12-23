@@ -25,6 +25,7 @@ import { openDb } from "@riker/core/db";
 import { Engine } from "@riker/core/engine";
 import { timedMux, TmuxMux } from "@riker/core/mux";
 import { liveSeams } from "@riker/core/seams";
+import { rikerBrain } from "../src/plugins";
 import { readModel } from "@riker/core/read-model";
 import { makeStore, type Store } from "@riker/core/store";
 
@@ -160,7 +161,10 @@ function copyHome(from: string): Engine {
   copyFileSync(from, join(home, "riker.db"));
   return new Engine({
     store: makeStore(openDb()),
-    seams: liveSeams({ mux: timedMux(new TmuxMux("riker-bench")) }),
+    seams: liveSeams({
+      mux: timedMux(new TmuxMux("riker-bench")),
+      brain: rikerBrain(),
+    }),
     config: fixedConfig({ ...DEFAULT_CONFIG, autostart: false }),
     offline: true,
     noWorktrees: true,

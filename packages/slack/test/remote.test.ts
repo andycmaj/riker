@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { pluginOf } from "@riker/core/plugins";
-import { type BrainCall } from "@riker/core/brain";
+import { type Thought } from "@riker/core/brain";
 import { mergeConfig } from "@riker/core/config";
 import { Engine } from "@riker/core/engine";
 import { claudeEnv } from "@riker/core/self";
@@ -77,7 +77,7 @@ class FakeLink implements RemoteLink {
   stop() {}
 }
 
-let calls: BrainCall[];
+let calls: Thought[];
 let link: FakeLink;
 let engine: Engine;
 let remote: Remote;

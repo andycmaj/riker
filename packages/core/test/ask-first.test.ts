@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import type { BrainCall } from "../src/brain";
+import type { Thought } from "../src/brain";
 import { Engine } from "../src/engine";
 import { renderLine } from "../src/journal";
 import { answersOwner, managerSystem, wakeLines } from "../src/manager";
@@ -20,7 +20,7 @@ let store: Store;
 frozenClock();
 
 let engine: Engine;
-let calls: BrainCall[];
+let calls: Thought[];
 
 beforeEach(() => {
   store = freshHome({ repos: { "acme/api": "/src/api" } });

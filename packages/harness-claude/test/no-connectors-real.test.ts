@@ -7,18 +7,19 @@
 //   RIKER_REAL_CLAUDE=1 bun test test/no-connectors-real.test.ts
 
 import { describe, expect, test } from "bun:test";
-import { ASSISTANT_TOOLS, assistantAllow } from "../src/assistant";
-import { brainEnv, claudeArgs, type BrainCall } from "../src/brain";
-import { DEFAULT_CONFIG, type RikerConfig } from "../src/config";
-import { claudeEnv } from "../src/self";
-import { freshHome } from "./support/helpers";
+import { ASSISTANT_TOOLS, assistantAllow } from "@riker/core/assistant";
+import type { Thought } from "@riker/core/brain";
+import { brainEnv, claudeArgs } from "@riker/harness-claude/runtime";
+import { DEFAULT_CONFIG, type RikerConfig } from "@riker/core/config";
+import { claudeEnv } from "@riker/core/self";
+import { freshHome } from "@riker/core/test/support/helpers";
 
 interface Init {
   tools: string[];
   mcp_servers: { name: string; status: string }[];
 }
 
-async function init(call: BrainCall): Promise<Init> {
+async function init(call: Thought): Promise<Init> {
   const proc = Bun.spawn(["claude", ...claudeArgs(call)], {
     stdin: "pipe",
     stdout: "pipe",
@@ -46,7 +47,7 @@ async function init(call: BrainCall): Promise<Init> {
   throw new Error("claude gave no init line");
 }
 
-function assistantCall(config: RikerConfig): BrainCall {
+function assistantCall(config: RikerConfig): Thought {
   return {
     prompt: "Say ok.",
     model: "haiku",

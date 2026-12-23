@@ -1,4 +1,4 @@
-// The one-way packages (AGENTS.md, Packages): a package imports only the
+// The one-way packages (docs/agents/packages.md): a package imports only the
 // packages below it, by name. Core knows no plugin; plugins know core and
 // never each other, so triage and a connection can each change alone.
 
@@ -14,10 +14,14 @@ const ALLOWED: Record<string, readonly string[]> = {
   core: ["code-review-plannotator"],
   triage: ["core"],
   github: ["core"],
-  slack: ["core"],
-  fixtures: ["core", "triage", "github", "slack"],
+  slack: ["core", "harness-claude"],
+  "harness-claude": ["core"],
+  "harness-codex": ["core"],
+  fixtures: ["core", "harness-claude", "triage", "github", "slack"],
   tui: [
     "core",
+    "harness-claude",
+    "harness-codex",
     "fixtures",
     "triage",
     "github",
@@ -26,6 +30,8 @@ const ALLOWED: Record<string, readonly string[]> = {
   ],
   cli: [
     "core",
+    "harness-claude",
+    "harness-codex",
     "tui",
     "fixtures",
     "triage",

@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@riker/core": "workspace:*",
+    "@riker/harness-claude": "workspace:*",
     "effect": "4.2.1"
   }
 }

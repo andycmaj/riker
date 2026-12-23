@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { AgentPool } from "../src/agents";
-import { type BrainCall } from "../src/brain";
+import { type Thought } from "../src/brain";
 import { homeModel, simpleAsk } from "../src/home-model";
 import type { Store } from "../src/store";
 import { DENIED_STEP } from "../src/capabilities";
@@ -14,7 +14,7 @@ let store: Store;
 
 const NOW = frozenClock();
 
-let calls: BrainCall[];
+let calls: Thought[];
 
 beforeEach(() => {
   store = freshHome();

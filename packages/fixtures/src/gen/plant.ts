@@ -4,7 +4,8 @@
 // bug away; the generator keeps it in its own state.
 
 import type { Store } from "@riker/core/store";
-import { claudeBrain, think } from "@riker/core/brain";
+import { think } from "@riker/core/brain";
+import { claudeRuntime } from "@riker/harness-claude";
 import { SpendRole } from "@riker/core/types";
 import type { Change } from "./target";
 
@@ -43,7 +44,7 @@ export async function plant(
   // Outside Riker: the generator always asks the real model.
   const result = await think(
     store,
-    { brain: claudeBrain },
+    { brain: claudeRuntime },
     {
       model: PLANT_MODEL,
       schema: SCHEMA,

@@ -808,6 +808,14 @@ const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
   { table: "sessions", column: "commits_read_to", ddl: "INTEGER" },
   // Up to when the scan for files the agent made has looked (core/made.ts).
   { table: "sessions", column: "made_scanned_at", ddl: "TEXT" },
+  // The runtime a task's chat turns run on, when not its role's default
+  // (config.runtime); a chat session's runtime, that runtime's own id for
+  // it (a Codex thread), and a hash of the instructions it started with,
+  // since a Codex thread keeps those for good.
+  { table: "tasks", column: "runtime", ddl: "TEXT" },
+  { table: "sessions", column: "runtime", ddl: "TEXT" },
+  { table: "sessions", column: "runtime_id", ddl: "TEXT" },
+  { table: "sessions", column: "instructions_hash", ddl: "TEXT" },
 ];
 
 // Agent states renamed or merged (docs/rail-status-design.md): blocked is

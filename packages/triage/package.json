@@ -10,6 +10,7 @@
     "./*": "./src/*.ts"
   },
   "dependencies": {
-    "@riker/core": "workspace:*"
+    "@riker/core": "workspace:*",
+    "effect": "4.2.1"
   }
 }

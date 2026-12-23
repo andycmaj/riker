@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { assistantAllow } from "../src/assistant";
-import type { BrainCall } from "../src/brain";
+import type { Thought } from "../src/brain";
 import { Engine } from "../src/engine";
 import { standingLine } from "../src/journal";
 import { projectDetail, railProjects } from "../src/lookup";
@@ -26,7 +26,7 @@ let store: Store;
 const NOW = frozenClock();
 
 let engine: Engine;
-let calls: BrainCall[];
+let calls: Thought[];
 
 beforeEach(() => {
   store = freshHome({ repos: { "acme/api": "/src/api" } });

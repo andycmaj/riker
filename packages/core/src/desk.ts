@@ -2460,6 +2460,18 @@ export class Desk {
     });
   }
 
+  // A task's chat turns on a runtime the brain has (routeRuntimes), or back
+  // on its role's default (null). Its next turn starts a session there.
+  setRuntime(taskId: number, runtime: string | null): void {
+    this.onTask("runtime", taskId, () => {
+      const task = this.store.getTask(taskId);
+      if (!task || task.runtime === runtime) {
+        return;
+      }
+      this.store.updateTask(taskId, { runtime });
+    });
+  }
+
   setPriority(taskId: number, priority: Priority): void {
     this.onTask("priority", taskId, () => {
       const task = this.store.getTask(taskId);

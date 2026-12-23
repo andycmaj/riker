@@ -95,6 +95,19 @@ export function findTasks(store: Store, filter: TaskFilter = {}): TaskRow[] {
   });
 }
 
+// What `riker-tools tasks` and `projects` print.
+export function tasksText(store: Store, filter: TaskFilter = {}): string {
+  const found = findTasks(store, filter);
+  return found.map((t) => taskLine(store, t)).join("\n") || "no tasks match";
+}
+
+export function projectsText(store: Store, all = false): string {
+  const rows = store
+    .listProjects()
+    .filter((p) => all || p.status === ProjectStatus.active);
+  return rows.map((p) => projectLine(store, p)).join("\n") || "no projects";
+}
+
 export function linkLine(l: LinkRow): string {
   return l.title ? `${l.title} ${l.url}` : l.url;
 }

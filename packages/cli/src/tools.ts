@@ -83,6 +83,9 @@ import { repoReport, reportText } from "@riker/core/repos";
 import { reportLines, spendReport } from "@riker/core/spend";
 import { parseTaskRef, taskRef, type Store } from "@riker/core/store";
 import { toolsCommand } from "@riker/core/self";
+import { now } from "@riker/core/db";
+import { bindings } from "@riker/core/sync";
+import { syncLines, syncView } from "@riker/core/sync-setup";
 import { DigestOutcome, MoveStatus, NoteLabel } from "@riker/core/types";
 import { movePage, movesPage, type HelpArg, type HelpPage } from "./help";
 
@@ -904,6 +907,41 @@ const projectShow = tool({
   },
 });
 
+const syncShow = tool({
+  meta: {
+    name: "sync",
+    description:
+      "Where bound projects sync to: each item, its URL, the state a model picked and why, and what fails",
+  },
+  example: "riker-tools sync web",
+  args: {
+    name: {
+      type: "positional",
+      required: false,
+      description: "the project's name; leave it out for every bound one",
+    },
+  },
+  run({ args }) {
+    const named = args.name ? findProject(store, String(args.name)) : null;
+    if (args.name && !named) {
+      console.error(`no project ${args.name}`);
+      process.exit(1);
+    }
+    const ids = named ? [named.id] : bindings(store).map((b) => b.projectId);
+    const out: string[] = [];
+    for (const id of ids) {
+      const view = syncView(store, id, null, new Date(now()));
+      const name = store.getProject(id)?.name ?? String(id);
+      out.push(
+        view
+          ? [name, ...syncLines(view, true)].join("\n")
+          : `${name}: not synced`,
+      );
+    }
+    console.log(out.length ? out.join("\n\n") : "No project is synced.");
+  },
+});
+
 // A diff viewer (revdiff) an agent opens goes here, so it shows in the task's
 // own window instead of a window of its own.
 const pane = tool({
@@ -1160,6 +1198,7 @@ export const main = defineCommand({
     projects: projectsList,
     repos: reposList,
     project: projectShow,
+    sync: syncShow,
     statusline,
     pane,
     move,

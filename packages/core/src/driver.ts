@@ -20,6 +20,7 @@ import type { ReviewStart } from "./pr-head";
 import * as projects from "./projects";
 import type { Seams } from "./seams";
 import { onboardingTask } from "./proposals";
+import { setupProject } from "./sync-setup";
 import { checkMapped, pathNeed, repoChoices, type PathNeed } from "./repos";
 import {
   Kind,
@@ -116,6 +117,7 @@ export function inTmux(store: Store, task: TaskRow): boolean {
   }
   return (
     onboardingTask(store)?.id === task.id ||
+    setupProject(store, task) !== null ||
     store.latestSession(task.id)?.kind === SessionKind.tmux
   );
 }

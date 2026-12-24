@@ -82,6 +82,9 @@ const JOBS: { readonly [J in Job]: <T>(work: Work<T>) => Handled<T> } = {
   [Job.reconcile]: muxJob("reconcile"),
   [Job.tmuxTags]: muxJob("copying aug's tmux tags"),
   [Job.merges]: muxJob("merge check"),
+  // A target's own failures stay on their items (core/sync.ts); what
+  // reaches here is a state pick's model call.
+  [Job.sync]: brainJob("sync"),
 };
 
 export function jobEffect<T>(job: Job, work: Work<T>): Handled<T> {

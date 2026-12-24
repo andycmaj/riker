@@ -387,6 +387,52 @@ CREATE TABLE IF NOT EXISTS digests (
 CREATE INDEX IF NOT EXISTS digests_task ON digests(task_id);
 CREATE INDEX IF NOT EXISTS digests_session ON digests(session_id);
 
+-- A project mirrored to a tracker outside Riker (core/sync.ts): one row
+-- per bound project, made only by the owner's approval of a proposal.
+-- settings is the approved SyncSettings JSON; item_url an item the
+-- binding adopted instead of making one.
+CREATE TABLE IF NOT EXISTS sync_bindings (
+  project_id INTEGER PRIMARY KEY REFERENCES projects(id),
+  target TEXT NOT NULL,
+  settings TEXT NOT NULL,
+  item_url TEXT,
+  bound_at TEXT NOT NULL
+);
+
+-- A binding drafted for the owner's approval, shown on its System task.
+CREATE TABLE IF NOT EXISTS sync_proposals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES projects(id),
+  task_id INTEGER REFERENCES tasks(id),
+  settings TEXT NOT NULL,
+  item_url TEXT,
+  state TEXT NOT NULL DEFAULT 'open',
+  by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  decided_at TEXT
+);
+
+-- One item a target keeps: subject is p<project id> for the project's
+-- own item, t<task id> for a task's. hashes holds a hash per field as
+-- last written, so only a changed field goes out; pick the state a
+-- model chose from a list, kept until the task's state moves.
+CREATE TABLE IF NOT EXISTS sync_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  target TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  project_id INTEGER REFERENCES projects(id),
+  remote_id TEXT,
+  url TEXT,
+  hashes TEXT NOT NULL DEFAULT '{}',
+  pick TEXT,
+  synced_at TEXT,
+  error TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_at TEXT,
+  UNIQUE (target, subject)
+);
+CREATE INDEX IF NOT EXISTS sync_items_project ON sync_items(project_id);
+
 -- A task's story, one row per version, newest is current (core/story.ts).
 CREATE TABLE IF NOT EXISTS stories (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -581,6 +627,9 @@ export const Table = {
   subjects: "subjects",
   edges: "edges",
   people: "people",
+  syncBindings: "sync_bindings",
+  syncProposals: "sync_proposals",
+  syncItems: "sync_items",
 } as const;
 export type Table = (typeof Table)[keyof typeof Table];
 
@@ -782,6 +831,7 @@ const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
   { table: "hub", column: "superseded_by", ddl: "INTEGER REFERENCES hub(id)" },
   { table: "projects", column: "standing", ddl: "TEXT NOT NULL DEFAULT ''" },
   { table: "projects", column: "standing_at", ddl: "TEXT" },
+  { table: "projects", column: "done_at", ddl: "TEXT" },
   // Its plan starts its next ready step by itself (core/auto-start.ts).
   {
     table: "projects",

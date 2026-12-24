@@ -11,6 +11,7 @@ import { inTmux } from "./driver";
 import { SwitchValue } from "./digests";
 import { DocName, head } from "./docs";
 import { docNamed, propose } from "./proposals";
+import { setupProject } from "./sync-setup";
 import { logger } from "./log";
 import {
   describeRule,
@@ -1736,6 +1737,135 @@ export const MOVES: Record<string, MoveSpec> = {
       return desk.setAutoStart(project.id, to === "on");
     },
   },
+  sync_setup: {
+    help: "Start the interview that sets up (or edits) how a project syncs to a tracker outside Riker; the binding it drafts waits for the owner's approval. The owner's move",
+    example: "web",
+    task: false,
+    positional: "project",
+    args: {
+      project: { help: "the project's name", required: true },
+    },
+    run(desk, _task, args) {
+      return desk.setupSync(projectNamed(desk.store, args.project).id);
+    },
+  },
+  sync_describe: {
+    help: "List the sync targets, or one target's places, fields and states (what a binding may name)",
+    example: `--target github --where '{"repo":"acme/web"}'`,
+    task: false,
+    args: {
+      target: { help: "the target's name; leave it out to list them" },
+      where: { help: "JSON narrowing what is read (the repo, the board)" },
+    },
+    async run(desk, _task, args) {
+      let where: Record<string, unknown> = {};
+      if (args.where?.trim()) {
+        try {
+          where = JSON.parse(args.where) as Record<string, unknown>;
+        } catch {
+          throw new MoveError("--where must be a JSON object");
+        }
+      }
+      return desk.run(desk.describeSync(args.target?.trim() || null, where));
+    },
+  },
+  sync_propose: {
+    help: "Hand in a drafted sync binding for a project (JSON: target, taskStates, projectStates, targetSettings). It waits on a System task until the owner approves it",
+    example: "web --file sync.json",
+    task: false,
+    positional: "project",
+    args: {
+      project: { help: "the project's name", required: true },
+      file: {
+        help: "read the binding's JSON from a file (- for stdin)",
+        fileInto: "text",
+      },
+      text: { help: "the binding's JSON inline" },
+      item: { help: "an item the project already has in the target, to adopt" },
+    },
+    async run(desk, _task, args, by) {
+      const { store } = desk;
+      const project = projectNamed(store, args.project);
+      const own = agentTask(by);
+      if (own !== null) {
+        const mine = store.getTask(own);
+        if (!mine || setupProject(store, mine) !== project.id) {
+          throw new MoveError(
+            `only ${project.name}'s sync setup may propose its binding`,
+          );
+        }
+      }
+      if (!args.text?.trim()) {
+        throw new MoveError("sync_propose needs --file or --text");
+      }
+      return desk.run(
+        desk.proposeSync(
+          project.id,
+          args.text,
+          args.item ? checkUrl(args.item) : null,
+          by,
+        ),
+      );
+    },
+  },
+  sync_unbind: {
+    help: "Stop a project's sync: nothing more is written, nothing in the target is deleted. The owner's move",
+    example: "web",
+    task: false,
+    positional: "project",
+    args: {
+      project: { help: "the project's name", required: true },
+    },
+    run(desk, _task, args) {
+      return desk.unbindSync(projectNamed(desk.store, args.project).id);
+    },
+  },
+  sync_now: {
+    help: "Sync now: one project, or every bound project",
+    example: "web",
+    task: false,
+    positional: "project",
+    args: {
+      project: { help: "the project's name; leave it out for all" },
+    },
+    run(desk, _task, args) {
+      return desk.syncNow(
+        args.project?.trim()
+          ? projectNamed(desk.store, args.project).id
+          : undefined,
+      );
+    },
+  },
+  project_done: {
+    help: "Mark a project done: only on the owner's word, never because its plan's steps are done",
+    example: "web",
+    task: false,
+    positional: "project",
+    args: {
+      project: { help: "the project's name", required: true },
+    },
+    run(desk, _task, args) {
+      return desk.setProjectDone(
+        projectNamed(desk.store, args.project).id,
+        true,
+      );
+    },
+  },
+  project_reopen: {
+    help: "Open a project marked done again. The owner's move",
+    example: "web",
+    task: false,
+    positional: "project",
+    args: {
+      project: { help: "the project's name", required: true },
+    },
+    run(desk, _task, args) {
+      return desk.setProjectDone(
+        projectNamed(desk.store, args.project).id,
+        false,
+      );
+    },
+  },
   project_link: {
     help: "Attach a doc to a project (a Notion page, a spec); its tasks see it",
     example:
@@ -1931,6 +2061,13 @@ export const MANAGER_DENIED: ReadonlySet<string> = new Set([
   "manager",
   // A manager must not turn on its own autonomy.
   "auto",
+  // Sync sends outside Riker: set up, stopped and marked by the owner.
+  "sync_setup",
+  "sync_propose",
+  "sync_unbind",
+  "sync_now",
+  "project_done",
+  "project_reopen",
   // A task's request to the manager; the manager writes the plan itself.
   "request_plan_changes",
 ]);
@@ -1988,7 +2125,11 @@ function managerRefuses(
 }
 
 // What the onboarding interview's agent (on a System task) may ask for.
-const INTERVIEW_MOVES: ReadonlySet<string> = new Set(["propose_doc"]);
+const INTERVIEW_MOVES: ReadonlySet<string> = new Set([
+  "propose_doc",
+  "sync_describe",
+  "sync_propose",
+]);
 
 function agentTask(by: string): number | null {
   return by.startsWith("agent ") ? parseTaskRef(by.slice(6)) : null;

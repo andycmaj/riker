@@ -211,6 +211,9 @@ export interface ProjectRow {
   // 1: its plan starts its next ready step by itself (core/auto-start.ts).
   // Only the owner sets it, through store.setAutoStart.
   auto_start: number;
+  // When the owner said the project is done (store.setProjectDone); only
+  // the owner's ask sets it, never its plan's progress.
+  done_at: string | null;
   created_at: string;
   updated_at: string;
   archived_at: string | null;
@@ -219,6 +222,8 @@ export interface ProjectRow {
 export const ProjectEventKind = {
   autoOn: "auto_on",
   autoOff: "auto_off",
+  done: "done",
+  reopened: "reopened",
 } as const;
 export type ProjectEventKind =
   (typeof ProjectEventKind)[keyof typeof ProjectEventKind];
@@ -707,6 +712,8 @@ export const SpendRole = {
   scheduler: "scheduler",
   // The review activity generator's planted changes (fixtures gen).
   gen: "gen",
+  // A project's sync picking a task's state from a list (core/sync.ts).
+  sync: "sync",
   other: "other",
 } as const;
 export type SpendRole = (typeof SpendRole)[keyof typeof SpendRole];

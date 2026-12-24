@@ -54,6 +54,30 @@ docs. `core/x.ts` means `packages/core/src/x.ts`.
   turning on: one per check, never queued past `maxActiveAgents` or the
   spend cap, a failed start skipped until the owner starts it. A manager
   on a wake turn (asker `manager RIKER-N woken`) may never `start`.
+- **A project can be mirrored to a tracker outside Riker** (`core/sync.ts`),
+  one way, only once the owner binds it. A plugin brings the tracker as a
+  `SyncTarget` in `PluginContributions.syncTargets` (`core/sync-target.ts`, which
+  imports nothing). Binding is a proposal the owner approves: `sync_setup`
+  (`p,s`, or `p,c` to edit a binding; `desk.setupSync`) starts an interview in a System task's window
+  (`core/sync-setup.ts`, its brief picked in `codingLaunch`), whose agent
+  reads the target with `sync_describe` and hands in JSON with
+  `sync_propose`. Core and the target check it, it waits on that task, and
+  the owner's `y` (`acceptDocs`) binds it into `sync_bindings`; `x`
+  rejects it. The approval is a standing one for what the project syncs.
+  The binding's `taskStates` and `projectStates` map every Riker state to
+  a target state, to a list a haiku call picks from (kept on the item
+  until the state moves), or to `ignored`. A task's state is `phaseOf`,
+  never its agent state. A project's `done` is only the owner's
+  `project_done` (`p,d`, `project_reopen` `p,o`; `projects.done_at`). The engine's 15-second
+  `engine.sync` tick (`Job.sync`, off the fixture day) writes the project
+  first, then its tasks in scope (`tasksInScope`), sending only fields
+  whose hash in `sync_items` changed. A failed write backs off on its
+  item, a `SyncPaused` holds the whole target, and `writesPerTick` caps a
+  pass. The plan goes out rendered (`renderPlan`): each step's brief under
+  it, `task:N` and `steps/N.md` links turned into item URLs. The status
+  shows on the project's detail and header (`syncStatus` read) and in
+  `riker-tools sync`. Every sync move but `sync_describe` is refused to a
+  manager, and the ones that change it wait for a yes from Slack.
 - **A project's manager is `core/manager.ts`**: a `kind: manager` task
   (`store.managerOf`, one per project), made by the owner's first line on
   the project's row (`desk.sayToProject`) or promoted from a task in it

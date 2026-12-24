@@ -7,6 +7,7 @@
 // with a plan has a Plan tab beside its chat (plan-tab.tsx). A coding task
 // has no box: its agent is talked to in its terminal.
 
+import type { SyncView } from "@riker/core/sync-setup";
 import type { Store } from "@riker/core/store";
 import { ReviewView } from "./review-view";
 import {
@@ -1238,6 +1239,8 @@ function ProjectView(props: {
           props.item.working ? `${props.item.working} working` : "",
           switchWords("journal", journalSwitch(riker.desk.config(), p())),
           plan(),
+          p().done_at ? "marked done" : "",
+          syncWords(riker.syncStatus(p().id)),
         ]
           .filter(Boolean)
           .join(" · ")}
@@ -1261,6 +1264,16 @@ function ProjectView(props: {
       </Show>
     </box>
   );
+}
+
+// Where a bound project syncs, and what fails there; nothing if unbound.
+function syncWords(view: SyncView | null): string {
+  if (!view) {
+    return "";
+  }
+  return view.failing > 0
+    ? `sync ${view.target}: ${view.failing} failing`
+    : `sync ${view.target}${view.lastSync ? "" : ": not written yet"}`;
 }
 
 // A project's chat before it has a manager: what one is and how to start

@@ -79,6 +79,10 @@ export interface HelpCtx {
   updatesTab?: boolean;
   // A project's Plan tab shows, and the Canvas has the keys.
   planTab?: boolean;
+  // A project row: it syncs to a tracker outside Riker.
+  synced?: boolean;
+  // A project row the owner marked done.
+  projectDone?: boolean;
   // An Inbox row: it made or joined a task (an idea: it is about one).
   inboxTask?: boolean;
   // An Inbox idea already approved or dismissed.
@@ -632,6 +636,41 @@ const taskActions: BindingSpec<HelpCtx>[] = [
     help: "auto-start",
     desc: "auto-start on/off: the plan starts its next ready step by itself, stopping at holds",
     relevant: inProject,
+  },
+  {
+    key: "p,s",
+    cmd: Commands.SYNC_SETUP,
+    help: "set up sync",
+    desc: "set up sync: an interview drafts where the project and its tasks go outside Riker; nothing syncs until you approve it",
+    relevant: (c) => c.item === "project" && !c.synced,
+  },
+  {
+    key: "p,c",
+    cmd: Commands.SYNC_EDIT,
+    help: "edit sync",
+    desc: "edit the sync configuration: an interview drafts the change; it waits for your approval",
+    relevant: (c) => c.item === "project" && c.synced === true,
+  },
+  {
+    key: "p,S",
+    cmd: Commands.SYNC_NOW,
+    help: "sync now",
+    desc: "sync the project now, instead of at the next pass",
+    relevant: (c) => c.item === "project" && c.synced === true,
+  },
+  {
+    key: "p,d",
+    cmd: Commands.PROJECT_DONE,
+    help: "mark done",
+    desc: "mark the project done (only your mark sets it; a synced project shows done there)",
+    relevant: (c) => c.item === "project" && !c.projectDone,
+  },
+  {
+    key: "p,o",
+    cmd: Commands.PROJECT_REOPEN,
+    help: "reopen",
+    desc: "reopen a project you marked done",
+    relevant: (c) => c.item === "project" && c.projectDone === true,
   },
   {
     key: "x,a",

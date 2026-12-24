@@ -15,6 +15,7 @@
 // reverse, and plugins never import each other.
 
 import { Context, Effect, Exit, Layer, Scope, type Schedule } from "effect";
+import type { SyncTarget } from "./sync-target";
 import type { Store } from "./store";
 import type { AgentTool } from "./agent-tools";
 import type { TurnAnswer } from "./agents";
@@ -215,7 +216,7 @@ export interface ReviewSource {
 }
 
 // What a plugin brings, once its layer is built.
-export interface PluginParts {
+export interface PluginContributions {
   triage?: Triage;
   connectors?: Connector[];
   drafts?: DraftKind[];
@@ -227,10 +228,12 @@ export interface PluginParts {
   // Lines for the Assistant's system prompt (core/assistant.ts): what this
   // plugin lets it look up, and how a line heard from its place is answered.
   assistant?(config: RikerConfig): string[];
+  // Trackers a project can be mirrored to (core/sync.ts).
+  syncTargets?: SyncTarget[];
 }
 
 // The service every plugin's layer provides.
-export class Plugin extends Context.Service<Plugin, PluginParts>()(
+export class Plugin extends Context.Service<Plugin, PluginContributions>()(
   "riker/Plugin",
 ) {}
 
@@ -249,7 +252,7 @@ export interface RikerPlugin {
 // A plugin whose parts need nothing from core (a test's, a stand-in).
 export function pluginOf(
   name: string,
-  parts: PluginParts,
+  parts: PluginContributions,
   config?: ConfigSection<object>[],
 ): RikerPlugin {
   return { name, config, layer: Layer.succeed(Plugin, parts) };
@@ -277,7 +280,7 @@ export const pluginEnv: Effect.Effect<PluginEnv, never, PluginNeeds> =
 // Each plugin's parts, in order, its layer built in the caller's scope.
 export const buildPlugins = (
   plugins: readonly RikerPlugin[],
-): Effect.Effect<PluginParts[], never, PluginNeeds | Scope.Scope> =>
+): Effect.Effect<PluginContributions[], never, PluginNeeds | Scope.Scope> =>
   Effect.forEach(plugins, (p) =>
     Layer.build(p.layer).pipe(Effect.map((ctx) => Context.get(ctx, Plugin))),
   );
@@ -289,7 +292,7 @@ export const buildPlugins = (
 export function pluginsNow(
   plugins: readonly RikerPlugin[],
   env: Omit<PluginEnv, "log"> & { log?: PluginEnv["log"] },
-): { parts: PluginParts[]; close(): void } {
+): { parts: PluginContributions[]; close(): void } {
   const scope = Scope.makeUnsafe();
   const brain: Seams["brain"] = (call, store) => env.seams.brain(call, store);
   let build = buildPlugins(plugins).pipe(

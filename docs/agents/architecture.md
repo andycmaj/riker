@@ -162,7 +162,7 @@ tool, and the rules each one keeps. `core/x.ts` means `packages/core/src/x.ts`.
   write SQLite): one registry, `Engine.tools`, each entry a name, an input
   schema and a handler that takes the calling task. `riker_lookup` and
   `riker_move` are core's, `gh_get` is `@riker/github`'s
-  (`PluginParts.tools`). `serveTools` binds them to one task for
+  (`PluginContributions.tools`). `serveTools` binds them to one task for
   `Thought.served`, so the caller is never read from the call or an env
   var. A move goes through `makeMove`: a `moves` row claimed at once, then
   `runMove` as `agent RIKER-0000`. Every schema rides every request, so a

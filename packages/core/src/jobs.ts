@@ -20,6 +20,7 @@ export const Job = {
   reconcile: "reconcile",
   tmuxTags: "tmux tags",
   merges: "merges",
+  sync: "sync",
 } as const;
 export type Job = (typeof Job)[keyof typeof Job];
 

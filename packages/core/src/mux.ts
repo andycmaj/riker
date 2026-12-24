@@ -89,6 +89,10 @@ export interface SplitPane {
   zoom: boolean;
   // Gets the command's exit code, for a caller that waits on it.
   exitFile?: string;
+  // Beside the pane rather than under it.
+  side?: boolean;
+  // Kept on the pane as @riker_side, so taggedPane finds it again.
+  tag?: string;
 }
 
 export interface Worktree {
@@ -134,6 +138,10 @@ export interface Mux {
   // Answers the new pane's id.
   splitPane(s: SplitPane): Promise<string>;
   paneAlive(paneId: string): Promise<boolean>;
+  // The window's pane splitPane tagged so, or null (no such pane or window).
+  taggedPane(windowId: string, tag: string): Promise<string | null>;
+  // Gives the pane the window's keys.
+  selectPane(paneId: string): Promise<void>;
   // The panes of a window, or null when tmux has no such window.
   windowPanes(windowId: string): Promise<string[] | null>;
   // Whether vim or nvim has the keys in the window's active pane (the editor
@@ -929,6 +937,9 @@ export class TmuxMux implements Mux {
     if (s.zoom) {
       args.push("-Z");
     }
+    if (s.side) {
+      args.push("-h");
+    }
     args.push(paneCommand(s.argv, s.exitFile));
     const [id] = await this.cmd("split-window", args);
     if (!id) {
@@ -937,7 +948,36 @@ export class TmuxMux implements Mux {
         detail: "tmux split-window printed no pane id",
       });
     }
-    return id.trim();
+    const paneId = id.trim();
+    if (s.tag) {
+      await this.cmd("set-option", ["-p", "-t", paneId, option("side"), s.tag]);
+    }
+    return paneId;
+  }
+
+  async taggedPane(windowId: string, tag: string): Promise<string | null> {
+    let panes: readonly string[];
+    try {
+      panes = await this.cmd("list-panes", [
+        "-t",
+        windowId,
+        "-F",
+        `#{pane_id}${SEP}#{${option("side")}}`,
+      ]);
+    } catch {
+      return null;
+    }
+    for (const line of panes) {
+      const [id, tagged] = line.trim().split(SEP);
+      if (id && tagged === tag) {
+        return id;
+      }
+    }
+    return null;
+  }
+
+  async selectPane(paneId: string): Promise<void> {
+    await this.cmd("select-pane", ["-t", paneId]);
   }
 
   // display-message answers for a pane that is gone (it falls back to the

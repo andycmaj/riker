@@ -82,6 +82,7 @@ import * as repos from "./repos";
 import type { PathNeed } from "./repos";
 import { briefEditable } from "./read-model";
 import type { Seams } from "./seams";
+import { openSidePane, type SideOpen, type SideProgram } from "./side-pane";
 import { type Store, type NewTask, taskRef } from "./store";
 import { firstTime, type Notice } from "./notices";
 import { adoptStray, findStrays, type Stray } from "./strays";
@@ -1439,6 +1440,16 @@ export class Desk {
         nudgeText(this.store, taskId),
       );
     });
+  }
+
+  // A shell or nvim beside the task's agent (core/side-pane.ts).
+  openSide(
+    taskId: number,
+    program: SideProgram,
+  ): Effect.Effect<SideOpen, MuxError> {
+    return this.reach(Door.mux)(async () =>
+      openSidePane(this.store, this.options.seams, taskId, program),
+    );
   }
 
   // ── projects ──────────────────────────────────────────────────────────

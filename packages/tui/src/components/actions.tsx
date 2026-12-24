@@ -38,7 +38,8 @@ import {
   parseFiles,
   type MadeFile,
 } from "@riker/core/files";
-import { journalSwitch, storySwitchOf, SwitchValue } from "@riker/core/digests";
+import { journalSwitch, storySwitchOf } from "@riker/core/digests";
+import { SideProgram } from "@riker/core/side-pane";
 import { infoTitle, itemInfo } from "@riker/core/info";
 import { JOURNAL_LINK_TITLE, journalMarkdown } from "@riker/core/journal";
 import { storyMarkdown } from "@riker/core/story";
@@ -104,7 +105,7 @@ import {
 } from "./modals";
 import { chatHidden } from "./canvas";
 import { dayClock, useKeyFor } from "./ui";
-import { actionTermId, type TaskActions } from "./task-actions";
+import { actionTermId, sideTermId, type TaskActions } from "./task-actions";
 import { useAgentStart } from "./use-agent-start";
 import { useEditor } from "./use-editor";
 import { useBrowser } from "./use-browser";
@@ -504,6 +505,42 @@ export function useActions(dialogs: Dialogs) {
     }
   }
 
+  // Home and System tasks are conversations, with no checkout to open.
+  function sideFits(task: TaskRow): boolean {
+    return task.kind !== Kind.home && task.kind !== Kind.system;
+  }
+
+  // The side pane shows in the agent's window, so the Canvas attaches to it;
+  // with no window the program runs on the Canvas, and closes with it.
+  async function openSide(task: TaskRow, program: SideProgram) {
+    let r: Effect.Success<ReturnType<typeof desk.openSide>>;
+    try {
+      r = await riker.run(desk.openSide(task.id, program));
+    } catch (err) {
+      showToast(
+        `Could not open ${program}: ${errorMessage(err)}`,
+        4000,
+        "error",
+      );
+      return;
+    }
+    if (r.type === "failed") {
+      showToast(r.text, 4000, "error");
+      return;
+    }
+    showToast(r.text, 3000);
+    if (r.type === "pane") {
+      goToTask(task.id);
+      await attachViewer(task.id);
+      return;
+    }
+    canvasTerminal(task, sideTermId(task.id), program, {
+      argv: r.argv,
+      cwd: r.cwd,
+      keep: true,
+    });
+  }
+
   async function jumpTo(taskId: number) {
     try {
       jumped(
@@ -620,36 +657,6 @@ export function useActions(dialogs: Dialogs) {
         onClose={dialogs.close}
       />
     ));
-  }
-
-  // J flips what the row says now: an unset switch takes the opposite of
-  // what it follows. `move story|journal ... default` clears it.
-  function flipStory(task: TaskRow) {
-    const now = storySwitchOf(
-      desk.config(),
-      task,
-      task.project_id ? riker.project(task.project_id) : null,
-    );
-    showToast(
-      desk.setStory(task.id, now.on ? SwitchValue.off : SwitchValue.on),
-      3000,
-    );
-  }
-
-  function flipJournal(projectId: number) {
-    const project = riker.project(projectId);
-    if (!project) {
-      return;
-    }
-    const now = journalSwitch(desk.config(), project);
-    showToast(
-      desk.setProjectSwitch(
-        projectId,
-        "journal",
-        now.on ? SwitchValue.off : SwitchValue.on,
-      ),
-      3000,
-    );
   }
 
   function win(task: TaskRow) {
@@ -825,33 +832,59 @@ export function useActions(dialogs: Dialogs) {
 
   // A pane action with no agent window: interactive claude on the Canvas,
   // closed when it exits.
+  // A program over the task's Canvas, in a terminal of its own; it closes
+  // when the program exits. keep: one already running gets the keys rather
+  // than a new one.
+  function canvasTerminal(
+    task: TaskRow,
+    id: string,
+    title: string,
+    run: {
+      argv: string[];
+      cwd: string;
+      env?: Record<string, string>;
+      keep?: boolean;
+      onExit?: () => void;
+    },
+  ) {
+    goToTask(task.id);
+    if (!(run.keep && terminals.get(id)?.running)) {
+      terminals.close(id);
+      terminals.open({
+        id,
+        title: `${taskRef(task.id)} ${title}`,
+        kind: "review",
+        taskId: task.id,
+        argv: run.argv,
+        cwd: run.cwd,
+        env: run.env,
+        onExit: () => {
+          terminals.close(id);
+          if (riker.selectedKey() === `t${task.id}`) {
+            setActivePane("canvas");
+          }
+          run.onExit?.();
+        },
+      });
+    }
+    setTimeout(() => setActivePane("canvas"), 0);
+  }
+
   function openActionTerminal(
     task: TaskRow,
     title: string,
     run: NonNullable<ActionResult["terminal"]>,
   ) {
-    const id = actionTermId(task.id);
-    goToTask(task.id);
-    terminals.close(id);
-    terminals.open({
-      id,
-      title: `${taskRef(task.id)} ${title}`,
-      kind: "review",
-      taskId: task.id,
+    canvasTerminal(task, actionTermId(task.id), title, {
       argv: run.argv,
       cwd: run.cwd,
       env: run.env,
       onExit: () => {
-        terminals.close(id);
-        if (riker.selectedKey() === `t${task.id}`) {
-          setActivePane("canvas");
-        }
         if (run.feedback) {
           afterReview(task, run.feedback, run.posts);
         }
       },
     });
-    setTimeout(() => setActivePane("canvas"), 0);
     const comments = run.comments;
     if (comments) {
       riker.spawn("postComments", () =>
@@ -1886,23 +1919,19 @@ export function useActions(dialogs: Dialogs) {
         }
         pickLink(item);
       },
-      [Commands.STORY_SWITCH]: () => {
+      [Commands.SIDE_SHELL]: () => {
         const item = get();
-        if (
-          item?.type !== "task" ||
-          item.task.kind === Kind.home ||
-          item.task.kind === Kind.system
-        ) {
+        if (item?.type !== "task" || !sideFits(item.task)) {
           return false;
         }
-        flipStory(item.task);
+        riker.spawn("side", () => openSide(item.task, SideProgram.shell));
       },
-      [Commands.JOURNAL_SWITCH]: () => {
-        const id = projectOf();
-        if (id === null) {
+      [Commands.SIDE_NVIM]: () => {
+        const item = get();
+        if (item?.type !== "task" || !sideFits(item.task)) {
           return false;
         }
-        flipJournal(id);
+        riker.spawn("side", () => openSide(item.task, SideProgram.nvim));
       },
       [Commands.AUTO_START]: () => {
         const id = projectOf();

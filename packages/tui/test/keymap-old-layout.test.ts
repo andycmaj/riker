@@ -288,6 +288,22 @@ const RETIRED: Record<string, { now: string; why: string }> = {
     now: Commands.ESCAPE_RAIL,
     why: "k,j typed fast leaves the box",
   },
+  "canvas task.story": {
+    now: Commands.STORY_READ,
+    why: "the switch is a move (move story); o,s reads the story",
+  },
+  "canvas project.journal": {
+    now: Commands.JOURNAL_READ,
+    why: "the switch is a move (move journal); o,j reads the journal",
+  },
+  "rail task.story": {
+    now: Commands.STORY_READ,
+    why: "the switch is a move (move story); o,s reads the story",
+  },
+  "rail project.journal": {
+    now: Commands.JOURNAL_READ,
+    why: "the switch is a move (move journal); o,j reads the journal",
+  },
   "rail rail.expand": {
     now: Commands.FOLD,
     why: "space folds a project and opens a +N row",

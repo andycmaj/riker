@@ -95,7 +95,7 @@ docs. `core/x.ts` means `packages/core/src/x.ts`.
   `task_events`, and writes only between its markers) and the task's story
   (`core/story.ts`, versioned rows beside the brief, owner pins). Config
   holds the defaults; `projects.journal|story` and `tasks.story` override
-  them (`J`, `move story|journal`). Digests are redacted and never logged.
+  them (`move story|journal`). Digests are redacted and never logged.
 - **The brain docs are `core/docs.ts`** (files under `~/.riker/docs`, budgets,
   the trash, LEARNED.md's header and sections), kept at start by
   `core/doc-sync.ts` (the SOUL rename, notify-only shipped updates by one

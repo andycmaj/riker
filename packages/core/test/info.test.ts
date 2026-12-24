@@ -109,7 +109,7 @@ describe("task info", () => {
     expect(rows.some((r) => r.value.includes("story-next-0331"))).toBe(false);
     // Whether it keeps a story is a field.
     expect(rows.find((r) => r.label === "story")?.value).toMatch(
-      /^(on|off) \(.+\); J flips it, V reads it$/,
+      /^(on|off) \(.+\); move story flips it, o,s reads it$/,
     );
   });
 });

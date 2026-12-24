@@ -25,6 +25,8 @@ export class FakeMux implements Mux {
   sent: { windowId: string; text: string }[] = [];
   splits: (SplitPane & { id: string })[] = [];
   livePanes = new Set<string>();
+  // Panes given the keys (selectPane), in order.
+  selected: string[] = [];
   // Windows where a split, not claude's pane, has focus.
   vimFocus = new Set<string>();
   switched: string[] = [];
@@ -159,6 +161,19 @@ export class FakeMux implements Mux {
     this.splits.push({ ...s, id });
     this.livePanes.add(id);
     return id;
+  }
+
+  // A split of the window is its pane while it lives (the fake's splits name
+  // the window by its pane id, which is the window's own).
+  async taggedPane(windowId: string, tag: string): Promise<string | null> {
+    const split = this.splits.find(
+      (s) => s.paneId === windowId && s.tag === tag && this.livePanes.has(s.id),
+    );
+    return split?.id ?? null;
+  }
+
+  async selectPane(paneId: string): Promise<void> {
+    this.selected.push(paneId);
   }
 
   async paneAlive(paneId: string): Promise<boolean> {

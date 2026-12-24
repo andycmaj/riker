@@ -22,7 +22,7 @@
     // which fallow cannot follow without type data: every finding was a
     // false positive.
     "unused-class-members": "off",
-    // packages/core/test/boundaries.test.ts holds the package direction.
+    // The lint rule riker/package-boundaries holds the package direction.
     // Every cycle fallow finds runs through a script under packages/*/script.
     "package-cycle": "off"
   },

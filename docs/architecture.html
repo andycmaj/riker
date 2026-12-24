@@ -314,7 +314,7 @@ footer.stamp { font-family: var(--f-code); font-size: 0.75rem; color: var(--mute
   <section id="packages">
     <div class="sec-head">
       <h2>Packages and plugins</h2>
-      <p class="lede">A bun workspace under <code>packages/*</code>. A package imports another by name (<code>@riker/core/store</code>) from its <code>src/</code>; nothing is built, and one <code>tsconfig.json</code> and one <code>bun test</code> cover them all. Dependencies run one way, and <code>packages/core/test/boundaries.test.ts</code> fails on an import that goes the other way.</p>
+      <p class="lede">A bun workspace under <code>packages/*</code>. A package imports another by name (<code>@riker/core/store</code>) from its <code>src/</code>; nothing is built, and one <code>tsconfig.json</code> and one <code>bun test</code> cover them all. Dependencies run one way, and the lint rule <code>riker/package-boundaries</code> refuses an import that goes the other way.</p>
     </div>
     <div class="chain" aria-label="Dependency order">
       <span class="pk">cli</span><span class="ar">→</span><span class="pk">tui</span><span class="ar">→</span><span class="pk">fixtures</span><span class="ar">→</span><span class="pk plug">triage · github · slack</span><span class="ar">→</span><span class="pk core">core</span><span class="ar">→</span><span class="pk plug">code-review-plannotator</span>
@@ -446,7 +446,7 @@ $ bun run eval:review report evals/runs/&lt;name&gt;</pre>
 
     <div class="sec-head">
       <h3>Inverting core's dependency on code review · RIKER-0190</h3>
-      <p class="lede">The split made the review a package, but core still depends on it: the only <code>@riker/*</code> import core is allowed (<code>ALLOWED.core = ["code-review-plannotator"]</code> in <code>boundaries.test.ts</code>). The plan is to make code review a plugin core is agnostic about, through the same <code>RikerPlugin</code> seam the connections use (RIKER-0198 asked for a field there, not a new registry).</p>
+      <p class="lede">The split made the review a package, but core still depends on it: the only <code>@riker/*</code> import core is allowed (<code>ALLOWED.core = ["code-review-plannotator"]</code> in <code>packages/cli/script/lint-rules.ts</code>). The plan is to make code review a plugin core is agnostic about, through the same <code>RikerPlugin</code> seam the connections use (RIKER-0198 asked for a field there, not a new registry).</p>
     </div>
     <div class="flip">
       <div>
@@ -498,7 +498,7 @@ $ bun run eval:review report evals/runs/&lt;name&gt;</pre>
     <div class="tbl ftree"><table><tbody id="ftree"></tbody></table></div>
   </section>
 
-  <footer class="stamp">Checked against andycmaj/riker at 3da3268. Published to GitHub Pages by <code>bun run docs:site</code>.</footer>
+  <footer class="stamp">Checked against andycmaj/riker at d9b5809. Published to GitHub Pages by <code>bun run docs:site</code>.</footer>
 </div>
 
 <script>
@@ -543,7 +543,7 @@ const N = {
     rules:["A new line starts at strength 2 under Watching, where nothing reads it.","Seen again it gets stronger; at 3 it moves into its section and is in use.","A Watching line not seen again goes to the trash."] },
   review: { c:1, r:4, layer:"plugin", t:"Code review", s:"code-review-plannotator", files:["packages/code-review-plannotator/src/guide.ts","packages/code-review-plannotator/src/batches.ts","packages/code-review-plannotator/src/run.ts","packages/code-review-plannotator/src/review.ts"],
     d:"The guided review as a library, runnable without Riker: the patch against the merge base, batches of related files, the calls with an injected ask, fitting the guide to the patch, the Plannotator snapshot, import and live comments, and the job instructions (skill/SKILL.md, shipped as riker:guide).",
-    rules:["It knows nothing of Riker: warnings go to setGuideLog, which Riker points at riker.log.","Today core imports it (the one exception in boundaries.test.ts); RIKER-0190 inverts that.","review() and the CLI run it end to end with any ask (claudeAsk keeps cost and tokens per call)."] },
+    rules:["It knows nothing of Riker: warnings go to setGuideLog, which Riker points at riker.log.","Today core imports it (the one exception in ALLOWED, lint-rules.ts); RIKER-0190 inverts that.","review() and the CLI run it end to end with any ask (claudeAsk keeps cost and tokens per call)."] },
   tui: { c:2, r:0, layer:"ui", t:"TUI", s:"@riker/tui", files:["packages/tui/src/app.tsx","packages/tui/src/components/","packages/tui/src/context/riker.tsx","packages/tui/src/keymap.ts","packages/tui/src/palette.ts"],
     d:"OpenTUI + Solid on @andycmaj/opentui-app. Two modes: Chat (the rail beside the Canvas, which shows the selected row) and Board (Wins, Columns, Knowledge, Inbox, Cost, Docs, Timers), each with its own FocusProvider.",
     rules:["Views read through the read model (riker.task(id), riker.turns(id), ...), never the store; a read re-runs only when a table it names changes.","Components call actions.tsx, which asks the desk. Nothing in components/ imports core/projects.","TerminalsProvider sits above both modes, so PTYs survive the switch.","keymap.ts is the single binding table; the footer, ? help and : palette all list from it."] },
@@ -822,7 +822,7 @@ function renderExplore() {
       <div class="small-head">rules of the house</div>
       <ul class="rules">
         <li><code>packages/core/src/</code> has no opentui or solid imports.</li>
-        <li>Core imports no plugin; plugins never import each other (<code>boundaries.test.ts</code>).</li>
+        <li>Core imports no plugin; plugins never import each other (<code>riker/package-boundaries</code>).</li>
         <li>Triage returns effects; it starts nothing.</li>
         <li>Only your Send lets anything out.</li>
       </ul>`;

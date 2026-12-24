@@ -37,7 +37,14 @@
 // aside. Each file may keep the raw sites raw-baseline.json counts for it
 // (`bun run lint:baseline` writes it); one more fails, and every site in
 // that file is named, since which one is new cannot be told.
+//
+// riker/package-boundaries: a package imports only the packages ALLOWED
+// gives it, by name, never by a relative path into another package, and
+// its package.json names each one its src imports. Core knows no plugin;
+// plugins know core and never each other, so triage and a connection can
+// each change alone.
 import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import type { RuleTester } from "oxlint/plugins-dev";
 
 type Rule = Parameters<RuleTester["run"]>[1];
@@ -381,9 +388,131 @@ export const noDetachedFiber: Rule = {
   },
 };
 
+// What each package may import, besides itself.
+const ALLOWED: Record<string, readonly string[]> = {
+  "code-review-plannotator": [],
+  core: ["code-review-plannotator"],
+  triage: ["core"],
+  github: ["core"],
+  slack: ["core", "harness-claude"],
+  "harness-claude": ["core"],
+  "harness-codex": ["core"],
+  fixtures: ["core", "harness-claude", "triage", "github", "slack"],
+  tui: [
+    "core",
+    "harness-claude",
+    "harness-codex",
+    "fixtures",
+    "triage",
+    "github",
+    "slack",
+    "code-review-plannotator",
+  ],
+  cli: [
+    "core",
+    "harness-claude",
+    "harness-codex",
+    "tui",
+    "fixtures",
+    "triage",
+    "github",
+    "slack",
+    "code-review-plannotator",
+  ],
+};
+
+// The packages folder, the package and which of its trees a file is in.
+const IN_PACKAGE = /^(.*\/packages)\/([^/]+)\/(src|test|script)\//;
+
+// Read each time: an editor's lint server outlives an edit to the file.
+function dependencies(packageDir: string): string[] {
+  const json = JSON.parse(
+    readFileSync(`${packageDir}/package.json`, "utf8"),
+  ) as { dependencies?: Record<string, string> };
+  return Object.keys(json.dependencies ?? {});
+}
+
+export const packageBoundaries: Rule = {
+  meta: {
+    type: "problem",
+    docs: { description: "A package imports only the packages below it" },
+    schema: [],
+  },
+  create(context) {
+    const at = IN_PACKAGE.exec(context.filename);
+    if (!at) {
+      return {};
+    }
+    const [, packages, own, tree] = at as unknown as string[];
+    const may = ALLOWED[own!];
+    if (!may) {
+      return {
+        Program(node) {
+          context.report({
+            node,
+            message:
+              `@riker/${own} has no line in ALLOWED ` +
+              "(packages/cli/script/lint-rules.ts): say what it may import",
+          });
+        },
+      };
+    }
+    let deps: string[] | null = null;
+    const problem = (spec: string): string | null => {
+      if (spec.startsWith(".")) {
+        const target = resolve(dirname(context.filename), spec);
+        if (!target.startsWith(`${packages}/`)) {
+          return null;
+        }
+        const other = target.slice(packages!.length + 1).split("/")[0];
+        return other === own
+          ? null
+          : `"${spec}" reaches into packages/${other} by path: import ` +
+              `@riker/${other} by name`;
+      }
+      const other = /^@riker\/([^/]+)/.exec(spec)?.[1];
+      if (!other || other === own) {
+        return null;
+      }
+      if (!may.includes(other)) {
+        return (
+          `@riker/${own} may not import "${spec}": ALLOWED ` +
+          "(packages/cli/script/lint-rules.ts) gives it " +
+          (may.join(", ") || "no other package")
+        );
+      }
+      if (tree !== "src") {
+        return null;
+      }
+      deps ??= dependencies(`${packages}/${own}`);
+      return deps.includes(`@riker/${other}`)
+        ? null
+        : `"${spec}" is not in packages/${own}/package.json: add ` +
+            `@riker/${other} to its dependencies`;
+    };
+    const look = (source: Expression | null) => {
+      if (source?.type !== "Literal" || typeof source.value !== "string") {
+        return;
+      }
+      const message = problem(source.value);
+      if (message) {
+        context.report({ node: source, message });
+      }
+    };
+    return {
+      ImportDeclaration: (node) => look(node.source),
+      ImportExpression: (node) => look(node.source),
+      ExportNamedDeclaration: (node) => look(node.source),
+      ExportAllDeclaration: (node) => look(node.source),
+      TSImportType: (node) => look(node.source),
+    };
+  },
+};
+
 export default {
   meta: { name: "riker" },
   rules: {
+    "package-boundaries": packageBoundaries,
     "no-wall-clock": noWallClock,
     "no-unyielded-effect": noUnyieldedEffect,
     "no-detached-fiber": noDetachedFiber,

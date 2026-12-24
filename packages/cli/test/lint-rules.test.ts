@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   writeFileSync,
@@ -312,6 +313,11 @@ describe("riker/no-raw-timer, no-raw-clock, no-raw-world, no-raw-void", () => {
   test("the baseline is today's count, so a file that lost a site lowers it", () => {
     const committed = JSON.parse(readFileSync(BASELINE, "utf8")) as unknown;
     expect(rawCounts()).toEqual(committed as ReturnType<typeof rawCounts>);
+    // A folder left behind fails another run's leak check.
+    const left = readdirSync(tmpdir()).filter((f) =>
+      f.startsWith("riker-baseline-"),
+    );
+    expect(left).toEqual([]);
   });
 
   test("lint turns them on", () => {
@@ -320,4 +326,128 @@ describe("riker/no-raw-timer, no-raw-clock, no-raw-world, no-raw-void", () => {
       expect(rc).toContain(`"riker/${rule}": "error"`);
     }
   });
+});
+
+// The repo's own config on a scratch tree of packages: what `bun run lint`
+// says of one file. Type-aware rules are off, since they need a tsconfig.
+function lintRepo(file: string, code: string): string[] {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "riker-lint-")));
+  const rc = readFileSync(join(ROOT, ".oxlintrc.json"), "utf8")
+    .replace("./packages/cli/script/lint-rules.ts", PLUGIN)
+    .replace('"typeAware": true', '"typeAware": false');
+  writeFileSync(join(dir, ".oxlintrc.json"), rc);
+  const own = file.split("/")[1]!;
+  mkdirSync(dirname(join(dir, file)), { recursive: true });
+  writeFileSync(
+    join(dir, "packages", own, "package.json"),
+    JSON.stringify({ dependencies: { "@riker/core": "workspace:*" } }),
+  );
+  writeFileSync(join(dir, file), `${code}\n`);
+  const out = Bun.spawnSync([OXLINT, "--format", "unix", "packages"], {
+    cwd: dir,
+  });
+  const lines = out.stdout
+    .toString()
+    .split("\n")
+    .filter((l) => l.startsWith(`${file}:`) || l.startsWith(`${dir}/${file}:`));
+  expect(out.exitCode).toBe(lines.length > 0 ? 1 : 0);
+  return lines;
+}
+
+describe("riker/package-boundaries", () => {
+  const refused: [why: string, file: string, code: string, says: string][] = [
+    [
+      "a plugin importing another",
+      "packages/github/src/a.ts",
+      'export { x } from "@riker/slack/x";',
+      '@riker/github may not import "@riker/slack/x"',
+    ],
+    [
+      "core importing a plugin, in a test too",
+      "packages/core/test/a.ts",
+      'import "@riker/triage";',
+      '@riker/core may not import "@riker/triage"',
+    ],
+    [
+      "a dynamic import",
+      "packages/core/script/a.ts",
+      'await import("@riker/tui/index");',
+      '@riker/core may not import "@riker/tui/index"',
+    ],
+    [
+      "an import type",
+      "packages/core/src/a.ts",
+      'export type X = import("@riker/tui/x").X;',
+      '@riker/core may not import "@riker/tui/x"',
+    ],
+    [
+      "export * from a package above",
+      "packages/core/src/a.ts",
+      'export * from "@riker/cli/x";',
+      '@riker/core may not import "@riker/cli/x"',
+    ],
+    [
+      "a path into a sibling package, though ALLOWED has it",
+      "packages/tui/src/deep/a.tsx",
+      'import "../../../core/src/x";',
+      '"../../../core/src/x" reaches into packages/core by path',
+    ],
+    [
+      "a path through packages/",
+      "packages/tui/src/a.ts",
+      'import "../../../packages/core/src/x";',
+      '"../../../packages/core/src/x" reaches into packages/core by path',
+    ],
+    [
+      "a package its package.json leaves out",
+      "packages/tui/src/a.ts",
+      'import "@riker/github";',
+      '"@riker/github" is not in packages/tui/package.json',
+    ],
+    [
+      "a package with no line in ALLOWED",
+      "packages/fresh/src/a.ts",
+      "export const x = 1;",
+      "@riker/fresh has no line in ALLOWED",
+    ],
+    [
+      "a plugin importing core's logger",
+      "packages/slack/src/a.ts",
+      'import { logger } from "@riker/core/log";\nlogger("x");',
+      "'logger' import from '@riker/core/log' is restricted",
+    ],
+  ];
+  for (const [why, file, code, says] of refused) {
+    test(`lint refuses ${why}, naming the file and the import`, () => {
+      const lines = lintRepo(file, code);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain(says);
+    });
+  }
+
+  const fine: [why: string, file: string, code: string][] = [
+    ["a package below", "packages/tui/src/a.ts", 'import "@riker/core/x";'],
+    ["itself by name", "packages/core/test/a.ts", 'import "@riker/core/x";'],
+    ["its own files", "packages/core/test/deep/a.ts", 'import "../../src/x";'],
+    [
+      "the root package.json",
+      "packages/core/src/a.ts",
+      'import "../../../package.json";',
+    ],
+    [
+      "a test's import that package.json leaves out",
+      "packages/tui/test/a.ts",
+      'import "@riker/github";',
+    ],
+    [
+      "a plugin's import of the rest of core/log",
+      "packages/slack/src/a.ts",
+      'import { errorMessage, type Logger } from "@riker/core/log";\nexport const f = (l: Logger) => errorMessage(l);',
+    ],
+  ];
+  for (const [why, file, code] of fine) {
+    test(`lint allows ${why}`, () => {
+      expect(lintRepo(file, code)).toEqual([]);
+    });
+  }
 });

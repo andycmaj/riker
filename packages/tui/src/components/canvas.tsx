@@ -86,6 +86,7 @@ import { toggleEarlier } from "./updates-timeline";
 import {
   movePlanCursor,
   pagePlan,
+  PlanProgress,
   PlanTab,
   ProjectTab,
   projectTab,
@@ -1174,9 +1175,10 @@ function ChatInput(props: {
 }
 
 // A project's Canvas is its manager's conversation (or, with a plan, its
-// Plan tab), under this header: the project's name, counts and standing,
-// never its task list (the rail folds that open). Its keys are the
-// footer's, which lists only what acts on a project.
+// Plan tab), under this header: the project's name, counts, the bar of
+// its plan's steps done and its standing, never its task list (the rail
+// folds that open). Its keys are the footer's, which lists only what acts
+// on a project.
 function ProjectView(props: {
   item: Extract<RailItem, { type: "project" }>;
   width: number;
@@ -1186,11 +1188,22 @@ function ProjectView(props: {
   const theme = useTheme();
   const riker = useRiker();
   const p = () => riker.project(props.item.project.id) ?? props.item.project;
-  const plan = createMemo(() => {
-    // Read so a task's change recounts the plan's steps.
-    riker.tasksForProject(p().id);
-    return riker.desk.planCounts(p().id) ?? "no plan";
-  });
+  const reading = () => riker.plan(p().id);
+  const steps = () => (reading()?.work.length ? reading() : null);
+  // The bar says how many steps are done; this, what it cannot.
+  const plan = () => {
+    const r = reading();
+    if (!r) {
+      return "no plan";
+    }
+    const n = r.unplanned.length;
+    return [
+      r.work.length ? "" : "plan has no steps",
+      n ? `${n} unplanned task${n === 1 ? "" : "s"}` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  };
   const standing = () => {
     const text = p().standing;
     if (!text) {
@@ -1229,13 +1242,22 @@ function ProjectView(props: {
           .filter(Boolean)
           .join(" · ")}
       </text>
-      <Show when={standing()}>
-        {(st: Accessor<{ text: string; at: string }>) => (
-          <box flexDirection="column" marginTop={1}>
-            <text fg={theme.textMuted}>{`standing${st().at}`}</text>
-            <text wrapMode="word">{st().text}</text>
-          </box>
-        )}
+      <Show when={steps() || standing()}>
+        <box flexDirection="column" marginTop={1}>
+          <Show when={steps()}>
+            {(r: Accessor<PlanReading>) => (
+              <PlanProgress reading={r()} width={props.width - 4} />
+            )}
+          </Show>
+          <Show when={standing()}>
+            {(st: Accessor<{ text: string; at: string }>) => (
+              <>
+                <text fg={theme.textMuted}>{`standing${st().at}`}</text>
+                <text wrapMode="word">{st().text}</text>
+              </>
+            )}
+          </Show>
+        </box>
       </Show>
     </box>
   );

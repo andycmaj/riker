@@ -51,7 +51,6 @@ import {
 import {
   currentPlan,
   hasPlan,
-  planCounts,
   planFile,
   revertPlan,
   planSeed,
@@ -2083,12 +2082,6 @@ export class Desk {
         Date.now(),
       );
     }
-  }
-
-  // How far the plan is, in a few words; null for a bucket.
-  planCounts(projectId: number): string | null {
-    const project = this.store.getProject(projectId);
-    return project ? planCounts(this.store, project) : null;
   }
 
   // A project's doc off the project: only Riker's row goes.

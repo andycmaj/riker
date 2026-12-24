@@ -1,6 +1,7 @@
-// The Plan tab opens on a bar filled with the steps done and the count
-// beside it, the same count the project row gives. A narrow pane keeps the
-// count and shrinks or drops the bar; a plan with no steps has no bar.
+// A project's Canvas header has a bar filled with the steps done and the
+// count beside it, the same count the project row gives, over its chat and
+// its Plan alike. A narrow pane keeps the count and shrinks or drops the
+// bar; a plan with no steps, or no plan, has no bar.
 
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -8,7 +9,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
-import { planProgress } from "../src/components/plan-tab";
+import {
+  planProgress,
+  ProjectTab,
+  setProjectTab,
+} from "../src/components/plan-tab";
 import { installFixture } from "@riker/fixtures/demo";
 import {
   planCounts,
@@ -62,7 +67,13 @@ describe("planProgress", () => {
   });
 });
 
-async function openPlan(steps: string, width: number) {
+// The project's Canvas on its Plan tab, or on its chat; `steps` null is a
+// project with no plan.
+async function openProject(
+  steps: string | null,
+  width: number,
+  { tab = "plan", standing = "" }: { tab?: string; standing?: string } = {},
+) {
   home = mkdtempSync(join(tmpdir(), "riker-plan-progress-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
@@ -72,9 +83,14 @@ async function openPlan(steps: string, width: number) {
     tmuxSession: "barplan",
     repos: [],
   });
-  const file = planFile(store, p);
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, `# barplan\n\nWhat it is for.\n\n${steps}`);
+  if (steps !== null) {
+    const file = planFile(store, p);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, `# barplan\n\nWhat it is for.\n\n${steps}`);
+  }
+  if (standing) {
+    store.updateProject(p.id, { standing });
+  }
 
   const setup = await testRender(() => <App engine={engine} />, {
     width,
@@ -94,9 +110,14 @@ async function openPlan(steps: string, width: number) {
   }
   setup.mockInput.pressEnter();
   await settle();
-  pressKeys(setup.mockInput, "p,p");
+  // The open tab outlives a render, and each fresh home reuses the id.
+  setProjectTab(p.id, ProjectTab.chat);
+  if (tab === "plan") {
+    pressKeys(setup.mockInput, "p,p");
+  }
+  const shown = tab === "plan" ? "What it is for." : "No manager yet.";
   const end = performance.now() + 3000;
-  while (!frame().includes("What it is for.") && performance.now() < end) {
+  while (!frame().includes(shown) && performance.now() < end) {
     await settle(20);
   }
   return { frame: frame(), counts: planCounts(store, p) };
@@ -110,8 +131,8 @@ const cells = (frame: string) =>
 
 const STEPS = `${STEPS_OPEN}\n- [x] First\n- [x] Second\n- [ ] Third\n- [ ] Fourth\n${STEPS_CLOSE}\n`;
 
-test("the Plan tab shows a bar and the project row's count", async () => {
-  const { frame, counts } = await openPlan(STEPS, 150);
+test("the header over the Plan shows one bar and the project row's count", async () => {
+  const { frame, counts } = await openProject(STEPS, 150);
   expect(counts).toBe("plan 2/4 steps done");
   const bar = barLine(frame);
   expect(bar).toBeDefined();
@@ -119,26 +140,51 @@ test("the Plan tab shows a bar and the project row's count", async () => {
   const filled = bar!.match(/█+(?=░)/)![0].length;
   const empty = bar!.match(/░+(?= )/)![0].length;
   expect(filled).toBe(empty);
+  expect(frame.match(/steps done/g)).toHaveLength(1);
 });
 
 test("a narrow pane keeps the count and shrinks, then drops, the bar", async () => {
-  const wide = (await openPlan(STEPS, 150)).frame;
+  const wide = (await openProject(STEPS, 150)).frame;
   close();
-  const narrower = (await openPlan(STEPS, 100)).frame;
+  const narrower = (await openProject(STEPS, 100)).frame;
   close();
-  const narrowest = (await openPlan(STEPS, 70)).frame;
+  const narrowest = (await openProject(STEPS, 70)).frame;
   expect(barLine(narrower)).toContain(" 2/4 steps done");
   expect(cells(narrower)).toBeGreaterThan(0);
   expect(cells(narrower)).toBeLessThan(cells(wide));
   expect(barLine(narrowest)).toBeUndefined();
-  expect(narrowest).toMatch(/(?<!plan )2\/4 steps done/);
+  expect(narrowest).toMatch(/2\/4 steps done/);
 });
 
 test("a plan with no steps shows no bar", async () => {
-  const { frame } = await openPlan(`${STEPS_OPEN}\n${STEPS_CLOSE}\n`, 150);
+  const { frame } = await openProject(`${STEPS_OPEN}\n${STEPS_CLOSE}\n`, 150);
   expect(frame).toContain("What it is for.");
   expect(barLine(frame)).toBeUndefined();
   expect(frame).not.toContain("░");
-  // The header's own "plan 0/0 steps done" is not the bar's count.
-  expect(frame).not.toMatch(/(?<!plan )0\/0 steps done/);
+  expect(frame).toContain("plan has no steps");
+  expect(frame).not.toContain("0/0 steps done");
+});
+
+test("the header over the chat shows the bar, right above the standing", async () => {
+  const { frame } = await openProject(STEPS, 150, {
+    tab: "chat",
+    standing: "Half way there.",
+  });
+  expect(frame).not.toContain("What it is for.");
+  const rows = frame.split("\n");
+  const at = rows.indexOf(barLine(frame)!);
+  expect(rows[at]).toMatch(/█+░+ 2\/4 steps done/);
+  expect(rows[at + 1]).toContain("standing");
+  expect(rows[at + 2]).toContain("Half way there.");
+});
+
+test("a project with no plan shows its standing and no bar", async () => {
+  const { frame } = await openProject(null, 150, {
+    tab: "chat",
+    standing: "Just a bucket.",
+  });
+  expect(frame).toContain("no plan");
+  expect(frame).toContain("Just a bucket.");
+  expect(frame).not.toContain("steps done");
+  expect(frame).not.toContain("░");
 });

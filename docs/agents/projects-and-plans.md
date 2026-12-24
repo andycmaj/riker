@@ -42,7 +42,8 @@ docs. `core/x.ts` means `packages/core/src/x.ts`.
   sees it on the project's Canvas, a Plan tab beside the manager's chat
   (`components/plan-tab.tsx`, `p,p`; a bucket has no tabs): each step a
   row with the rail's chip for its work (`planLines`), Enter selects its
-  task, `p,E` edits it. A step marked `<!-- riker:hold -->` waits for the
+  task, `p,E` edits it. The Canvas's project header, over both tabs, draws
+  the bar of steps done (`PlanProgress`, from `riker.plan`). A step marked `<!-- riker:hold -->` waits for the
   owner; a manager's write that drops a hold is refused.
 - **A plan can start its next step by itself** (`core/auto-start.ts`):
   the owner's `projects.auto_start` (`auto` move, `p,a`, the project

@@ -7,10 +7,10 @@
 // step under the cursor, p,z every step; a done step starts folded. A
 // step marked riker:hold says `hold`: it waits for the owner's start. With
 // auto-start on, a line over the plan says what goes next or where it
-// waits, and a step whose turn it is but cannot go says why. A bar over it
-// all fills with the steps done, counted as the project row counts them
-// (the reading's `done`); it gives up width before the count does. A
-// bucket has no plan, so no tabs.
+// waits, and a step whose turn it is but cannot go says why. A bucket has
+// no plan, so no tabs. The Canvas's project header, over both tabs, draws
+// PlanProgress: a bar filled with the steps done, which gives up width
+// before its count does.
 //
 // The view follows the cursor: its row is on screen after every key that
 // moves it and every change of layout, until the owner scrolls away with
@@ -342,26 +342,20 @@ export function planProgress(
   };
 }
 
-function PlanProgress(props: { reading: PlanReading; width: number }) {
+export function PlanProgress(props: { reading: PlanReading; width: number }) {
   const theme = useTheme();
   const bar = () =>
-    planProgress(
-      props.reading.done,
-      props.reading.work.length,
-      props.width - 4,
-    );
+    planProgress(props.reading.done, props.reading.work.length, props.width);
   return (
     <Show when={bar()}>
       {(b: () => NonNullable<ReturnType<typeof planProgress>>) => (
-        <box paddingLeft={2} paddingRight={2} paddingTop={1} flexShrink={0}>
-          <text>
-            <span style={{ fg: theme.success }}>{b().filled}</span>
-            <span style={{ fg: theme.textMuted }}>{b().empty}</span>
-            <span style={{ fg: theme.text }}>
-              {b().filled || b().empty ? ` ${b().count}` : b().count}
-            </span>
-          </text>
-        </box>
+        <text>
+          <span style={{ fg: theme.success }}>{b().filled}</span>
+          <span style={{ fg: theme.textMuted }}>{b().empty}</span>
+          <span style={{ fg: theme.text }}>
+            {b().filled || b().empty ? ` ${b().count}` : b().count}
+          </span>
+        </text>
       )}
     </Show>
   );
@@ -467,7 +461,6 @@ export function PlanTab(props: {
 
   return (
     <box flexDirection="column" flexGrow={1} flexBasis={0}>
-      <PlanProgress reading={props.reading} width={props.width} />
       <scrollbox
         ref={(r: ScrollBoxRenderable) => {
           scroll = r;

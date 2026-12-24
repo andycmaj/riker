@@ -175,6 +175,12 @@ export function useInboxTab(opts: {
       }
       riker.spawn("retriage", () => opts.actions.retriage(r.message));
     }),
+    [Commands.SEND_FEEDBACK]: onMessage((r) => {
+      if (!riker.sendable(r.message.id)) {
+        return false;
+      }
+      opts.actions.sendFeedback({ message: r.message.id });
+    }),
     [Commands.INBOX_BODY]: onMessage((r) => {
       cursor.open(r.key);
       setRevealed((k) => (k === r.key ? null : r.key));
@@ -198,6 +204,7 @@ export function useInboxTab(opts: {
       inboxRead: r.type === "message" && r.read,
       inboxMade: r.type === "message" && r.result === InboxResult.task,
       inboxWork: task() !== null,
+      inboxFeedback: r.type === "message" && riker.sendable(r.message.id),
       live: Boolean(task() && riker.isLive(task()!)),
     };
   };

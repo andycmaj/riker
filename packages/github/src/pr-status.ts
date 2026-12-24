@@ -21,6 +21,7 @@ import {
   PrReview,
   PrState,
   TaskStatus,
+  type PrCommentRow,
   type PrStatusRow,
   type TaskRow,
 } from "@riker/core/types";
@@ -72,6 +73,8 @@ export interface GhPrView {
   // Its last reviews, and its inline threads with the review each opened.
   reviews?: { nodes?: (GqlReview | null)[] } | null;
   reviewThreads?: { nodes?: (GqlThread | null)[] } | null;
+  // The last comments in its conversation.
+  comments?: { nodes?: (GqlComment | null)[] } | null;
 }
 
 export interface GqlReview {
@@ -80,20 +83,34 @@ export interface GqlReview {
   body?: string;
   submittedAt?: string | null;
   author?: { __typename?: string; login?: string } | null;
+  authorAssociation?: string;
   commit?: { oid?: string } | null;
   comments?: { totalCount?: number };
 }
 
+export interface GqlComment {
+  databaseId?: number;
+  body?: string;
+  url?: string;
+  createdAt?: string;
+  author?: { __typename?: string; login?: string } | null;
+  // OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, NONE, ...
+  authorAssociation?: string;
+}
+
 export interface GqlThread {
   isResolved?: boolean;
+  // The first is the one that opened it, the rest its replies.
   comments?: {
-    nodes?: ({
-      path?: string | null;
-      line?: number | null;
-      originalLine?: number | null;
-      body?: string;
-      pullRequestReview?: { databaseId?: number } | null;
-    } | null)[];
+    nodes?: (
+      | (GqlComment & {
+          path?: string | null;
+          line?: number | null;
+          originalLine?: number | null;
+          pullRequestReview?: { databaseId?: number } | null;
+        })
+      | null
+    )[];
   };
 }
 
@@ -254,11 +271,17 @@ const PR_FRAGMENT = `fragment pr on PullRequest {
   } } }
   reviews(last: 10, states: [APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED]) { nodes {
     databaseId state body submittedAt
-    author { __typename login } commit { oid } comments { totalCount }
+    author { __typename login } authorAssociation commit { oid } comments { totalCount }
   } }
   reviewThreads(last: 30) { nodes {
     isResolved
-    comments(first: 1) { nodes { path line originalLine body pullRequestReview { databaseId } } }
+    comments(first: 30) { nodes {
+      databaseId path line originalLine body url createdAt
+      author { __typename login } authorAssociation pullRequestReview { databaseId }
+    } }
+  } }
+  comments(last: 20) { nodes {
+    databaseId body url createdAt author { __typename login } authorAssociation
   } }
   isInMergeQueue mergeQueueEntry { position state }
   timelineItems(last: 1, itemTypes: [ADDED_TO_MERGE_QUEUE_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT]) { nodes {
@@ -381,6 +404,12 @@ export function prPeople(view: GhPrView): PrPeople {
   };
 }
 
+// Whether GitHub says the author has a role in the repo: anyone can write
+// on a public one.
+function hasRole(association: string | undefined): boolean {
+  return ["OWNER", "MEMBER", "COLLABORATOR"].includes(association ?? "");
+}
+
 // The reviews and inline threads a PR read holds (core/reviews.ts reads
 // them).
 export function readReviews(view: GhPrView): {
@@ -396,6 +425,7 @@ export function readReviews(view: GhPrView): {
       submittedAt: r.submittedAt ?? null,
       author: r.author?.login ?? null,
       bot: r.author?.__typename === "Bot",
+      trusted: hasRole(r.authorAssociation),
       commit: r.commit?.oid ?? null,
       comments: r.comments?.totalCount ?? 0,
     }));
@@ -405,6 +435,7 @@ export function readReviews(view: GhPrView): {
       return t && first
         ? [
             {
+              id: first.databaseId ?? null,
               reviewId: first.pullRequestReview?.databaseId ?? null,
               resolved: Boolean(t.isResolved),
               path: first.path ?? null,
@@ -436,6 +467,79 @@ export function reviewWatch(
     ),
     ignoreBots: new Set(ignoreBots.map((b) => b.toLowerCase())),
   };
+}
+
+// The comments a PR read holds that open no review: its conversation's, and
+// replies in its threads. Left out: the owner's and the PR author's own
+// (answers, which an agent may have posted, so sending them back would never
+// end), an ignored bot's, and any written at or before `since`.
+export function readComments(
+  view: GhPrView,
+  prKey: string,
+  watch: ReviewWatch,
+  since: string,
+): PrCommentRow[] {
+  const row = (
+    kind: PrCommentRow["kind"],
+    c: GqlComment | null,
+    at: { path?: string | null; line?: number | null } = {},
+  ): PrCommentRow[] => {
+    const login = c?.author?.login;
+    if (!c?.databaseId || !login || !c.createdAt || c.createdAt <= since) {
+      return [];
+    }
+    const bot = c.author?.__typename === "Bot";
+    const name = login.toLowerCase();
+    if (
+      watch.me.has(name) ||
+      name === view.author?.login?.toLowerCase() ||
+      (bot && watch.ignoreBots.has(name.replace(/\[bot\]$/, "")))
+    ) {
+      return [];
+    }
+    return [
+      {
+        key: `${prKey}/${kind}/${c.databaseId}`,
+        pr_key: prKey,
+        kind,
+        author: login,
+        bot: bot ? 1 : 0,
+        trusted: hasRole(c.authorAssociation) ? 1 : 0,
+        body: c.body ?? "",
+        path: at.path ?? null,
+        line: at.line ?? null,
+        url: c.url ?? null,
+        at: c.createdAt,
+      },
+    ];
+  };
+  return [
+    ...(view.comments?.nodes ?? []).flatMap((c) => row("comment", c)),
+    ...(view.reviewThreads?.nodes ?? []).flatMap((t) => {
+      const [first, ...replies] = t?.comments?.nodes ?? [];
+      const at = {
+        path: first?.path,
+        line: first?.line ?? first?.originalLine,
+      };
+      return replies.flatMap((c) => row("reply", c, at));
+    }),
+  ];
+}
+
+// As with reviews, a PR's first read only marks where its comments start.
+function writeComments(
+  store: Store,
+  key: string,
+  view: GhPrView,
+  watch: ReviewWatch,
+  at: string,
+): void {
+  const since = store.commentsSince(key);
+  if (!since) {
+    store.setCommentsSince(key, at);
+    return;
+  }
+  store.addPrComments(readComments(view, key, watch, since));
 }
 
 // A watched PR's reviews become nodes from its first read on: that read
@@ -480,6 +584,7 @@ function setFromView(
   writePrPeople(store.db, row.subject_key, prPeople(view), row.fetched_at);
   if (watch) {
     writeReviews(store, pr, view, watch, row.fetched_at);
+    writeComments(store, row.subject_key, view, watch, row.fetched_at);
   }
   return row;
 }

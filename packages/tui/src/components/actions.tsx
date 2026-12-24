@@ -38,8 +38,10 @@ import {
   parseFiles,
   type MadeFile,
 } from "@riker/core/files";
-import { journalSwitch, storySwitchOf } from "@riker/core/digests";
+import { journalSwitch, storySwitchOf, SwitchValue } from "@riker/core/digests";
 import { SideProgram } from "@riker/core/side-pane";
+import { forwardSwitch } from "@riker/core/review-forward";
+import { ageLabel } from "@riker/core/rail";
 import { infoTitle, itemInfo } from "@riker/core/info";
 import { JOURNAL_LINK_TITLE, journalMarkdown } from "@riker/core/journal";
 import { storyMarkdown } from "@riker/core/story";
@@ -493,6 +495,37 @@ export function useActions(dialogs: Dialogs) {
     }
   }
 
+  // A review or comment to the agent of the task that works on its PR. One
+  // that already went is asked about first.
+  function sendFeedback(
+    from: { review: string } | { message: number },
+    again = false,
+  ) {
+    riker.spawn("send feedback", async () => {
+      try {
+        const said = await riker.run(desk.sendFeedback(from, again));
+        if ("sent" in said) {
+          const at = ageLabel(said.sent.at, riker.now());
+          dialogs.show(() => (
+            <ChoiceModal
+              title="Send it again?"
+              hint={`It went to ${taskRef(said.sent.taskId)}'s agent ${at} ago.`}
+              choices={[
+                { label: "No", run: () => undefined },
+                { label: "Send again", run: () => sendFeedback(from, true) },
+              ]}
+              onClose={dialogs.close}
+            />
+          ));
+          return;
+        }
+        showToast(said.text, 4000, said.failed ? "error" : undefined);
+      } catch (err) {
+        showToast(`Could not send it: ${errorMessage(err)}`, 5000, "error");
+      }
+    });
+  }
+
   async function nudge(taskId: number) {
     try {
       showToast(
@@ -657,6 +690,22 @@ export function useActions(dialogs: Dialogs) {
         onClose={dialogs.close}
       />
     ));
+  }
+
+  function flipForward(projectId: number) {
+    const project = riker.project(projectId);
+    if (!project) {
+      return;
+    }
+    const now = forwardSwitch(desk.config(), project);
+    showToast(
+      desk.setProjectSwitch(
+        projectId,
+        "forward_reviews",
+        now.on ? SwitchValue.off : SwitchValue.on,
+      ),
+      3000,
+    );
   }
 
   function win(task: TaskRow) {
@@ -1759,6 +1808,8 @@ export function useActions(dialogs: Dialogs) {
   function taskActions(
     get: () => RailItem | null,
     typeInto: () => void,
+    // The review these keys act on, where the row itself names none.
+    review: () => string | null = () => null,
   ): TaskActions {
     // The project a row is in: its own row, or a task filed under it. The
     // project's keys reach it from either.
@@ -1839,6 +1890,15 @@ export function useActions(dialogs: Dialogs) {
       [Commands.NUDGE]: onTask((task) =>
         riker.spawn("nudge", () => nudge(task.id)),
       ),
+      [Commands.SEND_FEEDBACK]: () => {
+        const item = get();
+        const key =
+          (item?.type === "task" ? item.prReview?.key : null) ?? review();
+        if (!key) {
+          return false;
+        }
+        sendFeedback({ review: key });
+      },
       [Commands.MOVE_TO_PROJECT]: onTask(moveToProject),
       [Commands.DONE]: onTask(done),
       [Commands.REOPEN]: onTask(reopen),
@@ -1959,6 +2019,13 @@ export function useActions(dialogs: Dialogs) {
       },
       [Commands.PROJECT_DONE]: () => markDone(true),
       [Commands.PROJECT_REOPEN]: () => markDone(false),
+      [Commands.FORWARD_SWITCH]: () => {
+        const id = projectOf();
+        if (id === null) {
+          return false;
+        }
+        flipForward(id);
+      },
       [Commands.AUTO_START]: () => {
         const id = projectOf();
         if (id === null) {
@@ -2112,6 +2179,7 @@ export function useActions(dialogs: Dialogs) {
     openLink: open,
     inboxMakeTask,
     inboxDismiss,
+    sendFeedback,
     inboxIgnore,
     retriage,
     openMessage,

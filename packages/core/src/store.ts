@@ -71,7 +71,10 @@ import {
   type NoteRow,
   type Priority,
   type ProjectRow,
+  type PrCommentRow,
   type PrStatusRow,
+  type ReviewSendRow,
+  SendBy,
   type SessionKind,
   type SessionRow,
   TimerKind,
@@ -184,6 +187,8 @@ const REVIEWS = `SELECT s.key, e.to_key AS pr_key, s.url, s.state, s.title, s.me
 // A PR's reviews count from the first read that watched it: kept in kv,
 // set by the caller on that read.
 const reviewsSinceKey = (prKey: string) => `reviews.since.${prKey}`;
+// Its comments count from their own first read.
+const commentsSinceKey = (prKey: string) => `pr-comments.since.${prKey}`;
 
 // ── projects ─────────────────────────────────────────────────────────────
 
@@ -1394,6 +1399,113 @@ export function makeStore(db: Database) {
 
   function setReviewsSince(prKey: string, at: string): void {
     kvSet(reviewsSinceKey(prKey), at);
+  }
+
+  function commentsSince(prKey: string): string | null {
+    return kvGet(commentsSinceKey(prKey));
+  }
+
+  function setCommentsSince(prKey: string, at: string): void {
+    kvSet(commentsSinceKey(prKey), at);
+  }
+
+  // Kept as first read: an edit later is not a new comment.
+  function addPrComments(comments: PrCommentRow[]): void {
+    if (comments.length === 0) {
+      return;
+    }
+    batch(() => {
+      for (const c of comments) {
+        const wrote = db
+          .query(
+            `INSERT OR IGNORE INTO pr_comments
+               (key, pr_key, kind, author, bot, trusted, body, path, line, url, at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            c.key,
+            c.pr_key,
+            c.kind,
+            c.author,
+            c.bot,
+            c.trusted,
+            c.body,
+            c.path,
+            c.line,
+            c.url,
+            c.at,
+          );
+        if (wrote.changes > 0) {
+          changed();
+        }
+      }
+    });
+  }
+
+  function prComment(key: string): PrCommentRow | null {
+    return one<PrCommentRow>("SELECT * FROM pr_comments WHERE key = ?", key);
+  }
+
+  // ── reviews and comments handed to agents (core/review-forward.ts) ─────
+
+  function unsettledReviews(): ReviewRow[] {
+    return all<Parameters<typeof reviewRow>[0]>(
+      `${REVIEWS} AND s.key NOT IN (SELECT key FROM review_sends)`,
+    ).map(reviewRow);
+  }
+
+  function unsettledComments(): PrCommentRow[] {
+    return all<PrCommentRow>(
+      "SELECT * FROM pr_comments WHERE key NOT IN (SELECT key FROM review_sends)",
+    );
+  }
+
+  function reviewSend(key: string): ReviewSendRow | null {
+    return one<ReviewSendRow>("SELECT * FROM review_sends WHERE key = ?", key);
+  }
+
+  function skipSends(keys: string[], at: string): void {
+    for (const key of keys) {
+      run(
+        "INSERT OR IGNORE INTO review_sends (key, by, at) VALUES (?, ?, ?)",
+        key,
+        SendBy.skip,
+        at,
+      );
+    }
+  }
+
+  // Sent again, it is unread again.
+  function putSend(
+    taskId: number,
+    item: { key: string; text: string },
+    by: SendBy,
+    at: string,
+  ): void {
+    run(
+      `INSERT INTO review_sends (key, task_id, by, at, text) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (key) DO UPDATE SET task_id = excluded.task_id, by = excluded.by,
+         at = excluded.at, text = excluded.text, read_at = NULL`,
+      item.key,
+      taskId,
+      by,
+      at,
+      item.text,
+    );
+  }
+
+  function sendsTo(taskId: number): ReviewSendRow[] {
+    return all<ReviewSendRow>(
+      "SELECT * FROM review_sends WHERE task_id = ? ORDER BY at, key",
+      taskId,
+    );
+  }
+
+  function markSendsRead(keys: string[]): void {
+    const at = now();
+    for (const key of keys) {
+      run("UPDATE review_sends SET read_at = ? WHERE key = ?", at, key);
+    }
   }
 
   // A PR's head branch finds the task whose worktree pushed it.
@@ -3484,6 +3596,17 @@ export function makeStore(db: Database) {
     reviewNode,
     reviewsSince,
     setReviewsSince,
+    commentsSince,
+    setCommentsSince,
+    addPrComments,
+    prComment,
+    unsettledReviews,
+    unsettledComments,
+    reviewSend,
+    skipSends,
+    putSend,
+    sendsTo,
+    markSendsRead,
     taskForBranch,
     openTaskForBranch,
     createProject,

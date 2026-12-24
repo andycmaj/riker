@@ -17,6 +17,7 @@ import { projectPlan } from "./plan";
 import { prsByTask, taskPr, taskPrStatus, workPrs } from "./pr";
 import { buildRail, localDay, type RailSection } from "./rail";
 import { spendReport } from "./spend";
+import { canSend } from "./review-forward";
 import { nextSteps } from "./next-step";
 import type { Store } from "./store";
 import { timerRows } from "./timers";
@@ -160,6 +161,15 @@ function reads(store: Store, desk: LiveCheck) {
     prStatus: [[T.prStatus], store.prStatus],
     taskPr: [[T.tasks, T.edges, T.subjects, T.messages], on(taskPr)],
     reviewNode: [[T.subjects, T.edges], store.reviewNode],
+    reviewSend: [[T.reviewSends], store.reviewSend],
+    // Whether an Inbox message can go to a task's agent as feedback.
+    sendable: [
+      [T.messages, T.tasks, T.edges, T.subjects],
+      (messageId: number) => {
+        const m = store.getMessage(messageId);
+        return m !== null && canSend(store, m);
+      },
+    ],
     taskPrStatus: [
       [T.tasks, T.edges, T.subjects, T.messages, T.prStatus],
       on(taskPrStatus),

@@ -1,13 +1,14 @@
 // What came back on a coding task's threads (reviews, comments, CI) since its
-// agent last looked. The agent pulls it with `riker-tools feedback`; Riker only
-// ever nudges it, one press at a time, never pastes it in.
+// agent last looked. The agent pulls it with `riker-tools feedback`; Riker's
+// line in its window only points there, never pastes it in.
 
 import { toolsCommand } from "./self";
 import { type Store, type ReviewRow, taskRef } from "./store";
 import { EdgeKind, ROUTING } from "./edges";
 import { reviewWord } from "./reviews";
 import { parseSubject, SubjectType } from "./subjects";
-import type { MessageRow, TaskRow } from "./types";
+import { formatSends, messageKey } from "./review-forward";
+import type { MessageRow, ReviewSendRow, TaskRow } from "./types";
 
 export function parsePrUrl(
   url: string,
@@ -142,6 +143,43 @@ export function formatReviews(reviews: ReviewRow[]): string {
         .join("\n");
     })
     .join("\n\n");
+}
+
+// Everything `riker-tools feedback` prints: what was handed to the agent
+// first (core/review-forward.ts), then the rest since it last looked, each
+// review and comment once.
+export interface Feedback {
+  sends: ReviewSendRow[];
+  reviews: ReviewRow[];
+  messages: MessageRow[];
+}
+
+export function readFeedback(store: Store, taskId: number): Feedback {
+  const sent = store.sendsTo(taskId);
+  const keys = new Set(sent.map((s) => s.key));
+  return {
+    sends: sent.filter((s) => !s.read_at),
+    reviews: unreadReviews(store, taskId).filter((r) => !keys.has(r.key)),
+    messages: unreadFeedback(store, taskId).filter((m) => {
+      const key = messageKey(m);
+      return !key || !keys.has(key);
+    }),
+  };
+}
+
+export function feedbackText(f: Feedback): string {
+  const rest = [
+    f.sends.length ? formatSends(f.sends) : "",
+    f.reviews.length ? formatReviews(f.reviews) : "",
+    f.messages.length ? formatFeedback(f.messages) : "",
+  ].filter(Boolean);
+  return rest.length ? rest.join("\n\n") : formatFeedback([]);
+}
+
+export function markRead(store: Store, taskId: number, f: Feedback): void {
+  store.markSendsRead(f.sends.map((s) => s.key));
+  markFeedbackRead(store, taskId, f.messages);
+  markReviewsRead(store, taskId, f.reviews);
 }
 
 export function nudgeText(store: Store, taskId: number): string {

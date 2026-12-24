@@ -24,6 +24,7 @@ import { refreshInstalls } from "./install";
 import { Drivers } from "./driver";
 import { checkMerge, checkMerges } from "./merge";
 import { authorPushes } from "./review-wait";
+import { incomingFeedback } from "./review-forward";
 import { ReviewMergeAct, settleMergedReviews } from "./review-merge";
 import { journalTick } from "./journal";
 import { Syncer } from "./sync";
@@ -546,6 +547,15 @@ export class Engine {
         for (const pushed of authorPushes(this.store)) {
           log.info("author pushed", { task: pushed.taskId });
           this.desk.authorPushed(pushed.taskId, pushed.line);
+        }
+        // And reviews and comments to forward to the agents they are for.
+        for (const { taskId, items } of incomingFeedback(
+          this.store,
+          this.options.config.get(),
+          new Date(this.runner.now()).toISOString(),
+        )) {
+          log.info("feedback forwarded", { task: taskId, items: items.length });
+          this.desk.forwardFeedback(taskId, items);
         }
         const changed = await checkMerges(
           this.store,

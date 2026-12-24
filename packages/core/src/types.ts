@@ -204,6 +204,9 @@ export interface ProjectRow {
   // config (core/digests.ts).
   journal: number | null;
   story: number | null;
+  // Reviews on its tasks' PRs go to their agents by themselves: 1 or 0;
+  // null follows config (core/review-forward.ts).
+  forward_reviews: number | null;
   // Where the project stands, in its manager's (or the owner's) words, and
   // when that was written.
   standing: string;
@@ -831,4 +834,42 @@ export interface StoryRow {
   questions: string;
   // The owner's lines, carried into every later version.
   pinned: string;
+}
+
+// A comment on a PR a task works on that opens no review of its own: in the
+// PR's conversation, or a reply in an inline thread. Key: the PR's, then
+// `/comment/<id>` or `/reply/<id>`.
+export interface PrCommentRow {
+  key: string;
+  pr_key: string;
+  kind: "comment" | "reply";
+  author: string;
+  bot: number;
+  // Its author has a role in the repo (owner, member, collaborator).
+  trusted: number;
+  body: string;
+  path: string | null;
+  line: number | null;
+  url: string | null;
+  at: string;
+}
+
+// Who handed a review or comment to an agent; skip: nobody, it came in
+// while forwarding was off.
+export const SendBy = {
+  owner: "owner",
+  auto: "auto",
+  skip: "skip",
+} as const;
+export type SendBy = (typeof SendBy)[keyof typeof SendBy];
+
+export interface ReviewSendRow {
+  key: string;
+  // Null on a skipped one.
+  task_id: number | null;
+  by: SendBy;
+  at: string;
+  text: string;
+  // When its agent read it with riker-tools feedback.
+  read_at: string | null;
 }

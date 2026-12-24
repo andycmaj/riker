@@ -16,7 +16,12 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Engine } from "@riker/core/engine";
-import { unreadFeedback } from "@riker/core/feedback";
+import {
+  feedbackText,
+  markRead,
+  readFeedback,
+  unreadFeedback,
+} from "@riker/core/feedback";
 import { pollGithub } from "@riker/github/ingest";
 import { prChip, prsByTask, type PrRef } from "@riker/core/pr";
 import { prBatchQuery, prPeople, readPrView } from "@riker/github/pr-status";
@@ -290,6 +295,54 @@ describe("the engine on the sim", () => {
     expect(pr?.state).toBe(PrState.merged);
     expect(prChip(pr!).text).toBe("#1 merged");
     expect(store.getTask(work.id)?.merged_at).not.toBeNull();
+  });
+
+  test("with forwarding on, a review and a comment reach the task's agent once, as the PR read has them", async () => {
+    store = freshHome({ forwardReviews: { enabled: true } });
+    fakeBrain(() => null);
+    const work = store.createTask({
+      title: "work",
+      kind: Kind.coding,
+      repo: SIM_REPO,
+      branch: checkout.work.branch,
+      channel: "github",
+    });
+    const s = simState({ work: { taskId: work.id, ...checkout.work } });
+    const github = githubPlugin({ api: simApi(file), prs: simPrFetch(file) });
+    const engine = new Engine({
+      store,
+      seams: testSeams(),
+      config: testConfig(),
+      offline: true,
+      plugins: [triagePlugin(), github],
+    });
+    const events: SimEvent[] = [
+      { type: "pr-open", mine: true, reviewer: "alice" },
+      { type: "review", verdict: "changes", comments: 2, body: "Not yet." },
+      { type: "comment", by: "bob", body: "And the docs?" },
+    ];
+    for (const e of events) {
+      advanceClock(1000);
+      linkOpened(store, s, applyEvent(s, e));
+      saveState(file, s);
+      await github.connector.poll(true);
+      await engine.triageInbox();
+      await engine.checkMerges();
+    }
+    await engine.checkMerges();
+    expect(store.pendingTurns(work.id).map((t) => t.body)).toEqual([
+      expect.stringContaining("a review by @alice on sim/riker#1"),
+      expect.stringContaining("a comment by @bob on sim/riker#1"),
+    ]);
+    const read = readFeedback(store, work.id);
+    const text = feedbackText(read);
+    for (const c of s.comments.filter((x) => x.review)) {
+      expect(text).toContain(`${c.path}:${c.line}\n> ${c.body}`);
+    }
+    expect(text.match(/> Not yet\./g)).toHaveLength(1);
+    expect(text.match(/And the docs\?/g)).toHaveLength(1);
+    markRead(store, work.id, read);
+    expect(feedbackText(readFeedback(store, work.id))).toBe("No new feedback.");
   });
 
   test("a review on the owner's PR is a node, and its task waits on it until it is handled", async () => {

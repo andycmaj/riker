@@ -10,13 +10,10 @@ import { defineCommand, type ArgsDef, type CommandDef } from "citty";
 import { envVar } from "@riker/core/brand";
 import { adoptHook, paneEnv } from "@riker/core/adopt";
 import {
-  formatFeedback,
-  formatReviews,
+  feedbackText,
   linkPr,
-  markFeedbackRead,
-  markReviewsRead,
-  unreadFeedback,
-  unreadReviews,
+  markRead,
+  readFeedback,
 } from "@riker/core/feedback";
 import {
   filedThisSession,
@@ -439,20 +436,9 @@ const feedback = tool({
   example: "riker-tools feedback",
   async run() {
     const { taskId } = await env();
-    const messages = unreadFeedback(store, taskId);
-    const reviews = unreadReviews(store, taskId);
-    console.log(
-      reviews.length > 0 && messages.length === 0
-        ? formatReviews(reviews)
-        : [
-            reviews.length ? formatReviews(reviews) : "",
-            formatFeedback(messages),
-          ]
-            .filter(Boolean)
-            .join("\n\n"),
-    );
-    markFeedbackRead(store, taskId, messages);
-    markReviewsRead(store, taskId, reviews);
+    const unread = readFeedback(store, taskId);
+    console.log(feedbackText(unread));
+    markRead(store, taskId, unread);
     printNotesLeft(taskId);
   },
 });

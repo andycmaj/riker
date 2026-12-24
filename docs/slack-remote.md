@@ -109,20 +109,55 @@ conversation runs a held move.
 
 ## Notifications
 
-`remote.notify` (none by default): `"finished"`, `"waiting"`, or both. Each
-tick compares every task's agent state with the last look (the first look
-only takes stock) and posts, top-level in the same conversation:
+`remote.notify` (none by default) lists the news to post: `"finished"`,
+`"waiting"`, `"feedback"`, `"checks"`. Each tick compares every task with
+the last look and posts what changed. The first look only takes stock, and
+so does the first look after a PR kind is turned on. Nothing here calls a
+model: a tick reads Riker's own rows.
 
 - **finished**: a coding agent's work is ready for review, or an agent
   closed its task. A chat task is ready after every turn, which is no news
   when the owner is the one talking to it, so it is not posted.
 - **waiting**: any agent is waiting for the owner, with what it asked.
+- **feedback**: a review that is not handled waits on a PR the task works
+  on (the rail's "feedback on your PR").
+- **checks**: the checks of an open PR the task works on began to fail.
 
-Work the owner closed is never posted. A reply in a notification's thread
-reaches Home as `(About AUG-0012) <line>`, so the Assistant reads that task
-in. Notification threads are read for replies like answer threads (24 hours,
-at most 10 live threads); under claude-mcp that needs the send call to
-report the posted ts.
+Work the owner closed is never posted.
+
+### One thread per task
+
+A task's first notification is a top-level post. Each later one goes in
+that post's thread and is also sent to the conversation, so it shows at
+the top level too. A task keeps its thread while it is open. A notification
+brings the thread back to life, and its replies are read again.
+
+### Replies in a task's thread
+
+A reply in a task's thread goes to that task's own agent, as the owner's
+line (`you via Slack`), not to Home:
+
+- In a chat task, the line runs a turn, and the turn's answer is posted in
+  the thread.
+- In a coding task with a live window, the line is typed into the agent.
+  Its answer is the last thing it said, posted once a hook fired after the
+  line and its turn is over (it rests, asks, finished or ended).
+- In a coding task with no window, the line waits in its chat until the
+  agent starts, and the thread says so.
+
+While a line waits for its answer, the task's finished and waiting
+notifications are not posted: the answer says what the agent did. A line
+with no answer after an hour gets a short note.
+
+The Assistant's holds (start, stop, done, ignore, project_archive) do not
+apply in a task's thread, because the line goes to the agent, not to the
+Assistant. A reply in the thread of a task that is closed goes to Home as
+`(About RIKER-12) <line>`, so the Assistant reads that task in.
+
+Notification threads are read for replies like answer threads (24 hours
+since the last line, at most 10 live threads). Under claude-mcp, a thread
+needs the send call to report the posted ts, and a reply in a thread is not
+also sent to the conversation.
 
 Posts that must go out (confirmation results, notifications) sit in an
 outbox in the remote's state until Slack takes them.
@@ -136,7 +171,7 @@ outbox in the remote's state until Slack takes them.
   "remote": {
     "enabled": true,
     "channel": "D0123ABCD",
-    "notify": ["finished", "waiting"]
+    "notify": ["finished", "waiting", "feedback", "checks"]
   }
 }
 ```
@@ -145,7 +180,8 @@ outbox in the remote's state until Slack takes them.
   it off takes effect on the next tick.
 - `channel`: the self-DM or private channel. Optional with a token.
 - `pollSeconds`: 15 with a token, 60 under claude-mcp.
-- `notify`: which notifications to post; none by default.
+- `notify`: which notifications to post (`finished`, `waiting`, `feedback`,
+  `checks`); none by default.
 
 It is separate from `slack.enabled`: the triage poller can stay off (the
 owner's JOB doc keeps it off for now) while the remote runs. When both run,

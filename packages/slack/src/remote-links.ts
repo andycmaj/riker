@@ -141,10 +141,12 @@ export class TokenRemoteLink implements RemoteLink {
     channel: string,
     threadTs: string | undefined,
     text: string,
+    broadcast = false,
   ): Promise<string | null> {
     const res = await this.write("chat.postMessage", {
       channel,
       ...(threadTs ? { thread_ts: threadTs } : {}),
+      ...(threadTs && broadcast ? { reply_broadcast: "true" } : {}),
       text,
     });
     return typeof res.ts === "string" ? res.ts : null;
@@ -283,6 +285,7 @@ export class ClaudeMcpRemoteLink implements RemoteLink {
     };
   }
 
+  // The send call posts in the thread alone: it cannot broadcast.
   async post(
     channel: string,
     threadTs: string | undefined,

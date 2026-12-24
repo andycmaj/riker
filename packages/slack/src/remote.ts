@@ -8,8 +8,9 @@
 // bot's, an app's, a join notice or its own answers. What it hears is the
 // owner talking to the Assistant, with the Assistant's limits, nothing more.
 
+import { readFileSync } from "node:fs";
 import { Data } from "effect";
-import { CMD, LEGACY, SELF } from "@riker/core/brand";
+import { CMD, LEGACY, refNumber, SELF } from "@riker/core/brand";
 import type { ConfigSource } from "@riker/core/config";
 import { remoteConfig } from "./config";
 import {
@@ -21,11 +22,17 @@ import {
   takeForThread,
   type Pending,
 } from "./confirm";
+import { inTmux } from "@riker/core/driver";
+import { EdgeKind } from "@riker/core/edges";
+import { lastAssistantText } from "@riker/core/hooks";
 import { errorMessage, type Logger } from "@riker/core/log";
+import { prsByTask } from "@riker/core/pr";
 import { type Store, taskRef } from "@riker/core/store";
 import {
   AgentState,
   Kind,
+  PrChecks,
+  PrState,
   TaskStatus,
   TurnRole,
   TurnStatus,
@@ -69,12 +76,14 @@ export interface RemoteQuery {
 export interface RemoteLink {
   readonly kind: "token" | "claude-mcp";
   read(query: RemoteQuery): Promise<RemoteRead>;
-  // In a thread, or top-level without threadTs. Returns the posted
-  // message's ts when the link knows it.
+  // In a thread, or top-level without threadTs; broadcast also shows a
+  // thread reply in the conversation, where the link can. Returns the
+  // posted message's ts when the link knows it.
   post(
     channel: string,
     threadTs: string | undefined,
     text: string,
+    broadcast?: boolean,
   ): Promise<string | null>;
   stop(): void;
 }
@@ -98,19 +107,32 @@ const ANSWER_MINUTES = 60;
 const STATE_KEY = "slack.remote";
 
 interface Waiting {
-  // The owner's turn in Home.
+  // The owner's turn in the task it was said to.
   turnId: number;
   channel: string;
   threadTs: string;
   at: string;
+  // The task the line went to; Home when unset.
+  taskId?: number;
 }
 
 // A post that must go out: a confirmation's result, a notification.
 interface Outgoing {
   threadTs?: string;
   text: string;
-  // The task a top-level post is about: replies in its thread name it.
+  // The task a post is about: replies in its thread go to that task.
   about?: string;
+  // A notification's task: it goes in that task's thread once it has one.
+  task?: number;
+}
+
+// What the last look saw of a task: its agent state, the feedback waiting
+// on its PR ("" for none) and its PRs whose checks fail. A look from before
+// PRs were watched has no f, and says nothing about them this once.
+interface Seen {
+  a: string;
+  f?: string;
+  c?: string[];
 }
 
 interface RemoteState {
@@ -123,10 +145,12 @@ interface RemoteState {
   // ts of what Riker posted, newest last.
   posted: string[];
   outbox: Outgoing[];
-  // task id -> its agent state when last looked; unset until the first look.
-  seen?: Record<string, string>;
+  // task id -> what the last look saw; unset until the first look.
+  seen?: Record<string, Seen>;
   // thread ts -> the task ref a notification was about.
   about: Record<string, string>;
+  // task id -> the ts of its thread, where its notifications go.
+  taskThreads: Record<string, string>;
 }
 
 function loadState(store: Store, log?: Logger): RemoteState {
@@ -141,14 +165,32 @@ function loadState(store: Store, log?: Logger): RemoteState {
         waiting: parsed.waiting ?? [],
         posted: parsed.posted ?? [],
         outbox: parsed.outbox ?? [],
-        seen: parsed.seen,
+        seen: parsed.seen && seenOf(parsed.seen),
         about: parsed.about ?? {},
+        taskThreads: parsed.taskThreads ?? {},
       };
     }
   } catch (err) {
     log?.warn("state unreadable, starting fresh", { err: errorMessage(err) });
   }
-  return { threads: {}, waiting: [], posted: [], outbox: [], about: {} };
+  return {
+    threads: {},
+    waiting: [],
+    posted: [],
+    outbox: [],
+    about: {},
+    taskThreads: {},
+  };
+}
+
+// A look kept before PRs were watched holds each task's agent state alone.
+function seenOf(raw: Record<string, string | Seen>): Record<string, Seen> {
+  return Object.fromEntries(
+    Object.entries(raw).map(([id, v]) => [
+      id,
+      typeof v === "string" ? { a: v } : v,
+    ]),
+  );
 }
 
 function saveState(store: Store, state: RemoteState): void {
@@ -167,7 +209,9 @@ export function remoteChannel(
   return c.channel ?? loadState(store).channel;
 }
 
-const nowSeconds = () => (Date.now() / 1000).toFixed(6);
+const nowMs = () => Date.now();
+const nowIso = () => new Date(nowMs()).toISOString();
+const nowSeconds = () => (nowMs() / 1000).toFixed(6);
 const newer = (a: string, b: string) => Number(a) > Number(b);
 
 // The remote refuses a conversation that is not the owner's alone: someone
@@ -269,8 +313,9 @@ export function askYes(holds: Pending[]): string {
     : `Reply *yes* in this thread to all of these (lapses in ${CONFIRM_MINUTES} minutes):\n${what.map((w) => `• ${w}`).join("\n")}`;
 }
 
-// Notifications the owner turned on: a task's agent finished, or waits on them.
-export type NotifyWhen = "finished" | "waiting";
+// Notifications the owner turned on: a task's agent finished, or waits on
+// them; a review waits on its PR, or its PR's checks fail.
+export type NotifyWhen = "finished" | "waiting" | "feedback" | "checks";
 
 // The notification for a task whose agent just moved to `state`, or null
 // when this change is not one the owner asked to hear about. Finished means
@@ -299,6 +344,61 @@ export function notification(
     return `${REPLY_MARK} ${ref} finished${agentClosed ? " and closed itself" : ""}: ${task.title}`;
   }
   return null;
+}
+
+// Each task's PR news as a look sees it: the feedback waiting on the PRs it
+// works on, and those still open whose checks fail.
+export interface PrSignals {
+  feedback: Map<number, string>;
+  failing: Map<number, string[]>;
+}
+
+export function prSignals(store: Store): PrSignals {
+  const failing = new Map<number, string[]>();
+  for (const e of store.taskPrEdges()) {
+    const s = e.status;
+    if (
+      e.kind !== EdgeKind.worksOn ||
+      !s ||
+      (s.state !== PrState.open && s.state !== PrState.draft) ||
+      s.checks !== PrChecks.fail
+    ) {
+      continue;
+    }
+    const label = `${s.repo.split("/").pop()}#${s.number}`;
+    const seen = failing.get(e.task_id) ?? [];
+    if (!seen.includes(label)) {
+      failing.set(e.task_id, [...seen, label]);
+    }
+  }
+  return { feedback: prsByTask(store).feedback, failing };
+}
+
+// The notifications for what changed on an open task's PRs since the last
+// look: new feedback, or a PR whose checks began to fail.
+export function prNotifications(
+  task: TaskRow,
+  before: Seen,
+  now: Seen,
+  when: readonly NotifyWhen[],
+): string[] {
+  if (task.status !== TaskStatus.open || before.f === undefined) {
+    return [];
+  }
+  const ref = taskRef(task.id);
+  const out: string[] = [];
+  if (when.includes("feedback") && now.f && now.f !== before.f) {
+    out.push(
+      `${REPLY_MARK} ${ref} has feedback on its PR (${now.f}): ${task.title}`,
+    );
+  }
+  const newly = (now.c ?? []).filter((pr) => !(before.c ?? []).includes(pr));
+  if (when.includes("checks") && newly.length) {
+    out.push(
+      `${REPLY_MARK} ${ref} checks failing on ${newly.join(", ")}: ${task.title}`,
+    );
+  }
+  return out;
 }
 
 export class Remote {
@@ -350,11 +450,19 @@ export class Remote {
   }
 
   private liveThreads(state: RemoteState): string[] {
-    const cutoff = Date.now() - THREAD_HOURS * 3600_000;
+    const cutoff = nowMs() - THREAD_HOURS * 3600_000;
     for (const [ts, at] of Object.entries(state.threads)) {
       if (Date.parse(at) < cutoff) {
         delete state.threads[ts];
         delete state.about[ts];
+      }
+    }
+    // A task keeps its thread while it is open: its next notification
+    // brings the thread back to life.
+    for (const [id, ts] of Object.entries(state.taskThreads)) {
+      const task = this.deps.store.getTask(Number(id));
+      if (!state.threads[ts] && task?.status !== TaskStatus.open) {
+        delete state.taskThreads[id];
       }
     }
     return Object.entries(state.threads)
@@ -385,12 +493,23 @@ export class Remote {
       const threadTs =
         msg.threadTs && msg.threadTs !== msg.ts ? msg.threadTs : msg.ts;
       const text = msg.text.trim();
-      state.threads[threadTs] = new Date().toISOString();
+      state.threads[threadTs] = nowIso();
       if (await this.confirm(state, msg, threadTs, text)) {
         heard++;
         continue;
       }
       const about = state.about[threadTs];
+      const task = about ? this.talkingTask(about) : null;
+      if (task) {
+        await this.tellTask(state, task, read.channel, threadTs, text);
+        heard++;
+        this.deps.log?.info("heard", {
+          ts: msg.ts,
+          thread: threadTs,
+          task: task.id,
+        });
+        continue;
+      }
       await this.deps.say(
         home.id,
         about && !text.includes(about) ? `(About ${about}) ${text}` : text,
@@ -404,7 +523,7 @@ export class Remote {
           turnId: turn.id,
           channel: read.channel,
           threadTs,
-          at: new Date().toISOString(),
+          at: nowIso(),
         });
       }
       heard++;
@@ -420,6 +539,56 @@ export class Remote {
       }
     }
     return heard;
+  }
+
+  // The task a thread is about, when a line there goes to its own agent:
+  // one still open that has one. Any other goes to Home, naming it.
+  private talkingTask(ref: string): TaskRow | null {
+    const id = refNumber(ref);
+    const task = id === null ? null : this.deps.store.getTask(id);
+    if (
+      !task ||
+      task.status !== TaskStatus.open ||
+      task.kind === Kind.system ||
+      task.kind === Kind.home
+    ) {
+      return null;
+    }
+    return task;
+  }
+
+  // The owner's line in a task's thread, said to its agent as theirs. A
+  // coding agent with no window keeps it for its next start.
+  private async tellTask(
+    state: RemoteState,
+    task: TaskRow,
+    channel: string,
+    threadTs: string,
+    text: string,
+  ): Promise<void> {
+    // Before the line goes: the agent's answer is what it says after.
+    const at = nowIso();
+    const told = await this.deps.say(task.id, text, SLACK_AUTHOR);
+    const ref = taskRef(task.id);
+    if (!told) {
+      state.outbox.push({
+        threadTs,
+        text: `${REPLY_MARK} ${ref}'s agent is not running: your line waits in its chat until it starts.`,
+      });
+      return;
+    }
+    const turn = this.deps.store
+      .turnsForTask(task.id)
+      .findLast((t) => t.role === TurnRole.you && t.author === SLACK_AUTHOR);
+    if (turn) {
+      state.waiting.push({
+        turnId: turn.id,
+        channel,
+        threadTs,
+        at,
+        taskId: task.id,
+      });
+    }
   }
 
   // An owner line that answers held moves. Yes runs them, no drops them;
@@ -488,8 +657,9 @@ export class Remote {
     return false;
   }
 
-  // Tasks whose agent moved to finished or waiting since the last look,
-  // as top-level posts. The first look only takes stock.
+  // What changed on each task since the last look and is news the owner
+  // asked for, each posted in its task's thread. The first look only takes
+  // stock.
   private notice(state: RemoteState): void {
     const when = remoteConfig.of(this.deps.config.get()).notify;
     if (!when.length) {
@@ -497,20 +667,47 @@ export class Remote {
       return;
     }
     const tasks = this.deps.store.listTasks();
+    const prs =
+      when.includes("feedback") || when.includes("checks")
+        ? prSignals(this.deps.store)
+        : null;
     const before = state.seen;
-    state.seen = Object.fromEntries(
-      tasks.map((t) => [String(t.id), t.agent_state]),
+    const now: Record<string, Seen> = Object.fromEntries(
+      tasks.map((t) => [
+        String(t.id),
+        prs
+          ? {
+              a: t.agent_state,
+              f: prs.feedback.get(t.id) ?? "",
+              c: prs.failing.get(t.id) ?? [],
+            }
+          : { a: t.agent_state },
+      ]),
     );
+    state.seen = now;
     if (!before) {
       return;
     }
+    // A task the owner is talking to from its thread: its answer there says
+    // what its agent did.
+    const talking = new Set(state.waiting.map((w) => w.taskId));
     for (const task of tasks) {
-      if (before[String(task.id)] === task.agent_state) {
-        continue;
+      const was = before[String(task.id)];
+      const is = now[String(task.id)];
+      const texts: string[] = [];
+      if (was?.a !== task.agent_state && !talking.has(task.id)) {
+        const text = notification(task, task.agent_state, when);
+        if (text) {
+          texts.push(text);
+        }
       }
-      const text = notification(task, task.agent_state, when);
-      if (text) {
-        state.outbox.push({ text, about: taskRef(task.id) });
+      if (is) {
+        texts.push(
+          ...prNotifications(task, was ?? { a: "", f: "", c: [] }, is, when),
+        );
+      }
+      for (const text of texts) {
+        state.outbox.push({ text, about: taskRef(task.id), task: task.id });
       }
     }
   }
@@ -524,17 +721,27 @@ export class Remote {
       if (!next) {
         break;
       }
+      const own =
+        next.task === undefined
+          ? undefined
+          : state.taskThreads[String(next.task)];
+      const threadTs = next.threadTs ?? own;
       // A failed post throws with it still first: the next tick posts it.
       const ts = await this.deps.link.post(
         state.channel,
-        next.threadTs,
+        threadTs,
         next.text,
+        !next.threadTs && own !== undefined,
       );
       if (ts) {
         state.posted = [...state.posted, ts].slice(-50);
         if (next.about) {
-          state.about[ts] = next.about;
-          state.threads[ts] = new Date().toISOString();
+          const thread = threadTs ?? ts;
+          state.about[thread] = next.about;
+          state.threads[thread] = nowIso();
+          if (next.task !== undefined && !own) {
+            state.taskThreads[String(next.task)] = ts;
+          }
         }
       }
       state.outbox.shift();
@@ -542,70 +749,154 @@ export class Remote {
     }
   }
 
-  // The first finished Assistant turn after each waiting line is its answer.
-  // Two lines in one thread answered by one turn get one post.
+  // Each waiting line's answer, once there is one: in Home or a chat task
+  // the first finished agent turn after it, from a coding agent what it
+  // said when a turn after the line ended. Two lines in one thread answered
+  // by one turn get one post.
   private async answer(state: RemoteState): Promise<number> {
     if (!state.waiting.length) {
       return 0;
     }
-    const home = this.deps.store.homeTask();
-    const agentTurns = this.deps.store
-      .turnsForTask(home.id)
-      .filter((t) => t.role === TurnRole.agent);
+    const store = this.deps.store;
+    const homeId = store.homeTask().id;
+    const turnsOf = new Map<number, TurnRow[]>();
+    const agentTurns = (taskId: number): TurnRow[] => {
+      const known = turnsOf.get(taskId);
+      if (known) {
+        return known;
+      }
+      const turns = store
+        .turnsForTask(taskId)
+        .filter((t) => t.role === TurnRole.agent);
+      turnsOf.set(taskId, turns);
+      return turns;
+    };
+    // A line heard while a chat turn ran is not in that turn: run another.
+    for (const id of new Set(state.waiting.map((w) => w.taskId ?? homeId))) {
+      const task = store.getTask(id);
+      if (!task || inTmux(store, task)) {
+        continue;
+      }
+      const turns = agentTurns(id);
+      const idle = !turns.some((t) => t.status === TurnStatus.running);
+      const unheard = state.waiting.some(
+        (w) =>
+          (w.taskId ?? homeId) === id && !turns.some((t) => t.id > w.turnId),
+      );
+      if (idle && unheard) {
+        this.deps.wake(id);
+      }
+    }
     let answered = 0;
     const done = new Set<string>();
-    // A line heard while a turn ran is not in that turn: run another.
-    const idle = !agentTurns.some((t) => t.status === TurnStatus.running);
-    const unheard = state.waiting.some(
-      (w) => !agentTurns.some((t) => t.id > w.turnId),
-    );
-    if (idle && unheard) {
-      this.deps.wake(home.id);
-    }
     for (const w of state.waiting) {
-      const turn = agentTurns.find((t) => t.id > w.turnId);
-      if (turn?.status === TurnStatus.running) {
+      const taskId = w.taskId ?? homeId;
+      const task = store.getTask(taskId);
+      const stale = nowMs() - Date.parse(w.at) > ANSWER_MINUTES * 60_000;
+      const reply =
+        task && taskId !== homeId && inTmux(store, task)
+          ? this.codingReply(task, w, stale)
+          : this.chatReply(agentTurns(taskId), w, stale, taskId, homeId);
+      if (!reply) {
         continue;
       }
-      const stale = Date.now() - Date.parse(w.at) > ANSWER_MINUTES * 60_000;
-      if (!turn && !stale) {
-        continue;
-      }
-      const key = `${w.threadTs}:${turn?.id ?? "none"}`;
+      const key = `${w.threadTs}:${reply.key}`;
       if (!done.has(key)) {
-        let text = turn
-          ? toSlack(answerText(turn))
-          : `${REPLY_MARK} No answer: the Assistant did not run. Try again, or look in riker.`;
-        if (turn) {
-          bindToThread(this.deps.store, turn.id, w.threadTs);
-          const holds = pendingConfirms(this.deps.store).filter(
-            (p) => p.threadTs === w.threadTs,
-          );
-          if (holds.length) {
-            text = `${text}\n\n${askYes(holds)}`;
-          }
-        }
         // A failed post throws with w still waiting: the next tick posts it.
-        const ts = await this.deps.link.post(w.channel, w.threadTs, text);
+        const ts = await this.deps.link.post(w.channel, w.threadTs, reply.text);
         if (ts) {
           state.posted = [...state.posted, ts].slice(-50);
         }
-        state.threads[w.threadTs] = new Date().toISOString();
+        state.threads[w.threadTs] = nowIso();
         done.add(key);
         answered++;
         this.deps.log?.info("answered", {
           thread: w.threadTs,
-          turn: turn?.id ?? null,
+          task: taskId,
+          answer: reply.key,
         });
       }
       state.waiting = state.waiting.filter((x) => x !== w);
-      saveState(this.deps.store, state);
+      saveState(store, state);
     }
     return answered;
   }
 
+  private chatReply(
+    turns: TurnRow[],
+    w: Waiting,
+    stale: boolean,
+    taskId: number,
+    homeId: number,
+  ): { key: string; text: string } | null {
+    const turn = turns.find((t) => t.id > w.turnId);
+    if (turn?.status === TurnStatus.running || (!turn && !stale)) {
+      return null;
+    }
+    if (!turn) {
+      const who =
+        taskId === homeId ? "the Assistant" : `${taskRef(taskId)}'s agent`;
+      return {
+        key: "none",
+        text: `${REPLY_MARK} No answer: ${who} did not run. Try again, or look in riker.`,
+      };
+    }
+    let text = toSlack(answerText(turn));
+    if (taskId === homeId) {
+      bindToThread(this.deps.store, turn.id, w.threadTs);
+      const holds = pendingConfirms(this.deps.store).filter(
+        (p) => p.threadTs === w.threadTs,
+      );
+      if (holds.length) {
+        text = `${text}\n\n${askYes(holds)}`;
+      }
+    }
+    return { key: String(turn.id), text };
+  }
+
+  // A coding agent has answered once a hook fired after the line and its
+  // turn is over (it rests, asks, finished or ended).
+  private codingReply(
+    task: TaskRow,
+    w: Waiting,
+    stale: boolean,
+  ): { key: string; text: string } | null {
+    const session = this.deps.store.latestSession(task.id);
+    const busy =
+      task.agent_state === AgentState.working ||
+      task.agent_state === AgentState.queued;
+    if (session && !busy && session.last_event_at > w.at) {
+      const said = lastWords(session.transcript_path) ?? task.agent_says;
+      return {
+        key: `${session.id}@${session.last_event_at}`,
+        text: said
+          ? toSlack(said)
+          : `${REPLY_MARK} ${taskRef(task.id)}'s agent stopped without a word: look in riker.`,
+      };
+    }
+    if (!stale) {
+      return null;
+    }
+    return {
+      key: "none",
+      text: `${REPLY_MARK} No answer from ${taskRef(task.id)}'s agent after ${ANSWER_MINUTES} minutes: look in riker.`,
+    };
+  }
+
   stop(): void {
     this.deps.link.stop();
+  }
+}
+
+// The last thing a coding agent said, from its transcript.
+function lastWords(path: string | null): string | null {
+  if (!path) {
+    return null;
+  }
+  try {
+    return lastAssistantText(readFileSync(path, "utf8"));
+  } catch {
+    return null;
   }
 }
 

@@ -201,7 +201,7 @@
     "no-raw-clock": 3
   },
   "packages/slack/src/remote.ts": {
-    "no-raw-clock": 7
+    "no-raw-clock": 1
   },
   "packages/slack/src/token.ts": {
     "no-raw-clock": 3

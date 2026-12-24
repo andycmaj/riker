@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   writeFileSync,
@@ -312,6 +313,11 @@ describe("riker/no-raw-timer, no-raw-clock, no-raw-world, no-raw-void", () => {
   test("the baseline is today's count, so a file that lost a site lowers it", () => {
     const committed = JSON.parse(readFileSync(BASELINE, "utf8")) as unknown;
     expect(rawCounts()).toEqual(committed as ReturnType<typeof rawCounts>);
+    // A folder left behind fails another run's leak check.
+    const left = readdirSync(tmpdir()).filter((f) =>
+      f.startsWith("riker-baseline-"),
+    );
+    expect(left).toEqual([]);
   });
 
   test("lint turns them on", () => {

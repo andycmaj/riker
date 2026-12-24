@@ -2,7 +2,7 @@
 // dropped promises each src file has (riker/no-raw-*, lint-rules.ts),
 // counted by real oxlint with the baseline off. `bun run lint:baseline` writes it after a file loses
 // some; lint fails a file that gains one, so the counts only go down.
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
@@ -21,6 +21,14 @@ export type Counts = Record<string, Record<string, number>>;
 
 export function rawCounts(): Counts {
   const dir = mkdtempSync(join(tmpdir(), "riker-baseline-"));
+  try {
+    return countIn(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function countIn(dir: string): Counts {
   const config = join(dir, "oxlintrc.json");
   writeFileSync(
     config,

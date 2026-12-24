@@ -12,6 +12,10 @@
 // (the reading's `done`); it gives up width before the count does. A
 // bucket has no plan, so no tabs.
 //
+// The view follows the cursor: its row is on screen after every key that
+// moves it and every change of layout, until the owner scrolls away with
+// the mouse. A page scrolls the view and takes the cursor along.
+//
 // The tab, the cursor and what is unfolded are kept per project for the
 // session; a project not yet switched opens on its chat.
 
@@ -22,9 +26,10 @@ import {
   createSignal,
   For,
   on,
+  onCleanup,
   Show,
 } from "solid-js";
-import type { ScrollBoxRenderable } from "@opentui/core";
+import type { Renderable, ScrollBoxRenderable } from "@opentui/core";
 import {
   contrastingForeground,
   useFocus,
@@ -123,7 +128,12 @@ export function planCursor(projectId: number, steps: number): number {
   return Math.max(0, Math.min(cursors().get(projectId) ?? 0, steps - 1));
 }
 
-function setPlanCursor(projectId: number, at: number): void {
+// A page stopped inside a brief longer than the view, so the cursor's row is
+// off screen and following it would undo the page. Any next move ends it.
+let insideBrief = false;
+
+function setPlanCursor(projectId: number, at: number, inside = false): void {
+  insideBrief = inside;
   setCursors((m) => new Map(m).set(projectId, at));
 }
 
@@ -148,6 +158,57 @@ export function movePlanCursor(
         : Math.max(0, Math.min(n - 1, at + to)),
   );
   return true;
+}
+
+// Where a step's row is among the scrolled lines, read from the layout tree:
+// a renderable off screen keeps the size it had when last drawn, none if it
+// never was, and scrollChildIntoView would stop a row short of it. Null
+// before the row's first layout.
+function stepRow(
+  box: ScrollBoxRenderable,
+  id: string,
+): { top: number; bottom: number } | null {
+  const row = box.content.findDescendantById(id);
+  if (!row) {
+    return null;
+  }
+  let top = 0;
+  for (
+    let r: Renderable | null = row;
+    r && r !== box.content;
+    r = r.parent as Renderable | null
+  ) {
+    top += r.getLayoutNode().getComputedTop();
+  }
+  const height = row.getLayoutNode().getComputedHeight();
+  return Number.isNaN(height) ? null : { top, bottom: top + height };
+}
+
+// A page on the Plan: the view scrolls, and a cursor it left behind goes to
+// the nearest step on screen. Under a brief longer than the view no step's
+// row is, so the cursor goes to the step the brief belongs to.
+export function pagePlan(
+  box: ScrollBoxRenderable,
+  reading: PlanReading,
+  projectId: number,
+  pages: number,
+): void {
+  box.scrollBy(pages, "viewport");
+  const top = box.scrollTop;
+  const bottom = top + box.viewport.height;
+  const rows = reading.work.map((_, i) => stepRow(box, stepId(projectId, i)));
+  const inView = rows.flatMap((r, i) =>
+    r && r.top >= top && r.bottom <= bottom ? [i] : [],
+  );
+  if (inView.includes(planCursor(projectId, rows.length))) {
+    return;
+  }
+  const at = inView.length
+    ? inView[pages > 0 ? 0 : inView.length - 1]
+    : rows.findLastIndex((r) => r !== null && r.top < top);
+  if (at >= 0) {
+    setPlanCursor(projectId, at, !inView.length);
+  }
 }
 
 // The task Enter goes to: the step's first one still open, else its first.
@@ -328,17 +389,67 @@ export function PlanTab(props: {
       step: l.kind === "step" ? ++step : -1,
     }));
   });
-  const cursor = () => planCursor(props.projectId, props.reading.work.length);
-
-  createEffect(
-    on(cursor, (i) => {
-      // Read now: the props come from a <Show> that can close before the
-      // timeout runs, and a read then throws outside any error boundary.
-      const id = stepId(props.projectId, i);
-      // After layout, so the row has its place.
-      setTimeout(() => scroll?.scrollChildIntoView(id));
-    }),
+  const cursor = createMemo(() =>
+    planCursor(props.projectId, props.reading.work.length),
   );
+
+  // Where following last left the view: elsewhere, the owner scrolled. Null
+  // until the next layout, which places the cursor whatever the view shows.
+  let left: number | null = null;
+  const follow = () => {
+    if (!scroll || insideBrief) {
+      return;
+    }
+    const id = stepId(props.projectId, cursor());
+    const row = stepRow(scroll, id);
+    if (!row) {
+      // A new reading rebuilds every row. The step's box, unlike the row in
+      // it, is laid out off screen too.
+      left = null;
+      scroll.content.findDescendantById(id)?.parent?.once("resize", laidOut);
+      return;
+    }
+    const view = scroll.viewport.height;
+    let want = scroll.scrollTop;
+    if (row.top < want || row.bottom - row.top >= view) {
+      want = row.top;
+    } else if (row.bottom > want + view) {
+      want = row.bottom - view;
+    }
+    scroll.scrollTo(want);
+    // Short while the scrollbar has yet to hear the content's new height,
+    // whose own resize asks again.
+    left = scroll.scrollTop === want ? want : null;
+  };
+  createEffect(
+    on(
+      () => props.projectId,
+      () => (insideBrief = false),
+    ),
+  );
+  createEffect(on([() => props.projectId, cursor], () => follow()));
+  // Folds change where the rows are, once laid out.
+  createEffect(
+    on(
+      folds,
+      () => {
+        insideBrief = false;
+        left = null;
+      },
+      { defer: true },
+    ),
+  );
+  const laidOut = () => {
+    if (left === null || left === scroll?.scrollTop) {
+      follow();
+    }
+  };
+  const watch = (r: ScrollBoxRenderable) => {
+    for (const box of [r.content, r.viewport]) {
+      box.on("resize", laidOut);
+      onCleanup(() => box.off("resize", laidOut));
+    }
+  };
 
   const unplanned = () => props.reading.unplanned;
 
@@ -360,6 +471,7 @@ export function PlanTab(props: {
       <scrollbox
         ref={(r: ScrollBoxRenderable) => {
           scroll = r;
+          watch(r);
           props.scrollRef(r);
         }}
         flexGrow={1}

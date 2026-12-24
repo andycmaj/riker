@@ -232,9 +232,6 @@
   "packages/tui/src/components/link-mark.tsx": {
     "no-raw-timer": 1
   },
-  "packages/tui/src/components/plan-tab.tsx": {
-    "no-raw-timer": 1
-  },
   "packages/tui/src/components/ui.tsx": {
     "no-raw-clock": 2
   },

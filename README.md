@@ -224,6 +224,7 @@ Every key is optional. The
   "chat": { "idleMinutes": 55, "homeMaxTokens": 60000 },
   "runtime": { "general": "claude", "models": { "codex": "" } },
   "inbox": { "expireDays": 14 },
+  "forwardReviews": { "enabled": false },
   "worktreeCommand": "wt -C {repo_path} switch {create} {branch} --no-cd --format json -y",
   "autostart": true,
   "learning": true,
@@ -294,6 +295,17 @@ hour. If a session last answered more than `idleMinutes` ago, the next turn
 starts a new session that reads the conversation back. That costs less than
 writing the whole old session to the cache again. Home also starts over after
 its context passes `homeMaxTokens`. `0` turns either limit off.
+
+`forwardReviews` hands new reviews and comments on a task's PR to that task's
+agent without a key from you. It is off by default. A project can differ:
+`p f` turns it on or off, and `move forward_reviews web --to default` goes
+back to this value. If the agent stopped, Riker resumes it, and that costs
+money. An agent that never ran keeps the text until you start it.
+
+Reviews, PR comments, thread replies and bot reviews all go, each one once.
+Bots in `github.reviewBotsIgnore` are left out. Riker does not forward an
+approval, a review whose threads are all resolved, or text from a person with
+no role in the repository. You can still send those with a key.
 
 `runtime` picks what a general task's chat turns run on. `general` is the
 default for every general task: `claude`, or `codex` once you have run
@@ -857,8 +869,9 @@ work with them from any tmux client.
   jumps to its session, `x a` archives it, and `t i` shows everything.
 - A PR whose head branch is a task's branch belongs to that task, so its
   reviews and CI land there. `a u` types one line into the agent's window,
-  which tells it to run `riker-tools feedback`. Nothing else is pasted or
-  sent.
+  which tells it to run `riker-tools feedback`. `a f` on a review, or on
+  a comment in the Inbox, sends it to the agent and resumes a stopped one.
+  Nothing else is pasted or sent.
 - For claudes that you start by hand, `riker install hooks` adds hooks to
   `~/.claude/settings.json`. Riker backs that file up once, to
   `settings.json.before-riker`. A small `sh` guard exits at once, unless the
@@ -922,7 +935,7 @@ every binding, by place and by scope, with the old keys beside the new.
 | Single keys         | `j`/`k` move · `G` bottom · `h`/`l` left/right on the Board · `n`/`N` walk the rail · `[`/`]` back/forward · `enter` · `space` · `esc` · `/` search (go to anything) · `:` palette · `?` help · `tab` pane |
 | `g` go to           | `g g` top · `g r` rail · `g c` Canvas · `g h` Home · `g v` Chat/Board · `g b`/`g n`/`g u` brief, notes, updates · `g w`/`g o`/`g k`/`g i`/`g $`/`g d` Board tabs · `g t` a row's task · `g a` the agent's tmux window |
 | `t` task            | `t d` done · `t o` reopen · `t r` remind me · `t w` Win · `t p` priority · `t k` kind · `t m` move to a project · `t W` waiting on someone · `t e` brief · `t i` info · `t s` story on/off · `t n` new task |
-| `a` agent           | `a s` start/continue · `a S` stop · `a u` nudge · `a i` type · `a a` actions                                                          |
+| `a` agent           | `a s` start/continue · `a S` stop · `a u` nudge · `a f` send review · `a i` type · `a a` actions                                                          |
 | `d` draft, `o` open | `d y` send (asks first) · `d e` edit · `d r` redraft · `o o` link · `o f` a file the agent made · `o p` PR in ghdash · `o s` story · `o j` journal |
 | `l` links           | `l 1` to `l 9`, then `l 0`, open the task's or project's links in the order they were added. The popup names each by its title. `l m` picks from all of them past ten. These keys work on the rail and the Canvas. |
 | others              | `x i` ignore · `x a` archive a project · `p` project · `y` a System task's proposal · `f` rail filter · `i` Inbox · `w` Wins · `D` Docs tab · `r` Riker (`r p` check now, `r c` connections, `r d` brain docs, `r r` repos) |

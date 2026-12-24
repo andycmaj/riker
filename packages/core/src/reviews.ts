@@ -17,6 +17,9 @@ export type ReviewState = (typeof ReviewState)[keyof typeof ReviewState];
 // One inline thread a review opened: its first comment, and whether it is
 // resolved. Replies are the PR's, not new reviews.
 export interface ReviewThread {
+  // Its first comment's id on GitHub; missing on a review read before ids
+  // were.
+  id?: number | null;
   path: string | null;
   line: number | null;
   body: string;
@@ -26,6 +29,8 @@ export interface ReviewThread {
 export interface ReviewMeta {
   author: string;
   bot: boolean;
+  // Its author has a role in the repo (owner, member, collaborator).
+  trusted?: boolean;
   submittedAt: string;
   commit: string | null;
   body: string;
@@ -48,6 +53,7 @@ export interface ReadReview {
   submittedAt: string | null;
   author: string | null;
   bot: boolean;
+  trusted?: boolean;
   commit: string | null;
   comments: number;
 }
@@ -55,6 +61,7 @@ export interface ReadReview {
 // An inline thread as a PR read gives it: the review its first comment
 // belongs to.
 export interface ReadThread {
+  id?: number | null;
   reviewId: number | null;
   resolved: boolean;
   path: string | null;
@@ -140,7 +147,13 @@ export function reviewNodes(
     }
     own.set(t.reviewId, [
       ...(own.get(t.reviewId) ?? []),
-      { path: t.path, line: t.line, body: t.body, resolved: t.resolved },
+      {
+        id: t.id ?? null,
+        path: t.path,
+        line: t.line,
+        body: t.body,
+        resolved: t.resolved,
+      },
     ]);
   }
   const kept = reviews.filter((r) => {
@@ -182,6 +195,7 @@ export function reviewNodes(
       meta: {
         author: r.author!,
         bot: r.bot,
+        trusted: r.trusted ?? false,
         submittedAt: r.submittedAt!,
         commit: r.commit,
         body: r.body,

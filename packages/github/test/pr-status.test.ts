@@ -857,4 +857,68 @@ describe("reviews on the owner's PRs", () => {
     );
     expect(store.reviewsOfPr("github:acme/ledger#231")).toEqual([]);
   });
+
+  const said = (id: number, login: string, extra = {}) => ({
+    databaseId: id,
+    body: `comment ${id}`,
+    url: `${PR}#issuecomment-${id}`,
+    createdAt: `2026-12-02T10:0${id}:00Z`,
+    author: { __typename: "User", login },
+    authorAssociation: "MEMBER",
+    ...extra,
+  });
+
+  test("comments and thread replies are kept once, from the PR's second read on", async () => {
+    workTask();
+    const fetch: PrFetch = async (prs) => ({
+      views: new Map(
+        prs.map((p) => [
+          p.url,
+          {
+            state: "OPEN",
+            author: { login: "Teammate" },
+            comments: {
+              nodes: [
+                said(1, "octo"),
+                said(2, "me"),
+                said(3, "teammate"),
+                said(4, "github-actions", {
+                  author: { __typename: "Bot", login: "github-actions" },
+                }),
+                said(5, "passerby", { authorAssociation: "NONE" }),
+              ],
+            },
+            reviewThreads: {
+              nodes: [
+                {
+                  isResolved: false,
+                  comments: {
+                    nodes: [
+                      { ...said(6, "octo"), path: "src/a.ts", line: 9 },
+                      said(7, "octo"),
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ]),
+      ),
+      budget: null,
+    });
+    await refreshPrStatuses(store, { fetch, watch });
+    expect(store.unsettledComments()).toEqual([]);
+    store.setCommentsSince(KEY, T0);
+    await refreshPrStatuses(store, { fetch, watch });
+    await refreshPrStatuses(store, { fetch, watch });
+    expect(
+      store
+        .unsettledComments()
+        .map((c) => [c.key, c.author, c.trusted, c.path, c.line]),
+    ).toEqual([
+      [`${KEY}/comment/1`, "octo", 1, null, null],
+      [`${KEY}/comment/5`, "passerby", 0, null, null],
+      [`${KEY}/reply/7`, "octo", 1, "src/a.ts", 9],
+    ]);
+  });
 });

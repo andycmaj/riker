@@ -221,6 +221,10 @@ export interface RikerConfig {
   journal: { enabled: boolean };
   story: { enabled: boolean };
   digests: { watcherModel: string };
+  // New reviews and comments on a PR a task works on go to its agent by
+  // themselves, starting one that stopped (core/review-forward.ts): the
+  // default only, a project turns its own on or off.
+  forwardReviews: { enabled: boolean };
   // A plugin's section, by its key (ConfigSection): kept as written.
   [section: string]: unknown;
 }
@@ -275,6 +279,7 @@ export const DEFAULT_CONFIG: RikerConfig = {
   journal: { enabled: false },
   story: { enabled: false },
   digests: { watcherModel: "haiku" },
+  forwardReviews: { enabled: false },
 };
 
 type DeepPartial<T> = {
@@ -340,6 +345,10 @@ export function mergeConfig(
     journal: { ...DEFAULT_CONFIG.journal, ...raw.journal },
     story: { ...DEFAULT_CONFIG.story, ...raw.story },
     digests: { ...DEFAULT_CONFIG.digests, ...raw.digests },
+    forwardReviews: {
+      ...DEFAULT_CONFIG.forwardReviews,
+      ...raw.forwardReviews,
+    },
   } as RikerConfig;
 }
 

@@ -73,6 +73,12 @@ export const CHILD_ACTIONS: Record<ChildKind, ChildAction[]> = {
       word: "open",
       desc: "open this review in the browser",
     },
+    {
+      key: "a,f",
+      cmd: Commands.SEND_FEEDBACK,
+      word: "send to agent",
+      desc: "send this review to the agent of the task that works on the PR (starts one that stopped)",
+    },
   ],
   thread: [
     {

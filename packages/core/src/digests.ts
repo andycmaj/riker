@@ -36,7 +36,7 @@ export interface Switch {
   from: SwitchFrom;
 }
 
-function set(v: number | null | undefined): v is number {
+export function set(v: number | null | undefined): v is number {
   return v === 0 || v === 1;
 }
 

@@ -109,6 +109,10 @@ export interface HelpCtx {
   // A project's row, or a task filed under a project: the project's keys
   // reach it.
   inProject?: boolean;
+  // The Canvas shows a review on one of the task's PRs.
+  reviewShown?: boolean;
+  // An Inbox message on a PR an open task works on.
+  inboxFeedback?: boolean;
   // The rail shows the PR lens (the owner's open PRs), not the tasks.
   prLens?: boolean;
   // The rail shows the Code Reviews lens, not the tasks.
@@ -410,6 +414,14 @@ const agentKeys = (
 // The actions on a row, the same from the rail and from the Canvas.
 const taskActions: BindingSpec<HelpCtx>[] = [
   ...agentKeys((c) => isWork(c) && !c.live),
+  // The Canvas's; a review row on the rail has its own (rail-child.ts).
+  {
+    key: "a,f",
+    cmd: Commands.SEND_FEEDBACK,
+    help: "send to agent",
+    desc: "send the review shown to the agent of the task that works on the PR (starts one that stopped)",
+    relevant: (c) => Boolean(c.reviewShown),
+  },
   // Chat only: the Board's cards have no Canvas to attach on.
   {
     key: "a,S",
@@ -671,6 +683,13 @@ const taskActions: BindingSpec<HelpCtx>[] = [
     help: "reopen",
     desc: "reopen a project you marked done",
     relevant: (c) => c.item === "project" && c.projectDone === true,
+  },
+  {
+    key: "p,f",
+    cmd: Commands.FORWARD_SWITCH,
+    help: "forward reviews",
+    desc: "forward reviews on/off: new reviews and comments on its tasks' PRs go to their agents by themselves, starting one that stopped",
+    relevant: inProject,
   },
   {
     key: "x,a",
@@ -1267,6 +1286,13 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       help: "re-triage",
       desc: "Inbox: re-run triage on it",
       relevant: (c) => inboxMessage(c) && !c.inboxTask,
+    },
+    {
+      key: "a,f",
+      cmd: Commands.SEND_FEEDBACK,
+      help: "send to agent",
+      desc: "Inbox: send this comment to the agent of the task that works on its PR (starts one that stopped)",
+      relevant: (c) => inboxMessage(c) && Boolean(c.inboxFeedback),
     },
     {
       key: "i,b",

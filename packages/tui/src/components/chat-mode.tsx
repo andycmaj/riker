@@ -3,6 +3,7 @@
 
 import { RailLens } from "@riker/core/my-prs";
 import { ChildKind, childKind } from "../rail-child";
+import { selectedReview } from "./review-view";
 import { createEffect, createMemo, Show } from "solid-js";
 import { useTerminalDimensions } from "@opentui/solid";
 import { useFocus, useTheme, WhichKey } from "@andycmaj/opentui-app";
@@ -158,8 +159,10 @@ export function ChatMode() {
 
   // A key on the rail acts on the row under the cursor; on the Canvas, on the
   // selected row.
-  const canvasActions = shell.actions.taskActions(riker.selected, () =>
-    setActivePane("input"),
+  const canvasActions = shell.actions.taskActions(
+    riker.selected,
+    () => setActivePane("input"),
+    () => selectedReview(riker),
   );
   const railActions = shell.actions.taskActions(riker.cursorItem, () => {
     riker.select(riker.cursorKey());
@@ -332,6 +335,7 @@ export function ChatMode() {
   const ctx = createMemo((): HelpCtx => ({
     ...baseCtx(),
     canvasTabs: canvasTabs(),
+    reviewShown: isPaneFocused("canvas") && selectedReview(riker) !== null,
     updatesTab: updatesTab(),
     planTab: planTab(),
     typing: isPaneFocused("input"),

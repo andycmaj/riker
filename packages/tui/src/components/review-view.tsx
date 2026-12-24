@@ -14,7 +14,9 @@ import {
   reviewWord,
   type ReviewThread,
 } from "@riker/core/reviews";
+import { taskRef } from "@riker/core/rows";
 import type { ReviewRow } from "@riker/core/store";
+import { SendBy } from "@riker/core/types";
 
 const UNHANDLED: Record<ReviewState, string> = {
   [ReviewState.approved]: "waits until its threads are resolved",
@@ -25,6 +27,15 @@ const UNHANDLED: Record<ReviewState, string> = {
   [ReviewState.dismissed]: "",
 };
 
+// The review the Canvas shows: the selected row's, when that row is one.
+export function selectedReview(
+  riker: Pick<ReturnType<typeof useRiker>, "selectedRowKey" | "shownItems">,
+): string | null {
+  const key = riker.selectedRowKey();
+  const row = key ? riker.shownItems().find((i) => i.key === key) : null;
+  return row?.type === "task" && row.prReview ? row.prReview.key : null;
+}
+
 export function ReviewView(props: {
   reviewKey: string;
   scrollRef: (r: ScrollBoxRenderable) => void;
@@ -32,6 +43,12 @@ export function ReviewView(props: {
   const riker = useRiker();
   const theme = useTheme();
   const review = () => riker.reviewNode(props.reviewKey);
+  const sent = () => {
+    const s = riker.reviewSend(props.reviewKey);
+    return s?.task_id
+      ? `sent to ${taskRef(s.task_id)}'s agent ${ageLabel(s.at, riker.now())} ago${s.by === SendBy.auto ? ", by itself" : ""}${s.read_at ? ", read" : ""}`
+      : null;
+  };
   const tone = (state: ReviewState) =>
     state === ReviewState.changes
       ? theme.error
@@ -73,6 +90,9 @@ export function ReviewView(props: {
               ? `handled: ${r().meta.why}`
               : `on you: ${UNHANDLED[r().state]}`}
           </text>
+          <Show when={sent()}>
+            <text fg={theme.textMuted}>{sent()}</text>
+          </Show>
           <Show when={r().meta.body.trim()}>
             <text wrapMode="word" marginTop={1}>
               {r().meta.body.trim()}

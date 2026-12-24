@@ -413,7 +413,21 @@ export function toGqlPr(
   const threads = comments.filter(
     (c) => c.pr === p.number && c.review && c.path,
   );
+  const said = (c: SimComment, url: string) => ({
+    databaseId: c.id,
+    body: c.body,
+    url: `https://github.com/${org}/riker/pull/${p.number}#${url}${c.id}`,
+    createdAt: c.at,
+    author: { __typename: "User", login: c.user },
+    authorAssociation: "MEMBER",
+  });
   return {
+    comments: {
+      nodes: comments
+        .filter((c) => c.pr === p.number && !c.review)
+        .slice(-20)
+        .map((c) => said(c, "issuecomment-")),
+    },
     state: p.state,
     mergeStateStatus: mergeState(p, comments),
     headRefOid: simOid(p),
@@ -424,6 +438,7 @@ export function toGqlPr(
         body: r.body,
         submittedAt: r.at,
         author: { __typename: "User", login: r.user },
+        authorAssociation: "MEMBER",
         commit: { oid: "sim" },
         comments: { totalCount: r.comments.length },
       })),
@@ -434,9 +449,9 @@ export function toGqlPr(
         comments: {
           nodes: [
             {
+              ...said(c, "discussion_r"),
               path: c.path ?? null,
               line: c.line ?? null,
-              body: c.body,
               pullRequestReview: { databaseId: c.review },
             },
           ],

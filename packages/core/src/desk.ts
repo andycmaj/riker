@@ -28,6 +28,15 @@ import {
   type StartResult,
 } from "./driver";
 import { nudgeText } from "./feedback";
+import {
+  type FeedbackItem,
+  feedbackLine,
+  forwardSwitch,
+  messageItem,
+  reviewItem,
+  sentBefore,
+  workerOn,
+} from "./review-forward";
 import { correct } from "./learn";
 import {
   holdForStart,
@@ -162,6 +171,7 @@ import {
   IdeaStatus,
   Kind,
   MessageState,
+  SendBy,
   NoteLabel,
   PROJECT_MOVE,
   Priority,
@@ -215,6 +225,12 @@ const log = logger("desk");
 
 // Past this a start's hold on its task lets go (Desk.startHoldMs).
 const START_HOLD_MS = 120_000;
+
+// How sending a review or comment to an agent went: words for the toast, or
+// when and to whom it already went.
+export type FeedbackSent =
+  | { text: string; failed?: boolean }
+  | { sent: { taskId: number; at: string } };
 
 export type RetriageResult =
   | { ok: true; outcome: TriageOutcome }
@@ -1234,8 +1250,7 @@ export class Desk {
     };
   }
 
-  // Review notes to a task's agent: told while it is live, else resumed
-  // with them, since sending them is the owner's word to go on.
+  // Review notes to a task's agent.
   private async sendNotes(
     taskId: number,
     notes: string,
@@ -1250,22 +1265,32 @@ export class Desk {
     if (heard) {
       return { text: `Your review notes went to ${ref}'s agent` };
     }
+    return this.resumeWith(taskId, "your review notes");
+  }
+
+  // What waits on the task for its agent, which is not live: it is resumed
+  // (or started) with it, since sending it is the owner's word to go on.
+  private async resumeWith(
+    taskId: number,
+    what: string,
+  ): Promise<{ text: string; failed?: boolean }> {
+    const ref = taskRef(taskId);
     const started = await this.run(this.startAgent(taskId));
     if (started.type === "started" || started.type === "queued") {
-      return { text: `${ref}'s agent resumed with your review notes` };
+      return { text: `${ref}'s agent resumed with ${what}` };
     }
     if (started.type === "needs") {
       return {
-        text: `Your review notes are on ${ref}: s starts its agent with them`,
+        text: `${ref} holds ${what}: start its agent to hand it over`,
       };
     }
     if (started.type === "starting") {
       return {
-        text: `Your review notes are on ${ref}; its agent was already starting`,
+        text: `${ref} holds ${what}; its agent was already starting`,
       };
     }
     return {
-      text: `Your review notes are on ${ref}, but its agent did not start: ${started.error}`,
+      text: `${ref} holds ${what}, but its agent did not start: ${started.error}`,
       failed: true,
     };
   }
@@ -1449,6 +1474,78 @@ export class Desk {
       return;
     }
     this.fireActions(ActionEvent.triaged, outcome.taskId, message);
+  }
+
+  // A review on the task's PR (its row's key) or a comment there (an Inbox
+  // message), to the agent of the task that works on the PR, resumed when it
+  // is not running. One already sent comes back as `sent` unless `again`.
+  sendFeedback(
+    from: { review: string } | { message: number },
+    again = false,
+  ): Effect.Effect<FeedbackSent, MuxError | ProcError> {
+    return this.reach(
+      Door.mux,
+      Door.proc,
+    )(async () => {
+      const review =
+        "review" in from ? this.store.reviewNode(from.review) : null;
+      const message =
+        "message" in from ? this.store.getMessage(from.message) : null;
+      const item = review
+        ? reviewItem(review)
+        : message
+          ? messageItem(this.store, message)
+          : null;
+      const prKey = review?.pr_key ?? message?.subject_key;
+      const task = prKey ? workerOn(this.store, prKey) : null;
+      if (!item || !task) {
+        return { text: "No open task works on this PR", failed: true };
+      }
+      const before = again ? null : sentBefore(this.store, item.key);
+      if (before) {
+        return { sent: before };
+      }
+      const what = item.what;
+      return this.cannotAsync("send feedback", "the agent has it", async () => {
+        const turn = this.handFeedback(task, [item], SendBy.owner);
+        this.store.setPending([turn], true);
+        if (await this.run(this.drivers.for(task).deliver(task))) {
+          return { text: `Sent ${what} to ${taskRef(task.id)}'s agent` };
+        }
+        return this.resumeWith(task.id, what);
+      });
+    });
+  }
+
+  // Reviews and comments that came in on a task's PR, forwarded by Riker
+  // itself (core/review-forward.ts): its agent hears of them as it hears a
+  // timer, resumed when it stopped.
+  forwardFeedback(taskId: number, items: FeedbackItem[]): void {
+    const task = this.store.getTask(taskId);
+    if (!task) {
+      return;
+    }
+    const turn = this.handFeedback(task, items, SendBy.auto);
+    this.wakeWithLine(task, turn, "feedback came in on its PR");
+  }
+
+  // Each item kept as sent, and the line about them on the task, in one
+  // write: neither is ever there without the other.
+  private handFeedback(
+    task: TaskRow,
+    items: FeedbackItem[],
+    by: SendBy,
+  ): number {
+    return this.store.batch(() => {
+      for (const item of items) {
+        this.store.putSend(task.id, item, by, this.now().toISOString());
+      }
+      return this.store.addTurn({
+        taskId: task.id,
+        role: TurnRole.trigger,
+        body: feedbackLine(items, by),
+      }).id;
+    });
   }
 
   // One line into the agent's window pointing it at its feedback.
@@ -2604,7 +2701,7 @@ export class Desk {
   // A project's journal, or the default for its tasks' stories.
   setProjectSwitch(
     projectId: number,
-    which: "journal" | "story",
+    which: "journal" | "story" | "forward_reviews",
     value: SwitchValue,
   ): string {
     return this.cannot(
@@ -2615,6 +2712,9 @@ export class Desk {
         const project = this.store.getProject(projectId)!;
         if (which === "journal") {
           return `${project.name} ${switchWords("journal", journalSwitch(this.config(), project))}`;
+        }
+        if (which === "forward_reviews") {
+          return `${project.name} ${switchWords("forward reviews", forwardSwitch(this.config(), project))}`;
         }
         const said = value === SwitchValue.default ? "follows config" : value;
         return `${project.name}: its tasks' stories ${said} unless a task says otherwise`;

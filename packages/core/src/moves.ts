@@ -1718,6 +1718,29 @@ export const MOVES: Record<string, MoveSpec> = {
       return desk.setProjectSwitch(project.id, which, switchValue(args.to));
     },
   },
+  forward_reviews: {
+    help: "Turn on or off, for a project, handing new reviews and comments on its tasks' PRs to their agents by itself (a stopped agent is resumed, which costs money), or go back to config's default. The owner's switch: only on their word",
+    example: "web --to on",
+    task: false,
+    positional: "project",
+    args: {
+      project: { help: "the project's name", required: true },
+      to: {
+        help: "on, off, or back to the default",
+        values: SWITCHES,
+        required: true,
+      },
+    },
+    run(desk, _task, args) {
+      const { store } = desk;
+      const project = projectNamed(store, args.project);
+      return desk.setProjectSwitch(
+        project.id,
+        "forward_reviews",
+        switchValue(args.to),
+      );
+    },
+  },
   auto: {
     help: "Turn a project's auto-start on or off: on, its plan starts its next ready step by itself once the one before it is done, stopping at steps marked hold. The owner's switch: only on their word",
     example: "web --to on",
@@ -2068,6 +2091,7 @@ export const MANAGER_DENIED: ReadonlySet<string> = new Set([
   "sync_now",
   "project_done",
   "project_reopen",
+  "forward_reviews",
   // A task's request to the manager; the manager writes the plan itself.
   "request_plan_changes",
 ]);

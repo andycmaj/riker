@@ -125,3 +125,18 @@ task's PRs and reviews reach the rail. `core/x.ts` means
   one-line row under its PR's (`prReview`, `childDepth` 2); Enter shows
   it on the Canvas (`components/review-view.tsx`). Its agent reads them
   in the brief and `riker-tools feedback`.
+- **Sending one to the task's agent is `core/review-forward.ts`**: `a,f`
+  on a review (its row or the Canvas) and `a,f` on an Inbox comment
+  (`desk.sendFeedback`), or by itself after each PR read
+  (`incomingFeedback`, called by `engine.checkMerges`) when config
+  `forwardReviews.enabled` or the project's `forward_reviews` (`p,f`, the
+  `forward_reviews` move) is on. Both resume a stopped agent. The PR read
+  also keeps comments and thread replies (`pr_comments`), but the owner's
+  and the PR author's own, which an agent may have posted.
+  `review_sends` holds one row per review or comment, sent or skipped, so
+  none goes twice and turning the switch on sends only what comes after.
+  By itself, only text from someone with a role in the repo, or a bot,
+  goes, and only a review with something left to address.
+  The agent's window gets one line in Riker's words: typing flattens
+  newlines, and others' text must never read as the owner's. The text
+  waits in `review_sends` for `riker-tools feedback`, every line quoted.

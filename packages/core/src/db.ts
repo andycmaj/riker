@@ -354,6 +354,33 @@ CREATE TABLE IF NOT EXISTS timers (
 CREATE INDEX IF NOT EXISTS timers_due ON timers(state, due_at);
 CREATE INDEX IF NOT EXISTS timers_task ON timers(task_id);
 
+-- Comments on the PRs tasks work on that open no review: in the PR's
+-- conversation, and replies in inline threads.
+CREATE TABLE IF NOT EXISTS pr_comments (
+  key TEXT PRIMARY KEY,
+  pr_key TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  author TEXT NOT NULL,
+  bot INTEGER NOT NULL,
+  trusted INTEGER NOT NULL,
+  body TEXT NOT NULL,
+  path TEXT,
+  line INTEGER,
+  url TEXT,
+  at TEXT NOT NULL
+);
+
+-- Each review and comment settled once: sent to a task's agent, or skipped
+-- (core/review-forward.ts). The key is the review's Subject or the comment.
+CREATE TABLE IF NOT EXISTS review_sends (
+  key TEXT PRIMARY KEY,
+  task_id INTEGER REFERENCES tasks(id),
+  by TEXT NOT NULL,
+  at TEXT NOT NULL,
+  text TEXT NOT NULL DEFAULT '',
+  read_at TEXT
+);
+
 -- A task action an event ran by itself, once per task, action and event,
 -- so a re-triaged message or a reopen-and-close does not run it again.
 CREATE TABLE IF NOT EXISTS action_runs (
@@ -630,6 +657,8 @@ export const Table = {
   syncBindings: "sync_bindings",
   syncProposals: "sync_proposals",
   syncItems: "sync_items",
+  prComments: "pr_comments",
+  reviewSends: "review_sends",
 } as const;
 export type Table = (typeof Table)[keyof typeof Table];
 
@@ -785,6 +814,7 @@ const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
   { table: "sessions", column: "transcript_path", ddl: "TEXT" },
   { table: "projects", column: "journal", ddl: "INTEGER" },
   { table: "projects", column: "story", ddl: "INTEGER" },
+  { table: "projects", column: "forward_reviews", ddl: "INTEGER" },
   { table: "tasks", column: "story", ddl: "INTEGER" },
   { table: "sessions", column: "context_tokens", ddl: "INTEGER" },
   // The model a chat session started on: its prompt cache is that model's.

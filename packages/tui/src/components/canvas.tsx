@@ -9,7 +9,7 @@
 
 import type { SyncView } from "@riker/core/sync-setup";
 import type { Store } from "@riker/core/store";
-import { ReviewView } from "./review-view";
+import { ReviewView, selectedReview } from "./review-view";
 import {
   createEffect,
   createMemo,
@@ -48,7 +48,13 @@ import { backgroundWord, type Lane, type LaneMeta } from "@riker/core/lanes";
 import { proposalHeadline } from "@riker/core/knowledge";
 import { prChip, prLine } from "@riker/core/pr";
 import { usd } from "@riker/core/spend";
-import { journalSwitch, lines, switchWords } from "@riker/core/digests";
+import {
+  journalSwitch,
+  lines,
+  switchWords,
+  SwitchFrom,
+} from "@riker/core/digests";
+import { forwardSwitch } from "@riker/core/review-forward";
 import {
   type Mention,
   mentionAt,
@@ -242,11 +248,7 @@ export function Canvas(props: {
   };
   // A review row under the selected task (core/reviews.ts): the Canvas
   // shows that review in place of the task's own body.
-  const shownReview = createMemo((): string | null => {
-    const key = riker.selectedRowKey();
-    const row = key ? riker.shownItems().find((i) => i.key === key) : null;
-    return row?.type === "task" && row.prReview ? row.prReview.key : null;
-  });
+  const shownReview = createMemo(() => selectedReview(riker));
   const dash = createMemo(() => {
     const t = task();
     return t ? overTerminal(terminals, t.id) : undefined;
@@ -1191,6 +1193,13 @@ function ProjectView(props: {
   const p = () => riker.project(props.item.project.id) ?? props.item.project;
   const reading = () => riker.plan(p().id);
   const steps = () => (reading()?.work.length ? reading() : null);
+  // Off by default says nothing the owner chose, and the line is short.
+  const forwarding = () => {
+    const now = forwardSwitch(riker.desk.config(), p());
+    return now.on || now.from === SwitchFrom.project
+      ? switchWords("forward reviews", now)
+      : "";
+  };
   // The bar says how many steps are done; this, what it cannot.
   const plan = () => {
     const r = reading();
@@ -1238,6 +1247,7 @@ function ProjectView(props: {
           `${props.item.open} open`,
           props.item.working ? `${props.item.working} working` : "",
           switchWords("journal", journalSwitch(riker.desk.config(), p())),
+          forwarding(),
           plan(),
           p().done_at ? "marked done" : "",
           syncWords(riker.syncStatus(p().id)),

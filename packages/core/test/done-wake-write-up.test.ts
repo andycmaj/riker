@@ -13,6 +13,10 @@ import {
   SessionKind,
   TurnRole,
 } from "../src/types";
+import { Effect } from "effect";
+import { TestClock } from "effect/testing";
+import { Engine as EngineService } from "../src/engine-layer";
+import { engineTest, runEngine } from "./support/effect";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { frozenClock, TEST_NOW } from "./support/clock";
@@ -129,36 +133,33 @@ describe("a planned task marked done by the owner, its agent never having called
     expect(reason).toContain("make its Next items steps");
   });
 
-  test("a running engine wakes the manager with the write-up once the watcher is back", async () => {
-    const { task, manager } = planned();
+  test("a running engine wakes the manager with the write-up once the watcher is back", () => {
+    // Before the layer, which takes the brain as it is built.
     fakeBrain(() => WATCHER);
-    engine = new Engine({
-      store,
-      seams: testSeams(),
-      config: testConfig(),
-      offline: true,
-    });
-    // The journal's first look starts at the newest event.
-    await engine.writeJournals();
-    engine.start();
-    try {
-      await Bun.sleep(300);
-      ran(task.id, said("retrying"), bash("git commit -m 'retry charges'"));
-      await engine.desk.run(engine.desk.close(task.id));
-      const start = performance.now();
-      while (!triggers(manager.id).length) {
-        if (performance.now() - start > 5000) {
-          throw new Error("timed out");
-        }
-        await Bun.sleep(20);
-      }
-      expect(triggers(manager.id)).toHaveLength(1);
-      expect(triggers(manager.id)[0]).toContain(
-        "Next:\n- Email the customer after the last retry",
-      );
-    } finally {
-      engine.stop();
-    }
+    return runEngine(
+      engineTest(store, new FakeMux()),
+      Effect.gen(function* () {
+        const { engine, idle, run } = yield* EngineService;
+        const { task, manager } = planned();
+        // The journal's first look, and the wake's, start at the newest event.
+        yield* TestClock.adjust("2 seconds");
+        yield* idle;
+        ran(task.id, said("retrying"), bash("git commit -m 'retry charges'"));
+        yield* run(engine.desk.close(task.id));
+        // The watch sees the close; the write-up waits for the journal's look.
+        yield* TestClock.adjust("1999 millis");
+        yield* idle;
+        expect(triggers(manager.id)).toEqual([]);
+        yield* TestClock.adjust("1 millis");
+        yield* idle;
+        yield* TestClock.adjust("250 millis");
+        yield* idle;
+        expect(triggers(manager.id)).toHaveLength(1);
+        expect(triggers(manager.id)[0]).toContain(
+          "Next:\n- Email the customer after the last retry",
+        );
+      }),
+    );
   });
 
   test("the watcher writes nothing: the wake goes, saying why", async () => {

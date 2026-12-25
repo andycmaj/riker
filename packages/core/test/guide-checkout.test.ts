@@ -307,9 +307,8 @@ describe("the guide on a review with no worktree", () => {
     });
     expect(store.getTask(task.id)!.worktree).toBe(checkout);
     // The move answers at once; the run finishes behind it.
-    while (isRunning(task.id, "guide")) {
-      await Bun.sleep(5);
-    }
+    await engine.idle();
+    expect(isRunning(task.id, "guide")).toBe(false);
     expect(calls).toBe(1);
 
     const other = review("acme/web").task;

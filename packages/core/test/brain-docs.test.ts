@@ -581,9 +581,6 @@ describe("onboarding", () => {
     useMux(mux);
   });
 
-  // The window's start runs after acceptDocs answers.
-  const settle = () => new Promise((r) => setTimeout(r, 20));
-
   test("offered once, and y starts the interview in the task's own claude", async () => {
     expect(offerOnboarding(store)).toBe(true);
     expect(offerOnboarding(store)).toBe(false);
@@ -598,7 +595,7 @@ describe("onboarding", () => {
     expect(engine.desk.acceptDocs(offer.id)).toBe(
       `the interview is starting in ${taskRef(offer.id)}`,
     );
-    await settle();
+    await engine.idle();
     const [window] = mux.windows;
     expect(window!.taskId).toBe(offer.id);
     expect(window!.cwd).toBe(docDraftsDir());
@@ -651,7 +648,7 @@ describe("onboarding", () => {
     });
     const offer = onboardingTask(store)!;
     engine.desk.acceptDocs(offer.id);
-    await settle();
+    await engine.idle();
     propose(store, {
       doc: DocName.job,
       source: ProposalSource.onboard,
@@ -659,7 +656,7 @@ describe("onboarding", () => {
     });
     expect(mux.windows).toHaveLength(1);
     expect(engine.desk.acceptDocs(offer.id)).toBe("wrote JOB.md");
-    await settle();
+    await engine.idle();
     expect(mux.windows).toHaveLength(0);
   });
 
@@ -779,7 +776,7 @@ describe("onboarding", () => {
     expect(store.getMove(move.id)!.result).toBe(
       `the interview is starting in ${taskRef(task.id)}`,
     );
-    await settle();
+    await engine.idle();
     expect(mux.windows.map((w) => w.taskId)).toEqual([task.id]);
   });
 

@@ -19,14 +19,22 @@ import { testSeams, useBrain, useMux } from "./support/seams";
 let store: Store;
 
 // wt on pr:N checks out a real repo's feature branch, as a linked worktree
-// Riker may remove. `hold` keeps wt at work until it is released.
+// Riker may remove. holdWorktrees() keeps wt at work until it is released.
 class PrMux extends FakeMux {
-  hold: Promise<void> | null = null;
+  private hold: Promise<void> | null = null;
+  private entered = () => {};
   constructor(private readonly checkout: string) {
     super();
     this.checkouts.set(checkout, { kind: "worktree", main: "/src/api" });
   }
+  holdWorktrees() {
+    let release!: () => void;
+    this.hold = new Promise((r) => (release = r));
+    const entered = new Promise<void>((r) => (this.entered = r));
+    return { entered, release };
+  }
   override async worktree(w: Worktree): Promise<MadeWorktree> {
+    this.entered();
     if (this.hold) {
       await this.hold;
     }
@@ -127,19 +135,18 @@ describe("cancelling a guided review", () => {
   test("mid-setup: cancelled while its worktree is being made, no model is asked and the worktree goes once made", async () => {
     const { engine, task } = review();
     const before = turnIds(task.id);
-    let release!: () => void;
-    mux.hold = new Promise((r) => (release = r));
+    const wt = mux.holdWorktrees();
 
     const launching = engine.desk.run(
       engine.desk.launchAction(task.id, "guide"),
     );
-    await Bun.sleep(0);
+    await wt.entered;
     expect(isRunning(task.id, "guide")).toBe(true);
     expect(engine.desk.cancelAction(task.id)).toMatchObject({
       ok: true,
       text: expect.stringContaining("cancelling guide"),
     });
-    release();
+    wt.release();
     const result = await launching;
 
     expect(result).toEqual({
@@ -251,9 +258,8 @@ describe("cancelling a guided review", () => {
     expect(said.result).toContain("started guide");
     await asked;
     expect(engine.desk.cancelAction(task.id).ok).toBe(true);
-    while (isRunning(task.id, "guide")) {
-      await Bun.sleep(5);
-    }
+    await engine.idle();
+    expect(isRunning(task.id, "guide")).toBe(false);
     expect(store.getTask(task.id)!.worktree).toBeNull();
     expect(
       store.turnsForTask(task.id).some((t) => t.role === TurnRole.action),

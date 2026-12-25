@@ -6,6 +6,7 @@
 // so tmux says claude.
 
 import * as proc from "./proc";
+import { plainRunner, type Timers } from "./runner";
 
 const VIM_NAMES = new Set([
   "vi",
@@ -86,18 +87,20 @@ export class VimFocus {
   private askedAt = Number.NEGATIVE_INFINITY;
   private asking = false;
   private stopped = false;
-  private timer: ReturnType<typeof setTimeout> | undefined;
+  // Cancels the next poll.
+  private cancel = () => {};
 
   constructor(
     private ask: () => Promise<boolean>,
     private onVim: () => void,
     private timing: VimFocusTiming = VIM_FOCUS_TIMING,
+    private timers: Timers = plainRunner(),
   ) {
     this.refresh();
   }
 
   read(): boolean {
-    if (Date.now() - this.askedAt >= this.timing.freshMs) {
+    if (this.timers.now() - this.askedAt >= this.timing.freshMs) {
       this.refresh();
     }
     return this.vim;
@@ -106,7 +109,7 @@ export class VimFocus {
   stop(): void {
     this.stopped = true;
     this.vim = false;
-    clearTimeout(this.timer);
+    this.cancel();
   }
 
   private refresh(): void {
@@ -114,8 +117,8 @@ export class VimFocus {
       return;
     }
     this.asking = true;
-    this.askedAt = Date.now();
-    clearTimeout(this.timer);
+    this.askedAt = this.timers.now();
+    this.cancel();
     this.ask()
       .then((focused) => {
         if (this.stopped) {
@@ -139,8 +142,10 @@ export class VimFocus {
     if (this.stopped) {
       return;
     }
-    clearTimeout(this.timer);
+    this.cancel();
     const ms = this.vim ? this.timing.vimMs : this.timing.idleMs;
-    this.timer = setTimeout(() => this.refresh(), ms);
+    this.cancel = this.timers.after(ms, () => {
+      this.refresh();
+    });
   }
 }

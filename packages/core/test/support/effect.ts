@@ -23,7 +23,7 @@ import { testConfig } from "./helpers";
 import { testSeams } from "./seams";
 
 // A TestClock that reads `at` before anything is built on it.
-const clockAt = (at: Date) =>
+export const clockAt = (at: Date) =>
   Layer.effectDiscard(TestClock.setTime(at.getTime())).pipe(
     Layer.provideMerge(TestClock.layer()),
   );

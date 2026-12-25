@@ -15,11 +15,14 @@ import {
   unreadNotes,
 } from "../src/task-notes";
 import { Kind, TaskStatus } from "../src/types";
+import { advanceClock, frozenClock } from "./support/clock";
 import { FakeMux } from "./support/fake-mux";
 import { fakeBrain, freshHome, testConfig } from "./support/helpers";
 import { testSeams, useMux } from "./support/seams";
 
 let store: Store;
+
+frozenClock();
 
 let engine: Engine;
 let fake: FakeMux;
@@ -122,9 +125,8 @@ describe("move note", () => {
       { task: ref(target.id), text: "before it started" },
       agent(writer.id),
     );
-    await Bun.sleep(5);
+    advanceClock(5);
     await engine.runMove("start", { task: ref(target.id), repo: "acme/api" });
-    await Bun.sleep(5);
     // The one from before is in the brief it started from.
     expect(unreadNotes(store, target.id)).toEqual([]);
     expect(notesBlock(store, store.getTask(target.id)!)).toContain(

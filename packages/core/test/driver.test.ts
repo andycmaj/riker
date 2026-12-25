@@ -28,6 +28,24 @@ beforeEach(() => {
 
 const ref = (id: number) => taskRef(id);
 
+// Holds every start in newWindow until `open()`; `reached` is the first
+// one arriving there, `made()` how many did.
+function holdWindows() {
+  let made = 0;
+  let arrived!: () => void;
+  let open!: () => void;
+  const reached = new Promise<void>((resolve) => (arrived = resolve));
+  const gate = new Promise<void>((resolve) => (open = resolve));
+  const newWindow = fake.newWindow.bind(fake);
+  fake.newWindow = async (w) => {
+    made++;
+    arrived();
+    await gate;
+    return newWindow(w);
+  };
+  return { reached, open, made: () => made };
+}
+
 describe("a coding task's driver", () => {
   test("asks for repo, then path, then branch, and starts once it has them", async () => {
     const task = engine.desk.newTask("Add a flag", Kind.coding);
@@ -122,20 +140,14 @@ describe("a coding task's driver", () => {
     const task = engine.desk.newTask("Add a flag", Kind.coding, "", {
       repo: "acme/api",
     });
-    let open!: () => void;
-    const gate = new Promise<void>((resolve) => (open = resolve));
-    const newWindow = fake.newWindow.bind(fake);
-    fake.newWindow = async (w) => {
-      await gate;
-      return newWindow(w);
-    };
+    const held = holdWindows();
     const seen: number[][] = [];
     const off = engine.desk.onStarting((ids) => seen.push([...ids]));
 
     const first = engine.desk.run(
       engine.desk.startAgent(task.id, { branch: "flag" }),
     );
-    await Bun.sleep(5);
+    await held.reached;
     expect(engine.desk.isStarting(task.id)).toBe(true);
     expect(
       await engine.desk.run(
@@ -148,7 +160,7 @@ describe("a coding task's driver", () => {
     expect(moved).toMatchObject({ ok: true });
     expect(moved.result).toContain("already starting");
 
-    open();
+    held.open();
     expect((await first).type).toBe("started");
     expect(fake.windows).toHaveLength(1);
     expect(engine.desk.isStarting(task.id)).toBe(false);
@@ -164,17 +176,9 @@ describe("a coding task's driver", () => {
     await engine.desk.run(engine.desk.stopAgent(task.id));
     expect(fake.windows).toHaveLength(0);
 
-    let open!: () => void;
-    const gate = new Promise<void>((resolve) => (open = resolve));
-    const newWindow = fake.newWindow.bind(fake);
-    let made = 0;
-    fake.newWindow = async (w) => {
-      made++;
-      await gate;
-      return newWindow(w);
-    };
+    const held = holdWindows();
     const owner = engine.desk.run(engine.desk.startAgent(task.id));
-    await Bun.sleep(5);
+    await held.reached;
     expect(engine.desk.isStarting(task.id)).toBe(true);
 
     const turn = store.addTurn({
@@ -186,11 +190,10 @@ describe("a coding task's driver", () => {
     engine.desk.runEffects([
       { type: "timer", taskId: task.id, turnId: turn.id, reason: "due" },
     ]);
-    await Bun.sleep(5);
-    open();
+    held.open();
     expect((await owner).type).toBe("started");
-    await Bun.sleep(10);
-    expect(made).toBe(1);
+    await engine.idle();
+    expect(held.made()).toBe(1);
     expect(fake.windows).toHaveLength(1);
     expect(store.pendingTurns(task.id)).toHaveLength(0);
     expect(fake.sent.map((s) => s.text)).toContain("check the deploy");
@@ -202,13 +205,7 @@ describe("a coding task's driver", () => {
     });
     await engine.desk.run(engine.desk.startAgent(task.id, { branch: "flag" }));
     await engine.desk.run(engine.desk.stopAgent(task.id));
-    let open!: () => void;
-    const gate = new Promise<void>((resolve) => (open = resolve));
-    const newWindow = fake.newWindow.bind(fake);
-    fake.newWindow = async (w) => {
-      await gate;
-      return newWindow(w);
-    };
+    const held = holdWindows();
     const turn = store.addTurn({
       taskId: task.id,
       role: TurnRole.you,
@@ -218,13 +215,13 @@ describe("a coding task's driver", () => {
     engine.desk.runEffects([
       { type: "timer", taskId: task.id, turnId: turn.id, reason: "due" },
     ]);
-    await Bun.sleep(5);
+    await held.reached;
     expect(engine.desk.isStarting(task.id)).toBe(true);
     expect(await engine.desk.run(engine.desk.startAgent(task.id))).toEqual({
       type: "starting",
     });
-    open();
-    await Bun.sleep(10);
+    held.open();
+    await engine.idle();
     expect(fake.windows).toHaveLength(1);
     expect(engine.desk.isStarting(task.id)).toBe(false);
   });
@@ -333,7 +330,7 @@ describe("a general task's driver", () => {
       engine.desk.startAgent(task.id, { note: "go" }),
     );
     expect(r).toEqual({ type: "started", project: null });
-    await Bun.sleep(10);
+    await engine.idle();
     expect(store.turnsForTask(task.id).map((t) => t.role)).toEqual([
       "you",
       "agent",
@@ -421,8 +418,7 @@ describe("Agents at once (maxActiveAgents)", () => {
     // A's claude finishes its turn (its Stop hook): idle, not working.
     sessionActivity(store, latestRef(a.id), AgentState.waiting, "which way?");
     engine.pool.drain();
-    await Bun.sleep(0);
-    await Bun.sleep(0);
+    await engine.idle();
     expect(fake.windows).toHaveLength(3);
     expect(fake.worktrees.at(-1)!.branch).toBe("bc");
     expect(fake.windows.at(-1)!.argv.join(" ")).toContain("go");
@@ -462,7 +458,7 @@ describe("Agents at once (maxActiveAgents)", () => {
     expect(store.getTask(c.id)!.agent_state).toBe(AgentState.stopped);
     await engine.desk.run(engine.desk.stopAgent(a.id));
     engine.pool.drain();
-    await Bun.sleep(0);
+    await engine.idle();
     expect(fake.windows).toHaveLength(1);
   });
 });

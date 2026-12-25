@@ -243,7 +243,6 @@ describe("the database refuses a second holder", () => {
     const c = task(one);
     two.db.exec("BEGIN");
     expect(two.holderOf(KEY)).toBeNull();
-    await Bun.sleep(1);
     insert(one, `task:${a.id}`);
     // The stale snapshot cannot become a write at all.
     expect(thrown(() => insert(two, `task:${b.id}`))).toContain(

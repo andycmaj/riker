@@ -69,4 +69,11 @@ Test seams, clocks and leaks, and how to try a change in the real TUI.
   tick, so code waiting on elapsed time hangs under it, and SQLite's own
   `'now'` (task_events triggers) never sees it. A wait loop's deadline is
   `performance.now()`.
+- A test waits for the work, never for a time (`Bun.sleep`, a poll loop).
+  Work the engine fired: `await engine.idle()`, or `yield* idle` on the
+  layer. A loop, a timeout or a debounce: step `TestClock`, once to just
+  before it is due and once onto it ([effect.md](effect.md)). A call held
+  midway: a promise the fake resolves as it is reached, and one the test
+  opens. An order of rows by time: `advanceClock(ms)`. Real time is left
+  only where another process keeps it (`db-lock.test.ts`, `leaks.ts`).
 - Real-mode checks cost tokens: use `haiku` in a scratch `RIKER_HOME`.

@@ -58,6 +58,19 @@ export interface Runner {
   now(): number;
 }
 
+// The part of a Runner that is time alone, for code that waits or debounces
+// without the engine. riker-tools and the TUI take the plain runner's; a test
+// hands in a virtual clock's.
+export type Timers = Pick<Runner, "after" | "now">;
+
+export function sleep(timers: Timers, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    timers.after(ms, () => {
+      resolve();
+    });
+  });
+}
+
 export function plainRunner(): Runner {
   let loops: ReturnType<typeof setInterval>[] = [];
   let timeouts = new Set<ReturnType<typeof setTimeout>>();

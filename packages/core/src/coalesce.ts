@@ -3,34 +3,40 @@
 // runs a pending call now, for code that reads the redrawn state right after
 // writing it.
 
+import { plainRunner, type Timers } from "./runner";
+
 export interface Coalesced {
   schedule(): void;
   flush(): void;
   cancel(): void;
 }
 
-export function coalesce(fn: () => void, ms = 16): Coalesced {
-  let timer: ReturnType<typeof setTimeout> | null = null;
+export function coalesce(
+  fn: () => void,
+  ms = 16,
+  timers: Timers = plainRunner(),
+): Coalesced {
+  // Cancels the pending run; null when none is.
+  let pending: (() => void) | null = null;
   const flush = () => {
-    if (timer === null) {
+    if (pending === null) {
       return;
     }
-    clearTimeout(timer);
-    timer = null;
+    pending();
+    pending = null;
     fn();
   };
   return {
     schedule() {
-      if (timer === null) {
-        timer = setTimeout(flush, ms);
-      }
+      pending ??= timers.after(ms, () => {
+        pending = null;
+        fn();
+      });
     },
     flush,
     cancel() {
-      if (timer !== null) {
-        clearTimeout(timer);
-      }
-      timer = null;
+      pending?.();
+      pending = null;
     },
   };
 }

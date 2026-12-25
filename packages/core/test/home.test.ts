@@ -233,21 +233,18 @@ test("a denied call is kept on the turn, and the next turn is told not to repeat
     config: withLimit(4),
   });
   await Effect.runPromise(pool.request(task.id, "go", "owner"));
-  await Bun.sleep(10);
   const first = store
     .turnsForTask(task.id)
     .findLast((t) => t.role === TurnRole.agent)!;
   expect(JSON.parse(first.steps)).toContain(`denied: ${denied}`);
 
   await Effect.runPromise(pool.request(task.id, "again", "owner"));
-  await Bun.sleep(10);
   expect(calls[1].prompt).toContain(`- ${denied}`);
   expect(calls[1].prompt).toContain("riker-tools <command>");
   // The denied session is left behind for a new one, which is then resumed.
   expect(calls[1].resume).toBeUndefined();
   expect(calls[1].sessionId).not.toBe(calls[0].sessionId);
   await Effect.runPromise(pool.request(task.id, "once more", "owner"));
-  await Bun.sleep(10);
   expect(calls[2].resume).toBe(calls[1].sessionId);
 });
 
@@ -276,7 +273,6 @@ test("a denied Docs call says on the turn what to grant, and the next turn is to
     config: withLimit(4),
   });
   await Effect.runPromise(pool.request(task.id, "go", "owner"));
-  await Bun.sleep(10);
   const first = store
     .turnsForTask(task.id)
     .findLast((t) => t.role === TurnRole.agent)!;
@@ -285,7 +281,6 @@ test("a denied Docs call says on the turn what to grant, and the next turn is to
   expect(JSON.parse(first.steps)).toEqual([`denied: ${denied}`, grant]);
 
   await Effect.runPromise(pool.request(task.id, "how do I enable it", "owner"));
-  await Bun.sleep(10);
   expect(calls[1].prompt).toContain(
     'add "docs.write" to capabilities.grants.general',
   );
@@ -325,13 +320,11 @@ test("a doc a headless agent makes is linked to its task; Home links nothing by 
     config: withLimit(4),
   });
   await Effect.runPromise(pool.request(task.id, "put it in a doc", "owner"));
-  await Bun.sleep(10);
   expect(store.linksForTask(task.id).map((l) => [l.url, l.title])).toEqual([
     [url, "Devex 2027"],
   ]);
   const home = store.homeTask();
   await Effect.runPromise(pool.request(home.id, "make a doc", "owner"));
-  await Bun.sleep(10);
   expect(calls.at(-1)?.onTool).toBeUndefined();
 });
 

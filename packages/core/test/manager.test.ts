@@ -80,10 +80,8 @@ describe("a project's manager", () => {
     await engine.desk.run(
       engine.desk.sayToProject(p.id, `what is left on @${taskRef(work.id)}?`),
     );
-    await until(
-      () =>
-        calls.length === 1 && !engine.pool.isRunning(store.managerOf(p.id)!.id),
-    );
+    await engine.idle();
+    expect(calls).toHaveLength(1);
 
     const manager = store.managerOf(p.id)!;
     const call = calls[0];
@@ -419,13 +417,3 @@ describe("the rail's manager mark", () => {
     ).toBe(ManagerMark.asleep);
   });
 });
-
-async function until(ok: () => boolean, ms = 2000) {
-  const start = performance.now();
-  while (!ok()) {
-    if (performance.now() - start > ms) {
-      throw new Error("timed out");
-    }
-    await Bun.sleep(5);
-  }
-}

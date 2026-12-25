@@ -1131,6 +1131,7 @@ export class Engine {
     projects
       .watchTmux(
         this.options.seams,
+        this.runner,
         () => {
           count("engine.tmux_event");
           this.spawn("reconcile", () => this.reconcile("tmux"));

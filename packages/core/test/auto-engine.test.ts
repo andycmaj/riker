@@ -98,16 +98,6 @@ const triggers = (managerId: number) =>
     .filter((t) => t.role === TurnRole.trigger)
     .map((t) => t.body);
 
-async function until(ok: () => boolean, ms = 2000) {
-  const start = performance.now();
-  while (!ok()) {
-    if (performance.now() - start > ms) {
-      throw new Error("timed out");
-    }
-    await Bun.sleep(5);
-  }
-}
-
 // The engine's 250ms watch, once: wakes first, then the plan's check.
 async function tick() {
   engine.wakeOnEvents();
@@ -130,7 +120,7 @@ describe("the engine starts the next ready step", () => {
     await engine.desk.run(engine.desk.close(a.id));
     // The wake runs first; the check waits for its turn to end.
     expect(await tick()).toEqual([]);
-    await until(() => !engine.pool.isRunning(manager.id));
+    await engine.idle();
     expect(calls[0].env?.RIKER_ASKED_BY).toBe(managerAsker(manager, true));
 
     expect(await tick()).toEqual([b.id]);

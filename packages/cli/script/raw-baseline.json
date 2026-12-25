@@ -43,9 +43,6 @@
   "packages/core/src/brain.ts": {
     "no-raw-clock": 1
   },
-  "packages/core/src/coalesce.ts": {
-    "no-raw-timer": 1
-  },
   "packages/core/src/db.ts": {
     "no-raw-clock": 4,
     "no-raw-timer": 1
@@ -96,8 +93,7 @@
     "no-raw-clock": 1
   },
   "packages/core/src/moves.ts": {
-    "no-raw-clock": 3,
-    "no-raw-timer": 1
+    "no-raw-clock": 1
   },
   "packages/core/src/mux.ts": {
     "no-raw-clock": 2,
@@ -106,18 +102,12 @@
   "packages/core/src/notices.ts": {
     "no-raw-clock": 2
   },
-  "packages/core/src/pane.ts": {
-    "no-raw-timer": 1
-  },
   "packages/core/src/perf.ts": {
     "no-raw-clock": 15,
     "no-raw-timer": 3
   },
   "packages/core/src/plan.ts": {
     "no-raw-clock": 1
-  },
-  "packages/core/src/projects.ts": {
-    "no-raw-timer": 1
   },
   "packages/core/src/read-model.ts": {
     "no-raw-clock": 3
@@ -133,10 +123,6 @@
   },
   "packages/core/src/turn-check.ts": {
     "no-raw-clock": 1
-  },
-  "packages/core/src/vim-keys.ts": {
-    "no-raw-clock": 2,
-    "no-raw-timer": 1
   },
   "packages/fixtures/src/demo.ts": {
     "no-raw-clock": 6,

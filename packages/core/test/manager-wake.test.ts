@@ -9,6 +9,10 @@ import { planFile, STEPS_CLOSE, STEPS_OPEN } from "../src/plan";
 import { type Store, taskRef } from "../src/store";
 import { EdgeKind } from "../src/edges";
 import { Kind, TaskStatus, TurnRole } from "../src/types";
+import { Effect } from "effect";
+import { TestClock } from "effect/testing";
+import { Engine as EngineService } from "../src/engine-layer";
+import { engineTest, runEngine } from "./support/effect";
 import { FakeMux } from "./support/fake-mux";
 import {
   config,
@@ -67,16 +71,6 @@ const triggers = (managerId: number) =>
     .turnsForTask(managerId)
     .filter((t) => t.role === TurnRole.trigger)
     .map((t) => t.body);
-
-async function until(ok: () => boolean, ms = 2000) {
-  const start = performance.now();
-  while (!ok()) {
-    if (performance.now() - start > ms) {
-      throw new Error("timed out");
-    }
-    await Bun.sleep(5);
-  }
-}
 
 // A plan-driven project with a manager: `exported` linked by task:N,
 // `shipped` by the PR it works on, `stray` linked by no step.
@@ -153,7 +147,8 @@ describe("waking a plan's manager", () => {
     expect(engine.wakeManagers(T0)).toEqual([manager.id]);
     const reason = `${taskRef(exported.id)} done, ${taskRef(shipped.id)} merged, ${taskRef(shipped.id)} blocked, ${taskRef(shipped.id)} unblocked: revise the plan`;
     expect(triggers(manager.id)).toEqual([reason]);
-    await until(() => calls.length === 1 && !engine.pool.isRunning(manager.id));
+    await engine.idle();
+    expect(calls).toHaveLength(1);
     expect(calls[0].model).toBe(managerModel(config()));
     expect(calls[0].prompt).toContain(reason);
 
@@ -161,35 +156,34 @@ describe("waking a plan's manager", () => {
     expect(store.kvGet("manager.wakes")).toBeNull();
   });
 
-  test("a running engine wakes the manager within its 250ms watch, with no batch timer", async () => {
-    const { exported, manager } = planned();
-    engine = new Engine({
-      store,
-      seams: testSeams(),
-      config: testConfig(),
-      offline: true,
-    });
-    engine.start();
-    try {
-      await Bun.sleep(300);
-      const t = performance.now();
-      await engine.desk.run(engine.desk.close(exported.id));
-      await until(() => triggers(manager.id).length === 1, 1500);
-      expect(performance.now() - t).toBeLessThan(1000);
-      expect(triggers(manager.id)).toEqual([
-        `${taskRef(exported.id)} done: revise the plan`,
-      ]);
-    } finally {
-      engine.stop();
-    }
-  });
+  test("a running engine wakes the manager on its next 250ms watch, with no batch timer", () =>
+    runEngine(
+      engineTest(store, new FakeMux()),
+      Effect.gen(function* () {
+        const { engine, idle, run } = yield* EngineService;
+        const { exported, manager } = planned();
+        // The first look starts at the newest event.
+        yield* TestClock.adjust("250 millis");
+        yield* idle;
+        yield* run(engine.desk.close(exported.id));
+        yield* TestClock.adjust("249 millis");
+        yield* idle;
+        expect(triggers(manager.id)).toEqual([]);
+        yield* TestClock.adjust("1 millis");
+        yield* idle;
+        expect(triggers(manager.id)).toEqual([
+          `${taskRef(exported.id)} done: revise the plan`,
+        ]);
+      }),
+    ));
 
   test("each event after a turn ends wakes again at once", async () => {
     const { exported, shipped, manager } = planned();
     engine.wakeManagers(T0);
     store.updateTask(exported.id, { merged_at: "2026-11-13T09:00:00Z" });
     expect(engine.wakeManagers(T0)).toEqual([manager.id]);
-    await until(() => calls.length === 1 && !engine.pool.isRunning(manager.id));
+    await engine.idle();
+    expect(calls).toHaveLength(1);
 
     store.updateTask(shipped.id, { merged_at: "2026-11-13T09:01:00Z" });
     expect(engine.wakeManagers(T0 + 1000)).toEqual([manager.id]);

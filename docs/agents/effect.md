@@ -195,8 +195,17 @@ to use" and "Gotchas"; read them, not your memory of v3.
   body. Wait for a promise with `yield* Effect.promise(() => p)`, and use
   plain `expect`. Never `Bun.sleep` in an Effect test.
 
+- **Code that waits without an engine takes `Timers`** (`core/runner.ts`,
+  the Runner's `after` and `now`): `runInPane`, `waitForMove`,
+  `coalesce`, `VimFocus`, `watchTmux`. `sleep(timers, ms)` is its wait.
+  Its test runs in `runTimers((timers) => Effect.gen(...))`
+  (`test/support/timers.ts`), which puts them on `TestClock`; inside
+  `runEngine`, `yield* testTimers` gives them on the engine's clock.
+
 Gotchas:
 
+- `engineTest` reads the test's seams as it is called. Set a brain with
+  `fakeBrain()` before it, not in the body.
 - `TestClock.adjust` returns once the fibers it woke have suspended. A
   promise they started may still be running, so `yield* idle` before
   asserting what it wrote.

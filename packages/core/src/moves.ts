@@ -43,6 +43,7 @@ import {
   subjectKey,
 } from "./subjects";
 import { isClosed } from "./rows";
+import { plainRunner, sleep, type Timers } from "./runner";
 import { noteRef, parseNoteRef } from "./task-notes";
 import * as repos from "./repos";
 import { type Store, taskRef, parseTaskRef, projectRepos } from "./store";
@@ -2365,6 +2366,7 @@ export interface WaitOptions {
   // How long a claimed move may run (a coding start makes a worktree).
   runMs?: number;
   pollMs?: number;
+  timers?: Timers;
 }
 
 export async function waitForMove(
@@ -2375,7 +2377,8 @@ export async function waitForMove(
   const pickupMs = opts.pickupMs ?? 15_000;
   const runMs = opts.runMs ?? 180_000;
   const pollMs = opts.pollMs ?? 100;
-  const start = Date.now();
+  const timers = opts.timers ?? plainRunner();
+  const start = timers.now();
   for (;;) {
     const move = store.getMove(id);
     if (!move) {
@@ -2384,7 +2387,7 @@ export async function waitForMove(
     if (move.status === MoveStatus.done || move.status === MoveStatus.failed) {
       return move;
     }
-    const waited = Date.now() - start;
+    const waited = timers.now() - start;
     // Losing the race to abandon means the engine claimed it just now: keep
     // waiting, and sleep like any other poll rather than spin.
     if (move.status === MoveStatus.pending && waited > pickupMs) {
@@ -2401,6 +2404,6 @@ export async function waitForMove(
         result: "still running: check riker",
       };
     }
-    await Bun.sleep(pollMs);
+    await sleep(timers, pollMs);
   }
 }

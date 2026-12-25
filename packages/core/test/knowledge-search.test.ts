@@ -18,10 +18,13 @@ import {
 import { sessionStarted } from "../src/lifecycle";
 import { type Store, taskRef } from "../src/store";
 import { Kind, SessionKind } from "../src/types";
+import { advanceClock, frozenClock } from "./support/clock";
 import { config, freshHome } from "./support/helpers";
 import { testSeams, useEmbedder } from "./support/seams";
 
 let store: Store;
+
+frozenClock();
 
 // A stand-in model: words in buckets, so texts sharing words are close and
 // a few words count as one (what a real model does for meaning).
@@ -321,7 +324,7 @@ describe("done does not file again what the session already added", () => {
       `agent ${ref}`,
     );
     // The entry above predates this session.
-    await Bun.sleep(5);
+    advanceClock(5);
     const env = session(task.id);
     const d = await done(env, [
       "knowledge:ci: runner queue cold start",

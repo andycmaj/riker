@@ -5,6 +5,7 @@
     "": {
       "name": "@riker/root",
       "devDependencies": {
+        "@andycmaj/tui-test": "link:@andycmaj/tui-test",
         "@types/bun": "latest",
         "@types/node": "25.2.0",
         "fallow": "3.59.1",
@@ -132,6 +133,8 @@
   },
   "packages": {
     "@andycmaj/opentui-app": ["@andycmaj/opentui-app@0.10.1", "", { "dependencies": { "@ansi-tools/parser": "^1.1.0", "@opentui/keymap": "0.5.12", "marked": "^17.0.1" }, "peerDependencies": { "@opentui/core": "0.5.12", "@opentui/solid": "0.5.12", "solid-js": "1.9.12" } }, "sha512-K/3lKIkFoyiUODsTwkqVFY9ScRsWwcKPlrfiOkEUoj/l5Cse+PO5xtpijm1FmuwX0qMYzpwXEz8cQqAQ8nP3jQ=="],
+
+    "@andycmaj/tui-test": ["@andycmaj/tui-test@link:@andycmaj/tui-test", {}],
 
     "@ansi-tools/parser": ["@ansi-tools/parser@1.1.0", "", {}, "sha512-jPLW4AF9KkhinubLrc5yQt8aE3cbXQ7qzVCffmrCEDCe0XnRmW7/QmljKItg9G6j7/LeJ++xT5bQFgZLny7HnQ=="],
 

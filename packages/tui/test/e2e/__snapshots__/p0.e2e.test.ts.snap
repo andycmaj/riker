@@ -1,0 +1,44 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`startup draws the rail with the seeded tasks 1`] = `
+"
+ ┃
+ ┃    ◆ 1    ◈ 2    ↑ 2    ■ 1    ◎ 1    → 4      Home · the Assistant
+ ┃   1 code review · fr                           Ask about any work (@ names a task or project), or tell it to make, move, start or close
+ ┃                                                things.
+ ┃
+ ┃
+ ┃  Wins (0/2)                                     ai talk · @ name a task or project
+ ┃    ◌ !! Export drops inter-company transf… ▀
+ ┃    RIKER-0003 ██
+ ┃
+ ┃    ◆ !! September overtime by site, befor…
+ ┃    asked you: which sites - all five, or …
+ ┃    RIKER-0005 ███
+ ┃
+ ┃
+ ┃  Tasks (10)
+ ┃    ⊟ ledger fixes
+ ┃    2 open · northwind/ledger
+ ┃
+ ┃      ↑ CSV import fails on a BOM
+ ┃      RIKER-0006 ███ github
+ ┃        ⎇ ledger#219 (✗ ci)
+ ┃        ⎇ schemas#57 (merged)
+ ┃
+ ┃      ◌ !! ★ Export drops inter-company tr…
+ ┃      RIKER-0003 ██ github
+ ┃
+ ┃    → Badge printer quote from Marcus
+ ┃    slipped
+ ┃    RIKER-0007 ██ slack
+ ┃
+ ┃    » Bump pydantic to 2.9
+ ┃    RIKER-0011 ██ you
+ ┃      ⎇ ledger#215 (merged)                    ╭───────────────────────────────────────────────────────────────────────────────────────╮
+ ┃                                               │ Ask about anything, or tell riker what to do... (@ names a task or project, ^g editor │
+ ┃                                               ╰───────────────────────────────────────────────────────────────────────────────────────╯
+ ┃  ○ github  ○ slack                     ✉ 3
+ ┃                                               g go to · f filter · ai type · o open · l links · t task · ? help       ▌ Chat ▐  Board
+"
+`;

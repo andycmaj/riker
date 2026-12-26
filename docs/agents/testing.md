@@ -69,4 +69,12 @@ Test seams, clocks and leaks, and how to try a change in the real TUI.
   tick, so code waiting on elapsed time hangs under it, and SQLite's own
   `'now'` (task_events triggers) never sees it. A wait loop's deadline is
   `performance.now()`.
+- `bun run test:e2e` runs the few end-to-end tests
+  (`packages/tui/test/e2e/`) on `@andycmaj/tui-test`: the real app on the
+  fixture day, each test in a tmux server and homes of its own. It needs
+  tmux 3.8. A plain `bun test`, and so `bun run check`, skips them. A
+  failure leaves the last screen, a recording and a trace under
+  `test-results/`. The script sets `TMPDIR=/tmp` because macOS caps a
+  socket path at 104 bytes. Keep the suite to what makes the TUI unusable
+  when it breaks; everything finer is a render test.
 - Real-mode checks cost tokens: use `haiku` in a scratch `RIKER_HOME`.

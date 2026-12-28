@@ -74,7 +74,9 @@ Test seams, clocks and leaks, and how to try a change in the real TUI.
   fixture day, each test in a tmux server and homes of its own. It needs
   tmux 3.8. A plain `bun test`, and so `bun run check`, skips them. A
   failure leaves the last screen, a recording and a trace under
-  `test-results/`. The script sets `TMPDIR=/tmp` because macOS caps a
+  `test-results/`. `bun run test:e2e:record` keeps them for every test,
+  with a pause after each key so a replay (`asciinema play`) can be
+  followed. `test:e2e` sets `TMPDIR=/tmp` because macOS caps a
   socket path at 104 bytes. Keep the suite to what makes the TUI unusable
   when it breaks; everything finer is a render test.
 - Real-mode checks cost tokens: use `haiku` in a scratch `RIKER_HOME`.

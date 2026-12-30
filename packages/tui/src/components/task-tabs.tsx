@@ -146,10 +146,15 @@ export function TaskTabs(props: {
         ? turns().length || null
         : null;
 
-  // Every tab reads from the top; the Updates put the newest there.
+  // The Brief and Notes read from the top. The Updates read as the chat
+  // does: they open at the newest, at the bottom, and stay there as turns
+  // come in unless the owner scrolled up.
+  const updates = () => tab() === TaskTab.updates;
   createEffect(
     on([() => props.task.id, tab], () =>
-      queueMicrotask(() => scroll?.scrollTo(0)),
+      queueMicrotask(() =>
+        scroll?.scrollTo(updates() ? scroll.scrollHeight : 0),
+      ),
     ),
   );
 
@@ -241,6 +246,8 @@ export function TaskTabs(props: {
         paddingLeft={2}
         paddingRight={2}
         paddingTop={1}
+        stickyScroll={updates()}
+        stickyStart={updates() ? "bottom" : undefined}
       >
         <Show when={tab() === TaskTab.brief && step()}>
           {(from: () => { file: string; text: string }) => (

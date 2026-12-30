@@ -7,7 +7,7 @@ import {
   daysAgo,
   headingAt,
   isRecent,
-  newestFirst,
+  oldestFirst,
   relativeTime,
 } from "@riker/core/timeline";
 import { TurnRole, type TurnRow } from "@riker/core/types";
@@ -76,7 +76,7 @@ test("days are local calendar days, headed Today, Yesterday, the weekday", () =>
   expect(dayHeading(at(1, 8), NOW)).toBe("Nov 1");
 });
 
-test("newest first, a heading where the day changes, older days dimmed", () => {
+test("oldest first, a heading where the day changes, older days dimmed", () => {
   const turns = [
     turn(1, at(11, 9)),
     turn(2, at(12, 9)),
@@ -84,26 +84,27 @@ test("newest first, a heading where the day changes, older days dimmed", () => {
     turn(4, at(13, 9)),
     turn(5, at(13, 14)),
   ];
-  const ordered = newestFirst(turns);
-  expect(ordered.map((t) => t.id)).toEqual([5, 4, 3, 2, 1]);
+  const ordered = oldestFirst(turns);
+  expect(ordered.map((t) => t.id)).toEqual([1, 2, 3, 4, 5]);
   expect(ordered.map((_, i) => headingAt(ordered, i, NOW))).toEqual([
+    "Wednesday",
+    "Yesterday",
     "Today",
     null,
     null,
-    "Yesterday",
-    "Wednesday",
   ]);
   expect(ordered.map((_, i) => isRecent(ordered, i, NOW))).toEqual([
-    true,
-    true,
-    true,
     false,
     false,
+    true,
+    true,
+    true,
   ]);
 });
 
 test("the newest entry stands out however old it is", () => {
-  const ordered = newestFirst([turn(1, at(1, 9)), turn(2, at(2, 9))]);
-  expect(isRecent(ordered, 0, NOW)).toBe(true);
-  expect(isRecent(ordered, 1, NOW)).toBe(false);
+  const ordered = oldestFirst([turn(2, at(2, 9)), turn(1, at(1, 9))]);
+  expect(ordered.map((t) => t.id)).toEqual([1, 2]);
+  expect(isRecent(ordered, 0, NOW)).toBe(false);
+  expect(isRecent(ordered, 1, NOW)).toBe(true);
 });

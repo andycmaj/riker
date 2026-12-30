@@ -44,7 +44,14 @@ import {
   taskDropped,
   taskReopened,
 } from "./lifecycle";
-import { localDay, MAX_WINS, readFolds, writeFolds } from "./rail";
+import {
+  holdsWinSlot,
+  localDay,
+  MAX_WINS,
+  readFolds,
+  winSlotsHeld,
+  writeFolds,
+} from "./rail";
 import { isClosed, projectRepos } from "./rows";
 import type { MyPr } from "./my-prs";
 import type { RikerConfig, ConfigSource, NoiseRule } from "./config";
@@ -2650,7 +2657,8 @@ export class Desk {
     });
   }
 
-  // Today's Wins: at most MAX_WINS, pinned or unpinned by the owner.
+  // Today's Wins: at most MAX_WINS holding a slot (holdsWinSlot), pinned or
+  // unpinned by the owner.
   setWin(
     taskId: number,
     on: boolean,
@@ -2673,16 +2681,25 @@ export class Desk {
         if (wins.includes(taskId)) {
           return { ok: true, text: `${ref} is a Win today already` };
         }
-        if (wins.length >= MAX_WINS) {
+        // The rail would not list it, so it would be a Win nobody sees.
+        const task = this.store.getTask(taskId);
+        if (task && !holdsWinSlot(task)) {
           return {
             ok: false,
-            text: `Today has ${MAX_WINS} Wins: unpin one first`,
+            text: `${ref} is ${task.status === TaskStatus.dropped ? "dropped" : "a system task"}: it cannot be a Win`,
+          };
+        }
+        const held = winSlotsHeld(wins, (id) => this.store.getTask(id));
+        if (held >= MAX_WINS) {
+          return {
+            ok: false,
+            text: `Today has ${held} Wins: unpin one first`,
           };
         }
         this.store.addWin(day, taskId);
         return {
           ok: true,
-          text: `${ref} is a Win today (${wins.length + 1}/${MAX_WINS})`,
+          text: `${ref} is a Win today (${held + 1}/${MAX_WINS})`,
         };
       },
       at,

@@ -8,7 +8,7 @@ import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
 import { truncate, useTheme } from "@andycmaj/opentui-app";
 import { Commands } from "../commands";
 import { useRiker } from "../context/riker";
-import { localDay, MAX_WINS } from "@riker/core/rail";
+import { holdsWinSlot, localDay, MAX_WINS } from "@riker/core/rail";
 import { prChip } from "@riker/core/pr";
 import { isClosed, taskRef } from "@riker/core/rows";
 import { tokens, usd } from "@riker/core/spend";
@@ -255,6 +255,8 @@ function WinsView(props: {
   const entries = createMemo((): ListEntry<WinsLine>[] =>
     props.days.flatMap((d, i) => {
       const done = d.wins.filter((w) => w.outcome === Outcome.done).length;
+      // A dropped Win stays listed for the day's story but frees its slot.
+      const held = d.wins.filter((w) => holdsWinSlot(w.task)).length;
       const rows = (list: DayRow[]) =>
         list.map((row) => ({
           row: { key: `${d.day}:${row.task.id}`, day: d.day, row },
@@ -272,8 +274,8 @@ function WinsView(props: {
         heading(
           `${d.day}:wins`,
           `Wins ${d.wins.length ? `${done}/${d.wins.length}` : ""}`.trim(),
-          d.isToday && d.wins.length < MAX_WINS
-            ? `${MAX_WINS - d.wins.length} more can be pinned: ${key(Commands.WIN)} on a row`
+          d.isToday && held < MAX_WINS
+            ? `${MAX_WINS - held} more can be pinned: ${key(Commands.WIN)} on a row`
             : undefined,
         ),
         ...(d.wins.length

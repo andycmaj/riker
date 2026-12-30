@@ -444,3 +444,35 @@ describe("ignore and reopen (AUG-0186)", () => {
     expect(store.getTask(t.id)!.status).toBe(TaskStatus.dropped);
   });
 });
+
+describe("undo and the day's Win slots", () => {
+  test("an unpin undone takes back a slot a dropped Win gave up; past five it is refused", async () => {
+    const at = new Date(2026, 10, 15, 9);
+    const day = localDay(at);
+    const ids = Array.from({ length: 5 }, (_, i) => task(`w${i}`).id);
+    for (const id of ids) {
+      expect(engine.desk.setWin(id, true, at).ok).toBe(true);
+    }
+    store.updateTask(ids[1], {
+      status: TaskStatus.dropped,
+      closed_by: "agent",
+    });
+    const sixth = task("sixth").id;
+    expect(engine.desk.setWin(sixth, true, at).ok).toBe(true);
+
+    engine.desk.setWin(ids[0], false, at);
+    expect(await undo()).toEqual({
+      ok: true,
+      text: `undid: unwin ${ref(ids[0])}`,
+    });
+    expect(store.winsOn(day)).toContain(ids[0]);
+
+    // The dropped one comes back after the unpin: the day is full again.
+    engine.desk.setWin(ids[0], false, at);
+    store.updateTask(ids[1], { status: TaskStatus.open, closed_by: null });
+    expect(await undo()).toEqual({
+      ok: false,
+      text: `Can't undo unwin ${ref(ids[0])}: that day has 5 Wins`,
+    });
+  });
+});

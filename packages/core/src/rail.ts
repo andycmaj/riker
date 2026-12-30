@@ -391,6 +391,28 @@ export interface RailSection {
 // The most Wins a day holds: few enough to stay a focus.
 export const MAX_WINS = 5;
 
+// A pinned task holds one of the day's MAX_WINS slots while the rail lists
+// it under Wins. A done one does, because the box shows how the day went.
+// A dropped one does not: its pin stays for the Wins tab's history, but
+// the owner cannot see it to unpin it. Pinning, undo, the rail and the
+// Wins tab all count by this one rule, so they never disagree.
+export function holdsWinSlot(task: Pick<TaskRow, "kind" | "status">): boolean {
+  return task.kind !== Kind.system && task.status !== TaskStatus.dropped;
+}
+
+// How many of a day's pins hold a slot. A dropped Win reopened after its
+// slot was taken counts again, so a day can go past MAX_WINS: pinning then
+// waits until the owner unpins enough to come back under.
+export function winSlotsHeld(
+  wins: readonly number[],
+  taskOf: (id: number) => Pick<TaskRow, "kind" | "status"> | null,
+): number {
+  return wins.filter((id) => {
+    const task = taskOf(id);
+    return task !== null && holdsWinSlot(task);
+  }).length;
+}
+
 // Wins belong to the owner's day, not UTC's.
 export function localDay(now: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -598,10 +620,7 @@ export function buildRail(input: RailInput): RailSection[] {
     };
     // A Win is listed under Wins for the day, done ones too (the box shows
     // how the day went), as well as where it sits.
-    const win =
-      wins.has(task.id) &&
-      task.kind !== Kind.system &&
-      task.status !== TaskStatus.dropped;
+    const win = wins.has(task.id) && holdsWinSlot(task);
     // A review whose PR merged or closed has nothing left to review: off
     // the rail, still reachable as a task.
     const over =

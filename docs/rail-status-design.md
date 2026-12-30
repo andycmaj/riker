@@ -381,8 +381,15 @@ Marks that change neither lifecycle nor agent state:
   Shown in any lane.
 - **Win** (AUG-0050), new:
   - Table `wins(day, task_id, pinned_at)`, primary key `(day, task_id)`;
-    `day` is the owner's local date. At most 5 per day, enforced in
-    `desk.win`.
+    `day` is the owner's local date. At most 5 per day hold a slot,
+    enforced in `desk.setWin`. One rule, `holdsWinSlot` in `core/rail.ts`,
+    says which pins hold one: a done Win does, a dropped or system task
+    does not. The rail, `setWin`, undo and the Wins tab's "more can be
+    pinned" all count by it. A dropped Win keeps its row for the Wins
+    tab. A dropped or system task cannot be pinned.
+  - A dropped Win reopened after its slot was taken counts again, so the
+    day can hold six. All six show, and a new pin is refused until the
+    owner unpins enough to come back under five.
   - Key `w` on a task row toggles it: a Win already is unpinned, and a
     sixth is refused with "Today has 5 Wins: unpin one first". Move `win`
     (`--off yes` to unpin) for the Assistant. Not an agent move: Wins are

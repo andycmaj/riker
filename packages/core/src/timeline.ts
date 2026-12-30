@@ -1,4 +1,4 @@
-// A task's Updates as a timeline: its turns newest first, each with a
+// A task's Updates as a timeline: its turns oldest first, each with a
 // relative time ("3m", "2h", "yesterday") and grouped under its local
 // calendar day. Pure: the caller hands in the clock, which ticks, so the
 // labels move on as time passes.
@@ -95,11 +95,11 @@ export function dayHeading(iso: string, now: Date): string {
   return shortDate(iso, now);
 }
 
-// Newest first by when each began; turns begun together keep the later
-// one on top.
-export function newestFirst(turns: readonly TurnRow[]): TurnRow[] {
+// Oldest first by when each began, as a chat reads: the newest sits at the
+// bottom. Turns begun together keep the later one below.
+export function oldestFirst(turns: readonly TurnRow[]): TurnRow[] {
   return [...turns].sort(
-    (a, b) => b.started_at.localeCompare(a.started_at) || b.id - a.id,
+    (a, b) => a.started_at.localeCompare(b.started_at) || a.id - b.id,
   );
 }
 
@@ -123,5 +123,5 @@ export function isRecent(
   i: number,
   now: Date,
 ): boolean {
-  return i === 0 || daysAgo(ordered[i].started_at, now) <= 0;
+  return i === ordered.length - 1 || daysAgo(ordered[i].started_at, now) <= 0;
 }

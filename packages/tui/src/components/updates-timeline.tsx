@@ -1,9 +1,10 @@
-// A work task's Updates tab: its turns as a timeline, newest first, under a
-// heading per day. Each entry is a marker on a rail, who or what made it,
-// its kind, and how long ago (core/timeline.ts), the turn's own words
-// beneath. The marker's shape is the kind, its color the kind while the
-// entry is recent; older entries dim so today's stand out. The times read
-// the Riker context's clock, so they move on as it ticks.
+// A work task's Updates tab: its turns as a timeline, oldest first as the
+// chat reads, so the newest sits at the bottom, under a heading per day.
+// Each entry is a marker on a rail, who or what made it, its kind, and how
+// long ago (core/timeline.ts), the turn's own words beneath. The marker's
+// shape is the kind, its color the kind while the entry is recent; older
+// entries dim so today's stand out. The times read the Riker context's
+// clock, so they move on as it ticks.
 //
 // Only the newest answer shows whole; earlier ones fold to their first
 // line. Space shows them all whole for that task, and a click on one's
@@ -16,7 +17,7 @@ import { isClosed } from "@riker/core/rows";
 import {
   headingAt,
   isRecent,
-  newestFirst,
+  oldestFirst,
   relativeTime,
 } from "@riker/core/timeline";
 import { TurnRole, type TaskRow, type TurnRow } from "@riker/core/types";
@@ -66,9 +67,9 @@ export function UpdatesTimeline(props: {
 }) {
   const theme = useTheme();
   const riker = useRiker();
-  const ordered = createMemo(() => newestFirst(props.turns));
+  const ordered = createMemo(() => oldestFirst(props.turns));
   const latestAgentId = createMemo(
-    () => ordered().find((t) => t.role === TurnRole.agent)?.id ?? null,
+    () => ordered().findLast((t) => t.role === TurnRole.agent)?.id ?? null,
   );
   const whole = () => earlierWhole().has(props.task.id);
   const earlier = createMemo(
@@ -80,23 +81,6 @@ export function UpdatesTimeline(props: {
   const key = useKeyFor();
   return (
     <box flexDirection="column">
-      <Show when={earlier() > 0 && key(Commands.CANVAS_UNFOLD)}>
-        <box marginBottom={1}>
-          <KeyHints
-            hints={[
-              [
-                key(Commands.CANVAS_UNFOLD),
-                whole()
-                  ? "fold earlier answers"
-                  : `show ${earlier()} earlier answer${earlier() === 1 ? "" : "s"} whole`,
-              ],
-            ]}
-          />
-        </box>
-      </Show>
-      <Show when={isClosed(props.task)}>
-        <ClosedEntry task={props.task} />
-      </Show>
       <For each={ordered()}>
         {(turn, i) => {
           const heading = () => headingAt(ordered(), i(), riker.now());
@@ -122,6 +106,21 @@ export function UpdatesTimeline(props: {
           );
         }}
       </For>
+      <Show when={isClosed(props.task)}>
+        <ClosedEntry task={props.task} />
+      </Show>
+      <Show when={earlier() > 0 && key(Commands.CANVAS_UNFOLD)}>
+        <KeyHints
+          hints={[
+            [
+              key(Commands.CANVAS_UNFOLD),
+              whole()
+                ? "fold earlier answers"
+                : `show ${earlier()} earlier answer${earlier() === 1 ? "" : "s"} whole`,
+            ],
+          ]}
+        />
+      </Show>
     </box>
   );
 }
@@ -276,9 +275,9 @@ function Entry(props: {
   );
 }
 
-// What closed it, who and when, on top as the newest thing that happened:
-// a dropped task is off the rail, so this is where the owner learns how it
-// got there.
+// What closed it, who and when, at the bottom as the newest thing that
+// happened: a dropped task is off the rail, so this is where the owner
+// learns how it got there.
 function ClosedEntry(props: { task: TaskRow }) {
   const theme = useTheme();
   const riker = useRiker();

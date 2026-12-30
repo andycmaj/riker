@@ -186,7 +186,7 @@ test("I lists the task's fields: no links, no story", async () => {
   expect(shown).not.toMatch(/^\s*Links\s*$/m);
 });
 
-test("Updates read as a timeline: newest first, relative times, a day's heading", async () => {
+test("Updates read as a timeline: newest at the bottom, relative times, a day's heading", async () => {
   // Local times, so the day headings hold in any time zone.
   const now = new Date(2026, 10, 13, 15, 0);
   const ago = (min: number) =>
@@ -220,12 +220,13 @@ test("Updates read as a timeline: newest first, relative times, a day's heading"
     keep("timeline");
     const lines = shown.split("\n");
     const row = (s: string) => lines.findIndex((l) => l.includes(s));
-    // Newest on top, each under its day.
-    expect(row("Today")).toBeGreaterThan(-1);
-    expect(row("Today")).toBeLessThan(row("newest-line-0410"));
-    expect(row("newest-line-0410")).toBeLessThan(row("middle-answer-0410"));
-    expect(row("middle-answer-0410")).toBeLessThan(row("Yesterday"));
+    // Oldest on top and the newest at the bottom, as the chat reads, each
+    // under its day.
+    expect(row("Yesterday")).toBeGreaterThan(-1);
     expect(row("Yesterday")).toBeLessThan(row("older-ask-0410"));
+    expect(row("older-ask-0410")).toBeLessThan(row("Today"));
+    expect(row("Today")).toBeLessThan(row("middle-answer-0410"));
+    expect(row("middle-answer-0410")).toBeLessThan(row("newest-line-0410"));
     // Each entry's marker and who, its time at the end of the line.
     expect(lines[row("newest-line-0410") - 1]).toMatch(/● You\s+3m\s*/);
     expect(lines.find((l) => l.includes("● agent"))).toMatch(/\s2h\s*/);
@@ -288,6 +289,41 @@ test("space shows earlier answers on Updates whole, and folds them again", async
     await click("▸");
     expect(await frameWith("first-detail-0410")).toContain("▾");
     expect(frame()).toContain("space show 1 earlier answer whole");
+  });
+});
+
+test("a long Updates opens at the newest, and follows the turns that come in", async () => {
+  const now = new Date(2026, 10, 13, 15, 0);
+  const ago = (min: number) =>
+    new Date(now.getTime() - min * 60_000).toISOString();
+  await withClock(now, async () => {
+    const { engine, frameWith, open, keep } = await boot();
+    for (const n of ["a", "b", "c", "d"]) {
+      engine.desk.newTask(`Spacer 0514${n}`, Kind.task);
+    }
+    const task = engine.desk.newTask("Long 0514", Kind.task, "brief");
+    for (let i = 0; i < 30; i++) {
+      store.addTurn({
+        taskId: task.id,
+        role: TurnRole.you,
+        body: `line-${String(i).padStart(2, "0")}-0514`,
+        startedAt: ago(60 - i),
+      });
+    }
+    await open("Long 0514");
+    const shown = await frameWith("line-29-0514");
+    keep("long");
+    // More than the Canvas holds: the newest shows, the oldest is above.
+    expect(shown).toContain("line-29-0514");
+    expect(shown).not.toContain("line-00-0514");
+
+    store.addTurn({
+      taskId: task.id,
+      role: TurnRole.you,
+      body: "line-30-0514",
+      startedAt: ago(0),
+    });
+    expect(await frameWith("line-30-0514")).toContain("line-30-0514");
   });
 });
 

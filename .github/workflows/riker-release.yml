@@ -1,8 +1,10 @@
 # Cuts a Riker release by hand (Actions > Riker Release > Run workflow on
-# main): bumps the root package.json, tags vX.Y.Z, builds a binary for each
-# of macOS and Linux on arm64 and x64, attaches them to the GitHub release
-# and publishes it. `mise use -g github:andycmaj/riker` installs from those
-# assets.
+# main). It makes no commit: main's rules take changes only through a pull
+# request. The version job picks vX.Y.Z from the highest tag, the build job
+# puts that version in a binary for each of macOS and Linux on arm64 and x64,
+# and the publish job releases them on the dispatched commit. The tag appears
+# only when the release is published, so a failed run leaves no tag behind.
+# `mise use -g github:andycmaj/riker` installs from the release's assets.
 name: Riker Release
 run-name: "release ${{ inputs.version || inputs.bump }}"
 
@@ -26,7 +28,7 @@ on:
 concurrency: ${{ github.workflow }}
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   version:
@@ -44,15 +46,9 @@ jobs:
         with:
           bun-version: 1.4.4
 
-      - name: Setup git committer
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
       - id: version
         run: bun run packages/cli/script/version.ts
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RIKER_BUMP: ${{ inputs.bump }}
           RIKER_VERSION: ${{ inputs.version }}
 
@@ -62,7 +58,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ needs.version.outputs.tag }}
+          ref: ${{ github.sha }}
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -73,9 +69,11 @@ jobs:
       # Every target is cross-compiled here; compile.ts installs the other
       # platforms' native packages first.
       - name: Build cross-platform binaries
-        run: bun run compile --all
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: bun run compile --all --version "$VERSION"
 
-      # The binary for this runner starts and says the tagged version.
+      # The binary for this runner starts and says the release's version.
       - name: Check the linux-x64 binary
         env:
           VERSION: ${{ needs.version.outputs.version }}
@@ -100,10 +98,12 @@ jobs:
       - version
       - build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ needs.version.outputs.tag }}
+          ref: ${{ github.sha }}
 
       - name: Download binary artifacts
         uses: actions/download-artifact@v4
@@ -115,27 +115,51 @@ jobs:
         with:
           bun-version: 1.4.4
 
-      - name: Attach binaries to release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.version.outputs.tag }}
-        run: |
-          chmod +x dist/riker-*
-          gh release upload "$TAG" dist/riker-darwin-arm64 dist/riker-darwin-x64 dist/riker-linux-arm64 dist/riker-linux-x64 --clobber
-
-      - name: Publish GitHub release
+      - name: Write the release notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
           TAG: ${{ needs.version.outputs.tag }}
         run: |
-          generated=$(gh release view "$TAG" --json body -q .body)
+          generated=$(gh api "repos/$REPO/releases/generate-notes" \
+            -f tag_name="$TAG" -f target_commitish="$SHA" -q .body)
           {
             bun run packages/cli/script/install-notes.ts "$REPO"
             echo
             echo "$generated"
           } > "$RUNNER_TEMP/release-notes.md"
-          gh release edit "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md" --draft=false
+
+      # A draft makes no tag. Publishing it makes the tag on the dispatched
+      # commit, so the tag and the release with all four assets appear
+      # together. A draft that a failed run left for this tag goes first.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          gh api "repos/$REPO/releases" --paginate \
+            -q ".[] | select(.draft and .tag_name == \"$TAG\") | .id" |
+            while read -r id; do
+              echo "deleting the draft $id that an earlier run left"
+              gh api -X DELETE "repos/$REPO/releases/$id"
+            done
+          chmod +x dist/riker-*
+          gh release create "$TAG" --draft --target "$SHA" --title "$TAG" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            dist/riker-darwin-arm64 dist/riker-darwin-x64 dist/riker-linux-arm64 dist/riker-linux-x64
+          gh release edit "$TAG" --draft=false
+
+      - name: Move the latest tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          gh api -X PATCH "repos/$REPO/git/refs/tags/latest" -f sha="$SHA" -F force=true ||
+            gh api "repos/$REPO/git/refs" -f ref=refs/tags/latest -f sha="$SHA"
 
       # Tells the project website (andycmaj/opentui-app) to re-record Riker's
       # demo and keybindings from the new release. Authenticates as the

@@ -135,7 +135,9 @@ a new package gets a line there
   help. `script/riker.ts` is the dev launcher
   (`bun dev`: runs from anywhere, restarts on `RESTART_CODE`) and
   `script/compile.ts` builds `dist/riker` (`--all`: `dist/riker-<os>-<arch>`
-  for macOS and Linux on arm64 and x64). A compiled binary cannot hand
+  for macOS and Linux on arm64 and x64). On a Mac it re-signs each macOS
+  binary ad hoc, because some bun versions leave one that macOS kills at
+  launch. A compiled binary cannot hand
   another process a script inside it, so it runs its own scripts as
   subcommands of itself (`scriptArgv`, `core/self.ts`: `riker tools`,
   `riker demo-agent`). Releases are `.github/workflows/riker-release.yml`,

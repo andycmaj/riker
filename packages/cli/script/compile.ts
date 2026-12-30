@@ -78,6 +78,13 @@ async function build(os: string, arch: string, outfile: string): Promise<void> {
     }
     process.exit(1);
   }
+  // Some bun versions leave a macOS binary with a signature its contents no
+  // longer match, and macOS kills it at launch (exit 137). An ad-hoc
+  // signature made here fixes that. codesign exists only on macOS; the
+  // release builds on Linux, whose binaries come out validly signed.
+  if (os === "darwin" && process.platform === "darwin") {
+    await $`codesign --force --sign - ${outfile}`.quiet();
+  }
   console.log(`built ${outfile}`);
 }
 

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { Engine } from "../src/engine";
 import { Lane } from "../src/lanes";
 import { handleDone } from "../src/hooks";
-import { buildRail, flattenRail } from "../src/rail";
+import { buildRail, flattenRail, localDay } from "../src/rail";
 import { type Store, taskRef } from "../src/store";
 import { Kind, SessionKind, TaskStatus, TurnRole } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
@@ -140,6 +140,110 @@ describe("Wins", () => {
     expect(engine.desk.setWin(ids[5], true, day).ok).toBe(true);
     expect(store.winsOn("2026-11-15")).toEqual([...ids.slice(1, 5), ids[5]]);
     expect(store.winsOn("2026-11-16")).toEqual([]);
+  });
+
+  // The Wins heading on the rail, as the owner sees it on that day.
+  const railWins = (day: Date) =>
+    buildRail({
+      tasks: store.listTasks(),
+      pendingActions: new Set(),
+      lastHeard: new Map(),
+      now: day,
+      wins: store.winsOn(localDay(day)),
+    }).find((s) => s.section === "wins")?.items ?? [];
+
+  const fiveWins = (day: Date) => {
+    const ids = Array.from(
+      { length: 5 },
+      (_, i) => engine.desk.newTask(`w${i}`, Kind.task).id,
+    );
+    for (const id of ids) {
+      expect(engine.desk.setWin(id, true, day).ok).toBe(true);
+    }
+    return ids;
+  };
+
+  test("a dropped Win frees its slot: a sixth pin goes in, and the rail and the pin agree", () => {
+    const day = new Date(2026, 10, 15, 9);
+    const ids = fiveWins(day);
+    store.updateTask(ids[2], {
+      status: TaskStatus.dropped,
+      closed_by: "agent",
+    });
+    expect(railWins(day)).toHaveLength(4);
+
+    const sixth = engine.desk.newTask("sixth", Kind.task).id;
+    expect(engine.desk.setWin(sixth, true, day)).toEqual({
+      ok: true,
+      text: `${taskRef(sixth)} is a Win today (5/5)`,
+    });
+    expect(railWins(day)).toHaveLength(5);
+    // The dropped one's pin stays, for the Wins tab's history of the day.
+    expect(store.winsOn("2026-11-15")).toEqual([...ids, sixth]);
+
+    const seventh = engine.desk.newTask("seventh", Kind.task).id;
+    expect(engine.desk.setWin(seventh, true, day).text).toBe(
+      "Today has 5 Wins: unpin one first",
+    );
+  });
+
+  test("a done Win keeps its slot: the sixth pin is still refused", () => {
+    const day = new Date(2026, 10, 15, 9);
+    const ids = fiveWins(day);
+    store.updateTask(ids[2], { status: TaskStatus.done, closed_by: "you" });
+    expect(railWins(day)).toHaveLength(5);
+
+    const sixth = engine.desk.newTask("sixth", Kind.task).id;
+    const refused = engine.desk.setWin(sixth, true, day);
+    expect(refused.ok).toBe(false);
+    expect(refused.text).toBe("Today has 5 Wins: unpin one first");
+    expect(store.winsOn("2026-11-15")).not.toContain(sixth);
+  });
+
+  test("a dropped or system task cannot be pinned: the rail would not list it", () => {
+    const day = new Date(2026, 10, 15, 9);
+    const dropped = engine.desk.newTask("dropped", Kind.task).id;
+    store.updateTask(dropped, { status: TaskStatus.dropped, closed_by: "you" });
+    const system = engine.desk.newTask("system", Kind.system).id;
+
+    expect(engine.desk.setWin(dropped, true, day)).toEqual({
+      ok: false,
+      text: `${taskRef(dropped)} is dropped: it cannot be a Win`,
+    });
+    expect(engine.desk.setWin(system, true, day)).toEqual({
+      ok: false,
+      text: `${taskRef(system)} is a system task: it cannot be a Win`,
+    });
+    expect(store.winsOn("2026-11-15")).toEqual([]);
+  });
+
+  test("a dropped Win reopened after its slot was taken makes six; pinning waits until the day is back under five", () => {
+    const day = new Date(2026, 10, 15, 9);
+    const ids = fiveWins(day);
+    store.updateTask(ids[0], {
+      status: TaskStatus.dropped,
+      closed_by: "agent",
+    });
+    const sixth = engine.desk.newTask("sixth", Kind.task).id;
+    expect(engine.desk.setWin(sixth, true, day).ok).toBe(true);
+
+    store.updateTask(ids[0], { status: TaskStatus.open, closed_by: null });
+    // Still pinned, and shown: the owner sees all six and picks what goes.
+    expect(railWins(day)).toHaveLength(6);
+    const next = engine.desk.newTask("next", Kind.task).id;
+    expect(engine.desk.setWin(next, true, day).text).toBe(
+      "Today has 6 Wins: unpin one first",
+    );
+
+    engine.desk.setWin(ids[1], false, day);
+    expect(engine.desk.setWin(next, true, day).text).toBe(
+      "Today has 5 Wins: unpin one first",
+    );
+    engine.desk.setWin(ids[2], false, day);
+    expect(engine.desk.setWin(next, true, day)).toEqual({
+      ok: true,
+      text: `${taskRef(next)} is a Win today (5/5)`,
+    });
   });
 
   test("carryWin pins an earlier day's open Win for today; a closed one, or a sixth, is refused", () => {

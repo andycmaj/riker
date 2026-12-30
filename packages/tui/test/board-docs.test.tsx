@@ -14,6 +14,7 @@ import { EdgeKind } from "@riker/core/edges";
 import { type Store, taskRef } from "@riker/core/store";
 import { localDay } from "@riker/core/rail";
 import { isClosed } from "@riker/core/rows";
+import { TaskStatus } from "@riker/core/types";
 import { shiftDay, winsDay } from "@riker/core/wins-board";
 import { setBoardTab } from "../src/components/board-tab";
 import { BoardTab } from "../src/keymap";
@@ -186,6 +187,29 @@ test("t,w on one of today's Wins unpins it; w,c is no key", () =>
     expect(store.winsOn(today)).not.toContain(first);
     // The toast wraps: "RIKER-0005 is no longer a Win today".
     expect(frame()).toContain(`${taskRef(first)} is no longer a`);
+  }));
+
+test("a dropped Win stays on the Wins tab but frees its slot: one more can be pinned", () =>
+  withClock(TEST_NOW, async () => {
+    const { board, frame } = await boot();
+    const today = localDay(TEST_NOW);
+    const open = store
+      .listTasks()
+      .filter((t) => !isClosed(t) && !store.winsOn(today).includes(t.id));
+    for (const t of open.slice(0, 5 - store.winsOn(today).length)) {
+      store.addWin(today, t.id);
+    }
+    expect(store.winsOn(today)).toHaveLength(5);
+    const dropped = store.winsOn(today)[0];
+    store.updateTask(dropped, {
+      status: TaskStatus.dropped,
+      closed_by: "agent",
+    });
+    await board("1");
+    expect(
+      winsDay(store, today, TEST_NOW).wins.map((r) => r.task.id),
+    ).toContain(dropped);
+    expect(frame()).toContain("1 more can be pinned");
   }));
 
 test("Docs lists the demo's PRs, issues and project doc, one row per address", async () => {

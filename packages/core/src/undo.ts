@@ -18,7 +18,7 @@ import { holdForStart, holdReleased, HELD_FOR_START } from "./lifecycle";
 import * as projects from "./projects";
 import { briefEditable } from "./read-model";
 import { isClosed } from "./rows";
-import { MAX_WINS } from "./rail";
+import { MAX_WINS, winSlotsHeld } from "./rail";
 import { EdgeKind } from "./edges";
 import { type Store, taskRef } from "./store";
 import {
@@ -433,10 +433,11 @@ export async function revert(
       text: `Can't undo ${name}: its agent already started from that brief`,
     };
   }
-  if (has("win") && before.win && store.winsOn(entry.day).length >= MAX_WINS) {
+  const held = winSlotsHeld(store.winsOn(entry.day), (id) => store.getTask(id));
+  if (has("win") && before.win && held >= MAX_WINS) {
     return {
       ok: false,
-      text: `Can't undo ${name}: that day has ${MAX_WINS} Wins`,
+      text: `Can't undo ${name}: that day has ${held} Wins`,
     };
   }
 

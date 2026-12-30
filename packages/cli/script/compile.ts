@@ -4,6 +4,8 @@
 //
 //   bun run compile          this machine only: dist/riker
 //   bun run compile --all    every release target: dist/riker-<os>-<arch>
+//   --version X.Y.Z          what the binary's `riker --version` says
+//                            (core/version.ts); without it, 0.0.0-dev
 //
 // The release workflow (.github/workflows/riker-release.yml) uploads the
 // --all files as the GitHub release's assets, named as they are here, which
@@ -29,6 +31,12 @@ const TARGETS: readonly { os: Os; arch: Arch }[] = [
 ];
 
 const all = process.argv.includes("--all");
+const versionAt = process.argv.indexOf("--version");
+const version = versionAt === -1 ? undefined : process.argv[versionAt + 1];
+if (versionAt !== -1 && !version) {
+  console.error("--version needs a version, like 1.2.3");
+  process.exit(1);
+}
 const dist = join(root, "dist");
 
 // opentui's renderer is a native library in one package per platform, and
@@ -51,6 +59,10 @@ async function build(os: string, arch: string, outfile: string): Promise<void> {
     tsconfig: "./tsconfig.json",
     plugins: [solidPlugin],
     sourcemap: "external",
+    define:
+      version === undefined
+        ? {}
+        : { RIKER_BUILD_VERSION: JSON.stringify(version) },
     compile: {
       target: `bun-${os}-${arch}` as Bun.Build.CompileTarget,
       outfile,
@@ -65,6 +77,13 @@ async function build(os: string, arch: string, outfile: string): Promise<void> {
       console.error(log);
     }
     process.exit(1);
+  }
+  // Some bun versions leave a macOS binary with a signature its contents no
+  // longer match, and macOS kills it at launch (exit 137). An ad-hoc
+  // signature made here fixes that. codesign exists only on macOS; the
+  // release builds on Linux, whose binaries come out validly signed.
+  if (os === "darwin" && process.platform === "darwin") {
+    await $`codesign --force --sign - ${outfile}`.quiet();
   }
   console.log(`built ${outfile}`);
 }

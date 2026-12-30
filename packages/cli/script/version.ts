@@ -1,10 +1,10 @@
 #!/usr/bin/env bun
-// A release's first step (.github/workflows/riker-release.yml): bump the root
-// package.json's version (what `riker --version` says, core/version.ts),
-// commit, tag vX.Y.Z, push, move the `latest` tag, and make a draft GitHub
-// release with generated notes. The workflow's later jobs attach the binaries
-// (script/compile.ts --all) and publish the draft. Installs come from the
-// release's assets through mise; nothing goes to npm.
+// A release's first step (.github/workflows/riker-release.yml): choose the
+// version. It writes nothing: main's rules take changes only through a pull
+// request, so a release makes no commit. The highest vX.Y.Z tag is the
+// current version; the bump or the override makes the next one. The build
+// sets it in the binary (script/compile.ts --version), and the tag appears
+// only when the publish job publishes the release.
 //
 // Inputs (env, from workflow_dispatch):
 //   RIKER_BUMP     "major" | "minor" | "patch" (default "patch")
@@ -15,7 +15,7 @@
 
 import { $ } from "bun";
 import { appendFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 
 const BUMPS = ["major", "minor", "patch"] as const;
 type Bump = (typeof BUMPS)[number];
@@ -42,6 +42,25 @@ export function bumpVersion(current: string, bump: Bump): string {
   return next[bump];
 }
 
+// The newest release among the tags: the highest plain vX.Y.Z, or 0.0.0 when
+// there is none. A prerelease tag or any other tag (latest) is no base for a
+// bump.
+export function latestVersion(tags: readonly string[]): string {
+  let best: readonly [number, number, number] = [0, 0, 0];
+  for (const tag of tags) {
+    const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(tag.trim());
+    if (!m) {
+      continue;
+    }
+    const parts = [Number(m[1]), Number(m[2]), Number(m[3])] as const;
+    const i = parts.findIndex((n, k) => n !== best[k]);
+    if (i !== -1 && parts[i]! > best[i]!) {
+      best = parts;
+    }
+  }
+  return best.join(".");
+}
+
 // The version a release makes: the override as given (without a leading v),
 // else the bump of the current one.
 export function nextVersion(
@@ -65,32 +84,21 @@ export function nextVersion(
 }
 
 if (import.meta.main) {
-  const root = resolve(import.meta.dir, "../../..");
-  process.chdir(root);
-  const pkgPath = join(root, "package.json");
-  const pkg = (await Bun.file(pkgPath).json()) as { version: string };
-
+  process.chdir(resolve(import.meta.dir, "../../.."));
+  const tags = (await $`git tag --list ${"v*"}`.text()).split("\n");
+  const current = latestVersion(tags);
   const version = nextVersion(
-    pkg.version,
+    current,
     process.env.RIKER_BUMP,
     process.env.RIKER_VERSION,
   );
   const tag = `v${version}`;
-  console.log(`${pkg.version} -> ${version} (tag ${tag})`);
+  console.log(`${current} -> ${version} (tag ${tag})`);
 
-  pkg.version = version;
-  await Bun.write(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
-
-  await $`git add package.json`;
-  await $`git commit -m ${`chore: release ${tag}`}`;
-  await $`git tag ${tag}`;
-  await $`git push origin HEAD --tags`;
-
-  const sha = (await $`git rev-parse HEAD`.text()).trim();
-  await $`git tag -f latest ${sha}`;
-  await $`git push origin refs/tags/latest --force`;
-
-  await $`gh release create ${tag} --draft --target ${sha} --title ${tag} --generate-notes`;
+  // Refused before the build, so a taken version costs no build minutes.
+  if (tags.some((t) => t.trim() === tag)) {
+    throw new Error(`tag ${tag} already exists: choose another version`);
+  }
 
   const output = [`version=${version}`, `tag=${tag}`];
   console.log(output.join("\n"));

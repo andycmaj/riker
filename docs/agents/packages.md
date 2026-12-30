@@ -135,14 +135,23 @@ a new package gets a line there
   help. `script/riker.ts` is the dev launcher
   (`bun dev`: runs from anywhere, restarts on `RESTART_CODE`) and
   `script/compile.ts` builds `dist/riker` (`--all`: `dist/riker-<os>-<arch>`
-  for macOS and Linux on arm64 and x64). A compiled binary cannot hand
+  for macOS and Linux on arm64 and x64). On a Mac it re-signs each macOS
+  binary ad hoc, because some bun versions leave one that macOS kills at
+  launch. A compiled binary cannot hand
   another process a script inside it, so it runs its own scripts as
   subcommands of itself (`scriptArgv`, `core/self.ts`: `riker tools`,
   `riker demo-agent`). Releases are `.github/workflows/riker-release.yml`,
-  run by hand: `script/version.ts` bumps the root package.json (what
-  `riker --version` says, `core/version.ts`) and tags vX.Y.Z, the binaries
-  go up as the release's assets (`mise use -g github:andycmaj/riker`), and
-  the opentui-apps site is told through the opentui-site-dispatch GitHub App once `SITE_APP_CLIENT_ID`/`SITE_APP_KEY` are set. The entry tells core where
+  run by hand on main, and make no commit: main's rules take changes only
+  through a pull request. `script/version.ts` bumps the highest vX.Y.Z tag
+  (or takes the override) and refuses a tag that exists.
+  `compile.ts --all --version X.Y.Z` defines `RIKER_BUILD_VERSION`, which
+  is what the binary's `riker --version` says (`core/version.ts`); from
+  source it says the root package.json's `0.0.0-dev`. The publish job makes
+  a draft release with the four binaries as assets
+  (`mise use -g github:andycmaj/riker`), then publishes it: only then does
+  GitHub make the tag, so a failed run leaves no tag. It moves the `latest`
+  tag, and tells the opentui-apps site through the opentui-site-dispatch
+  GitHub App once `SITE_APP_CLIENT_ID`/`SITE_APP_KEY` are set. The entry tells core where
   riker-tools is (`setToolsCliPath`, `core/self.ts`); core never reaches up for
   it. Run from a linked worktree, it names the main checkout's copy
   (`lastingEntry`), since briefs and hooks outlive the worktree;

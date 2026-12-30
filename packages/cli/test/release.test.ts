@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   DEMO_AGENT_SUBCOMMAND,
   lastingBun,
@@ -7,7 +10,7 @@ import {
 import { VERSION } from "@riker/core/version";
 import root from "../../../package.json" with { type: "json" };
 import { installNotes } from "../script/install-notes";
-import { bumpVersion, nextVersion } from "../script/version";
+import { bumpVersion, latestVersion, nextVersion } from "../script/version";
 
 describe("the release's version", () => {
   test("a bump moves one part and zeroes the ones after it", () => {
@@ -35,8 +38,35 @@ describe("the release's version", () => {
     );
   });
 
-  test("riker --version says the root package.json's, which the release bumps", () => {
+  test("the current version is the highest plain vX.Y.Z tag", () => {
+    expect(latestVersion(["v0.0.2", "v0.10.0", "v0.9.3", "latest", ""])).toBe(
+      "0.10.0",
+    );
+    expect(latestVersion(["v1.0.0", "v1.1.0-beta.1", "v0.9.9"])).toBe("1.0.0");
+    expect(latestVersion(["latest", "rex-pre-rebase"])).toBe("0.0.0");
+  });
+
+  test("from source riker --version says the root package.json's, which no release bumps", () => {
     expect(VERSION).toBe(root.version);
+    expect(root.version).toBe("0.0.0-dev");
+  });
+
+  test("a build given a version says that one", async () => {
+    const out = mkdtempSync(join(tmpdir(), "riker-version-"));
+    try {
+      const built = await Bun.build({
+        entrypoints: [join(import.meta.dir, "../../core/src/version.ts")],
+        outdir: out,
+        define: { RIKER_BUILD_VERSION: JSON.stringify("1.2.3") },
+      });
+      expect(built.success).toBe(true);
+      const mod = (await import(join(out, "version.js"))) as {
+        VERSION: string;
+      };
+      expect(mod.VERSION).toBe("1.2.3");
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
   });
 });
 

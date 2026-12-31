@@ -22,6 +22,8 @@
     "docs:site": "bun run packages/tui/script/site.ts",
     "bench:rail": "bun run --conditions=browser --preload @opentui/solid/preload ./packages/tui/script/rail-bench.tsx",
     "test": "bun test",
+    "test:e2e": "RIKER_E2E=1 TMPDIR=/tmp bun test ./packages/tui/test/e2e",
+    "test:e2e:record": "TUITEST_TRACE=on TUITEST_SLOWMO=600 bun run test:e2e",
     "lint": "oxlint packages && oxfmt --check packages",
     "lint:baseline": "bun run packages/cli/script/raw-baseline.ts",
     "format": "oxlint --fix packages; oxfmt packages",
@@ -33,6 +35,7 @@
     "prepare": "bun packages/cli/script/check.ts install-hooks"
   },
   "devDependencies": {
+    "@andycmaj/tui-test": "0.1.0-beta.1",
     "@types/bun": "latest",
     "@types/node": "25.2.0",
     "fallow": "3.59.1",

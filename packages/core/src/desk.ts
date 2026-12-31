@@ -3155,7 +3155,8 @@ export class Desk {
     });
   }
 
-  // x on an Inbox message: read, so it leaves "actionable"; nothing else moves.
+  // Dismiss on an Inbox message: read, so it leaves "actionable"; nothing
+  // else moves.
   readMessage(messageId: number): void {
     this.store.markMessageRead(messageId);
   }

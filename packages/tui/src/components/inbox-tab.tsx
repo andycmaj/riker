@@ -58,6 +58,7 @@ export function useInboxTab(opts: {
   dialogs: Dialogs;
 }) {
   const riker = useRiker();
+  const key = useKeyFor();
   const all = createMemo(() => (opts.active() ? riker.inbox() : []));
   const rows = createMemo(() =>
     all().filter((r) => inFilter(r, filter()) && matchesQuery(r, query())),
@@ -126,7 +127,7 @@ export function useInboxTab(opts: {
         },
         {
           title: "Search the Inbox",
-          hint: "Subject, sender, source (slack, github, advisor) or result. / again clears it.",
+          hint: `Subject, sender, source (slack, github, advisor) or result. ${key(Commands.SEARCH_OPEN)} again clears it.`,
         },
       );
     },
@@ -271,7 +272,7 @@ function Upcoming(props: { width: number }) {
       <text fg={theme.textMuted}>
         {timers().length
           ? "Coming up"
-          : "Nothing coming up: move followup or schedule sets one."}
+          : `Nothing coming up: ${key(Commands.TIMERS_NEW)} on the Timers tab (${key(Commands.BOARD_TAB_7)}) sets one.`}
       </text>
       <For each={timers().slice(0, UPCOMING)}>
         {(t) => (
@@ -354,14 +355,14 @@ function InboxView(props: {
         fallback={
           <text fg={theme.textMuted}>
             {props.query
-              ? "Nothing matches. / clears the search."
+              ? `Nothing matches. ${key(Commands.SEARCH_OPEN)} clears the search.`
               : props.filter === InboxFilter.actionable
-                ? "Nothing needs you here. f shows the rest; GitHub and Slack messages and Advisor ideas land here."
+                ? `Nothing needs you here. ${key(Commands.INBOX_FILTER)} shows the rest; GitHub and Slack messages and Advisor ideas land here.`
                 : props.filter === InboxFilter.timers
                   ? "No timer has fired yet. A follow-up or schedule lands here when it comes due."
                   : props.filter === InboxFilter.archived
                     ? "Nothing archived yet. A row moves here once it is older than inbox.expireDays."
-                    : "Nothing under this filter. f shows the next."}
+                    : `Nothing under this filter. ${key(Commands.INBOX_FILTER)} shows the next.`}
           </text>
         }
       >
@@ -506,7 +507,7 @@ function Detail(props: { row: InboxRow; revealed: boolean; width: number }) {
                   }
                 >
                   {msg().result === InboxResult.untriaged
-                    ? "Waiting for the triage worker. Shift+U runs it now."
+                    ? `Waiting for the triage worker. ${key(Commands.INBOX_RETRIAGE)} runs it now.`
                     : `filed before triage kept its chain: ${msg().message.reason ?? RESULT_WORDS[msg().result]}`}
                 </text>
               }
@@ -594,7 +595,9 @@ function Detail(props: { row: InboxRow; revealed: boolean; width: number }) {
             <Show
               when={!props.revealed && msg().message.body.length > BODY_CHARS}
             >
-              <text fg={theme.textMuted}>Shift+B shows the whole message.</text>
+              <text
+                fg={theme.textMuted}
+              >{`${key(Commands.INBOX_BODY)} shows the whole message.`}</text>
             </Show>
             <Show when={msg().folded.length > 0}>
               <box flexDirection="column" marginTop={1}>

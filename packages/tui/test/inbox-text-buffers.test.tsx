@@ -13,6 +13,7 @@ import { resolveRenderLib } from "@opentui/core";
 import { testRender } from "@opentui/solid";
 import { App } from "../src/app";
 import { LIST_WINDOW } from "../src/components/expand-list";
+import { resetInboxTab } from "../src/components/inbox-tab";
 import { installFixture } from "@riker/fixtures/demo";
 import type { Store } from "@riker/core/store";
 import { frozenClock } from "@riker/core/test/support/clock";
@@ -58,6 +59,8 @@ const SLOW = 20_000;
 const SENDER = "Pat Lee";
 
 async function boot() {
+  // The Inbox keeps its filter and search across tests in one process.
+  resetInboxTab();
   home = mkdtempSync(join(tmpdir(), "riker-inbox-buffers-"));
   process.env.RIKER_HOME = home;
   const engine = installFixture("demo");
@@ -101,11 +104,7 @@ async function boot() {
     }
   };
   await press("g,i");
-  // Only this test's rows, newest first, whatever else the Inbox holds. The
-  // Inbox keeps its search across tests: / with one shown clears it.
-  if (setup.captureCharFrame().includes('/ "')) {
-    await press("/");
-  }
+  // Only this test's rows, newest first, whatever else the Inbox holds.
   await press("/");
   for (const c of SENDER) {
     setup.mockInput.pressKey(c);

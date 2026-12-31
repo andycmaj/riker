@@ -736,7 +736,10 @@ export function useActions(dialogs: Dialogs) {
   function ignore(task: TaskRow) {
     advanceFrom(`t${task.id}`);
     riker.fork("ignore", desk.ignore(task.id));
-    showToast(`Ignored ${taskRef(task.id)} · ctrl+z undoes`, 4000);
+    showToast(
+      `Ignored ${taskRef(task.id)} · ${keyFor(Commands.UNDO)} undoes`,
+      4000,
+    );
   }
 
   function cyclePriority(task: TaskRow) {
@@ -1253,8 +1256,8 @@ export function useActions(dialogs: Dialogs) {
     riker.spawn("copyToClipboard", () => copyToClipboard(text).then(copied));
   }
 
-  // m: a message triage did not make work becomes a task; an idea is
-  // approved. Either way you stay on the Inbox.
+  // Make task: a message triage did not make work becomes a task; an
+  // idea is approved. Either way you stay on the Inbox.
   function inboxMakeTask(row: InboxRow) {
     if (row.type === "idea") {
       const task = desk.ideaToTask(row.idea.id);
@@ -1295,7 +1298,10 @@ export function useActions(dialogs: Dialogs) {
       return false;
     }
     riker.fork("ignore", desk.ignore(task.id));
-    showToast(`Ignored ${taskRef(task.id)} · ctrl+z undoes`, 4000);
+    showToast(
+      `Ignored ${taskRef(task.id)} · ${keyFor(Commands.UNDO)} undoes`,
+      4000,
+    );
   }
 
   async function retriage(message: MessageRow) {

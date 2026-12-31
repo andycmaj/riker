@@ -498,7 +498,7 @@ $ bun run eval:review report evals/runs/&lt;name&gt;</pre>
     <div class="tbl ftree"><table><tbody id="ftree"></tbody></table></div>
   </section>
 
-  <footer class="stamp">Checked against andycmaj/riker at 56f2b32. Published to GitHub Pages by <code>bun run docs:site</code>.</footer>
+  <footer class="stamp">Checked against andycmaj/riker at c923b26. Published to GitHub Pages by <code>bun run docs:site</code>.</footer>
 </div>
 
 <script>
@@ -537,7 +537,7 @@ const N = {
     rules:["Returns effects for the caller; never starts agents itself.","Only a message triage.escalate names reaches new task; other work is held in the Inbox for your m.","A model failure files the message as 'awaiting AI triage', never assumed to be work.","A coding task is held for your Start."] },
   advisor: { c:1, r:2, layer:"core", t:"Advisor", s:"advisor.ts · doc-pass.ts", files:["core/advisor.ts","core/doc-pass.ts"],
     d:"The brain on a clock. Reads your open work and what you have been doing, and leaves at most three ideas in the Inbox: what is late, what was not followed up. Asks only when the work picture's hash moved.",
-    rules:["It never acts. An idea becomes work only when you make it a task.","Its daily doc pass proposes doc edits on a System task; it never writes a doc.","Past the day's spend cap it skips."] },
+    rules:["It never acts. An idea becomes work only when you make it a task.","Its daily doc pass proposes doc edits on a System task; it never writes a doc.","One run at a time: a tick that comes while one runs is skipped, and a call with no answer in 2 minutes is stopped.","Past the day's spend cap it skips."] },
   learn: { c:1, r:3, layer:"core", t:"Learning", s:"learn.ts", files:["core/learn.ts","core/feedback.ts"],
     d:"Every correction (ignore, a changed kind or priority, an edited, redrafted or dismissed draft) is evidence. One small model call turns it into a line in LEARNED.md.",
     rules:["A new line starts at strength 2 under Watching, where nothing reads it.","Seen again it gets stronger; at 3 it moves into its section and is in use.","A Watching line not seen again goes to the trash."] },

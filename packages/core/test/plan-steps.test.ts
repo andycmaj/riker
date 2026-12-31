@@ -10,6 +10,7 @@ import { managerAsker } from "../src/moves";
 import {
   currentPlan,
   fenceSteps,
+  HOLD,
   mirrorPlan,
   parsePlan,
   planForTask,
@@ -244,6 +245,56 @@ describe("step", () => {
       step: "x",
     });
     expect(none.result).toContain("has no Steps section");
+  });
+
+  // Linking rebuilds the step's line: the hold must come through it, or a
+  // manager's link is refused and anyone else's lifts the hold unseen.
+  for (const [who, by] of [
+    ["the manager", (p: ProjectRow) => managerAsker(store.ensureManager(p.id))],
+    ["another writer", () => "you"],
+  ] as const) {
+    test(`a held step keeps its hold when ${who} links it`, async () => {
+      const p = billing(
+        PLAN.replace("- [ ] Parse labels", `- [ ] Parse labels ${HOLD}`),
+      );
+      const task = engine.desk.newTask("Labels", Kind.coding, "Parse labels.", {
+        projectId: p.id,
+      });
+      const out = await engine.runMove(
+        "step",
+        { task: taskRef(task.id), step: "Parse labels" },
+        by(p),
+      );
+      expect(out).toMatchObject({ ok: true });
+      expect(readPlan(store, p)).toContain(
+        `- [ ] [Parse labels](steps/${task.id}.md) ${HOLD}\n`,
+      );
+      const step = parsePlan(readPlan(store, p)).steps.find(
+        (s) => s.task === task.id,
+      )!;
+      expect(step.hold).toBe(true);
+    });
+  }
+
+  test("a refused link says why and leaves no step file", () => {
+    // A held step with no words takes the task's title when linked, so the
+    // hold no longer names the same step and a manager's write is refused.
+    const p = billing(PLAN.replace("- [ ] Parse labels", `- [ ] ${HOLD}`));
+    const task = engine.desk.newTask("Labels", Kind.coding, "Parse labels.", {
+      projectId: p.id,
+    });
+    const version = currentPlan(store, p).version;
+    const linked = engine.desk.linkStep(
+      task.id,
+      "",
+      managerAsker(store.ensureManager(p.id)),
+    );
+    expect(linked).toMatchObject({ ok: false });
+    expect(linked.ok ? "" : linked.why).toContain(
+      "a hold is the owner's to lift",
+    );
+    expect(existsSync(stepFile(store, p, task.id))).toBe(false);
+    expect(currentPlan(store, p).version).toBe(version);
   });
 });
 

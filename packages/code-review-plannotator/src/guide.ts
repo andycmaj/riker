@@ -460,7 +460,12 @@ export function freePort(): number {
 export async function postComments(
   port: number,
   comments: ReviewComment[],
-  opts: { waitMs?: number; everyMs?: number } = {},
+  opts: {
+    waitMs?: number;
+    everyMs?: number;
+    // The wait between tries.
+    sleep?: (ms: number) => Promise<void>;
+  } = {},
 ): Promise<{ ok: true } | { error: string }> {
   if (comments.length === 0) {
     return { ok: true };
@@ -513,7 +518,7 @@ export async function postComments(
     } catch (err) {
       last = errorMessage(err);
     }
-    await Bun.sleep(opts.everyMs ?? 500);
+    await (opts.sleep ?? Bun.sleep)(opts.everyMs ?? 500);
   }
   log.warn("comments not posted", { port, error: last });
   return { error: last };

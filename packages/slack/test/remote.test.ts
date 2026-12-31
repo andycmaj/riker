@@ -41,7 +41,6 @@ import {
   SessionKind,
   TaskStatus,
   TurnRole,
-  TurnStatus,
 } from "@riker/core/types";
 import { freshHome, testConfig } from "@riker/core/test/support/helpers";
 import { advanceClock, frozenClock } from "@riker/core/test/support/clock";
@@ -114,19 +113,6 @@ function owner(
   return { ts: nowTs(1), user: ME, bot: false, text, ...extra };
 }
 
-async function settled(taskId?: number): Promise<void> {
-  for (let i = 0; i < 100; i++) {
-    const id = taskId ?? store.homeTask().id;
-    const running = store
-      .turnsForTask(id)
-      .some((t) => t.status === TurnStatus.running);
-    if (!running) {
-      return;
-    }
-    await new Promise((r) => setTimeout(r, 5));
-  }
-}
-
 beforeEach(async () => {
   store = freshHome({ remote: { enabled: true, pollSeconds: 15, notify: [] } });
   calls = [];
@@ -190,7 +176,7 @@ describe("the Slack remote", () => {
       .find((t) => t.role === TurnRole.you);
     expect(said?.author).toBe(SLACK_AUTHOR);
     expect(said?.body).toBe("make a task for the flaky test");
-    await settled();
+    await engine.idle();
     expect(calls).toHaveLength(1);
     expect(calls[0]?.prompt).toContain("The owner wrote from Slack");
 
@@ -211,7 +197,7 @@ describe("the Slack remote", () => {
   test("a thread reply is answered in that thread", async () => {
     link.messages = [owner("and start it", { threadTs: "111.000" })];
     await remote.tick();
-    await settled();
+    await engine.idle();
     await remote.tick();
     expect(link.posts[0]?.threadTs).toBe("111.000");
   });
@@ -245,7 +231,7 @@ describe("the Slack remote", () => {
     link.failPost = true;
     link.messages = [owner("what is running?")];
     await remote.tick().catch(() => {});
-    await settled();
+    await engine.idle();
     link.messages = [];
     await expect(remote.tick()).rejects.toThrow("slack unreachable");
     link.failPost = false;
@@ -276,10 +262,10 @@ describe("the Slack remote", () => {
     await remote.tick();
     expect(calls).toHaveLength(1);
     release();
-    await settled();
+    await engine.idle();
     link.messages = [];
     await remote.tick();
-    await settled();
+    await engine.idle();
     expect(calls).toHaveLength(2);
     await remote.tick();
     expect(link.posts.map((p) => p.text)).toEqual([
@@ -447,7 +433,7 @@ describe("held moves from Slack", () => {
     const msg = owner(text);
     link.messages = [msg];
     await remote.tick();
-    await settled();
+    await engine.idle();
     link.messages = [];
     await remote.tick();
     return msg;
@@ -458,7 +444,7 @@ describe("held moves from Slack", () => {
     expect(calls[0]?.env?.RIKER_ASKED_BY).toBe(SLACK_ASKER);
     const home = store.homeTask();
     await engine.desk.run(engine.desk.say(home.id, "from the terminal"));
-    await settled();
+    await engine.idle();
     expect(calls[1]?.env?.RIKER_ASKED_BY).toBe("assistant");
   });
 
@@ -488,7 +474,7 @@ describe("held moves from Slack", () => {
     // Said once: a second yes is just a line.
     link.messages = [owner("yes", { threadTs: msg.ts })];
     await remote.tick();
-    await settled();
+    await engine.idle();
     expect(ran).toHaveLength(1);
     expect(calls).toHaveLength(2);
   });
@@ -521,7 +507,7 @@ describe("held moves from Slack", () => {
     assistantAsks("retitle", { task: ref, title: "flaky test" });
     link.messages = [owner("wait, what is its PR?", { threadTs: msg.ts })];
     await remote.tick();
-    await settled();
+    await engine.idle();
     expect(ran).toHaveLength(0);
     expect(calls).toHaveLength(2);
     expect(pendingConfirms(store)).toHaveLength(0);
@@ -672,7 +658,7 @@ describe("notifications", () => {
         .some((t) => t.body.includes("yes, send it")),
     ).toBe(false);
 
-    await settled(chat.id);
+    await engine.idle();
     await remote.tick();
     expect(store.getTask(chat.id)?.agent_state).toBe(AgentState.waiting);
     // The answer alone: not also a "waiting" notice.

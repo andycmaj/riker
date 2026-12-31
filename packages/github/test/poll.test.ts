@@ -318,17 +318,21 @@ describe("what one poll costs", () => {
     const events: string[] = [];
     let releaseNotes!: () => void;
     let releasePrs!: () => void;
+    const notesAsked = Promise.withResolvers<void>();
+    const prsAsked = Promise.withResolvers<void>();
     const notesHeld = new Promise<void>((r) => (releaseNotes = r));
     const prsHeld = new Promise<void>((r) => (releasePrs = r));
     const { github } = fakeGithub({
       notifications: async () => {
         events.push("notifications asked");
+        notesAsked.resolve();
         await notesHeld;
         events.push("notifications answered");
         return [];
       },
       prs: async (refs) => {
         events.push("graphql asked");
+        prsAsked.resolve();
         await prsHeld;
         events.push("graphql answered");
         return open(refs);
@@ -336,11 +340,13 @@ describe("what one poll costs", () => {
     });
     let finished = false;
     const poll = github.poll().then(() => (finished = true));
-    await Bun.sleep(5);
-    // Both are out at once: in a row, GraphQL would wait for notifications.
+    // Both are out at once: in a row, one would never be asked.
+    await Promise.all([notesAsked.promise, prsAsked.promise]);
     expect(events.toSorted()).toEqual(["graphql asked", "notifications asked"]);
     releaseNotes();
-    await Bun.sleep(5);
+    // A turn of the event loop: all the poll can do without GraphQL is done.
+    await new Promise((r) => setImmediate(r));
+    expect(events.at(-1)).toBe("notifications answered");
     expect(finished).toBe(false);
     releasePrs();
     await poll;

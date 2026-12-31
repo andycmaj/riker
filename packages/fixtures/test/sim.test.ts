@@ -356,7 +356,7 @@ describe("the engine on the sim", () => {
     });
     const s = simState({ work: { taskId: work.id, ...checkout.work } });
     const github = githubPlugin({ api: simApi(file), prs: simPrFetch(file) });
-    new Engine({
+    const engine = new Engine({
       store,
       seams: testSeams(),
       config: testConfig(),
@@ -370,7 +370,7 @@ describe("the engine on the sim", () => {
       }
       saveState(file, s);
       await github.connector.poll(true);
-      await Bun.sleep(5);
+      await engine.idle();
     };
     const key = `github:${SIM_REPO.toLowerCase()}#1`;
     const waiting = () => prsByTask(store).feedback.get(work.id) ?? null;

@@ -189,9 +189,14 @@ describe("posting the comments", () => {
   test("waits for the review to come up, then posts them as one batch", async () => {
     const port = freePort();
     const got: unknown[] = [];
-    // Plannotator starts a moment after Riker begins posting.
+    const waits: number[] = [];
+    // Plannotator is up only after the second try found nothing there.
     let server: ReturnType<typeof Bun.serve> | null = null;
-    setTimeout(() => {
+    const sleep = async (ms: number) => {
+      waits.push(ms);
+      if (waits.length < 2) {
+        return;
+      }
       server = Bun.serve({
         hostname: "127.0.0.1",
         port,
@@ -207,7 +212,7 @@ describe("posting the comments", () => {
           return Response.json({ ids: ["a"] }, { status: 201 });
         },
       });
-    }, 150);
+    };
     const comment = {
       source: "riker-guide",
       author: "riker guide",
@@ -219,9 +224,11 @@ describe("posting the comments", () => {
     const r = await postComments(port, [comment], {
       waitMs: 3000,
       everyMs: 50,
+      sleep,
     });
     void server!.stop(true);
     expect(r).toEqual({ ok: true });
+    expect(waits).toEqual([50, 50]);
     expect(got).toEqual([
       { path: "/api/external-annotations", body: { annotations: [comment] } },
     ]);

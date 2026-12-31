@@ -1,4 +1,5 @@
-// The Inbox's t and x, pressed through the real keymap on the demo day.
+// The Inbox's keys, pressed through the real keymap on the demo day, and
+// the keys its hints name.
 
 import { afterEach, expect, test } from "bun:test";
 import { pressKeys } from "./support/keys";
@@ -6,6 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testRender } from "@opentui/solid";
+import { formatKey } from "@andycmaj/opentui-app";
 import { App } from "../src/app";
 import { resetInboxTab } from "../src/components/inbox-tab";
 import { installFixture } from "@riker/fixtures/demo";
@@ -44,7 +46,11 @@ async function boot() {
   await settle();
   const press = async (...keys: string[]) => {
     for (const k of keys) {
-      pressKeys(setup.mockInput, k);
+      if (k === "return") {
+        setup.mockInput.pressEnter();
+      } else {
+        pressKeys(setup.mockInput, k);
+      }
       await settle();
     }
   };
@@ -66,7 +72,7 @@ async function boot() {
 const RUTH = "Ruth Okafor";
 const RUTH_TASK = 2;
 
-test("t opens the task even when it is done and off the rail", async () => {
+test("g,t opens the task even when it is done and off the rail", async () => {
   const { press, find, frame } = await boot();
   store.updateTask(RUTH_TASK, { status: TaskStatus.done });
   await find(RUTH);
@@ -77,7 +83,7 @@ test("t opens the task even when it is done and off the rail", async () => {
   expect(frame()).not.toContain("Good ");
 });
 
-test("x dismisses every message that joined a task, and the task stays", async () => {
+test("i,x dismisses every message that joined a task, and the task stays", async () => {
   const { press, find, frame } = await boot();
   const joined = ["Zebra one", "Zebra two"].map((body, i) => {
     const m = store.insertMessage({
@@ -113,11 +119,44 @@ test("an idea's task column says it is only about that task", async () => {
   expect(frame()).toContain("about RIKER-0002");
 });
 
-test("x dismisses a message triage could not place", async () => {
+test("i,x dismisses a message triage could not place", async () => {
   const { press, find, frame } = await boot();
   await find("payroll export is short");
   expect(frame()).toContain("triage failed");
   await press("i,x");
   expect(frame()).not.toContain("triage failed");
   expect(frame()).toContain("Nothing matches");
+});
+
+// A hint names the key the keymap binds now, never one written by hand.
+test("an open message's hints name the keys that do what they say", async () => {
+  const { press, find, frame } = await boot();
+  store.insertMessage({
+    channel: "slack",
+    externalId: "riker-0506-hints",
+    threadKey: "slack:C9:riker-0506",
+    author: "U9",
+    authorName: "Ruth Okafor",
+    title: "#renewals",
+    body: `Quokka ${"long body ".repeat(40)}`,
+    receivedAt: NOW.toISOString(),
+  });
+  await find("Quokka");
+  await press("return");
+  expect(frame()).toContain(`${formatKey("i,u")} runs it now`);
+  expect(frame()).toContain(`${formatKey("i,b")} shows the whole message`);
+  expect(frame()).not.toContain("Shift+");
+});
+
+test("the empty Inbox names the search and filter keys", async () => {
+  const { press, find, frame } = await boot();
+  await find("zzz-no-such-row");
+  expect(frame()).toContain(`${formatKey("/")} clears the search`);
+  await press("/");
+  // Everything archived, so each filter but archived is empty.
+  store.archiveBefore("9999-01-01T00:00:00.000Z", NOW.toISOString());
+  await press("g,i");
+  expect(frame()).toContain(`${formatKey("i,f")} shows the rest`);
+  await press("i,f");
+  expect(frame()).toContain(`${formatKey("i,f")} shows the next`);
 });

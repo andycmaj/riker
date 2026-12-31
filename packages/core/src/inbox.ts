@@ -241,8 +241,8 @@ export function inFilter(row: InboxRow, filter: InboxFilter): boolean {
       return row.result === InboxResult.timer;
     case InboxFilter.actionable:
       // Your own messages, greetings, handled ideas and whatever you have
-      // dismissed (x marks it read) are kept for "all": none asks anything
-      // more of you. One triage has yet to place (or will retry) shows here
+      // dismissed (dismiss marks it read) are kept for "all": none asks
+      // anything more of you. One triage has yet to place (or will retry) shows here
       // without asking for you.
       return (
         needsAttention(row) ||

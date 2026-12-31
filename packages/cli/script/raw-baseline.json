@@ -27,7 +27,6 @@
   },
   "packages/code-review-plannotator/src/guide.ts": {
     "no-raw-clock": 3,
-    "no-raw-timer": 1,
     "no-raw-void": 1,
     "no-raw-world": 6
   },

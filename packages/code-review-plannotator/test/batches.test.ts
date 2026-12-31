@@ -328,6 +328,8 @@ describe("the guide's calls", () => {
     const abort = new AbortController();
     const asked: string[] = [];
     const settled: string[] = [];
+    const othersAsked = Promise.withResolvers<void>();
+    const stopped = Promise.withResolvers<void>();
     const ran = reviewInBatches({
       plan,
       prompt: (job) => `job: ${job}`,
@@ -336,11 +338,17 @@ describe("the guide's calls", () => {
       ask: async (_p, label) => {
         asked.push(label);
         if (label === "batch 1/4") {
-          await Bun.sleep(1);
+          await othersAsked.promise;
           abort.abort();
+          stopped.resolve();
           throw new Error("stopped");
         }
-        await Bun.sleep(10);
+        if (label === "batch 3/4") {
+          othersAsked.resolve();
+        }
+        await stopped.promise;
+        // A turn later: a run that did not wait has rejected by now.
+        await new Promise((r) => setImmediate(r));
         settled.push(label);
         return { text: notes([]), denied: [] };
       },

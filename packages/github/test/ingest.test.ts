@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { freshHome } from "@riker/core/test/support/helpers";
+import { lastFirst } from "@riker/core/test/support/last-first";
 import { pollGithub, toMessage, type GhNotification } from "../src/ingest";
 
 beforeEach(() => {
@@ -144,6 +145,7 @@ describe("a burst of notifications", () => {
         },
       }),
     );
+    const answered = lastFirst();
     let inFlight = 0;
     let most = 0;
     const calls: string[] = [];
@@ -154,8 +156,8 @@ describe("a burst of notifications", () => {
       }
       inFlight++;
       most = Math.max(most, inFlight);
-      // Later issues answer first: order must come from the list, not the clock.
-      await Bun.sleep(Number(path.split("/").pop()) % 3);
+      // Later issues answer first: order must come from the list.
+      await answered();
       inFlight--;
       return { user: { login: "erin" }, body: path };
     };

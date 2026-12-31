@@ -47,7 +47,6 @@ test("notifications reach every listener", async () => {
   const seen: string[] = [];
   client.onNotification((method) => seen.push(method));
   await client.request("turn/start", {});
-  await Bun.sleep(0);
   expect(seen).toEqual(["turn/started"]);
   client.close();
 });

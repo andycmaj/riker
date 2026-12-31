@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { lastFirst } from "@riker/core/test/support/last-first";
 import { EMPTY_CURSOR, type SlackCursor } from "../src/shared";
 import { TokenTransport, type SlackApi } from "../src/token";
 
@@ -9,14 +10,15 @@ function fakeSlack(opts: {
   replies?: (thread: string) => unknown[];
 }) {
   const calls: string[] = [];
+  const answered = lastFirst();
   let inFlight = 0;
   let most = 0;
   const api: SlackApi = async (method, params) => {
     calls.push(method);
     inFlight++;
     most = Math.max(most, inFlight);
-    // Uneven latency: later conversations often answer first.
-    await Bun.sleep(calls.length % 3);
+    // Later conversations answer first.
+    await answered();
     inFlight--;
     switch (method) {
       case "auth.test":
@@ -44,12 +46,12 @@ function fakeSlack(opts: {
       case "conversations.replies":
         return { ok: true, messages: opts.replies?.(params.ts!) ?? [] };
       default:
-        // conversations.history: one line in D1 and C1, nothing elsewhere;
+        // conversations.history: one line in D1, D2 and C1, nothing elsewhere;
         // like Slack, only what is newer than oldest.
         return {
           ok: true,
           messages:
-            (params.channel === "D1" || params.channel === "C1") &&
+            ["D1", "D2", "C1"].includes(params.channel!) &&
             Number(params.oldest) < 2000000000.0001
               ? [
                   {
@@ -95,7 +97,7 @@ describe("a token poll on a big workspace", () => {
       "conversations.history": 30,
       "conversations.replies": 10,
       // Only the people who wrote something: a quiet DM's name is not asked.
-      "users.info": 2,
+      "users.info": 3,
     });
     // Who I am, and each profile read, for the people rules.
     expect(first.self).toBe("UME");
@@ -103,13 +105,16 @@ describe("a token poll on a big workspace", () => {
       first.profiles?.toSorted((a, b) => a.id.localeCompare(b.id)),
     ).toEqual([
       { id: "U1", name: "Person U1", email: "one@acme.com" },
+      { id: "U2", name: "Person U2", email: null },
       { id: "U3", name: "Person U3", email: null },
     ]);
-    expect(slack.most()).toBeGreaterThan(1);
-    expect(slack.most()).toBeLessThanOrEqual(13);
+    // Six threads go out beside the DM list, then six conversations beside
+    // the four threads left.
+    expect(slack.most()).toBe(10);
     // In a fixed order: DMs, channels, then threads.
     expect(first.messages.map((m) => m.body)).toEqual([
       "hi from D1",
+      "hi from D2",
       "hi from C1",
       "reply",
     ]);

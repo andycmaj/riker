@@ -276,7 +276,9 @@ tool, and the rules each one keeps. `core/x.ts` means `packages/core/src/x.ts`.
   reads, the TUI's refresh fan-out, engine ticks, every real `mux.*` call,
   frames). Names and numbers only, never content. `riker-tools perf` reports
   p50/p95/max per op; each brain call adds `brain.init.<role>`,
-  `brain.first-reply.<role>` and `brain.call.<role>`.
+  `brain.first-reply.<role>` and `brain.call.<role>`. Durations are read
+  with `performance.now()`, which stops while the Mac sleeps: a call in
+  flight across a sleep counts only its awake time.
 - **A headless call sees only the connector tools it may run**
   (`@riker/harness-claude` `mcp-tools.ts`): claude.ai connectors load whole, so `claudeRuntime`
   denies by name every `mcp__` tool an earlier init line listed that the

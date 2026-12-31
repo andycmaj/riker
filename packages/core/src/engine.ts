@@ -4,7 +4,7 @@
 // drain and the tmux watch. The owner's moves themselves live on its desk.
 
 import type * as Effect from "effect/Effect";
-import { advisorDue, runAdvisor } from "./advisor";
+import { ADVISOR_CALL_LIMIT_MS, advisorDue, runAdvisor } from "./advisor";
 import {
   failedLine,
   markAutoFailed,
@@ -149,6 +149,8 @@ export class Engine {
   private readonly runner: Runner;
   private readonly jobs: Jobs;
   private statusListeners = new Set<(s: EngineStatus) => void>();
+  // An Advisor tick, its doc pass included, is under way.
+  private advisorRunning = false;
   status: EngineStatus = {
     advisor: off("not started"),
   };
@@ -1070,8 +1072,27 @@ export class Engine {
     ) {
       return;
     }
+    // advisor.lastRun is written only when a run ends, so a run still in
+    // flight looks due to every tick that comes while it waits.
+    if (this.advisorRunning) {
+      log.debug("advisor tick skipped: a run is in flight", { force });
+      return;
+    }
+    this.advisorRunning = true;
+    try {
+      await this.advisorRun(force);
+    } finally {
+      this.advisorRunning = false;
+    }
+  }
+
+  private async advisorRun(force: boolean): Promise<void> {
     this.setStatus("advisor", { ...this.status.advisor, state: "polling" });
     const done = log.time("advisor run", { force });
+    const limit = new AbortController();
+    const cancelLimit = this.runner.after(ADVISOR_CALL_LIMIT_MS, () => {
+      limit.abort();
+    });
     try {
       const { added, skipped } = await runAdvisor(
         this.store,
@@ -1079,6 +1100,7 @@ export class Engine {
         this.options.config.get(),
         new Date(this.runner.now()),
         force,
+        limit.signal,
       );
       done({ added, skipped: skipped ?? null });
       this.setStatus("advisor", {
@@ -1091,12 +1113,16 @@ export class Engine {
         at: now(),
       });
     } catch (err) {
-      done({ ok: false, err });
+      done({ ok: false, err, timedOut: limit.signal.aborted });
       this.setStatus("advisor", {
         state: "error",
-        detail: errorMessage(err),
+        detail: limit.signal.aborted
+          ? `no answer in ${ADVISOR_CALL_LIMIT_MS / 60_000} min; the next tick asks again`
+          : errorMessage(err),
         at: now(),
       });
+    } finally {
+      cancelLimit();
     }
     // Knowledge's vectors, before the doc pass reads them.
     await indexInBackground(this.options.seams).catch((err: unknown) =>

@@ -262,9 +262,11 @@ tool, and the rules each one keeps. `core/x.ts` means `packages/core/src/x.ts`.
   `riker-tools spend` show it. A resumed general turn sends only the turns
   since its last finished answer (`unheard`), and the coding brief only the
   last `CODING_BRIEF_TURNS`; the Advisor asks only when `workPicture()`'s
-  hash moved. A chat turn leaves a session idle past the prompt cache's
-  hour, and Home one past `chat.homeMaxTokens` of context (`leaveSession`,
-  from `sessions.context_tokens`), for a new one that reads the talk back.
+  hash moved. One Advisor tick runs at a time (its doc pass included),
+  and its model call stops after `ADVISOR_CALL_LIMIT_MS`. A chat turn
+  leaves a session idle past the prompt cache's hour, and Home one past
+  `chat.homeMaxTokens` of context (`leaveSession`, from
+  `sessions.context_tokens`), for a new one that reads the talk back.
   The Assistant's "Where things stand" is counts, not rows,
   and a resumed session gets only its changed lines (or one "unchanged"
   line) against what that session last heard (`heardWhere`, in `kv`).

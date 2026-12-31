@@ -49,6 +49,12 @@ interface IdeasAnswer {
 
 export const ADVISOR_EVERY_MS = 3 * 3600 * 1000;
 
+// How long one Advisor call may run before it is stopped. A normal call
+// answers in under 30 seconds; one whose connection died while the Mac
+// slept waits on it for many minutes, and the knowledge index and doc pass
+// wait behind it.
+export const ADVISOR_CALL_LIMIT_MS = 2 * 60_000;
+
 export function advisorDue(lastRun: string | null, at: Date): boolean {
   return !lastRun || at.getTime() - Date.parse(lastRun) >= ADVISOR_EVERY_MS;
 }
@@ -185,6 +191,7 @@ export async function runAdvisor(
   config: RikerConfig,
   at = new Date(),
   force = false,
+  signal?: AbortSignal,
 ): Promise<AdvisorRun> {
   const picture = workPicture(store, at);
   const hash = createHash("sha256").update(picture).digest("hex");
@@ -206,6 +213,7 @@ export async function runAdvisor(
     schema: IDEAS_SCHEMA,
     model: config.brain.assistantModel,
     spend: { role: SpendRole.advisor },
+    signal,
   });
   const answer = result.structured as IdeasAnswer | null;
   let added = 0;

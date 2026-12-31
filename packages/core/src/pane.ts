@@ -6,6 +6,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { plainRunner, sleep, type Timers } from "./runner";
 import type { Seams } from "./seams";
 
 export interface PaneRun {
@@ -31,6 +32,7 @@ export interface PaneResult {
 export async function runInPane(
   seams: Pick<Seams, "mux">,
   run: PaneRun,
+  timers: Timers = plainRunner(),
 ): Promise<PaneResult> {
   const split = {
     paneId: run.paneId,
@@ -59,7 +61,7 @@ export async function runInPane(
       if (polls % aliveEvery === 0 && !(await seams.mux.paneAlive(paneId))) {
         return { paneId, exitCode: readExit(exitFile) ?? 1 };
       }
-      await Bun.sleep(pollMs);
+      await sleep(timers, pollMs);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

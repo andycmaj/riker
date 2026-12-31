@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   realpathSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -36,10 +37,15 @@ function bornAt(path: string): number {
   return st.birthtimeMs > 0 ? st.birthtimeMs : st.mtimeMs;
 }
 
-// Files born after `path`: a millisecond and a little past its birth.
+// Files born after `path`: a millisecond past its birth, once the file
+// system's own clock, which no test can step, stamps new files later still.
 function after(path: string): number {
   const since = bornAt(path) + 1;
-  Bun.sleepSync(5);
+  const probe = join(dir(), "probe");
+  do {
+    rmSync(probe, { force: true });
+    writeFileSync(probe, "x");
+  } while (bornAt(probe) <= since);
   return since;
 }
 

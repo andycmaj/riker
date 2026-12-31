@@ -33,10 +33,13 @@ import {
 import { repoChoices, setTaskRepo } from "../src/repos";
 import { type Store, projectRepos } from "../src/store";
 import { AgentState, Kind, SessionKind } from "../src/types";
+import { Effect } from "effect";
+import { TestClock } from "effect/testing";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, config } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 import { testSeams, useMux } from "./support/seams";
+import { runTimers } from "./support/timers";
 
 let store: Store;
 
@@ -726,22 +729,38 @@ describe("closing, moving, reconciling", () => {
     expect(store.getTask(t.id)!.agent_state).toBe(AgentState.stopped);
   });
 
-  test("tmux events are debounced into one reconcile, until aborted", async () => {
-    const abort = new AbortController();
-    let calls = 0;
-    const done = watchTmux(testSeams(), () => calls++, abort.signal, 10);
-    await Bun.sleep(0);
-    for (const fire of fake.watchers) {
-      fire();
-      fire();
-      fire();
-    }
-    await Bun.sleep(30);
-    expect(calls).toBe(1);
-    abort.abort();
-    await done;
-    expect(fake.watchers).toHaveLength(0);
-  });
+  test("tmux events are debounced into one reconcile, until aborted", () =>
+    runTimers((timers) =>
+      Effect.gen(function* () {
+        const abort = new AbortController();
+        let calls = 0;
+        const done = watchTmux(
+          testSeams(),
+          timers,
+          () => calls++,
+          abort.signal,
+          10,
+        );
+        const burst = () => {
+          for (const fire of fake.watchers) {
+            fire();
+            fire();
+            fire();
+          }
+        };
+        burst();
+        yield* TestClock.adjust("9 millis");
+        expect(calls).toBe(0);
+        yield* TestClock.adjust("1 millis");
+        expect(calls).toBe(1);
+        burst();
+        abort.abort();
+        yield* Effect.promise(() => done);
+        yield* TestClock.adjust("10 millis");
+        expect(calls).toBe(1);
+        expect(fake.watchers).toHaveLength(0);
+      }),
+    ));
 
   test("nudge types a line into the live window only", async () => {
     const t = codingTask();

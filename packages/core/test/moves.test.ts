@@ -27,6 +27,7 @@ import { engineTest, runEngine } from "./support/effect";
 import { fakeBrain, freshHome, testConfig, config } from "./support/helpers";
 import { TEST_NOW, withClock } from "./support/clock";
 import { testSeams, useMux } from "./support/seams";
+import { runTimers, testTimers } from "./support/timers";
 
 let store: Store;
 
@@ -139,34 +140,43 @@ describe("the moves bus", () => {
       expect(store.getTask(task.id)!.status).toBe(TaskStatus.open);
     }));
 
-  test("waiting gives up on a move nobody picks up, so it never runs later", async () => {
-    const task = engine.desk.newTask("Nobody home", Kind.general);
-    const move = ask("done", { task: taskRef(task.id) });
-    const row = await waitForMove(store, move.id, { pickupMs: 20, pollMs: 5 });
-    expect(row.status).toBe(MoveStatus.failed);
-    expect(row.result).toContain("is riker running");
-    await engine.drainMoves();
-    expect(store.getTask(task.id)!.status).toBe(TaskStatus.open);
-  });
+  test("waiting gives up on a move nobody picks up, so it never runs later", () =>
+    runTimers((timers) =>
+      Effect.gen(function* () {
+        const task = engine.desk.newTask("Nobody home", Kind.general);
+        const move = ask("done", { task: taskRef(task.id) });
+        const waiting = waitForMove(store, move.id, { timers });
+        yield* TestClock.adjust("15 seconds");
+        expect(store.getMove(move.id)!.status).toBe(MoveStatus.pending);
+        yield* TestClock.adjust("100 millis");
+        const row = yield* Effect.promise(() => waiting);
+        expect(row.status).toBe(MoveStatus.failed);
+        expect(row.result).toContain("is riker running");
+        yield* Effect.promise(() => engine.drainMoves());
+        expect(store.getTask(task.id)!.status).toBe(TaskStatus.open);
+      }),
+    ));
 
   test("waiting returns the result once the engine's next look has run it", () =>
     runEngine(
       engineTest(store, fake),
       Effect.gen(function* () {
         const { engine, idle } = yield* EngineService;
+        const timers = yield* testTimers;
         const task = engine.desk.newTask("Later", Kind.general);
         const move = ask("remind", { task: taskRef(task.id), days: "2" });
-        const waiting = waitForMove(store, move.id, { pollMs: 5 });
+        const waiting = waitForMove(store, move.id, { timers });
         yield* TestClock.adjust("249 millis");
         yield* idle;
         expect(store.getMove(move.id)!.status).toBe(MoveStatus.pending);
         yield* TestClock.adjust("1 millis");
         yield* idle;
         expect(store.getMove(move.id)!.status).toBe(MoveStatus.done);
+        yield* TestClock.adjust("100 millis");
         const row = yield* Effect.promise(() => waiting);
         expect(row.status).toBe(MoveStatus.done);
         expect(row.result).toStartWith(`${taskRef(task.id)} back on `);
-      }),
+      }).pipe(Effect.scoped),
     ));
 });
 
@@ -232,40 +242,50 @@ describe("the moves bus when changes counts trigger rows (bun 1.3)", () => {
     expect(a + b).toBe(1);
   });
 
-  test("waiting still gives up on a move nobody picks up", async () => {
-    const task = engine.desk.newTask("Nobody home", Kind.general);
-    const move = ask("done", { task: taskRef(task.id) });
-    const row = await waitForMove(store, move.id, {
-      pickupMs: 20,
-      runMs: 200,
-      pollMs: 5,
-    });
-    expect(row.status).toBe(MoveStatus.failed);
-    expect(row.result).toContain("is riker running");
-  });
+  test("waiting still gives up on a move nobody picks up", () =>
+    runTimers((timers) =>
+      Effect.gen(function* () {
+        const task = engine.desk.newTask("Nobody home", Kind.general);
+        const move = ask("done", { task: taskRef(task.id) });
+        const waiting = waitForMove(store, move.id, { timers });
+        yield* TestClock.adjust("15100 millis");
+        const row = yield* Effect.promise(() => waiting);
+        expect(row.status).toBe(MoveStatus.failed);
+        expect(row.result).toContain("is riker running");
+      }),
+    ));
 });
 
 describe("waiting on a move another claimer took", () => {
-  test("sleeps between polls instead of spinning", async () => {
-    const task = engine.desk.newTask("Taken", Kind.general);
-    const move = ask("done", { task: taskRef(task.id) });
-    // The waiter reads it pending, then loses the race to abandon it.
-    const abandon = spyOn(store, "abandonMove").mockImplementation(() => false);
-    const reads = spyOn(store, "getMove");
-    try {
-      const row = await waitForMove(store, move.id, {
-        pickupMs: 0,
-        runMs: 50,
-        pollMs: 10,
-      });
-      expect(row.result).toBe("still running: check riker");
-      expect(abandon.mock.calls.length).toBeGreaterThan(0);
-      expect(reads.mock.calls.length).toBeLessThan(20);
-    } finally {
-      abandon.mockRestore();
-      reads.mockRestore();
-    }
-  });
+  test("sleeps between polls instead of spinning", () =>
+    runTimers((timers) =>
+      Effect.gen(function* () {
+        const task = engine.desk.newTask("Taken", Kind.general);
+        const move = ask("done", { task: taskRef(task.id) });
+        // The waiter reads it pending, then loses the race to abandon it.
+        const abandon = spyOn(store, "abandonMove").mockImplementation(
+          () => false,
+        );
+        const reads = spyOn(store, "getMove");
+        try {
+          const waiting = waitForMove(store, move.id, {
+            pickupMs: 0,
+            runMs: 50,
+            pollMs: 10,
+            timers,
+          });
+          yield* TestClock.adjust("60 millis");
+          const row = yield* Effect.promise(() => waiting);
+          expect(row.result).toBe("still running: check riker");
+          // At 0, 10, ... 60 ms; it may abandon from the second on.
+          expect(reads).toHaveBeenCalledTimes(7);
+          expect(abandon).toHaveBeenCalledTimes(6);
+        } finally {
+          abandon.mockRestore();
+          reads.mockRestore();
+        }
+      }),
+    ));
 });
 
 describe("start", () => {

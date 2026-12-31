@@ -50,16 +50,6 @@ const started = (taskId: number) =>
     )
     .all(taskId) as { kind: string; detail: string | null }[];
 
-async function until(ok: () => boolean, ms = 2000) {
-  const start = performance.now();
-  while (!ok()) {
-    if (performance.now() - start > ms) {
-      throw new Error("timed out");
-    }
-    await Bun.sleep(5);
-  }
-}
-
 describe("ask first", () => {
   test("a manager's turn asks as woken unless the owner said something", () => {
     const p = project();
@@ -109,14 +99,16 @@ describe("ask first", () => {
     expect(started(work.id)).toEqual([
       { kind: "started", detail: managerAsker(manager) },
     ]);
-    await until(() => calls.length === 1 && !engine.pool.isRunning(work.id));
+    await engine.idle();
+    expect(calls).toHaveLength(1);
   });
 
   test("the owner's start is a started event by the owner", async () => {
     const work = engine.desk.newTask("Invoice export", Kind.general, "");
     await engine.desk.run(engine.desk.startAgent(work.id));
     expect(started(work.id)).toEqual([{ kind: "started", detail: "owner" }]);
-    await until(() => calls.length === 1 && !engine.pool.isRunning(work.id));
+    await engine.idle();
+    expect(calls).toHaveLength(1);
   });
 
   test("the manager's system prompt has it ask before a start", () => {

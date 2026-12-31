@@ -507,9 +507,20 @@ describe("the guide action", () => {
         `${turn.status} | ${turn.progress} | ${actionRailWord(turn, NOW)!.text}`,
       );
     };
+    // The batches run three at a time: each answers once its whole wave has
+    // asked, so what the turn says between waves never depends on speed.
+    const waves = [3, 2, 1].map((size) => {
+      let open!: () => void;
+      const full = new Promise<void>((resolve) => (open = resolve));
+      return { left: size, full, open };
+    });
     useBrain(async (call): Promise<ThoughtResult> => {
       look();
-      await Bun.sleep(1);
+      const wave = waves.find((w) => w.left > 0)!;
+      if (--wave.left === 0) {
+        wave.open();
+      }
+      await wave.full;
       const job = /job: (.*)$/m.exec(call.prompt)![1]!;
       const text = job.startsWith("notes")
         ? JSON.stringify({

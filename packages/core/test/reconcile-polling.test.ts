@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
+import { Effect } from "effect";
+import { TestClock } from "effect/testing";
+import { Engine as EngineService } from "../src/engine-layer";
 import { Engine, RECONCILE_SAFETY_MS } from "../src/engine";
 import { startTask } from "../src/projects";
 import type { Store } from "../src/store";
 import { AgentState, Kind } from "../src/types";
+import { engineTest, runEngine } from "./support/effect";
 import { FakeMux } from "./support/fake-mux";
 import { config, freshHome, testConfig } from "./support/helpers";
 import { testSeams, useMux } from "./support/seams";
@@ -45,7 +49,7 @@ async function started(): Promise<Engine> {
   });
   engine = e;
   e.start();
-  await Bun.sleep(5);
+  await e.idle();
   expect(fake.watchers).toHaveLength(1);
   return e;
 }
@@ -93,19 +97,28 @@ test("while the watch runs, polls skip tmux until the safety interval", async ()
   expect(fake.stateCalls).toBe(atStart + 1);
 });
 
-test("a burst of tmux events is one reconcile, and still sees a window go", async () => {
-  await started();
-  const atStart = fake.stateCalls;
-  const [gone] = store.liveSessions();
-  fake.windows = fake.windows.filter((w) => w.id !== gone.tmux_window);
-  for (let i = 0; i < 6; i++) {
-    fake.watchers[0]();
-  }
-  await Bun.sleep(400);
-  expect(fake.stateCalls).toBe(atStart + 1);
-  expect(store.getTask(gone.task_id)!.agent_state).toBe(AgentState.stopped);
-  expect(store.liveSessions()).toHaveLength(2);
-});
+test("a burst of tmux events is one reconcile, and still sees a window go", () =>
+  runEngine(
+    engineTest(store, fake),
+    Effect.gen(function* () {
+      const { idle } = yield* EngineService;
+      yield* idle;
+      const atStart = fake.stateCalls;
+      const [gone] = store.liveSessions();
+      fake.windows = fake.windows.filter((w) => w.id !== gone.tmux_window);
+      for (let i = 0; i < 6; i++) {
+        fake.watchers[0]();
+      }
+      yield* TestClock.adjust("299 millis");
+      yield* idle;
+      expect(fake.stateCalls).toBe(atStart);
+      yield* TestClock.adjust("1 millis");
+      yield* idle;
+      expect(fake.stateCalls).toBe(atStart + 1);
+      expect(store.getTask(gone.task_id)!.agent_state).toBe(AgentState.stopped);
+      expect(store.liveSessions()).toHaveLength(2);
+    }),
+  ));
 
 test("calls made while one runs fold into one more run", async () => {
   const e = new Engine({
@@ -115,6 +128,6 @@ test("calls made while one runs fold into one more run", async () => {
     offline: true,
   });
   await Promise.all(Array.from({ length: 5 }, () => e.reconcile("tmux")));
-  await Bun.sleep(5);
+  await e.idle();
   expect(fake.stateCalls).toBe(2);
 });

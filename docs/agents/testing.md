@@ -79,4 +79,11 @@ Test seams, clocks and leaks, and how to try a change in the real TUI.
   followed. `test:e2e` sets `TMPDIR=/tmp` because macOS caps a
   socket path at 104 bytes. Keep the suite to what makes the TUI unusable
   when it breaks; everything finer is a render test.
+- A test waits for the work, never for a time (`Bun.sleep`, a poll loop).
+  Work the engine fired: `await engine.idle()`, or `yield* idle` on the
+  layer. A loop, a timeout or a debounce: step `TestClock`, once to just
+  before it is due and once onto it ([effect.md](effect.md)). A call held
+  midway: a promise the fake resolves as it is reached, and one the test
+  opens. An order of rows by time: `advanceClock(ms)`. Real time is left
+  only where another process keeps it (`db-lock.test.ts`, `leaks.ts`).
 - Real-mode checks cost tokens: use `haiku` in a scratch `RIKER_HOME`.

@@ -33,6 +33,7 @@ import {
   type SessionRow,
   type TaskRow,
 } from "./types";
+import type { Timers } from "./runner";
 import type { Seams } from "./seams";
 
 const log = logger("projects");
@@ -1051,16 +1052,19 @@ function markGone(
 // starts it again.
 export function watchTmux(
   seams: Pick<Seams, "mux">,
+  timers: Timers,
   onChange: () => void,
   signal: AbortSignal,
   debounceMs = 300,
 ): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancel = () => {};
   const changed = () => {
-    clearTimeout(timer);
-    timer = setTimeout(onChange, debounceMs);
+    cancel();
+    cancel = timers.after(debounceMs, () => {
+      onChange();
+    });
   };
-  signal.addEventListener("abort", () => clearTimeout(timer));
+  signal.addEventListener("abort", () => cancel());
   return seams.mux.watch(changed, signal);
 }
 

@@ -4,7 +4,7 @@
 // rail hands the selection to the next). Starting an agent, the editor and the
 // embedded viewer each have a hook of their own beside this one.
 
-import type { Effect } from "effect";
+import type * as Effect from "effect/Effect";
 import { ChildKind, childKind, nestedLinks } from "../rail-child";
 import { LINK_COMMANDS, linkDigit, linkLabel, rowLinks } from "../link-keys";
 import { createSignal, type Accessor, type JSX } from "solid-js";

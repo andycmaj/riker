@@ -1,7 +1,7 @@
 // Timers end to end: the engine's tick puts a due timer on the inbox, the
 // worker's `timer` rule routes it to its task, and the desk wakes the agent.
 
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { triagePlugin } from "../src/index";
 import { Engine } from "@riker/core/engine";

@@ -1,7 +1,10 @@
 // A Runner's timers on TestClock, for code that takes `Timers`
 // (core/runner.ts): time moves only when the body says (TestClock.adjust).
 // An engine's own timers run under engineTest.
-import { Clock, Effect, FiberSet, type Scope } from "effect";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as FiberSet from "effect/FiberSet";
+import type * as Scope from "effect/Scope";
 import type { Timers } from "../../src/runner";
 import { TEST_NOW } from "./clock";
 import { clockAt } from "./effect";

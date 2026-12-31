@@ -13,6 +13,10 @@ v4: v3's `Context.Tag` is v4's `Context.Service`, `Effect.fork` is
 module's doc comments (`node_modules/effect/src/<Module>.ts`) carry "When
 to use" and "Gotchas"; read them, not your memory of v3.
 
+Import each module from its own entry (`import * as Effect from
+"effect/Effect"`), never from `"effect"`. The barrel loads all of Effect,
+about 50 ms on every riker-tools start, and lint refuses it.
+
 - **Plain ports inside, Effect at the layer.** Code below the layer
   takes a plain TypeScript interface for time and work it does not await
   (the `Runner`, below); the layer implements it with fibers and Effect's

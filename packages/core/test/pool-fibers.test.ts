@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import { AgentPool } from "../src/agents";
 import { SELF } from "../src/brand";
 import type { Thought, ThoughtResult } from "../src/brain";

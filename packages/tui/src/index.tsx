@@ -1,7 +1,7 @@
 // Entry point for Riker.
 
 import { runApp } from "@andycmaj/opentui-app";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import { envVar } from "@riker/core/brand";
 import { App } from "./app";
 import { CrashGuard } from "./components/crash-guard";

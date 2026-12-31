@@ -6,7 +6,12 @@
 // schedule is done. A test steps a policy the same way, or runs it under
 // TestClock.
 
-import { Cause, Duration, Effect, Exit, Random, Schedule } from "effect";
+import * as Cause from "effect/Cause";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Random from "effect/Random";
+import * as Schedule from "effect/Schedule";
 
 // One step: the wait in milliseconds, or null once the schedule is done.
 export type Step = (now: number) => number | null;

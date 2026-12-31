@@ -5,7 +5,7 @@
 // anything else is a defect. A door left out is not unsound, only quieter:
 // its failure is a defect too.
 
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import { BrainExited, BrainFailed, BrainStopped } from "./brain";
 import { MuxFailed } from "./mux";
 import { ProcFailed } from "./proc";

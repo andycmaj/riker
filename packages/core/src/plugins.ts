@@ -14,7 +14,12 @@
 // Dependencies run one way: a plugin package imports @riker/core, never the
 // reverse, and plugins never import each other.
 
-import { Context, Effect, Exit, Layer, Scope, type Schedule } from "effect";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
+import * as Scope from "effect/Scope";
+import type * as Schedule from "effect/Schedule";
 import type { SyncTarget } from "./sync-target";
 import type { Store } from "./store";
 import type { AgentTool } from "./agent-tools";

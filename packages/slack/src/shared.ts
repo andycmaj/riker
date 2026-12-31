@@ -3,7 +3,7 @@
 // read (the Web API with a token, or Claude through a Slack MCP), it lands
 // as the same NewMessage, so dedupe and triage never know the difference.
 
-import { Data } from "effect";
+import * as Data from "effect/Data";
 import type { NewMessage } from "@riker/core/store";
 import type { SlackReply } from "./draft";
 

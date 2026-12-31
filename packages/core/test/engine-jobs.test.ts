@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import {
   BrainExited,
   BrainFailed,

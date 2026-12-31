@@ -12,7 +12,7 @@
 // attempts live in the database, so the worker steps the policy to the
 // attempt it is on (core/schedule.ts) rather than holding it in a fiber.
 
-import { Schedule } from "effect";
+import * as Schedule from "effect/Schedule";
 import { perfStart } from "@riker/core/perf";
 import { delayAt } from "@riker/core/schedule";
 import type { Store } from "@riker/core/store";

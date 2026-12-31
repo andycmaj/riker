@@ -12,7 +12,7 @@
 // compare. Only the Assistant's calls reach claude; a move that would start a
 // task's agent gets a canned answer.
 
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";

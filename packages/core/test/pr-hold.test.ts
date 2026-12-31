@@ -5,7 +5,7 @@
 import { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import { openDb, PR_HELD } from "../src/db";
 import { EdgeKind } from "../src/edges";
 import { Db } from "../src/engine-layer";

@@ -193,8 +193,8 @@ export interface StreamAcc {
   pending?: Map<string, { name: string; input: Record<string, unknown> }>;
   // The tools the init line listed.
   tools?: string[];
-  // When the init line and the first reply came (Date.now()), and how many
-  // replies there were.
+  // When the init line and the first reply came (performance.now()), and
+  // how many replies there were.
   initAt?: number;
   firstReplyAt?: number;
   requests?: number;
@@ -220,13 +220,13 @@ export function parseStreamLine(
     acc.sessionId = event.session_id;
   }
   if (event.type === "system" && event.subtype === "init") {
-    acc.initAt ??= Date.now();
+    acc.initAt ??= performance.now();
     if (Array.isArray(event.tools)) {
       acc.tools = event.tools;
     }
   }
   if (event.type === "assistant" && !event.parent_tool_use_id) {
-    acc.firstReplyAt ??= Date.now();
+    acc.firstReplyAt ??= performance.now();
     // One event per content block; a request's blocks share its id.
     if (event.message?.id === undefined || event.message.id !== acc.lastReply) {
       acc.requests = (acc.requests ?? 0) + 1;
@@ -286,7 +286,9 @@ export async function claudeRuntime(
   call: Thought,
   store: Store,
 ): Promise<ThoughtResult> {
-  const started = Date.now();
+  // performance.now() stops while the Mac sleeps and Date.now() does not:
+  // a call in flight across a night's sleep reads as hours of model time.
+  const started = performance.now();
   const hidden = hiddenMcpTools(store, call);
   const args = claudeArgs(
     hidden.length
@@ -359,10 +361,10 @@ export async function claudeRuntime(
   if (timings.firstReplyMs !== undefined) {
     timing(`brain.first-reply.${tag}`, timings.firstReplyMs);
   }
-  timing(`brain.call.${tag}`, Date.now() - started);
+  timing(`brain.call.${tag}`, performance.now() - started);
   log.debug("call timings", {
     ...timings,
-    totalMs: Date.now() - started,
+    totalMs: performance.now() - started,
     tools: acc.tools?.length,
     hidden: hidden.length,
     context: acc.context,
@@ -375,7 +377,7 @@ export async function claudeRuntime(
     text: acc.result.result ?? acc.text,
     structured: acc.result.structured_output ?? null,
     sessionId: acc.sessionId,
-    durationMs: acc.result.duration_ms ?? Date.now() - started,
+    durationMs: acc.result.duration_ms ?? performance.now() - started,
     isError: acc.result.is_error === true,
     denied,
     costUsd: acc.result.total_cost_usd,

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { Effect, Layer } from "effect";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import { configSection } from "../src/config";
 import { Engine as EngineService } from "../src/engine-layer";
 import { Engine } from "../src/engine";

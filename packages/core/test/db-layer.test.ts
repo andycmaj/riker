@@ -6,7 +6,9 @@
 import { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { Effect, Exit, Layer } from "effect";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
 import { openDb, SCHEMA_KEY, SCHEMA_VERSION } from "../src/db";
 import { inTmux } from "../src/driver";
 import { Engine as RikerEngine } from "../src/engine";

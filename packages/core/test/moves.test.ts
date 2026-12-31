@@ -19,7 +19,7 @@ import { EdgeKind } from "../src/edges";
 import { type Store, taskRef } from "../src/store";
 import { handleDone } from "../src/hooks";
 import { Kind, MoveStatus, SessionKind, TaskStatus } from "../src/types";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import { TestClock } from "effect/testing";
 import { Engine as EngineService } from "../src/engine-layer";
 import { FakeMux } from "./support/fake-mux";

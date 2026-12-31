@@ -262,9 +262,11 @@ tool, and the rules each one keeps. `core/x.ts` means `packages/core/src/x.ts`.
   `riker-tools spend` show it. A resumed general turn sends only the turns
   since its last finished answer (`unheard`), and the coding brief only the
   last `CODING_BRIEF_TURNS`; the Advisor asks only when `workPicture()`'s
-  hash moved. A chat turn leaves a session idle past the prompt cache's
-  hour, and Home one past `chat.homeMaxTokens` of context (`leaveSession`,
-  from `sessions.context_tokens`), for a new one that reads the talk back.
+  hash moved. One Advisor tick runs at a time (its doc pass included),
+  and its model call stops after `ADVISOR_CALL_LIMIT_MS`. A chat turn
+  leaves a session idle past the prompt cache's hour, and Home one past
+  `chat.homeMaxTokens` of context (`leaveSession`, from
+  `sessions.context_tokens`), for a new one that reads the talk back.
   The Assistant's "Where things stand" is counts, not rows,
   and a resumed session gets only its changed lines (or one "unchanged"
   line) against what that session last heard (`heardWhere`, in `kv`).
@@ -276,7 +278,9 @@ tool, and the rules each one keeps. `core/x.ts` means `packages/core/src/x.ts`.
   reads, the TUI's refresh fan-out, engine ticks, every real `mux.*` call,
   frames). Names and numbers only, never content. `riker-tools perf` reports
   p50/p95/max per op; each brain call adds `brain.init.<role>`,
-  `brain.first-reply.<role>` and `brain.call.<role>`.
+  `brain.first-reply.<role>` and `brain.call.<role>`. Durations are read
+  with `performance.now()`, which stops while the Mac sleeps: a call in
+  flight across a sleep counts only its awake time.
 - **A headless call sees only the connector tools it may run**
   (`@riker/harness-claude` `mcp-tools.ts`): claude.ai connectors load whole, so `claudeRuntime`
   denies by name every `mcp__` tool an earlier init line listed that the

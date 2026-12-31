@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import { afterEach, expect, test } from "bun:test";
 import { pressKeys } from "./support/keys";
 import { mkdtempSync, rmSync } from "node:fs";

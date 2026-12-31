@@ -1,5 +1,6 @@
 import { mkdtempSync } from "node:fs";
-import { Effect, FiberMap } from "effect";
+import * as Effect from "effect/Effect";
+import * as FiberMap from "effect/FiberMap";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentPool } from "../../src/agents";

@@ -5,7 +5,10 @@
 // it is core's riker.log. A plugin package names these to require them,
 // and never imports the module state behind them.
 
-import { Context, Data, Effect, Layer } from "effect";
+import * as Context from "effect/Context";
+import * as Data from "effect/Data";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import type { AgentRuntime } from "./brain";
 import type { ConfigSource } from "./config";
 import { isBusy, isPrHeld, openDb } from "./db";

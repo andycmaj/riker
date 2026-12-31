@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { Clock, Effect, Fiber, Random, Schedule } from "effect";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Random from "effect/Random";
+import * as Schedule from "effect/Schedule";
 import { TestClock } from "effect/testing";
 import {
   addedJitter,

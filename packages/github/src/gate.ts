@@ -7,7 +7,8 @@
 // (failureBackoff, SECONDARY_BACKOFF), stepped once per failure in a
 // streak: the gate answers between polls, so no fiber holds the count.
 
-import { Data, Schedule } from "effect";
+import * as Data from "effect/Data";
+import * as Schedule from "effect/Schedule";
 import { errorMessage } from "@riker/core/log";
 import {
   addedJitter,

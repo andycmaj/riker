@@ -5,7 +5,8 @@
 // reaches it says what it does with it. Whatever else a job throws is a
 // defect: logged as the job's failure, never swallowed.
 
-import { Cause, Effect } from "effect";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
 import { Door, through } from "./doors";
 import { Job, type JobOutcome } from "./jobs";
 import { errorMessage, logger } from "./log";

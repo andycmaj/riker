@@ -11,7 +11,7 @@ import { freshHome, withLimit, testConfig, config } from "./support/helpers";
 import { frozenClock } from "./support/clock";
 import { engineTest, runEngine } from "./support/effect";
 import { FakeMux } from "./support/fake-mux";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import { Engine as EngineService } from "../src/engine-layer";
 import { testSeams, useBrain } from "./support/seams";
 

@@ -2,7 +2,7 @@
 // status into pr_status, on one clock, behind the gate (gate.ts) that keeps
 // Riker inside GitHub's budgets.
 
-import { Schedule } from "effect";
+import * as Schedule from "effect/Schedule";
 import type {
   Connector,
   ConnectorContext,

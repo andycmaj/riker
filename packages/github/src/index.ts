@@ -1,7 +1,8 @@
 // GitHub as a plugin: its connector (notifications and PR status) and its
 // way out (comments, approvals, merges). Core knows neither.
 
-import { Effect, Layer } from "effect";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import {
   Plugin,
   pluginEnv,

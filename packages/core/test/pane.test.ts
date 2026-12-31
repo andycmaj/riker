@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import { TestClock } from "effect/testing";
 import { paneCommand } from "../src/mux";
 import { runInPane } from "../src/pane";

@@ -42,7 +42,7 @@ import {
 } from "@riker/core/rail";
 import { lensSections, RailLens, withPrTasks } from "@riker/core/my-prs";
 import type { Store } from "@riker/core/store";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import {
   Engine as EngineService,
   runtimeOf,

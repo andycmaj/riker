@@ -2,7 +2,8 @@
 // r and m call again() and fromHeld(), and every fresh message is offered
 // to arrived() first. Core knows only the Triage interface (core/plugins.ts).
 
-import { Effect, Layer } from "effect";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import type { Logger } from "@riker/core/log";
 import { Plugin, type RikerPlugin, type Triage } from "@riker/core/plugins";
 import { Log } from "@riker/core/services";

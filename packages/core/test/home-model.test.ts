@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { AgentPool } from "../src/agents";
 import { type Thought } from "../src/brain";

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import { plainRunner, type Runner } from "../src/runner";
 
 // Never called: tsc checks these lines, and each @ts-expect-error fails

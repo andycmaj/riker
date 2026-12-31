@@ -5,7 +5,10 @@
 // terminal; this module builds its command line and brief, and the hooks it
 // fires (riker-tools hook) keep its state.
 
-import { Effect, Exit, Fiber, FiberMap } from "effect";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as FiberMap from "effect/FiberMap";
 import { envName, SELF } from "./brand";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

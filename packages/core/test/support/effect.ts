@@ -2,7 +2,8 @@
 // TestClock, set to TEST_NOW: time moves only when the body says
 // (TestClock.adjust), and `idle` waits for the work the engine fired. The body's scope is the
 // engine's, so its loops and leftover work stop when the body ends.
-import { Effect, Layer } from "effect";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import { TestClock } from "effect/testing";
 import {
   Brain,

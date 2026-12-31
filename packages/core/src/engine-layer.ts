@@ -12,19 +12,17 @@
 // the work it fired, and closing the scope stops the engine and interrupts
 // what is left. docs/agents/effect.md says which idioms Riker uses.
 
-import {
-  Cause,
-  Clock,
-  Context,
-  Effect,
-  Fiber,
-  FiberMap,
-  FiberSet,
-  Layer,
-  ManagedRuntime,
-  Schedule,
-  Scope,
-} from "effect";
+import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as FiberMap from "effect/FiberMap";
+import * as FiberSet from "effect/FiberSet";
+import * as Layer from "effect/Layer";
+import * as ManagedRuntime from "effect/ManagedRuntime";
+import * as Schedule from "effect/Schedule";
+import * as Scope from "effect/Scope";
 import { jobEffect } from "./engine-jobs";
 import { Engine as RikerEngine, type EngineOptions } from "./engine";
 import type { Jobs } from "./jobs";

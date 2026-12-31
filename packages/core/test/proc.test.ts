@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import * as proc from "../src/proc";
 import { Proc, ProcFailed } from "../src/proc";
 

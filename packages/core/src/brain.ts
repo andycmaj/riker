@@ -6,7 +6,7 @@
 // tools, a JSON schema), the assistant (same), and a general agent's turn
 // (read-only tools, resumable session, steps streamed live).
 
-import { Data } from "effect";
+import * as Data from "effect/Data";
 import type { Store } from "./store";
 import { logger } from "./log";
 import type { Seams } from "./seams";

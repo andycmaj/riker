@@ -9,7 +9,7 @@
 // owner talking to the Assistant, with the Assistant's limits, nothing more.
 
 import { readFileSync } from "node:fs";
-import { Data } from "effect";
+import * as Data from "effect/Data";
 import { CMD, LEGACY, refNumber, SELF } from "@riker/core/brand";
 import type { ConfigSource } from "@riker/core/config";
 import { remoteConfig } from "./config";

@@ -16,6 +16,17 @@
     "riker/no-raw-void": "error",
     "riker/no-detached-fiber": "error",
     "typescript/no-misused-promises": "error",
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "effect",
+            "message": "Import the module from its own entry (import * as Effect from \"effect/Effect\"): the barrel loads all of Effect, about 50 ms on every riker-tools start."
+          }
+        ]
+      }
+    ],
     "typescript/await-thenable": "error",
     "typescript/switch-exhaustiveness-check": [
       "error",
@@ -43,6 +54,10 @@
           "error",
           {
             "paths": [
+              {
+                "name": "effect",
+                "message": "Import the module from its own entry (import * as Effect from \"effect/Effect\"): the barrel loads all of Effect, about 50 ms on every riker-tools start."
+              },
               {
                 "name": "@riker/core/log",
                 "importNames": ["logger"],

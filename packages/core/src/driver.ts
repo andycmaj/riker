@@ -6,7 +6,7 @@
 // agent (start, stop, close, deliver) is an Effect: nothing happens until
 // it runs, and the desk hands it to whoever runs it.
 
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import { Door, through } from "./doors";
 import type { MuxError } from "./mux";
 import type { ProcError } from "./proc";

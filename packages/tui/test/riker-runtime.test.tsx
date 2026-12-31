@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testRender } from "@opentui/solid";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import { useRiker, RikerProvider } from "../src/context/riker";
 import { fixtureSetup } from "@riker/fixtures/demo";
 import {

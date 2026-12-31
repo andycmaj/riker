@@ -3,7 +3,7 @@
 // An attached agent still gets Esc; the toast says to detach first. Info
 // toasts go on their own.
 
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import { afterEach, expect, test } from "bun:test";
 import { pressKeys } from "./support/keys";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";

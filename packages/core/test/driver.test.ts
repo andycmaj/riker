@@ -3,7 +3,7 @@ import { Engine } from "../src/engine";
 import { sessionActivity } from "../src/lifecycle";
 import { type Store, taskRef } from "../src/store";
 import { AgentState, Kind, TaskStatus, TurnRole } from "../src/types";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import { TestClock } from "effect/testing";
 import { Engine as EngineService } from "../src/engine-layer";
 import { FakeMux } from "./support/fake-mux";

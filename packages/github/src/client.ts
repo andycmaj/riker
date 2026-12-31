@@ -8,7 +8,8 @@
 // GitHub answered 4xx/5xx) or a GhEmpty (a GraphQL answer with no body).
 // Nothing here retries: the connector's clock is the only retry.
 
-import { Data, Effect } from "effect";
+import * as Data from "effect/Data";
+import * as Effect from "effect/Effect";
 import type { Store } from "@riker/core/store";
 import { errorMessage, type Logger } from "@riker/core/log";
 import * as proc from "@riker/core/proc";

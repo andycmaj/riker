@@ -9,7 +9,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { Data } from "effect";
+import * as Data from "effect/Data";
 import { Server, TmuxServerRestartedError } from "libtmux";
 import { perfOn, perfStart } from "./perf";
 import {

@@ -4,7 +4,7 @@
 // hands agent work to the task's driver. It runs nothing on a clock: the
 // engine does, and owns a desk.
 
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import type { BrainError } from "./brain";
 import { Door, through } from "./doors";
 import type { MuxError } from "./mux";

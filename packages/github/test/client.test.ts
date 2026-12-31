@@ -7,7 +7,7 @@ import type { Store } from "@riker/core/store";
 import { Kind } from "@riker/core/types";
 import { FakeMux } from "@riker/core/test/support/fake-mux";
 import { freshHome, testConfig } from "@riker/core/test/support/helpers";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import {
   gh,
   GhEmpty,

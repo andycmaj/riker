@@ -3,7 +3,7 @@
 // agent, attached, from any tab; a,s leaves the tab where it is. Pressed
 // through the real App with a stand-in agent.
 
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

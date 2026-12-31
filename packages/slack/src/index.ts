@@ -2,7 +2,8 @@
 // Assistant, replies out through the poller's transport, and the hold on
 // moves the Assistant asks for while answering Slack. Core knows none of it.
 
-import { Effect, Layer } from "effect";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import {
   type MoveGuard,
   Plugin,

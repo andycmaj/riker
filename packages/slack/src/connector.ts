@@ -3,7 +3,7 @@
 // (transport.ts). The remote is the owner's own line to the Assistant
 // (remote.ts, docs/slack-remote.md): opt-in, and never inbox.
 
-import { Schedule } from "effect";
+import * as Schedule from "effect/Schedule";
 import { now } from "@riker/core/db";
 import { errorMessage, type Logger } from "@riker/core/log";
 import { paths } from "@riker/core/paths";

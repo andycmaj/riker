@@ -33,7 +33,7 @@ import {
 import { repoChoices, setTaskRepo } from "../src/repos";
 import { type Store, projectRepos } from "../src/store";
 import { AgentState, Kind, SessionKind } from "../src/types";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import { TestClock } from "effect/testing";
 import { FakeMux } from "./support/fake-mux";
 import { freshHome, config } from "./support/helpers";

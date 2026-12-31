@@ -12,7 +12,9 @@
 // reads the async context; the bridges (`carry`, `within`) hand it across.
 
 import { AsyncLocalStorage } from "node:async_hooks";
-import { Context, Effect, Fiber } from "effect";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import type { RikerConfig } from "./config";
 import { holdForStart, holdReleased, HELD_FOR_START } from "./lifecycle";
 import * as projects from "./projects";

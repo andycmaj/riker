@@ -9,7 +9,7 @@ import { planFile, STEPS_CLOSE, STEPS_OPEN } from "../src/plan";
 import { type Store, taskRef } from "../src/store";
 import { EdgeKind } from "../src/edges";
 import { Kind, TaskStatus, TurnRole } from "../src/types";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import { TestClock } from "effect/testing";
 import { Engine as EngineService } from "../src/engine-layer";
 import { engineTest, runEngine } from "./support/effect";

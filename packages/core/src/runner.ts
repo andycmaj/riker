@@ -11,7 +11,10 @@
 // touch the raw timers and clock (riker/no-raw-timer, riker/no-raw-clock)
 // or drop a promise (riker/no-raw-void).
 
-import { Effect, FiberMap, Scope, type Schedule } from "effect";
+import * as Effect from "effect/Effect";
+import * as FiberMap from "effect/FiberMap";
+import * as Scope from "effect/Scope";
+import type * as Schedule from "effect/Schedule";
 import { errorMessage, logger } from "./log";
 import { stepper } from "./schedule";
 

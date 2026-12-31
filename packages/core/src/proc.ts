@@ -6,7 +6,8 @@
 // one. Long-lived processes stay with their own door: claude's stream
 // (brain.ts), the Slack session (claude-mcp.ts), a terminal (pty-session.ts).
 
-import { Data, Effect } from "effect";
+import * as Data from "effect/Data";
+import * as Effect from "effect/Effect";
 
 export interface ProcOptions {
   cwd?: string;

@@ -3,7 +3,7 @@
 // is what runs: the pollers, the agent pool, the Advisor's clock, the moves
 // drain and the tmux watch. The owner's moves themselves live on its desk.
 
-import type { Effect } from "effect";
+import type * as Effect from "effect/Effect";
 import { advisorDue, runAdvisor } from "./advisor";
 import {
   failedLine,

@@ -23,6 +23,8 @@ let destroy: (() => void) | undefined;
 let home: string | undefined;
 afterEach(() => {
   destroy?.();
+  // The Inbox's filter and search outlive a test; leave them as they open.
+  resetInboxTab();
   if (home) {
     rmSync(home, { recursive: true, force: true });
   }

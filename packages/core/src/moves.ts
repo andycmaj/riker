@@ -4,6 +4,7 @@
 // another process goes through the `moves` table: riker-tools inserts it and
 // waits, the desk claims it, runs it, and writes back one line of result.
 
+import type { Mutable } from "effect/Types";
 import type { NoiseRule } from "./config";
 import { runtimesOf } from "./brain";
 import type { Desk } from "./desk";
@@ -206,7 +207,7 @@ function kindNamed(name: string): Kind {
 // A noise rule from a move's args. Each regex compiles before it is saved,
 // so a typo is answered now rather than skipped at triage time.
 function noiseRule(args: Record<string, string>): NoiseRule {
-  const rule: NoiseRule = { reason: args.reason.trim() };
+  const rule: Mutable<NoiseRule> = { reason: args.reason.trim() };
   for (const field of ["author", "title", "body"] as const) {
     const pattern = args[field]?.trim();
     if (!pattern) {

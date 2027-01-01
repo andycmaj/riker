@@ -85,7 +85,7 @@ export function useEditor() {
         if (Bun.deepEquals(was, now)) {
           return;
         }
-        const restart = needsRestart(was, now);
+        const restart = needsRestart(was, now, desk.configSections());
         showToast(
           restart.length > 0
             ? `Config saved. Restart Riker for all of it to apply: ${restart.join(", ")}`

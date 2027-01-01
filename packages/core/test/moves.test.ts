@@ -1490,6 +1490,17 @@ describe("the noise move", () => {
     expect(readFileSync(paths.config(), "utf8")).toContain("weekly digest");
   });
 
+  test("writes only the rules to config.json: every other key keeps its default", async () => {
+    writeFileSync(paths.config(), JSON.stringify({ theme: "mono" }));
+    await engine.runMove("noise", { reason: "digest", title: "^digest" });
+    const file = JSON.parse(readFileSync(paths.config(), "utf8")) as Record<
+      string,
+      unknown
+    >;
+    expect(Object.keys(file)).toEqual(["theme", "triage"]);
+    expect(Object.keys(file.triage as object)).toEqual(["noise"]);
+  });
+
   test("needs a pattern, and a pattern that compiles", async () => {
     expect(await engine.runMove("noise", { reason: "x" })).toMatchObject({
       ok: false,

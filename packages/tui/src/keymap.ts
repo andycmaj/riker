@@ -881,6 +881,12 @@ const defaultKeymap: KeymapTable<HelpCtx> = {
       help: "repos",
       desc: "repos: where each is checked out, and checkouts to add",
     },
+    {
+      key: "r,s",
+      cmd: Commands.SETTINGS_OPEN,
+      help: "settings",
+      desc: "settings: every config.json key, core's and each plugin's",
+    },
   ]),
   rail: [
     ...listNav(),

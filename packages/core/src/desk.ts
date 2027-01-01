@@ -54,7 +54,13 @@ import {
 } from "./rail";
 import { isClosed, projectRepos } from "./rows";
 import type { MyPr } from "./my-prs";
-import type { RikerConfig, ConfigSource, NoiseRule } from "./config";
+import type {
+  ConfigSection,
+  ConfigSource,
+  NoiseRule,
+  RikerConfig,
+  WrittenConfig,
+} from "./config";
 import { now } from "./db";
 import { EdgeKind, type LinkKind } from "./edges";
 import { unmergedWork, type NotMerged } from "./merge";
@@ -268,6 +274,8 @@ export interface DeskOptions {
   reviews?: ReviewSource;
   // Mirrors bound projects to the plugins' trackers (core/sync.ts).
   syncer?: Syncer;
+  // The plugins' parts of config.json, for the Settings modal.
+  sections?: readonly ConfigSection<object>[];
 }
 
 // Who a start event names: the owner's keys ask as "you".
@@ -412,13 +420,33 @@ export class Desk {
 
   // ── config ────────────────────────────────────────────────────────────
 
+  // The plugins' parts of config.json (core/config.ts ConfigSection).
+  configSections(): readonly ConfigSection<object>[] {
+    return this.options.sections ?? [];
+  }
+
+  // config.json as the owner wrote it, or why it cannot be read.
+  writtenConfig(): WrittenConfig {
+    return this.options.config.written();
+  }
+
+  // One setting written to config.json (undefined: back to its default),
+  // the rest of the file as it was. Throws when the file cannot be read.
+  setSetting(path: readonly string[], value: unknown): RikerConfig {
+    return this.cannot(
+      "a setting",
+      "it is in config.json: change it back in Settings",
+      () => this.options.config.set(path, value),
+    );
+  }
+
   // A noise pattern triage reads on the next message.
   addNoise(rule: NoiseRule): void {
     this.cannot("noise", "it is a filter in config.json: remove it there", () =>
-      this.options.config.update((c) => ({
-        ...c,
-        triage: { ...c.triage, noise: [...c.triage.noise, rule] },
-      })),
+      this.options.config.set(
+        ["triage", "noise"],
+        [...this.options.config.get().triage.noise, rule],
+      ),
     );
   }
 

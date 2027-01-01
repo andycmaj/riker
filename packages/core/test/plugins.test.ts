@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import { configSection } from "../src/config";
 import { Engine as EngineService } from "../src/engine-layer";
 import { Engine } from "../src/engine";
@@ -416,8 +417,8 @@ describe("a plugin's drafts and guards", () => {
 
 describe("a plugin's config", () => {
   test("a section may not take a core key, or one another plugin has", () => {
-    const repos = configSection("repos", {});
-    const mine = configSection("mine", {});
+    const repos = configSection("repos", Schema.Struct({}), {});
+    const mine = configSection("mine", Schema.Struct({}), {});
     expect(
       () =>
         new Engine({

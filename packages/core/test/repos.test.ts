@@ -9,7 +9,11 @@ import {
   renameRepo,
   repoReport,
   reportText,
+  unmapRepo,
 } from "../src/repos";
+import { readFileSync, writeFileSync } from "node:fs";
+import { fileConfig } from "../src/config";
+import { paths } from "../src/paths";
 import { type Store, taskRef, projectRepos } from "../src/store";
 import { Kind, TaskStatus } from "../src/types";
 import { FakeMux } from "./support/fake-mux";
@@ -88,6 +92,23 @@ describe("checking a mapped path", () => {
     expect(() =>
       mapRepo(store, testSeams(), testConfig(), "acme/web", "/src/web.fix"),
     ).toThrow("worktree of /src/web");
+  });
+});
+
+describe("saved to config.json", () => {
+  test("a repo forgotten writes only repos: the rest of the file is as written", () => {
+    writeFileSync(
+      paths.config(),
+      JSON.stringify({
+        theme: "mono",
+        repos: { "a/b": "/w/b", "c/d": "/w/d" },
+      }),
+    );
+    unmapRepo(fileConfig(), "a/b");
+    expect(JSON.parse(readFileSync(paths.config(), "utf8"))).toEqual({
+      theme: "mono",
+      repos: { "c/d": "/w/d" },
+    });
   });
 });
 

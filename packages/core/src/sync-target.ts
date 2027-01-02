@@ -58,6 +58,10 @@ export interface SyncTarget {
   // The one line the owner reads before approving: where items go and who
   // can see them.
   summary(settings: SyncSettings): string;
+  // Where these settings write (a repo), for a target with more than one
+  // place. An item written in one place is never updated under settings that
+  // name another: it is created there, with every field.
+  place?(settings: SyncSettings): string;
   // Creates the project's item, or updates `remote`. For an item the owner
   // adopted, `remote.id` is its URL, because core cannot know the
   // tracker's own id: resolve it (a Project's node id, say) and return

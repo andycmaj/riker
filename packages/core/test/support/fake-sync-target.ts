@@ -3,6 +3,7 @@
 import type {
   ProjectFields,
   RemoteItem,
+  SyncSettings,
   SyncTarget,
   TaskFields,
 } from "../../src/sync-target";
@@ -10,6 +11,7 @@ import type {
 export class FakeTarget implements SyncTarget {
   name = "fake";
   writesPerTick?: number;
+  place?: (settings: SyncSettings) => string;
   projects: { fields: ProjectFields; remote: RemoteItem | null }[] = [];
   tasks: {
     fields: TaskFields;

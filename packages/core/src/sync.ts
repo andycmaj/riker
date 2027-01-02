@@ -13,8 +13,12 @@
 //
 // A state goes through the project's map: one target state, a list a
 // haiku call picks from (kept until the Riker state moves), or `ignored`,
-// which writes none. A task's Riker state is its phase (core/lanes.ts):
-// the lifecycle only, never what its agent is doing.
+// which writes none. A task's Riker state is its phase (core/lanes.ts), or
+// `started` once a coding task's agent first ran: the lifecycle only, never
+// what its agent is doing now.
+//
+// An item belongs to the place it was written to (SyncTarget.place, a
+// repo). Under a binding to another place it is written anew there.
 //
 // The tick writes a project's item before its tasks', since a task's
 // parent must exist; the plan's links follow on the next tick, when the
@@ -57,7 +61,14 @@ import {
 
 const log = logger("sync");
 
-export const SYNC_STATES: readonly Phase[] = Object.values(Phase);
+// An open or blocked coding task whose agent was started. The rail has its
+// own marks for agents, so this is no phase of core/lanes.ts.
+const STARTED = "started";
+type SyncState = Phase | typeof STARTED;
+export const SYNC_STATES: readonly SyncState[] = [
+  ...Object.values(Phase),
+  STARTED,
+];
 
 export const ProjectState = {
   active: "active",
@@ -402,6 +413,8 @@ export interface Item {
   subject: string;
   projectId: number | null;
   remote: RemoteItem | null;
+  // Where the target keeps it (SyncTarget.place); null when it has one place.
+  place: string | null;
   hashes: Record<string, string>;
   pick: StatePick | null;
   syncedAt: string | null;
@@ -417,6 +430,7 @@ interface ItemRow {
   project_id: number | null;
   remote_id: string | null;
   url: string | null;
+  place: string | null;
   hashes: string;
   pick: string | null;
   synced_at: string | null;
@@ -431,6 +445,7 @@ const itemOf = (r: ItemRow): Item => ({
   subject: r.subject,
   projectId: r.project_id,
   remote: r.remote_id && r.url ? { id: r.remote_id, url: r.url } : null,
+  place: r.place,
   hashes: JSON.parse(r.hashes) as Record<string, string>,
   pick: r.pick ? (JSON.parse(r.pick) as StatePick) : null,
   syncedAt: r.synced_at,
@@ -505,9 +520,16 @@ export function projectState(p: ProjectRow): ProjectState {
   return p.done_at ? ProjectState.done : ProjectState.active;
 }
 
-// A task's Riker state for sync: its phase, from the lifecycle alone.
-export function taskState(task: TaskRow, facts: LaneFacts): Phase {
-  return phaseOf(task, facts);
+// A task's Riker state for sync, from the lifecycle alone. `started` holds
+// once an agent ran, so a turn ending moves nothing in the tracker.
+function taskState(
+  task: TaskRow,
+  facts: LaneFacts,
+  started: boolean,
+): SyncState {
+  const phase = phaseOf(task, facts);
+  const waits = phase === Phase.open || phase === Phase.blocked;
+  return waits && started && task.kind === Kind.coding ? STARTED : phase;
 }
 
 // The tasks a bound project mirrors: each its plan links (any state, so
@@ -618,6 +640,15 @@ interface Facts {
   states: Map<number, string>;
   feedback: Map<number, string>;
   blockers: Map<number, number[]>;
+  started: Set<number>;
+}
+
+// An item as the binding's place sees it: one written elsewhere has no
+// remote here, and every field is new.
+function itemAt(item: Item | null, place: string | null): Item | null {
+  return item && item.place !== place
+    ? { ...item, remote: null, hashes: {} }
+    : item;
 }
 
 export class Syncer {
@@ -664,6 +695,7 @@ export class Syncer {
         states: held.states,
         feedback: held.feedback,
         blockers: store.allBlockers(),
+        started: store.startedTaskIds(),
       };
       const budget = new Map<string, number>();
       for (const b of bindings(store)) {
@@ -715,17 +747,26 @@ export class Syncer {
     const spent = () =>
       budget.set(target.name, (budget.get(target.name) ?? 0) - 1);
 
+    const place = target.place?.(b.settings) ?? null;
+    const here = (subject: string) =>
+      itemAt(itemFor(store, target.name, subject), place);
+
     const pSubject = projectSubject(project.id);
-    let pItem = itemFor(store, target.name, pSubject);
+    const kept = itemFor(store, target.name, pSubject);
+    let pItem = itemAt(kept, place);
     // An adopted item: its URL stands in for the id until the target's
     // putProject returns the real one (SyncTarget.putProject).
-    if (!pItem?.remote && b.itemUrl) {
+    // The binding keeps that URL when its place changes: an item written
+    // under it before is not adopted again.
+    if (!pItem?.remote && b.itemUrl && b.itemUrl !== kept?.remote?.url) {
       saveItem(store, target.name, pSubject, {
         project_id: project.id,
         remote_id: b.itemUrl,
         url: b.itemUrl,
+        place,
+        hashes: "{}",
       });
-      pItem = itemFor(store, target.name, pSubject);
+      pItem = here(pSubject);
     }
     if (due(pItem, at) && spend()) {
       const urlOf = (taskId: number) =>
@@ -761,6 +802,7 @@ export class Syncer {
           pSubject,
           target,
           project.id,
+          place,
           pItem,
           hashes,
           state.pick,
@@ -785,7 +827,7 @@ export class Syncer {
           }
         }
       }
-      pItem = itemFor(store, target.name, pSubject);
+      pItem = here(pSubject);
     }
     const parent = pItem?.remote ?? null;
     if (!parent) {
@@ -799,19 +841,23 @@ export class Syncer {
         return;
       }
       const subject = taskSubject(task.id);
-      const item = itemFor(store, target.name, subject);
+      const item = here(subject);
       if (!due(item, at)) {
         continue;
       }
       const ref = taskRef(task.id);
       const state = await this.mapped(
         b.settings.taskStates,
-        taskState(task, {
-          hasPendingAction: false,
-          prState: facts.states.get(task.id) ?? null,
-          feedback: facts.feedback.get(task.id) ?? null,
-          blockers: facts.blockers.get(task.id)?.length ?? 0,
-        }),
+        taskState(
+          task,
+          {
+            hasPendingAction: false,
+            prState: facts.states.get(task.id) ?? null,
+            feedback: facts.feedback.get(task.id) ?? null,
+            blockers: facts.blockers.get(task.id)?.length ?? 0,
+          },
+          facts.started.has(task.id),
+        ),
         item,
         config,
         at,
@@ -845,6 +891,7 @@ export class Syncer {
         subject,
         target,
         project.id,
+        place,
         item,
         hashes,
         state.pick,
@@ -867,6 +914,9 @@ export class Syncer {
       if (!m || inScope.has(Number(m[1])) || !item.remote || !spend()) {
         continue;
       }
+      if (item.place !== place) {
+        continue;
+      }
       const task = store.getTask(Number(m[1]));
       if (!task || task.project_id === project.id) {
         continue;
@@ -882,6 +932,7 @@ export class Syncer {
         item.subject,
         target,
         null,
+        place,
         item,
         hashes,
         item.pick,
@@ -904,6 +955,7 @@ export class Syncer {
     subject: string,
     target: SyncTarget,
     projectId: number | null,
+    place: string | null,
     item: Item | null,
     hashes: Record<string, string>,
     pick: StatePick | null,
@@ -918,6 +970,7 @@ export class Syncer {
         project_id: projectId,
         remote_id: remote.id,
         url: remote.url,
+        place,
         hashes: JSON.stringify(hashes),
         pick: pick ? JSON.stringify(pick) : null,
         synced_at: store.now(),

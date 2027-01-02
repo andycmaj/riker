@@ -15,6 +15,7 @@ import { GithubConnector, type GithubOptions } from "./connector";
 import { githubConfig, type GithubConfig } from "./config";
 import { githubComment, type GithubComment } from "./draft";
 import { githubReviews, type GraphqlRun } from "./review-context";
+import { GithubSyncTarget } from "./sync-target";
 
 export {
   GITHUB_LINES,
@@ -105,6 +106,7 @@ export function githubPlugin(
               ((query, vars) => client.graphql(query, vars, { owner: true })),
           ),
         tools: [ghGetTool(client)],
+        syncTargets: [new GithubSyncTarget(client)],
         assistant: () => GITHUB_LINES,
       });
     }),

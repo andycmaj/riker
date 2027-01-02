@@ -74,7 +74,7 @@ export function syncSetupBrief(store: Store, task: TaskRow): string {
     "1. Read the targets this Riker has, then the one the owner picks, without guessing its fields or states:",
     `   ${toolsCommand("move", "sync_describe")} lists the targets; ${toolsCommand("move", "sync_describe", "--target", "<name>", "--where", "'<json>'")} lists that target's places, fields and states (--where narrows it: the repo, the board).`,
     "2. Ask the owner only what you could not read: which place, and how Riker's states map to the target's.",
-    `   A task's Riker states, from its lifecycle: ${SYNC_STATES.join(", ")}. A project's: active, done (only when the owner marks it), archived.`,
+    `   A task's Riker states, from its lifecycle: ${SYNC_STATES.join(", ")} (an open or blocked coding task whose agent was started). A project's: active, done (only when the owner marks it), archived.`,
     `   Each maps to one target state, to a list of two or more (a small model picks one per task when its state moves), or to "${IGNORED}" (Riker writes no state; the team moves it by hand). Every state needs an entry.`,
     "3. Draft the binding as JSON with the Write tool:",
     `   ${draft}`,

@@ -450,6 +450,7 @@ CREATE TABLE IF NOT EXISTS sync_items (
   project_id INTEGER REFERENCES projects(id),
   remote_id TEXT,
   url TEXT,
+  place TEXT,
   hashes TEXT NOT NULL DEFAULT '{}',
   pick TEXT,
   synced_at TEXT,
@@ -848,6 +849,8 @@ const ADDED_COLUMNS: { table: string; column: string; ddl: string }[] = [
   { table: "pr_status", column: "merge_state", ddl: "TEXT" },
   // The head commit's oid: a new one is a push (core/review-wait.ts).
   { table: "pr_status", column: "head_oid", ddl: "TEXT" },
+  // Where a target keeps the item, a repo say (core/sync-target.ts, place).
+  { table: "sync_items", column: "place", ddl: "TEXT" },
   // When the owner last looked at the task (its Canvas open a moment).
   { table: "tasks", column: "seen_at", ddl: "TEXT" },
   { table: "messages", column: "state", ddl: "TEXT NOT NULL DEFAULT 'new'" },

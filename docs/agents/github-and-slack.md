@@ -18,6 +18,23 @@ The rules for every call to GitHub and Slack. `core/x.ts` means
   waits for the reset (the owner's Send still goes); a failed poll backs
   off (doubling, jittered, capped); a PR that keeps failing backs off
   alone. Each backoff is a `Schedule` it steps per failure. The engine's GitHub status line says each of these.
+- **GitHub as a sync target is `@riker/github` `sync-target.ts`** (core's
+  side: [projects-and-plans.md](projects-and-plans.md)). A project is an
+  issue whose body is its plan, and a task is a sub-issue of it. A state is
+  the issue's GitHub status (a public preview), which also opens and closes
+  it. Past GitHub's 100 sub-issues, a task names its parent in its body.
+  - Settings: `repo`, `visibility` and an optional `board` URL. Each write
+    reads the repo first, and a visibility other than the approved one
+    stops it. A board needs gh's `project` scope, and its Status follows
+    the issues only with GitHub's status sync on.
+  - The body holds marked sections (`sync-body.ts`), and a write replaces
+    only its own, so a person's text stays. `@name` and `#12` get a
+    zero-width space, since an issue notifies and links. Riker removes no
+    private text.
+  - A hidden mark names the item, so a create whose answer was lost is
+    found among the account's newest issues and not made twice.
+  - A `GhThrottled` becomes a `SyncPaused` with the same end.
+    `test/support/fake-github.ts` is GitHub in memory behind `run`.
 - **Slack goes through a `SlackTransport`** (`@riker/slack`): `token`,
   `claude-mcp` (a persistent `claude -p` whose session can only read, plus a
   one-shot send call), or `mcp` (a stub). claude.ai connectors load even with

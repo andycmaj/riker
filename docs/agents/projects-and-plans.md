@@ -66,14 +66,18 @@ docs. `core/x.ts` means `packages/core/src/x.ts`.
   rejects it. The approval is a standing one for what the project syncs.
   The binding's `taskStates` and `projectStates` map every Riker state to
   a target state, to a list a haiku call picks from (kept on the item
-  until the state moves), or to `ignored`. A task's state is `phaseOf`,
-  never its agent state. A project's `done` is only the owner's
+  until the state moves), or to `ignored`. A task's state is `phaseOf`, or
+  `started` for an open or blocked coding task whose agent ever ran
+  (`store.startedTaskIds`), never its agent state now. A project's `done` is only the owner's
   `project_done` (`p,d`, `project_reopen` `p,o`; `projects.done_at`). The engine's 15-second
   `engine.sync` tick (`Job.sync`, off the fixture day) writes the project
   first, then its tasks in scope (`tasksInScope`), sending only fields
   whose hash in `sync_items` changed. A failed write backs off on its
   item, a `SyncPaused` holds the whole target, and `writesPerTick` caps a
-  pass. The plan goes out rendered (`renderPlan`): each step's brief under
+  pass. An item keeps the place it was written to (`SyncTarget.place`, a
+  repo); under a binding to another place it is written anew there, and
+  the old one is left. The one target is GitHub
+  ([github-and-slack.md](github-and-slack.md)). The plan goes out rendered (`renderPlan`): each step's brief under
   it, `task:N` and `steps/N.md` links turned into item URLs. The status
   shows on the project's detail and header (`syncStatus` read) and in
   `riker-tools sync`. Every sync move but `sync_describe` is refused to a

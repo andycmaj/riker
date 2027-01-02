@@ -51,7 +51,7 @@ a new package gets a line there
   repos `github.watch` names (`issues.ts`), the one door to gh
   (`client.ts`), the rate-limit gate (`gate.ts`), each task's PR status read (`pr-status.ts`; the rail's words
   for it stay `core/pr.ts`), a review's context (`review-context.ts`), its draft (`draft.ts`, sent through gh in
-  `send.ts`), its config (`config.ts`), the poll (`connector.ts`);
+  `send.ts`), GitHub as a sync target (`sync-target.ts`, `sync-body.ts`), its config (`config.ts`), the poll (`connector.ts`);
   `githubPlugin()`.
 - **`@riker/slack`**: the transports (`transport.ts`, `token.ts`,
   `claude-mcp.ts`, `mcp.ts`), the poller and the remote (`connector.ts`,

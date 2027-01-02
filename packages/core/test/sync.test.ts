@@ -80,6 +80,16 @@ function task(
   return store.getTask(t.id)!;
 }
 
+function session(t: TaskRow): void {
+  store.createSession({
+    id: `s${t.id}`,
+    taskId: t.id,
+    kind: "tmux",
+    cwd: "/tmp",
+    startedBy: "riker",
+  });
+}
+
 function bound(
   p: ProjectRow,
   s = settings(),
@@ -359,12 +369,73 @@ describe("the tick", () => {
   test("a task's state is its lifecycle: the agent working changes nothing", async () => {
     const p = project();
     const t = task(p, "Poll issues");
+    session(t);
     bound(p);
     const target = new FakeTarget();
     const s = syncer(target);
     await s.tick(AT);
-    store.updateTask(t.id, { agent_state: "working" });
-    expect(await s.tick(later(1000))).toEqual({ written: 0, failed: 0 });
+    for (const agent_state of ["working", "waiting", "idle"] as const) {
+      store.updateTask(t.id, { agent_state });
+      expect(await s.tick(later(1000))).toEqual({ written: 0, failed: 0 });
+    }
+  });
+
+  test("a coding task is started once its agent ran, blocked or not; other work and a merged task are not", async () => {
+    const p = project();
+    const started = task(p, "Started");
+    const blocked = task(p, "Blocked");
+    const fresh = task(p, "Fresh");
+    const general = task(p, "General", { kind: Kind.general });
+    const merged = task(p, "Merged", { merged_at: AT.toISOString() });
+    store.addBlocker(blocked.id, fresh.id, "you");
+    for (const t of [started, blocked, general, merged]) {
+      session(t);
+    }
+    bound(
+      p,
+      settings({
+        taskStates: Object.fromEntries(SYNC_STATES.map((s) => [s, s])),
+      }),
+    );
+    const target = new FakeTarget();
+    await syncer(target).tick(AT);
+    expect(target.tasks.map((w) => w.fields.state)).toEqual([
+      "started",
+      "started",
+      "open",
+      "open",
+      "merged",
+    ]);
+  });
+
+  test("a binding to another place writes every item anew there, and the old adopted item is not adopted again", async () => {
+    const p = project();
+    const t = task(p, "Poll issues");
+    const url = "https://tracker.example/board/9";
+    const at = (repo: string) => settings({ targetSettings: { repo } });
+    bound(p, at("a"), url);
+    const target = new FakeTarget();
+    target.place = (s) => String(s.targetSettings.repo);
+    const s = syncer(target);
+    await s.tick(AT);
+    const first = itemFor(store, "fake", taskSubject(t.id))!.remote;
+
+    unbind(store, p.id);
+    bound(p, at("b"), null);
+    store.db.query("UPDATE sync_bindings SET item_url = ?").run(url);
+    expect(await s.tick(later(1000))).toEqual({ written: 2, failed: 0 });
+    expect(target.projects.at(-1)).toMatchObject({
+      remote: null,
+      fields: { title: "Billing", state: "Doing" },
+    });
+    expect(target.tasks.at(-1)).toMatchObject({
+      remote: null,
+      fields: { brief: "Poll issues summary", state: "Todo" },
+    });
+    const second = itemFor(store, "fake", taskSubject(t.id))!;
+    expect(second.place).toBe("b");
+    expect(second.remote).not.toEqual(first);
+    expect(await s.tick(later(2000))).toEqual({ written: 0, failed: 0 });
   });
 
   test("ignored writes no state; the project's done is the owner's mark", async () => {

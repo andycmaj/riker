@@ -27,22 +27,21 @@ what is still missing.
 
 ## 1. Inventory
 
-72 test files sleep or set a timer: 61 in the TUI and 11 in the other
-packages. Only two of them are in core, and both wait on another process.
-Core's other tests wait on `idle` and `TestClock`. Most of the TUI files sleep through a
-`settle`/`until` helper that each file defines for itself. The table sorts them by what each
-one waits for.
+64 test files sleep or set a timer: 61 in the TUI and 3 in the other
+packages. Each of those 3 waits on another process: core `db-lock`,
+core `leaks.ts` and `harness-claude/manager-real`. The other packages'
+tests wait on `idle`, `TestClock` and `lastFirst()`. Most of the TUI files
+sleep through a `settle`/`until` helper that each file defines for itself.
+The table sorts them by what each one waits for.
 
 | What it waits for | Where (files) | How to wait for it instead |
 |---|---|---|
-| A promise it can await: work it started with `void`, or a sleep after a call that was already awaited | `github/poll` (both asks out at once), `slack/remote` (`settled()`: turn finished), `fixtures/sim` (`step`: triage after a poll), `harness-codex/client` (`sleep(0)`), `code-review-plannotator/guide` | `await` it. Where the code does not await it, `yield* idle` (§3.1) |
 | A redraw: the TUI's coalesced refresh (`coalesce`, 16ms) and Solid's effects, then `renderOnce()` | `settle(ms = 40)` in most `tui/test/*.tsx`, `until(frame contains)` with a 3-5s budget in 8 | flush the coalescer and render (§3.3), with no time at all |
 | A timer in the code under test (its behavior is time) | tui `key-sequences` (chord `SEQUENCE_MS`), `escape-rail` (k,j window), `rail-render` (`SEEN_AFTER_MS + 300`), `error-toast` (toast expiry), `link-mark` (animation, 3 x 500ms) | `TestClock.adjust` to the timer (§3.2) |
 | A distinct timestamp (rows ordered by `created_at`, same-millisecond ties) | tui `rail-twins-render` (2ms) | move the engine's one clock (§3.2) |
 | Another process's effect (a row, a file, bytes) | core `db-lock` (child holds the lock on purpose), `leaks.ts` (processes ending, 3s settle), `harness-claude/manager-real` (a real `claude`) | look until it is there or the process ends (`seenBefore`, §3.4), as cli `note` and `move-file` do |
 | A PTY's bytes or a real child's frame | `escape-rail`, `mouse`, `attached-paste`, `term-view`, `editor-cleanup`, `terminal-chords`, `select-live-agent` (`VIEWER_MS`), `tabs-over-agent`, `pr-dash`, `task-tabs` | the child says it is ready (`agent-up` already does), and the test waits on that line with the child's exit as the other way out. These stay the integration layer |
 | Real tmux | `tui/mux-tmux` (sleeps 50-1500ms, `until`) | tmux's own events (`wait-for`, control mode `%output`) in place of sleeps. It stays an integration test on a private `-L` server |
-| Jitter on purpose (vary interleavings by sleeping a few ms) | `github/ingest` (`sleep(n % 3)`), `slack/token`, `code-review-plannotator/batches` | a seeded scheduler that picks the order (§6). The property then holds for every seed tried, not for whatever the machine did |
 
 ### Absence after a sleep
 
@@ -312,7 +311,8 @@ Built:
 - The engine layer under `TestClock`, and `runTimers`.
 - The refusing seams and `holdTurn`.
 - The lint rules for work nobody awaits.
-- Core's tests on `idle` and `TestClock`, with no sleep.
+- The tests outside the TUI on `idle`, `TestClock` and `lastFirst()`, with
+  no sleep but where another process keeps real time.
 - `seenBefore`, with the cli `note` and `move-file` tests on it.
 
 To build, in order:

@@ -684,18 +684,22 @@ function trackTables(db: Database): void {
   }
 }
 
-// SQLite's now in the shape of now(): ISO, UTC, milliseconds.
-const SQL_NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
-
 // Task changes into task_events. After migrate: merged_at is an added
 // column. A chat session "ends" with every turn, so only a coding (tmux)
 // session's end is an event. A task is blocked when it first waits on
-// another, unblocked when it waits on none. Home and a project's manager are
-// not work, so they have no events. The two that name kinds are made again at every
-// start, so a kind added later reaches a file that already has them.
+// another; unblocked, which a DELETE has no row to stamp, the store writes
+// itself (removeBlocker). Home and a project's manager are not work, so they
+// have no events. No trigger reads SQLite's clock: each takes its time from
+// a column the writer set, so the store's one clock stamps every event. All
+// are made again at every start, so a file that has an older one gets this.
 const EVENT_TRIGGERS = `
 DROP TRIGGER IF EXISTS ev_task_created;
 DROP TRIGGER IF EXISTS ev_task_status;
+DROP TRIGGER IF EXISTS ev_task_merged;
+DROP TRIGGER IF EXISTS ev_session_finished;
+DROP TRIGGER IF EXISTS ev_session_ended;
+DROP TRIGGER IF EXISTS ev_task_blocked;
+DROP TRIGGER IF EXISTS ev_task_unblocked;
 CREATE TRIGGER IF NOT EXISTS ev_task_created AFTER INSERT ON tasks
 WHEN NEW.kind NOT IN ('home', 'manager')
 BEGIN
@@ -709,7 +713,7 @@ BEGIN
     NEW.id,
     CASE NEW.status WHEN 'open' THEN 'reopened' ELSE NEW.status END,
     CASE WHEN NEW.status IN ('done', 'dropped') THEN NEW.closed_by END,
-    CASE WHEN NEW.status IN ('done', 'dropped') THEN COALESCE(NEW.closed_at, ${SQL_NOW}) ELSE ${SQL_NOW} END
+    CASE WHEN NEW.status IN ('done', 'dropped') THEN COALESCE(NEW.closed_at, NEW.updated_at) ELSE NEW.updated_at END
   );
 END;
 CREATE TRIGGER IF NOT EXISTS ev_task_merged AFTER UPDATE OF merged_at ON tasks
@@ -718,13 +722,13 @@ BEGIN
   INSERT INTO task_events (task_id, kind, at) VALUES (
     NEW.id,
     CASE WHEN NEW.merged_at IS NULL THEN 'unmerged' ELSE 'merged' END,
-    COALESCE(NEW.merged_at, ${SQL_NOW})
+    COALESCE(NEW.merged_at, NEW.updated_at)
   );
 END;
 CREATE TRIGGER IF NOT EXISTS ev_session_finished AFTER UPDATE OF result ON sessions
 WHEN NEW.result IS NOT NULL AND NEW.result IS NOT OLD.result
 BEGIN
-  INSERT INTO task_events (task_id, kind, detail, at) VALUES (NEW.task_id, 'finished', NEW.result, ${SQL_NOW});
+  INSERT INTO task_events (task_id, kind, detail, at) VALUES (NEW.task_id, 'finished', NEW.result, NEW.last_event_at);
 END;
 CREATE TRIGGER IF NOT EXISTS ev_session_ended AFTER UPDATE OF ended_at ON sessions
 WHEN OLD.ended_at IS NULL AND NEW.ended_at IS NOT NULL AND NEW.kind = 'tmux'
@@ -735,11 +739,6 @@ CREATE TRIGGER IF NOT EXISTS ev_task_blocked AFTER INSERT ON task_blockers
 WHEN (SELECT COUNT(*) FROM task_blockers WHERE task_id = NEW.task_id) = 1
 BEGIN
   INSERT INTO task_events (task_id, kind, detail, at) VALUES (NEW.task_id, 'blocked', NEW.by, NEW.created_at);
-END;
-CREATE TRIGGER IF NOT EXISTS ev_task_unblocked AFTER DELETE ON task_blockers
-WHEN NOT EXISTS (SELECT 1 FROM task_blockers WHERE task_id = OLD.task_id)
-BEGIN
-  INSERT INTO task_events (task_id, kind, at) VALUES (OLD.task_id, 'unblocked', ${SQL_NOW});
 END;
 `;
 
@@ -1348,8 +1347,4 @@ export async function writeWhenFree<T>(
       await Bun.sleep(waitMs);
     }
   }
-}
-
-export function now(): string {
-  return new Date().toISOString();
 }

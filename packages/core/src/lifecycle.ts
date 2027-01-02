@@ -6,7 +6,6 @@
 // on it, and a session that ends for any reason leaves the task stopped with
 // Continue. docs/rail-status-design.md has the states and how they move.
 
-import { now } from "./db";
 import { type Store, taskRef } from "./store";
 import {
   AgentState,
@@ -192,7 +191,7 @@ export function sessionEnded(
   store.batch(() => {
     store.updateSession(ref.sessionId, {
       state: finished ? AgentState.ready : AgentState.stopped,
-      ended_at: now(),
+      ended_at: store.now(),
       end_reason: reason,
     });
     if (!task || finished || task.status === TaskStatus.done) {
@@ -229,7 +228,7 @@ export function conversationSwitched(
   }
   const finished = task.agent_state === AgentState.ready;
   store.batch(() => {
-    const at = now();
+    const at = store.now();
     if (!old.ended_at) {
       store.updateSession(old.id, {
         state: finished ? AgentState.ready : AgentState.stopped,
@@ -277,7 +276,7 @@ export function turnFinished(
   ref: AgentRef,
   outcome: { asking: string | null; at?: string },
 ): void {
-  const at = outcome.at ?? now();
+  const at = outcome.at ?? store.now();
   store.batch(() => {
     store.updateTask(ref.taskId, {
       agent_state: outcome.asking ? AgentState.waiting : AgentState.ready,
@@ -314,7 +313,11 @@ export function workFinished(
       agent_says: null,
       unread_result: 1,
       ...(outcome.closes
-        ? { status: TaskStatus.done, closed_at: now(), closed_by: "agent" }
+        ? {
+            status: TaskStatus.done,
+            closed_at: store.now(),
+            closed_by: "agent",
+          }
         : {}),
     });
     if (task.status !== TaskStatus.done) {
@@ -351,7 +354,7 @@ export function taskClosed(store: Store, taskId: number, by = "you"): void {
         task.agent_state === AgentState.queued);
     store.updateTask(taskId, {
       status: TaskStatus.done,
-      closed_at: now(),
+      closed_at: store.now(),
       closed_by: by,
       unread_result: 0,
       remind_at: null,
@@ -364,7 +367,7 @@ export function taskClosed(store: Store, taskId: number, by = "you"): void {
       .liveSessions()
       .filter((s) => s.task_id === taskId)) {
       store.updateSession(session.id, {
-        ended_at: now(),
+        ended_at: store.now(),
         state: AgentState.stopped,
         end_reason: EndReason.closed,
       });
@@ -384,7 +387,7 @@ export function taskDropped(
   store.batch(() => {
     store.updateTask(taskId, {
       status: TaskStatus.dropped,
-      closed_at: now(),
+      closed_at: store.now(),
       closed_by: by,
     });
     store.cancelTimers(taskId, [
@@ -458,7 +461,7 @@ export function blockerResolved(store: Store, blockerId: number): void {
 // Its branch landed: ready to clean up, and still the owner's to close.
 export function workMerged(store: Store, taskId: number, how: string): void {
   store.batch(() => {
-    store.updateTask(taskId, { merged_at: now() });
+    store.updateTask(taskId, { merged_at: store.now() });
     store.addTurn({
       taskId,
       role: TurnRole.trigger,

@@ -4,7 +4,7 @@
 // surface through `dataVersion()` and `tableVersions()`.
 
 import type { Database, SQLQueryBindings } from "bun:sqlite";
-import { hasKnowledgeFts, now, type Table, TABLES } from "./db";
+import { hasKnowledgeFts, type Table, TABLES } from "./db";
 import {
   EdgeKind,
   HOLDING,
@@ -17,6 +17,7 @@ import {
 import { writeIdentities } from "./identities";
 import type { ReviewMeta, ReviewNode, ReviewState } from "./reviews";
 import { noteReadBy, projectRepos, taskRef } from "./rows";
+import { type Clock, systemClock } from "./runner";
 import {
   githubIdentity,
   githubItem,
@@ -48,7 +49,7 @@ import {
   type SpendRole,
   type SpendTotal,
   type ProjectEventRow,
-  type TaskEventKind,
+  TaskEventKind,
   type TaskEventRow,
   type CorrectionRow,
   type ProjectMove,
@@ -378,8 +379,13 @@ export interface NextStepRow {
 export type StoryInput = Omit<StoryRow, "id" | "at"> & { at?: string };
 
 // The store over one database: its reads and writes, its change listeners
-// and its batch counter. Whoever owns the database makes it.
-export function makeStore(db: Database) {
+// and its batch counter. Whoever owns the database makes it. Every time it
+// writes comes from `clock`, so a test that moves the clock moves the rows.
+export function makeStore(db: Database, clock: Clock = systemClock) {
+  // ISO, UTC, milliseconds: the shape of every time column.
+  function now(): string {
+    return new Date(clock.now()).toISOString();
+  }
   const listeners = new Set<Listener>();
 
   function onChange(listener: Listener): () => void {
@@ -2954,17 +2960,25 @@ export function makeStore(db: Database) {
     );
   }
 
-  // No blocker: all of them.
+  // No blocker: all of them. A task left waiting on none is unblocked, an
+  // event the store writes because a DELETE's trigger has no row to read
+  // the time from.
   function removeBlocker(taskId: number, blockerId?: number): void {
-    if (blockerId === undefined) {
-      run("DELETE FROM task_blockers WHERE task_id = ?", taskId);
-    } else {
-      run(
-        "DELETE FROM task_blockers WHERE task_id = ? AND blocker_id = ?",
-        taskId,
-        blockerId,
-      );
-    }
+    batch(() => {
+      const removed =
+        blockerId === undefined
+          ? db.query("DELETE FROM task_blockers WHERE task_id = ?").run(taskId)
+              .changes
+          : db
+              .query(
+                "DELETE FROM task_blockers WHERE task_id = ? AND blocker_id = ?",
+              )
+              .run(taskId, blockerId).changes;
+      if (removed > 0 && blockersOf(taskId).length === 0) {
+        addTaskEvent(taskId, TaskEventKind.unblocked, null);
+      }
+      changed();
+    });
   }
 
   function blockersOf(taskId: number): number[] {
@@ -3548,6 +3562,7 @@ export function makeStore(db: Database) {
 
   return {
     db,
+    now,
     dataVersion,
     tableVersions,
     tableVersion,

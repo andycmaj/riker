@@ -43,7 +43,7 @@
     "no-raw-clock": 1
   },
   "packages/core/src/db.ts": {
-    "no-raw-clock": 4,
+    "no-raw-clock": 3,
     "no-raw-timer": 1
   },
   "packages/core/src/desk.ts": {

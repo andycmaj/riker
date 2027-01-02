@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { AgentPool } from "../../src/agents";
 import { openDb } from "../../src/db";
 import { taskPrStatus } from "../../src/pr";
+import { type Clock, systemClock } from "../../src/runner";
 import { makeStore, type Store } from "../../src/store";
 import type { PrStatusRow } from "../../src/types";
 import type { Thought, ThoughtResult } from "../../src/brain";
@@ -21,11 +22,35 @@ import { useBrain } from "./seams";
 
 let current: ConfigSource = fixedConfig();
 
+// What each freshHome store stamps its rows with: Date, which frozenClock
+// freezes, until an engine layer binds the store to its own Clock
+// (bindStoreClock), so one TestClock.adjust moves the rows with the engine.
+const storeClocks = new WeakMap<Store, { bound: Clock | null }>();
+
+// Puts a freshHome store on `clock` until the function returned is called.
+export function bindStoreClock(store: Store, clock: Clock): () => void {
+  const slot = storeClocks.get(store);
+  if (!slot) {
+    throw new Error("only a freshHome() store can be bound to a clock");
+  }
+  if (slot.bound) {
+    throw new Error("this store is already on another engine's clock");
+  }
+  slot.bound = clock;
+  return () => {
+    slot.bound = null;
+  };
+}
+
 // A new home, the config its engine is handed (in memory, never a file),
 // and the test's store over an in-memory database.
 export function freshHome(config: Partial<RikerConfig> = {}): Store {
   process.env.RIKER_HOME = mkdtempSync(join(tmpdir(), "riker-test-"));
-  const store = makeStore(openDb(":memory:"));
+  const slot: { bound: Clock | null } = { bound: null };
+  const store = makeStore(openDb(":memory:"), {
+    now: () => (slot.bound ?? systemClock).now(),
+  });
+  storeClocks.set(store, slot);
   const source = fixedConfig({ ...DEFAULT_CONFIG, ...config });
   current = source;
   configureLog(() => source.get().log);

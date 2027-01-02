@@ -2,7 +2,6 @@
 // model reads back. The Assistant and agents look things up here before they
 // move anything.
 
-import { now } from "./db";
 import { syncLines, syncView } from "./sync-setup";
 import { EdgeKind } from "./edges";
 import { peopleBlock } from "./people";
@@ -311,7 +310,7 @@ export function projectDetail(
 
 // Where the project syncs to, and what fails there; nothing when unbound.
 function syncBlock(store: Store, p: ProjectRow): string {
-  const view = syncView(store, p.id, null, new Date(now()));
+  const view = syncView(store, p.id, null, new Date(store.now()));
   return view ? `\n${syncLines(view, false).join("\n")}` : "";
 }
 

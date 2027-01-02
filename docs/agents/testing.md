@@ -66,8 +66,9 @@ Test seams, clocks and leaks, and how to try a change in the real TUI.
   `@riker/core/test/support/clock`); where the code under test reads the
   clock, `frozenClock()` freezes Date for a file, `withClock(at, fn)` for
   one test, and `advanceClock(ms)` moves it on. A frozen Date does not
-  tick, so code waiting on elapsed time hangs under it, and SQLite's own
-  `'now'` (task_events triggers) never sees it. A wait loop's deadline is
+  tick, so code waiting on elapsed time hangs under it. A `freshHome()`
+  store stamps its rows with Date, frozen or not, until `engineTest`
+  binds it to the layer's `TestClock`. A wait loop's deadline is
   `performance.now()`.
 - `bun run test:e2e` runs the few end-to-end tests
   (`packages/tui/test/e2e/`) on `@andycmaj/tui-test`: the real app on the

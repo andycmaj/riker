@@ -305,8 +305,8 @@ Findings for the later stages:
   every `void` call, and the lint rule for `void` promises is part of it.
 - `TestClock` moves Effect's clock only. The fresh agent's loop read
   `new Date()`, so its test first needed `advanceClock` too. The loop now
-  reads `runner.now()`, and the test moves one clock. SQLite's `'now'`
-  still does not move.
+  reads `runner.now()`, and the test moves one clock. The store stamps
+  its rows with the same clock, and no SQL reads `'now'`.
 - `freshHome()` uses an in-memory database, so a second connection
   cannot bump `data_version`. The moves test proves the first look only.
   The path where riker-tools writes from another process needs a file
@@ -363,7 +363,7 @@ daemon comes first.
   `bun:sqlite` as a service.
 - **Virtual time covers Effect code only.** The TUI's timers, opentui and
   real processes stay on Bun's fake timers or stay integration tests.
-  The tests plan's SQLite `'now'` question is unchanged.
+  The store stamps rows with the runner's clock, so no SQL reads `'now'`.
 - **External plugins** must share core's copy of `effect` (a peer
   dependency). Service identity is the key string, so a second copy of
   core still finds services by key, but two copies of `effect`'s runtime

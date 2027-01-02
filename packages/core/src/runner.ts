@@ -66,6 +66,15 @@ export interface Runner {
 // hands in a virtual clock's.
 export type Timers = Pick<Runner, "after" | "now">;
 
+// The time now alone: what the store stamps its rows with. Under the
+// engine's layer it is the runner's clock, so one TestClock moves both.
+export type Clock = Pick<Runner, "now">;
+
+// The wall clock, for a store with no runner to read.
+export const systemClock: Clock = {
+  now: () => Date.now(),
+};
+
 export function sleep(timers: Timers, ms: number): Promise<void> {
   return new Promise((resolve) => {
     timers.after(ms, () => {
@@ -156,8 +165,6 @@ export function plainRunner(): Runner {
       loops = [];
       timeouts = new Set();
     },
-    now() {
-      return Date.now();
-    },
+    now: systemClock.now,
   };
 }

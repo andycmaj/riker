@@ -31,7 +31,6 @@ import {
   SHELL_HOWTO,
 } from "./capabilities";
 import type { RikerConfig } from "./config";
-import { now } from "./db";
 import type { MadeFile } from "./files";
 import { errorMessage, logger } from "./log";
 import { projectContext, subjectsBlock } from "./lookup";
@@ -410,7 +409,7 @@ function startPane(
     store.updateTurn(turn.id, {
       status: TurnStatus.done,
       body: `Opened ${where}: \`${invocation(store, spec, task)}\``,
-      finished_at: now(),
+      finished_at: store.now(),
     });
   const done = (async (): Promise<ActionResult> => {
     const window = await liveWindow(seams, task.id).catch(() => null);
@@ -580,7 +579,7 @@ async function run(
       status: TurnStatus.done,
       body: text,
       did: text,
-      finished_at: now(),
+      finished_at: store.now(),
       ...(files.length ? { files: JSON.stringify(files) } : {}),
     });
     timing({ ok: true });
@@ -600,7 +599,7 @@ async function run(
     store.updateTurn(turn.id, {
       status: TurnStatus.failed,
       body: `The ${spec.name} action failed: ${message}`,
-      finished_at: now(),
+      finished_at: store.now(),
       ...(err instanceof GuideError && err.files.length
         ? { files: JSON.stringify(err.files) }
         : {}),
@@ -879,7 +878,7 @@ async function finishGuide(
       ...(run.stale ? { stale: run.stale } : {}),
     }),
     did: `${saved.guide.title}: ${saved.findings.length} review notes`,
-    finished_at: now(),
+    finished_at: store.now(),
     files: JSON.stringify([
       {
         path: saved.file,

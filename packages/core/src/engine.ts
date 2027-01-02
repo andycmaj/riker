@@ -16,7 +16,7 @@ import { runDocPass } from "./doc-pass";
 import { indexInBackground } from "./knowledge-search";
 import { AgentPool, type CodingLaunch } from "./agents";
 import { CORE_KEYS, type ConfigSource } from "./config";
-import { now, Table } from "./db";
+import { Table } from "./db";
 import { Desk } from "./desk";
 import { Drafts } from "./outbound";
 import { syncDocs } from "./doc-sync";
@@ -945,7 +945,7 @@ export class Engine {
     const done = perfStart("engine.drain_moves");
     let moves = 0;
     try {
-      moves = await drainMoves(this.store, this.desk);
+      moves = await drainMoves(this.store, this.desk, this.runner.now());
       return moves;
     } finally {
       done({ moves });
@@ -1110,7 +1110,7 @@ export class Engine {
           : added
             ? `${added} new ideas`
             : "nothing new",
-        at: now(),
+        at: this.store.now(),
       });
     } catch (err) {
       done({ ok: false, err, timedOut: limit.signal.aborted });
@@ -1119,7 +1119,7 @@ export class Engine {
         detail: limit.signal.aborted
           ? `no answer in ${ADVISOR_CALL_LIMIT_MS / 60_000} min; the next tick asks again`
           : errorMessage(err),
-        at: now(),
+        at: this.store.now(),
       });
     } finally {
       cancelLimit();

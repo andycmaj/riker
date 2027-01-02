@@ -9,7 +9,6 @@ import type {
   ConnectorState,
   PluginEnv,
 } from "@riker/core/plugins";
-import { now } from "@riker/core/db";
 import { writeMembership } from "@riker/core/identities";
 import type { Store } from "@riker/core/store";
 import {
@@ -277,7 +276,7 @@ export class GithubConnector implements Connector {
   // skipped). Who gh is logged in as is asked once a process: asked per
   // poll, it is half of a quiet one.
   private async notifications(api: GhApi): Promise<Notified> {
-    const startedAt = now();
+    const startedAt = this.env.store.now();
     const since =
       this.env.store.kvGet("github.since") ??
       new Date(Date.now() - 2 * 86400000).toISOString();
@@ -349,7 +348,7 @@ export class GithubConnector implements Connector {
           teams
             .map((t) => `${t.organization?.login ?? ""}/${t.slug ?? ""}`)
             .filter((t) => /^[^/]+\/[^/]+$/.test(t)),
-          now(),
+          this.env.store.now(),
         );
       } catch (err) {
         unlessRateLimited(err);
@@ -388,7 +387,7 @@ export class GithubConnector implements Connector {
       this.ctx.setStatus({
         state: "error",
         detail: pauseWords("", restHeld, GhBudget.rest),
-        at: now(),
+        at: this.env.store.now(),
       });
       return;
     }
@@ -439,14 +438,14 @@ export class GithubConnector implements Connector {
         this.ctx.setStatus({
           state: "error",
           detail: p ? pauseWords("", p, GhBudget.rest) : short(message),
-          at: now(),
+          at: this.env.store.now(),
         });
       } else {
         const until = gate.failed(message);
         this.ctx.setStatus({
           state: "error",
           detail: `${short(message)} · retry ${clockTime(until)}`,
-          at: now(),
+          at: this.env.store.now(),
         });
       }
     } finally {
@@ -526,7 +525,7 @@ export class GithubConnector implements Connector {
     this.ctx.setStatus({
       state,
       detail: parts.filter(Boolean).join(" · "),
-      at: now(),
+      at: this.env.store.now(),
     });
   }
 }

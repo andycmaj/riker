@@ -42,7 +42,6 @@ import {
   type MadeLink,
   type MadeOptions,
 } from "./made";
-import { now } from "./db";
 import { linkPr } from "./feedback";
 import { paths } from "./paths";
 import { type Store, taskRef } from "./store";
@@ -390,7 +389,7 @@ export function linkFoundDocuments(
   store: Store,
   env: HookEnv,
   opts?: FoundOptions,
-  scannedAt: Date = new Date(now()),
+  scannedAt: Date = new Date(store.now()),
 ): number {
   const session = store.getSession(env.sessionId);
   const task = store.getTask(env.taskId);

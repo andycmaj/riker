@@ -128,9 +128,12 @@ about 50 ms on every riker-tools start, and lint refuses it.
   `engineLayer` requires every one and gathers them into the plain
   `Seams` object (`core/seams.ts`) it hands the engine, so a layer that
   leaves one out does not type-check.
-- **The store is handed down.** `makeStore(db)` (`core/store.ts`) is one
-  object over one database, with its own change listeners and batch
-  counter; no module holds one. Whoever owns the database makes it:
+- **The store is handed down.** `makeStore(db, clock)` (`core/store.ts`)
+  is one object over one database, with its own change listeners and
+  batch counter; no module holds one. It stamps every row with `clock`
+  (`store.now()`), and no SQL reads `'now'`: a task_events trigger takes
+  its time from a column the writer set, and the store writes the
+  `unblocked` event itself. Whoever owns the database makes it:
   `Db.live` opens and migrates riker.db, makes the store and closes it
   after the engine stops, `Db.layer(store)` gives one the caller made
   (`freshHome()` returns the test's), and a plain entry point (the TUI,
@@ -217,10 +220,12 @@ Gotchas:
 - `idle` waits only for work that went through `spawn` or `track`. A
   promise dropped deeper down (a door's, or a `.then` nobody returns) is
   not counted, so return it into the spawned work.
-- `TestClock` moves Effect's clock and `runner.now()`, which
-  `engineTest` starts at `TEST_NOW`. `Date.now()`, `Bun.sleep` and
-  SQLite's `'now'` do not move, so `frozenClock()`/`withClock()` still
-  name the date for code that reads `Date`. A loop under test reads
+- `TestClock` moves Effect's clock, `runner.now()` and the rows the
+  store stamps, which `engineTest` starts at `TEST_NOW`: `Db.live` makes
+  the store on the layer's Clock, and `engineTest` binds a `freshHome()`
+  store to it while the layer lives. `Date.now()` and `Bun.sleep` do not
+  move, so `frozenClock()`/`withClock()` still name the date for code
+  that reads `Date`, and for a store outside the layer. A loop under test reads
   `runner.now()` (`fireTimers` does). One that still reads `new Date()`
   needs both moved: `advanceClock(ms)`, then `TestClock.adjust(ms)`.
 - A forked loop's first step is scheduled, not run inline. `every`

@@ -4,7 +4,6 @@
 // (remote.ts, docs/slack-remote.md): opt-in, and never inbox.
 
 import * as Schedule from "effect/Schedule";
-import { now } from "@riker/core/db";
 import { errorMessage, type Logger } from "@riker/core/log";
 import { paths } from "@riker/core/paths";
 import type {
@@ -41,11 +40,16 @@ const off = (detail: string) => ({ state: "off" as const, detail, at: null });
 // A failed poll is an error on the status line, and the next tick tries
 // again. Read by its tag: Slack's own failure (or the remote's refusal) is
 // expected; anything else is a bug, and is logged as well.
-function pollFailed(log: Logger, what: string, err: unknown): ConnectorStatus {
+function pollFailed(
+  log: Logger,
+  what: string,
+  err: unknown,
+  at: string,
+): ConnectorStatus {
   if (!isSlackError(err) && !(err instanceof RemoteNotPrivate)) {
     log.error(`${what} failed`, { error: errorMessage(err) });
   }
-  return { state: "error", detail: errorMessage(err), at: now() };
+  return { state: "error", detail: errorMessage(err), at };
 }
 
 export class SlackConnector implements Connector {
@@ -93,7 +97,7 @@ export class SlackConnector implements Connector {
     } else {
       this.ctx.setStatus(
         slack.kind === "mcp"
-          ? { state: "error", detail: can.detail, at: now() }
+          ? { state: "error", detail: can.detail, at: this.env.store.now() }
           : off(can.detail),
       );
     }
@@ -160,11 +164,13 @@ export class SlackConnector implements Connector {
       this.ctx.setStatus({
         state: "ok",
         detail: `${fresh ? `${fresh} new` : "up to date"} · ${slack.kind}`,
-        at: now(),
+        at: this.env.store.now(),
       });
     } catch (err) {
       done({ ok: false, err });
-      this.ctx.setStatus(pollFailed(this.log, "slack poll", err));
+      this.ctx.setStatus(
+        pollFailed(this.log, "slack poll", err, this.env.store.now()),
+      );
     } finally {
       this.polling = false;
     }
@@ -222,7 +228,11 @@ export class RemoteConnector implements Connector {
     const link =
       this.link ?? remoteLink(this.env.store, config, this.env.seams, log);
     if ("error" in link) {
-      this.ctx.setStatus({ state: "error", detail: link.error, at: now() });
+      this.ctx.setStatus({
+        state: "error",
+        detail: link.error,
+        at: this.env.store.now(),
+      });
       return null;
     }
     const ctx = this.ctx;
@@ -282,12 +292,17 @@ export class RemoteConnector implements Connector {
       this.ctx.setStatus({
         state: "ok",
         detail: `${did || "listening"} · ${result.channel} · ${remote.kind}`,
-        at: now(),
+        at: this.env.store.now(),
       });
     } catch (err) {
       // Nothing is heard or lost.
       this.ctx.setStatus(
-        pollFailed(this.env.log("slack.remote"), "slack remote", err),
+        pollFailed(
+          this.env.log("slack.remote"),
+          "slack remote",
+          err,
+          this.env.store.now(),
+        ),
       );
     }
   }

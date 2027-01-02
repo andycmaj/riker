@@ -80,7 +80,6 @@ import { repoReport, reportText } from "@riker/core/repos";
 import { reportLines, spendReport } from "@riker/core/spend";
 import { parseTaskRef, taskRef, type Store } from "@riker/core/store";
 import { toolsCommand } from "@riker/core/self";
-import { now } from "@riker/core/db";
 import { bindings } from "@riker/core/sync";
 import { syncLines, syncView } from "@riker/core/sync-setup";
 import { DigestOutcome, MoveStatus, NoteLabel } from "@riker/core/types";
@@ -916,7 +915,7 @@ const syncShow = tool({
     const ids = named ? [named.id] : bindings(store).map((b) => b.projectId);
     const out: string[] = [];
     for (const id of ids) {
-      const view = syncView(store, id, null, new Date(now()));
+      const view = syncView(store, id, null, new Date(store.now()));
       const name = store.getProject(id)?.name ?? String(id);
       out.push(
         view

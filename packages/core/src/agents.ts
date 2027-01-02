@@ -49,7 +49,7 @@ import {
 } from "./capabilities";
 import { styleLines } from "./styles";
 import type { RikerConfig, ConfigSource } from "./config";
-import { now, writeWhenFree } from "./db";
+import { writeWhenFree } from "./db";
 import { DocName, forPrompt } from "./docs";
 import { homeModel } from "./home-model";
 import { docsBlock } from "./prompts";
@@ -1022,7 +1022,7 @@ export class AgentPool {
         rememberWhere(this.store, sessionId, where, pictureKey(taskId));
       }
       const answer = result.structured as TurnAnswer | null;
-      const finished = now();
+      const finished = this.store.now();
       recordFiles();
       this.store.batch(() => {
         if (result.context !== undefined) {
@@ -1081,7 +1081,7 @@ export class AgentPool {
               body: stopped
                 ? "Stopped; s resumes it."
                 : `The agent failed: ${message}`,
-              finished_at: now(),
+              finished_at: this.store.now(),
             });
             sessionEnded(
               this.store,

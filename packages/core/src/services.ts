@@ -5,6 +5,7 @@
 // it is core's riker.log. A plugin package names these to require them,
 // and never imports the module state behind them.
 
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
@@ -42,17 +43,25 @@ export class PrHeld extends Data.TaggedError("PrHeld")<{
 export class Db extends Context.Service<Db, Store>()("riker/Db") {
   // The store over riker.db under RIKER_HOME, or `file`: opened and
   // migrated when the layer is built (a newer schema is refused there),
-  // closed when its scope ends.
+  // closed when its scope ends. It stamps rows with the layer's Clock, the
+  // one the engine's runner reads.
   static readonly open = (file?: string): Layer.Layer<Db> =>
     Layer.effect(
       Db,
-      Effect.acquireRelease(
-        Effect.sync(() => openDb(file)),
-        (handle) => Effect.sync(() => handle.close()),
-      ).pipe(Effect.map(makeStore)),
+      Effect.gen(function* () {
+        const clock = yield* Clock.Clock;
+        const handle = yield* Effect.acquireRelease(
+          Effect.sync(() => openDb(file)),
+          (h) => Effect.sync(() => h.close()),
+        );
+        return makeStore(handle, {
+          now: () => clock.currentTimeMillisUnsafe(),
+        });
+      }),
     );
   static readonly live: Layer.Layer<Db> = Db.open();
-  // A store the caller made and closes (freshHome's).
+  // A store the caller made and closes (freshHome's), on the clock it was
+  // made with.
   static readonly layer = (store: Store): Layer.Layer<Db> =>
     Layer.succeed(Db, store);
 

@@ -24,7 +24,6 @@
 import { createHash } from "node:crypto";
 import { think } from "./brain";
 import type { ConfigSource, RikerConfig } from "./config";
-import { now } from "./db";
 import { Phase, phaseOf, type LaneFacts } from "./lanes";
 import { errorMessage, logger } from "./log";
 import {
@@ -230,7 +229,13 @@ function bind(
          settings = excluded.settings,
          item_url = COALESCE(excluded.item_url, sync_bindings.item_url)`,
     )
-    .run(projectId, settings.target, JSON.stringify(settings), itemUrl, now());
+    .run(
+      projectId,
+      settings.target,
+      JSON.stringify(settings),
+      itemUrl,
+      store.now(),
+    );
   // A changed map is written again where its value moved: clear each
   // item's state hash and pick, so the next tick decides afresh.
   store.db
@@ -308,13 +313,24 @@ export function addProposal(
       .query(
         "UPDATE sync_proposals SET state = ?, decided_at = ? WHERE project_id = ? AND state = ?",
       )
-      .run(ProposalState.replaced, now(), p.projectId, ProposalState.open);
+      .run(
+        ProposalState.replaced,
+        store.now(),
+        p.projectId,
+        ProposalState.open,
+      );
     const { lastInsertRowid } = store.db
       .query(
         `INSERT INTO sync_proposals (project_id, settings, item_url, by, created_at)
          VALUES (?, ?, ?, ?, ?)`,
       )
-      .run(p.projectId, JSON.stringify(p.settings), p.itemUrl, p.by, now());
+      .run(
+        p.projectId,
+        JSON.stringify(p.settings),
+        p.itemUrl,
+        p.by,
+        store.now(),
+      );
     return Number(lastInsertRowid);
   });
 }
@@ -356,7 +372,7 @@ export function acceptProposal(store: Store, id: number): Proposal | null {
     bind(store, p.projectId, p.settings, p.itemUrl);
     store.db
       .query("UPDATE sync_proposals SET state = ?, decided_at = ? WHERE id = ?")
-      .run(ProposalState.accepted, now(), id);
+      .run(ProposalState.accepted, store.now(), id);
   });
   return p;
 }
@@ -367,7 +383,8 @@ export function rejectProposal(store: Store, id: number): boolean {
       .query(
         "UPDATE sync_proposals SET state = ?, decided_at = ? WHERE id = ? AND state = ?",
       )
-      .run(ProposalState.rejected, now(), id, ProposalState.open).changes > 0
+      .run(ProposalState.rejected, store.now(), id, ProposalState.open)
+      .changes > 0
   );
 }
 
@@ -903,7 +920,7 @@ export class Syncer {
         url: remote.url,
         hashes: JSON.stringify(hashes),
         pick: pick ? JSON.stringify(pick) : null,
-        synced_at: now(),
+        synced_at: store.now(),
         error: null,
         attempts: 0,
         next_at: null,

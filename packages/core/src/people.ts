@@ -10,7 +10,6 @@
 // here: only the owner's keys and the connectors' rules do.
 // docs/subjects-design.md, People.
 
-import { now } from "./db";
 import { EdgeKind } from "./edges";
 import { putEdge, seeGithub, seeSlack } from "./identities";
 import { logger } from "./log";
@@ -119,7 +118,7 @@ export function mePerson(store: Store): PersonRow | null {
 function createPerson(store: Store, name: string, me = false): PersonRow {
   const { lastInsertRowid } = store.db
     .query("INSERT INTO people (name, me, created_at) VALUES (?, ?, ?)")
-    .run(name, me ? 1 : 0, now());
+    .run(name, me ? 1 : 0, store.now());
   return getPerson(store, Number(lastInsertRowid))!;
 }
 
@@ -162,7 +161,7 @@ function link(
     EdgeKind.identityOf,
     personNode(personId),
     by,
-    now(),
+    store.now(),
     evidence,
   );
   return null;
@@ -201,7 +200,7 @@ export function claimMine(
 }
 
 export function claimGithubLogin(store: Store, login: string): void {
-  claimMine(store, seeGithub(store.db, login, now()), "gh-login");
+  claimMine(store, seeGithub(store.db, login, store.now()), "gh-login");
 }
 
 export function claimSlackSelf(
@@ -209,7 +208,7 @@ export function claimSlackSelf(
   userId: string,
   name: string | null,
 ): void {
-  claimMine(store, seeSlack(store.db, userId, name, now()), "slack-self");
+  claimMine(store, seeSlack(store.db, userId, name, store.now()), "slack-self");
 }
 
 // The owner's identity keys.
@@ -254,7 +253,7 @@ function setMeta(
   }
   store.db
     .query("UPDATE subjects SET meta = ?, fetched_at = ? WHERE key = ?")
-    .run(JSON.stringify(meta), now(), key);
+    .run(JSON.stringify(meta), store.now(), key);
 }
 
 // A Slack profile read: its name, and its email when the token may read it.
@@ -264,7 +263,7 @@ export function seeSlackProfile(
   name: string | null,
   email: string | null,
 ): void {
-  const key = seeSlack(store.db, userId, name, now());
+  const key = seeSlack(store.db, userId, name, store.now());
   setMeta(store, key, { email: email?.toLowerCase() ?? null });
 }
 
@@ -276,7 +275,7 @@ export function seeGithubProfile(
   name: string | null,
   email: string | null,
 ): void {
-  const key = seeGithub(store.db, login, now());
+  const key = seeGithub(store.db, login, store.now());
   setMeta(store, key, { name, email: email?.toLowerCase() ?? null });
 }
 
@@ -544,7 +543,7 @@ export function rejectPair(store: Store, p: DocProposalRow): string {
     EdgeKind.notIdentityOf,
     pair.slack,
     "owner",
-    now(),
+    store.now(),
   );
   return "kept apart";
 }

@@ -55,7 +55,6 @@ import {
 import { isClosed, projectRepos } from "./rows";
 import type { MyPr } from "./my-prs";
 import type { RikerConfig, ConfigSource, NoiseRule } from "./config";
-import { now } from "./db";
 import { EdgeKind, type LinkKind } from "./edges";
 import { unmergedWork, type NotMerged } from "./merge";
 import * as projects from "./projects";
@@ -2034,7 +2033,7 @@ export class Desk {
   setStanding(projectId: number, text: string, by = "you"): void {
     this.store.updateProject(projectId, {
       standing: text.trim(),
-      standing_at: now(),
+      standing_at: this.store.now(),
     });
     const manager = this.store.managerOf(projectId);
     if (manager && !by.startsWith("manager ")) {

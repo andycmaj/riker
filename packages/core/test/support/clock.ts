@@ -2,8 +2,9 @@
 // riker/no-wall-clock); it names its dates, and where the code under test
 // reads the clock itself, freezes it here so both agree.
 //
-// setSystemTime freezes Date (it does not tick), and reaches neither
-// SQLite's own 'now' (task_events triggers) nor performance.now().
+// setSystemTime freezes Date (it does not tick), and with it the rows a
+// freshHome store stamps outside an engine layer; it does not reach
+// performance.now(). Under the layer, TestClock stamps them (engineTest).
 import { afterEach, beforeEach, setSystemTime } from "bun:test";
 
 export const TEST_NOW = new Date("2026-11-13T09:00:00Z");

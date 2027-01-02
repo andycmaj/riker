@@ -60,6 +60,11 @@ Test seams, clocks and leaks, and how to try a change in the real TUI.
   (`false` in tests) or the agent flag changed, or a demo home behind
   (installFixture ignored its `RIKER_HOME`); the run fails, and kills them,
   when processes it started still run at its end.
+- A test leaves no work running. On the engine's layer, `runEngine` fails
+  a body that ends with spawned or tracked work still running, and names
+  each label ([effect.md](effect.md)). A promise cannot be interrupted, so
+  on a `plainRunner` the preload prints a warning that names the work:
+  "the test left work running on plainRunner: chat deliver".
 - A test reads no clock: `new Date()`, `Date()` and `Date.now()` fail lint
   in `packages/*/test` (`riker/no-wall-clock`, an oxlint JS plugin in
   `packages/cli/script/lint-rules.ts`). Name the date (`TEST_NOW` in

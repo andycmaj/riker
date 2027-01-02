@@ -83,25 +83,42 @@ export function sleep(timers: Timers, ms: number): Promise<void> {
   });
 }
 
+// One piece of a plain runner's work while it runs.
+export interface PlainWork {
+  readonly label: string;
+}
+
+// Every plain runner's work still running. A promise cannot be interrupted,
+// so work a test leaves on a plain runner runs on into the next test; the
+// test preload reads this to name it.
+const plainWork = new Set<PlainWork>();
+
+export function plainWorkRunning(): ReadonlyArray<PlainWork> {
+  return [...plainWork];
+}
+
 export function plainRunner(): Runner {
   let loops: ReturnType<typeof setInterval>[] = [];
   let timeouts = new Set<ReturnType<typeof setTimeout>>();
   // Each counted promise's settling, which never rejects: the caller
   // handles the work's own rejection.
   const running = new Set<Promise<void>>();
-  const count = <T>(work: Promise<T>): Promise<T> => {
+  const count = <T>(label: string, work: Promise<T>): Promise<T> => {
+    const entry: PlainWork = { label };
     const done = () => {
       running.delete(settled);
+      plainWork.delete(entry);
     };
     const settled = work.then(done, done);
     running.add(settled);
+    plainWork.add(entry);
     return work;
   };
   const scope = Scope.makeUnsafe();
   const spawn = (label: string, work: () => Promise<unknown> | null) => {
     const started = work();
     if (started) {
-      count(started).catch((err: unknown) => {
+      count(label, started).catch((err: unknown) => {
         log.error(`${label} failed`, { error: errorMessage(err) });
       });
     }
@@ -139,10 +156,10 @@ export function plainRunner(): Runner {
     },
     spawn,
     track(work) {
-      return count(work());
+      return count("track", work());
     },
     run(effect) {
-      return count(Effect.runPromise(effect));
+      return count("run", Effect.runPromise(effect));
     },
     fork(label, effect) {
       spawn(label, () => Effect.runPromise(effect));

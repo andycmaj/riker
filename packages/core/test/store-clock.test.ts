@@ -85,7 +85,10 @@ describe("under the engine's layer", () => {
     ));
 
   test("the store leaves the layer's clock when the layer closes", async () => {
-    await runEngine(engineTest(store, fake), Effect.void);
+    await runEngine(
+      engineTest(store, fake),
+      EngineService.use((e) => e.idle),
+    );
     const later = new Date("2026-12-01T10:00:00Z");
     const t = await withClock(later, () => task("After"));
     expect(t.created_at).toBe(later.toISOString());

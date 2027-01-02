@@ -247,6 +247,7 @@ describe("the pool's turns are fibers", () => {
         yield* Effect.promise(() => brain.first);
         expect(engine.pool.isRunning(id)).toBe(true);
       }),
+      { leavesWork: true },
     );
     expect(brain.calls[0]!.signal?.aborted).toBe(true);
     expect(lastTurn(id).body).toBe("Stopped; s resumes it.");

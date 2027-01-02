@@ -1,8 +1,10 @@
 // Runs a test body on the engine's layer (core/engine-layer.ts) under
 // TestClock, set to TEST_NOW: time moves only when the body says
 // (TestClock.adjust), and `idle` waits for the work the engine fired. The body's scope is the
-// engine's, so its loops and leftover work stop when the body ends. The
-// store stamps its rows with the same TestClock while the layer lives.
+// engine's, so its loops stop when the body ends. A body that ends with
+// spawned or tracked work still running fails and names it: the close
+// would interrupt that work mid-way. The store stamps its rows with the
+// same TestClock while the layer lives.
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -75,9 +77,26 @@ export function engineTest(
   );
 }
 
+class LeftWork extends Error {
+  constructor(readonly labels: ReadonlyArray<string>) {
+    super(`the test left work running: ${labels.join(", ")}`);
+  }
+}
+
+// Fails when the engine still runs work: loops are not work, so they pass.
+const noLeftWork: Effect.Effect<void, LeftWork, Engine> = Engine.use((e) => {
+  const labels = e.running();
+  return labels.length ? Effect.fail(new LeftWork(labels)) : Effect.void;
+});
+
+// Checked only when the body succeeds: a body that failed says why itself.
+// `leavesWork` is for a test that proves the scope's close interrupts the
+// work it left.
 export function runEngine<A, E>(
   layer: ReturnType<typeof engineTest>,
   body: Effect.Effect<A, E, Engine>,
+  { leavesWork = false }: { leavesWork?: boolean } = {},
 ): Promise<A> {
-  return Effect.runPromise(body.pipe(Effect.provide(layer)));
+  const checked = leavesWork ? body : body.pipe(Effect.tap(() => noLeftWork));
+  return Effect.runPromise(checked.pipe(Effect.provide(layer)));
 }

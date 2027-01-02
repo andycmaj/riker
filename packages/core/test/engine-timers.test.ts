@@ -113,7 +113,7 @@ describe("the remind move", () => {
     runEngine(
       engineTest(store, fake),
       Effect.gen(function* () {
-        const { engine } = yield* EngineService;
+        const { engine, idle } = yield* EngineService;
         const task = engine.desk.newTask("Renew the pass", Kind.general);
         // Date is days behind the engine's clock, which stays put: stepping
         // it over days would run every loop's ticks.
@@ -133,6 +133,7 @@ describe("the remind move", () => {
         due.setDate(due.getDate() + 1);
         due.setHours(7, 0, 0, 0);
         expect(store.getTask(task.id)?.remind_at).toBe(due.toISOString());
+        yield* idle;
       }),
     ));
 });

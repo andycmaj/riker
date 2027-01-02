@@ -226,10 +226,11 @@ describe("a plugin's layer", () => {
         plugins: [layered(seen)],
       }),
       Effect.gen(function* () {
-        const { engine: running } = yield* EngineService;
+        const { engine: running, idle } = yield* EngineService;
         expect(seen.store).toBe(store);
         expect(running.connections().map((c) => c.name)).toEqual(["outside"]);
         expect(seen.closed).toBe(0);
+        yield* idle;
       }),
     );
     expect(seen.closed).toBe(1);

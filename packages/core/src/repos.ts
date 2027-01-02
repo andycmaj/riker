@@ -57,7 +57,7 @@ function saveRepos(
   config: ConfigSource,
   change: (repos: Record<string, string>) => Record<string, string>,
 ): void {
-  config.update((c) => ({ ...c, repos: change(c.repos) }));
+  config.set(["repos"], change(config.get().repos));
 }
 
 // ── what is wrong with a path ─────────────────────────────────────────────

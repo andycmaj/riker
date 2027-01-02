@@ -266,6 +266,7 @@ export class Engine {
       guards: plugins.flatMap((p) => p.guards ?? []),
       reviews: plugins.find((p) => p.reviews)?.reviews,
       syncer: this.syncer,
+      sections: (options.plugins ?? []).flatMap((p) => p.config ?? []),
     });
     for (const c of this.connectors) {
       c.attach(this.connectorContext(c));

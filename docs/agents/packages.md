@@ -30,9 +30,10 @@ a new package gets a line there
   `drafts` (each a `DraftKind`: it builds a draft from a task's last
   message, words it, rewrites its text and sends it; core holds them in
   `Drafts`, `desk.drafts` for the TUI), move `guards`, its `config`
-  sections (`configSection(key, defaults, merge)`: core keeps what the file
-  holds under that key as written, the plugin reads it whole with
-  `section.of(config)`), a `reviews` source (what the guide reads beside a
+  sections (`configSection(key, schema, defaults, merge)`: the schema is
+  the section's type and, by each field's `setting` annotation, what
+  Settings lists; core keeps what the file holds under that key as
+  written, the plugin reads it whole with `section.of(config)`), a `reviews` source (what the guide reads beside a
   PR asked of the owner, the commit they last reviewed, and where a PR's
   head is now), `tools` an agent Riker serves its tools to may call
   (`core/agent-tools.ts`) and

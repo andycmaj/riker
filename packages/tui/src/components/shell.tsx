@@ -24,6 +24,15 @@ import { FocusHelp } from "./focus-help";
 import { INBOX_KEY, setBoardTab } from "./board-tab";
 import { goToTab, hasTabs, showAgent, TaskTab } from "./task-tabs";
 import { SearchModal, StatusModal } from "./modals";
+import {
+  createSettingsState,
+  SettingsModal,
+  type JsonEdit,
+} from "./settings-modal";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { paths } from "@riker/core/paths";
+import { errorMessage } from "@riker/core/log";
 import { RailLegend } from "./rail";
 import { useKeyFor } from "./ui";
 import { useFocusBindings } from "./footer";
@@ -63,6 +72,44 @@ export function useShell(opts: {
   const actions = useActions(dialogs);
   const keymap = useKeymap();
   let layout: Renderable | undefined;
+  const settings = createSettingsState();
+
+  // One setting's value in $EDITOR as JSON, checked when it closes and
+  // written as the modal would; the modal opens again where it was. null
+  // puts it back to its default.
+  const editSetting = (edit: JsonEdit) => {
+    closeModal();
+    const file = join(paths.drafts(), "setting.json");
+    mkdirSync(paths.drafts(), { recursive: true });
+    writeFileSync(file, `${JSON.stringify(edit.value ?? null, null, 2)}\n`);
+    actions.openEditor(
+      file,
+      `${edit.path.join(".")}.json`,
+      () => {
+        let value: unknown;
+        try {
+          value = JSON.parse(readFileSync(file, "utf8"));
+        } catch (err) {
+          showToast(`Not saved: ${errorMessage(err)}`, 6000, "error");
+          return;
+        }
+        if (value !== null) {
+          const problem = edit.problem(value);
+          if (problem) {
+            showToast(`Not saved: ${problem}`, 6000, "error");
+            return;
+          }
+        }
+        try {
+          riker.desk.setSetting(edit.path, value ?? undefined);
+          showToast(`Saved ${edit.path.join(".")}`);
+        } catch (err) {
+          showToast(errorMessage(err), 6000, "error");
+        }
+      },
+      () => openModal("settings"),
+    );
+  };
 
   // App keys decline while a text box has focus, so typing reaches it.
   const unlessTyping = (fn: () => unknown) => () =>
@@ -181,6 +228,7 @@ export function useShell(opts: {
       [Commands.POLL_NOW]: pollNow,
       [Commands.DOCS_OPEN]: unlessTyping(actions.docs),
       [Commands.STATUS_OPEN]: unlessTyping(() => openModal("status")),
+      [Commands.SETTINGS_OPEN]: unlessTyping(() => openModal("settings")),
       [Commands.WALK_NEXT]: unlessTyping(() => {
         riker.setMode(ViewMode.chat);
         actions.walk(1);
@@ -335,6 +383,13 @@ export function useShell(opts: {
             onClose={closeModal}
             onAdvisor={advisor}
             onPoll={pollNow}
+          />
+        </Show>
+        <Show when={activeModal() === "settings"}>
+          <SettingsModal
+            state={settings}
+            onClose={closeModal}
+            onEditJson={editSetting}
           />
         </Show>
         <Show when={activeModal() === "dialog" && dialogs.dialog()}>

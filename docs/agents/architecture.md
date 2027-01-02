@@ -120,13 +120,24 @@ tool, and the rules each one keeps. `core/x.ts` means `packages/core/src/x.ts`.
   edit applies without a restart; functions below them take the `RikerConfig`
   value, and components read `desk.config()`. A plugin's keys (`github`,
   `slack`, `remote`) are its `ConfigSection`s, read with `section.of`;
-  the engine refuses one that takes a core key. Writes (`noise`, a repo
-  mapped mid-start) are `update()` on the desk. `loadConfig()` is one read
-  for an entry point that has no source (riker-tools' log and tmux server).
-  A file that does not parse leaves the last good config in use
-  (`configTrouble` says why). The palette's Edit config opens the file and
-  names the changed keys read only at start (`needsRestart`): a new setting
-  read at start goes in `READ_AT_START`.
+  the engine refuses one that takes a core key. A write is `set(path,
+  value)` on the source (`desk.setSetting`, the noise move, a repo mapped
+  mid-start): one key into the file as written, so every other key keeps
+  following its default and keys Riker does not know stay. It moves an
+  older spelling to its new key, and refuses a file that does not parse.
+  `update()` replaces the whole value and is for tests and the fixture day.
+  `loadConfig()` is one read for an entry point that has no source
+  (riker-tools' log and tmux server). A file that does not parse leaves the
+  last good config in use (`configTrouble` says why).
+- **Every setting is described where it is declared.** `RikerConfigSchema`
+  (effect/Schema) is core's keys, and `RikerConfig` is its type. Each field
+  carries a `setting` annotation (`core/settings.ts`): a label, a line of
+  help, its kind when the schema does not tell it (keys, grants, json),
+  `readAtStart`, `secret`, `suggest`. A plugin section's schema does the
+  same. Settings (`r,s`, `tui/src/components/settings-modal.tsx`) walks
+  them, so a new key shows up there by itself, and a test fails on a key
+  with no annotation. A setting read only at start says `readAtStart`:
+  Edit config and Settings name it as needing a restart (`needsRestart`).
 - **The agent lifecycle is `core/lifecycle.ts`.** Every change to a task's
   `agent_state` or a session's state is one of its named transitions
   (`sessionStarted`, `sessionActivity`, `sessionEnded`, `turnFinished`,

@@ -245,7 +245,7 @@ test("the story reader lists every link by what ties it, and a number opens one"
   const opener = join(home!, "fake-opener.sh");
   writeFileSync(opener, `#!/bin/sh\nprintf '%s\\n' "$1" >> "${opened}"\n`);
   chmodSync(opener, 0o755);
-  engine.desk.config().opener = [opener];
+  engine.desk.setSetting(["opener"], [opener]);
   await goTo("CSV import");
   await press("o,s");
   const shown = await frameWith("Runbook 0241");

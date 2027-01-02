@@ -11,6 +11,7 @@ export const Commands = {
   POLL_NOW: "ingest.poll",
   DOCS_OPEN: "docs.open",
   STATUS_OPEN: "status.open",
+  SETTINGS_OPEN: "settings.open",
   WALK_NEXT: "walk.next",
   WALK_PREV: "walk.prev",
   // Search the rail; go to anything, recent rows first.

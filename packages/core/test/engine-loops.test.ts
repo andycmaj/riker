@@ -190,6 +190,7 @@ describe("a connector's poll", () => {
         expect(c.polls).toBe(1);
         idleAfter = engine.idle();
       }),
+      { leavesWork: true },
     );
     // Never answered, yet the engine's work is done: the scope interrupted it.
     await idleAfter;
@@ -227,6 +228,7 @@ describe("work the engine tracks", () => {
         const { engine } = yield* EngineService;
         tracked = engine.track(() => new Promise<number>(() => {}));
       }),
+      { leavesWork: true },
     );
     expect(tracked).not.toBeNull();
     await expect(tracked!).rejects.toBeDefined();
@@ -236,7 +238,7 @@ describe("work the engine tracks", () => {
     runEngine(
       engineTest(store, fake),
       Effect.gen(function* () {
-        const { engine, track } = yield* EngineService;
+        const { engine, track, idle } = yield* EngineService;
         const boom = new Error("boom");
         const viaRunner = yield* Effect.promise(() =>
           engine.track(() => Promise.reject(boom)).catch((e: unknown) => e),
@@ -244,6 +246,7 @@ describe("work the engine tracks", () => {
         expect(viaRunner).toBe(boom);
         const exit = yield* Effect.exit(track(() => Promise.reject(boom)));
         expect(exit._tag).toBe("Failure");
+        yield* idle;
       }),
     ));
 });

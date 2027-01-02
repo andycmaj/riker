@@ -198,10 +198,17 @@ about 50 ms on every riker-tools start, and lint refuses it.
   `engineTest(store, mux)` uses `freshHome()`'s config and store and the
   seams the test set (`fakeBrain()`, `useSender()`, ...), so those still
   run in `beforeEach`; `packages/core/test/engine-timers.test.ts` and
-  `engine-loops.test.ts` are whole files to copy. The layer has started the engine before the body runs,
-  so its start-up work is done: make tasks, moves and timers inside the
-  body. Wait for a promise with `yield* Effect.promise(() => p)`, and use
-  plain `expect`. Never `Bun.sleep` in an Effect test.
+  `engine-loops.test.ts` are whole files to copy. The layer starts the
+  engine before the body runs, but its start-up jobs (reconcile, tmux
+  tags) may still run: make tasks, moves and timers inside the body. Wait
+  for a promise with `yield* Effect.promise(() => p)`, and use plain
+  `expect`. Never `Bun.sleep` in an Effect test.
+
+  A body that ends with spawned or tracked work still running fails, and
+  the failure names each label: "the test left work running: reconcile,
+  held". End the body with `yield* idle`. Loops and timeouts are not
+  counted. A test that proves the scope's close interrupts its work passes
+  `{ leavesWork: true }` as `runEngine`'s third argument.
 
 - **Code that waits without an engine takes `Timers`** (`core/runner.ts`,
   the Runner's `after` and `now`): `runInPane`, `waitForMove`,

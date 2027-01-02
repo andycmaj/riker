@@ -16,6 +16,7 @@ import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FiberMap from "effect/FiberMap";
 import * as FiberSet from "effect/FiberSet";
@@ -67,6 +68,9 @@ export interface EngineService {
   readonly track: <T>(work: () => Promise<T>) => Effect.Effect<T>;
   // An Effect run in the same work set, on track's terms.
   readonly run: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<A, E>;
+  // The label of each piece of work still running, loops left out: what a
+  // test that ends now leaves behind.
+  readonly running: () => ReadonlyArray<string>;
 }
 
 export class Engine extends Context.Service<Engine, EngineService>()(
@@ -108,8 +112,28 @@ export const engineLayer = (
       const loops = yield* FiberSet.make();
       const work = yield* FiberSet.make();
       const forkLoop = yield* FiberSet.runtime(loops)();
-      const forkWork = yield* FiberSet.runtime(work)();
-      const awaitWork = yield* FiberSet.runtimePromise(work)();
+      const forkRaw = yield* FiberSet.runtime(work)();
+      // Each work fiber's label while it runs.
+      const labels = new Map<Fiber.Fiber<unknown, unknown>, string>();
+      const named = <A, E>(label: string, fiber: Fiber.Fiber<A, E>) => {
+        labels.set(fiber, label);
+        fiber.addObserver(() => labels.delete(fiber));
+        return fiber;
+      };
+      const forkWork = <A, E>(label: string, effect: Effect.Effect<A, E>) =>
+        named(label, forkRaw(effect));
+      // Settles as FiberSet.runtimePromise does: the value, or the cause
+      // squashed.
+      const awaitWork = <A, E>(label: string, effect: Effect.Effect<A, E>) =>
+        new Promise<A>((resolve, reject) => {
+          forkWork(label, effect).addObserver((exit) => {
+            if (Exit.isSuccess(exit)) {
+              resolve(exit.value);
+            } else {
+              reject(Cause.squash(exit.cause));
+            }
+          });
+        });
       const clock = yield* Clock.Clock;
       const scope = yield* Effect.scope;
       // A rejection stays the caller's to handle: it comes back as is.
@@ -117,6 +141,7 @@ export const engineLayer = (
         Effect.tryPromise({ try: run, catch: (cause) => cause });
       const spawn = (label: string, run: () => Promise<unknown> | null) => {
         forkWork(
+          label,
           Effect.tryPromise(async () => run()).pipe(
             Effect.asVoid,
             Effect.catchCause(logged(label)),
@@ -146,10 +171,11 @@ export const engineLayer = (
           return () => fiber.interruptUnsafe();
         },
         spawn,
-        track: (run) => awaitWork(tracked(run)),
-        run: (effect) => awaitWork(effect),
+        track: (run) => awaitWork("track", tracked(run)),
+        run: (effect) => awaitWork("run", effect),
         fork(label, effect) {
           forkWork(
+            label,
             effect.pipe(Effect.asVoid, Effect.catchCause(logged(label))),
           );
         },
@@ -167,9 +193,9 @@ export const engineLayer = (
       // engine's work.
       const jobs: Jobs = {
         spawn(job, run) {
-          forkWork(jobEffect(job, run));
+          forkWork(job, jobEffect(job, run));
         },
-        run: (job, run) => awaitWork(jobEffect(job, run)),
+        run: (job, run) => awaitWork(job, jobEffect(job, run)),
       };
       const pluginContributions = yield* buildPlugins(options.plugins ?? []);
       const engine = new RikerEngine({
@@ -188,12 +214,23 @@ export const engineLayer = (
       );
       const track = <T>(run: () => Promise<T>) =>
         FiberSet.run(work, tracked(run)).pipe(
+          Effect.map((fiber) => named("track", fiber)),
           Effect.flatMap(Fiber.join),
           Effect.orDie,
         );
       const run = <A, E>(effect: Effect.Effect<A, E>) =>
-        FiberSet.run(work, effect).pipe(Effect.flatMap(Fiber.join));
-      return { engine, idle: FiberSet.awaitEmpty(work), spawn, track, run };
+        FiberSet.run(work, effect).pipe(
+          Effect.map((fiber) => named("run", fiber)),
+          Effect.flatMap(Fiber.join),
+        );
+      return {
+        engine,
+        idle: FiberSet.awaitEmpty(work),
+        spawn,
+        track,
+        run,
+        running: () => [...labels.values()],
+      };
     }),
   );
 
@@ -238,5 +275,8 @@ export const runtimeOf = (engine: RikerEngine): EngineRuntime =>
       spawn: (label, work) => engine.spawn(label, work),
       track: (work) => Effect.promise(() => engine.track(work)),
       run: (effect) => Effect.promise(() => engine.run(effect)),
+      // That engine's runner keeps its work; a plain one's is named by
+      // plainWorkRunning.
+      running: () => [],
     }),
   );

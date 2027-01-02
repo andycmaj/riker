@@ -106,17 +106,20 @@ Code that waits without an engine (`runInPane`, `waitForMove`, `coalesce`,
 Its test runs in `runTimers` (`core/test/support/timers.ts`), which puts
 those timers on `TestClock`.
 
-The left-work check is still to build. It fails a test that leaves
-spawned or tracked work running, and names the work:
+The left-work check fails a test that leaves spawned or tracked work
+running, and names the work:
 
-- If spawned or tracked work still runs when the layer's scope closes, a
-  test on the layer (`runEngine`) fails at once. The failure names each
+- If spawned or tracked work still runs when the body of a test on the
+  layer (`runEngine`) ends, the test fails at once. The failure names each
   label, for example "the test left work running: pool.run RIKER-0003".
-  Loops are not counted, because a loop runs until the engine stops.
+  Each work fiber carries its label: the label given to `spawn` or
+  `fork`, the job's tag, or `track` and `run` for awaited work. Loops are
+  not counted, because a loop runs until the engine stops. A test that
+  proves the close interrupts its work opts out with `leavesWork`.
 - A test on `plainRunner` cannot interrupt a promise, so its leftover work
   can run into the next test. For now the preload prints a warning that
-  names the work. When those tests move to the layer (§4), the warning
-  becomes a failure.
+  names the work (`plainWorkRunning` in `core/runner.ts`). When those
+  tests move to the layer (§4), the warning becomes a failure.
 
 The check fails at once on the layer because few tests run there today,
 and each new one starts clean.

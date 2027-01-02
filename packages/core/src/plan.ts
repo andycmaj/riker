@@ -520,10 +520,12 @@ const stepKey = (s: PlanStep) =>
 // The steps held in `before` that `after` no longer holds (or has dropped),
 // by their text in `before`.
 export function droppedHolds(before: string, after: string): string[] {
+  // A step linked to its task since keeps its words, so a hold on the
+  // unlinked step is still there.
   const kept = new Set(
     parsePlan(after)
       .steps.filter((s) => s.hold)
-      .map(stepKey),
+      .flatMap((s) => [stepKey(s), said(s.text)]),
   );
   return parsePlan(before)
     .steps.filter((s) => s.hold && !kept.has(stepKey(s)))
@@ -790,9 +792,17 @@ export function linkStep(
   const head = `${" ".repeat(step.indent)}- [${step.checked ? "x" : " "}] [${title}](steps/${task.id}.md)`;
   const next = [
     ...lines.slice(0, step.line - 1),
-    [head, ...keep].join(" "),
+    [head, ...keep, ...(step.hold ? [HOLD] : [])].join(" "),
     ...lines.slice(from === "body" ? step.end : step.line),
   ].join("\n");
+  const wrote = land(store, project, next, by, now);
+  if (!wrote.ok) {
+    return {
+      ok: false,
+      why: "why" in wrote ? wrote.why : "the plan did not take the link",
+    };
+  }
+  // Written once the plan takes the link: a refused link leaves no file.
   if (had === null) {
     writeStepFile(
       store,
@@ -806,10 +816,6 @@ export function linkStep(
             ? task.summary
             : task.title,
     );
-  }
-  const wrote = land(store, project, next, by, now);
-  if (!wrote.ok) {
-    return { ok: false, why: "the plan did not take the link" };
   }
   return { ok: true, file, from, version: wrote.version };
 }

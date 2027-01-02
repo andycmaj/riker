@@ -190,6 +190,16 @@ describe("holds", () => {
         ),
       ),
     ).toEqual(["Decide on Linear"]);
+    // Linked to its task, the step keeps its words and so its hold.
+    expect(
+      droppedHolds(
+        before,
+        steps(
+          `- [ ] [Decide on Linear](steps/15.md) ${HOLD}`,
+          `- [ ] [Ship it](steps/14.md) ${HOLD}`,
+        ),
+      ),
+    ).toEqual([]);
     expect(droppedHolds(before, steps("- [ ] Decide on Linear"))).toEqual([
       "Decide on Linear",
       "Ship it",

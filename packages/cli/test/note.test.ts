@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { openDb } from "@riker/core/db";
 import { paths } from "@riker/core/paths";
 import { makeStore } from "@riker/core/store";
+import { seenBefore } from "@riker/core/test/support/wait";
 
 const TOOLS = join(import.meta.dir, "../src/riker-tools.ts");
 
@@ -127,11 +128,10 @@ describe("riker-tools move note --file", () => {
       },
     );
     process.env.RIKER_HOME = home;
-    let seen: { verb: string; args: string } | null = null;
-    for (let i = 0; i < 200 && !seen; i++) {
-      await Bun.sleep(50);
-      seen = firstMove(paths.db());
-    }
+    // Looked for until it is there or riker-tools has ended: riker-tools
+    // gives up on a move nobody picks up, and a slow start under load must
+    // not hide what it asked.
+    const seen = await seenBefore(() => firstMove(paths.db()), proc.exited);
     expect(seen?.verb).toBe("note");
     expect(JSON.parse(seen!.args)).toEqual({
       task: "RIKER-0310",

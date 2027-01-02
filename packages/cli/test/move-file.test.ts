@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { openDb } from "@riker/core/db";
 import { paths } from "@riker/core/paths";
 import { makeStore, type Store } from "@riker/core/store";
+import { seenBefore } from "@riker/core/test/support/wait";
 
 const TOOLS = join(import.meta.dir, "../src/riker-tools.ts");
 
@@ -35,11 +36,9 @@ async function queued(home: string, argv: string[], ok: boolean) {
     stdout: "pipe",
     stderr: "pipe",
   });
-  let move: ReturnType<Store["pendingMoves"]>[number] | undefined;
-  for (let i = 0; i < 200 && !move; i++) {
-    await Bun.sleep(50);
-    move = store.pendingMoves()[0];
-  }
+  // Looked for until it is there or riker-tools has ended, so a slow start
+  // under load changes how long the wait takes, never how it ends.
+  const move = await seenBefore(() => store.pendingMoves()[0], proc.exited);
   if (!move) {
     proc.kill();
     await proc.exited;

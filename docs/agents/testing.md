@@ -88,5 +88,7 @@ Test seams, clocks and leaks, and how to try a change in the real TUI.
   (`core/test/support/last-first.ts`). An order of rows by time:
   `advanceClock(ms)`. Real time is left only where another process keeps it
   (`db-lock.test.ts`, `leaks.ts`, cli's `note.test.ts` and
-  `move-file.test.ts`).
+  `move-file.test.ts`). There a test waits with `seenBefore(look, exited)`
+  (`core/test/support/wait.ts`): it looks until the thing is there or the
+  process ended.
 - Real-mode checks cost tokens: use `haiku` in a scratch `RIKER_HOME`.
